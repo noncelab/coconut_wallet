@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/premium/iap_entitlement_service.dart';
@@ -143,6 +145,11 @@ int? annualDiscountPercent(Iterable<PremiumProduct> products) {
 
 enum PurchaseOutcome { purchased, pending, cancelled, failed, unavailable }
 
+/// 사용자 복원 대기는 끝났지만 App Store 동기화가 끝나면 소유 상태를 다시 확인한다.
+class AppStoreSyncPending extends TimeoutException {
+  AppStoreSyncPending(Duration duration) : super('App Store sync is still running', duration);
+}
+
 abstract interface class EntitlementService {
   ValueListenable<PremiumState> get state;
 
@@ -156,7 +163,7 @@ abstract interface class EntitlementService {
   Future<List<PremiumProduct>> loadProducts();
   Future<PurchaseOutcome> purchase(PremiumProduct product);
 
-  /// 스토어에서 지금 가진 권한을 다시 받는다. 끝나면 [state]가 결과. 실패하면 throw
+  /// 스토어에서 지금 가진 권한을 다시 받는다. 끝나면 [state]가 결과. 실패하거나 [AppStoreSyncPending]이면 throw
   Future<void> restore();
 
   /// 스토어 구독 관리 화면을 연다. 열지 못하면 throw

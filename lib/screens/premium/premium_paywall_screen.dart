@@ -571,6 +571,8 @@ Future<bool> restorePremiumPurchases(BuildContext context, EntitlementService pr
     await premium.restore();
     restored = premium.state.value.isActive;
     text = restored ? t.premium.toast.restored : t.premium.toast.nothing_to_restore;
+  } on AppStoreSyncPending {
+    text = t.premium.toast.restore_sync_pending;
   } catch (_) {
     text = t.premium.toast.restore_failed;
   }

@@ -3017,6 +3017,7 @@ premium:
     restored: "Käufe wiederhergestellt"
     nothing_to_restore: "Keine Käufe zum Wiederherstellen"
     restore_failed: "Käufe konnten nicht wiederhergestellt werden. Versuche es später erneut"
+    restore_sync_pending: "Der App Store prüft dein Abo noch.\nSobald es bestätigt ist, wird es automatisch wiederhergestellt."
     manage_failed: "Abo-Verwaltung konnte nicht geöffnet werden. Versuche es später erneut"
     failed: "Die Zahlung wurde nicht abgeschlossen"
     already_subscribed: "Du hast bereits ein Abo"

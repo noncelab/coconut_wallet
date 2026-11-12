@@ -3009,6 +3009,7 @@ premium:
     restored: "購入を復元しました"
     nothing_to_restore: "復元できる購入はありません"
     restore_failed: "購入を復元できませんでした。しばらくしてからもう一度お試しください"
+    restore_sync_pending: "App Storeでサブスクリプションを確認中です。\n確認でき次第、自動で復元されます。"
     manage_failed: "ストアのサブスクリプション管理を開けませんでした。しばらくしてからもう一度お試しください"
     failed: "支払いを完了できませんでした"
     already_subscribed: "すでに登録済みです"

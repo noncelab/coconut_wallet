@@ -20,7 +20,7 @@ import 'package:coconut_wallet/widgets/common/buttons/single_button.dart';
 import 'package:coconut_wallet/widgets/common/loading/loading_indicator.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter/services.dart' show FontLoader, PlatformException, rootBundle;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -84,6 +84,17 @@ class _SlowPremium extends FakeEntitlementService {
   Future<void> restore() async {
     await gate.future;
     return super.restore();
+  }
+}
+
+/// 복원이 App Store 맞추기 실패로 끝나는 서비스(실제 서비스는 sync 실패 + 사용 중 구독 없음이면 그 오류를 던진다, M09)
+class _RestoreFails extends FakeEntitlementService {
+  _RestoreFails({super.products, super.initial});
+
+  @override
+  Future<void> restore() async {
+    restoreCount++;
+    throw PlatformException(code: 'storekit2_failed_to_sync_to_app_store');
   }
 }
 
@@ -243,6 +254,19 @@ void main() {
       await tester.pump();
       expect(premium.restoreCount, 1);
       expect(findText(t.premium.toast.nothing_to_restore), findsOneWidget);
+      await waitToast(tester);
+    });
+
+    // M09: App Store 맞추기 실패(취소 포함)로 끝난 복원은 '복원할 구매 없음'이 아니라 실패 안내
+    testWidgets('M09: 맞추기에 실패한 복원은 복원 실패 토스트', (tester) async {
+      final premium = _RestoreFails(products: _products);
+      await pumpPaywall(tester, premium);
+
+      await tester.tap(find.byKey(const Key('premium-paywall-restore')));
+      await tester.pump();
+      expect(premium.restoreCount, 1);
+      expect(findText(t.premium.toast.restore_failed), findsOneWidget);
+      expect(findText(t.premium.toast.nothing_to_restore), findsNothing);
       await waitToast(tester);
     });
 
@@ -581,6 +605,18 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(findText(t.premium.toast.restored), findsNothing);
       expect(findText('open'), findsOneWidget);
+    });
+
+    testWidgets('M09: 만료된 구독에서 맞추기에 실패한 복원은 복원 실패 토스트', (tester) async {
+      final premium = _RestoreFails(initial: PremiumState(PremiumStatus.expired, expiresAt: DateTime(2026, 1, 1)));
+      await pumpManage(tester, premium);
+
+      await tester.tap(find.byKey(const Key('premium-subscription-restore')));
+      await tester.pump();
+      expect(premium.restoreCount, 1);
+      expect(findText(t.premium.toast.restore_failed), findsOneWidget);
+      expect(findText(t.premium.toast.nothing_to_restore), findsNothing);
+      await waitToast(tester);
     });
 
     testWidgets('m6: 스토어 구독 관리를 열지 못하면 경고 토스트', (tester) async {

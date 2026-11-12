@@ -17,7 +17,8 @@ import 'package:in_app_purchase_android/billing_client_wrappers.dart'
     show PricingPhaseWrapper, PurchaseStateWrapper, RecurrenceMode, SubscriptionOfferDetailsWrapper;
 import 'package:in_app_purchase_android/in_app_purchase_android.dart'
     show GooglePlayProductDetails, GooglePlayPurchaseDetails;
-import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart' show AppStoreProduct2Details;
+import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart'
+    show AppStoreProduct2Details, InAppPurchaseStoreKitPlatformAddition;
 import 'package:in_app_purchase_storekit/store_kit_2_wrappers.dart'
     show SK2Product, SK2SubscriptionOfferPaymentMode, SK2SubscriptionOfferType, SK2SubscriptionPeriodUnit;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -89,12 +90,14 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
     @visibleForTesting Duration restoreSettle = const Duration(seconds: 1),
     @visibleForTesting Duration ackRetryDelay = const Duration(seconds: 10),
     @visibleForTesting Future<bool> Function(Uri url)? launch,
+    @visibleForTesting Future<void> Function()? appStoreSync,
   }) : _analytics = analytics,
        _debugOverrideAllowed = debugOverrideAllowed,
        _restoreSettle = restoreSettle,
        _ackRetryBase = ackRetryDelay,
        _ackDelay = ackRetryDelay,
-       _launch = launch ?? ((url) => launchUrl(url, mode: LaunchMode.externalApplication)) {
+       _launch = launch ?? ((url) => launchUrl(url, mode: LaunchMode.externalApplication)),
+       _appStoreSync = appStoreSync ?? (() => InAppPurchaseStoreKitPlatformAddition().sync()) {
     // 앱 시작 때 만들어지므로(lazy: false) 절대 throw하지 않는다: 저장값이 깨졌거나 스토어 플러그인이 없으면 '없음'으로 둔다
     _readCache();
     _debugOverride = _overrideAllowed && _readDebugOverride();
@@ -120,6 +123,9 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   final Duration _restoreSettle;
   final Duration _ackRetryBase;
   final Future<bool> Function(Uri url) _launch;
+
+  /// iOS(StoreKit 2) AppStore.sync. 사용자가 누른 복원에서만 부른다(Apple ID 확인 창이 뜰 수 있다)
+  final Future<void> Function() _appStoreSync;
   final _prefs = SharedPrefsRepository();
   final _state = ValueNotifier(const PremiumState(PremiumStatus.verifying));
 
@@ -141,6 +147,12 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   _Attempt? _attempt;
   Future<void>? _querying;
   Future<void>? _queuedQuery;
+
+  /// 진행 중인 사용자 복원(iOS). 다시 눌러도 같은 결과를 기다린다(sync·확인 창을 두 번 띄우지 않는다)
+  Future<void>? _restoring;
+
+  /// 네이티브 sync가 끝날 때까지 같은 대기를 사용한다. 시간 초과 뒤 다시 누르면 곧바로 소유 조회로 넘어간다.
+  Future<void>? _appStoreSyncWait;
 
   /// 진행 중인 소유 조회가 받은 거래
   List<PurchaseDetails>? _restoredBatch;
@@ -165,6 +177,7 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   /// 이보다 오래된 승인 대기는 이 앱의 구매로 보지 않는다(Ask to Buy·Play 대기 결제는 며칠 안에 끝난다)
   static const _pendingTtl = Duration(days: 7);
   static const _ackRetryMax = Duration(minutes: 15);
+  static const _appStoreSyncTimeout = Duration(seconds: 30);
 
   bool get _overrideAllowed => _debugOverrideAllowed ?? premiumDebugOverrideAllowed();
 
@@ -197,11 +210,60 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
     }
   }
 
-  /// 사용자가 누른 복원. 확인(acknowledge)을 미뤄 둔 구매도 바로 다시 시도한다
+  /// 사용자가 누른 복원. 확인(acknowledge)을 미뤄 둔 구매도 바로 다시 시도한다.
+  /// iOS는 먼저 App Store와 거래 정보를 맞춘 뒤(AppStore.sync) 검증된 소유 조회를 한다. 기기 정보가 계정과 어긋난 드문 경우를
+  /// 사용자가 직접 복원해 바로잡는 길이다. Android는 그대로 소유 조회만 한다
   @override
   Future<void> restore() {
+    if (defaultTargetPlatform != TargetPlatform.iOS) {
+      _attempted.clear();
+      return _query();
+    }
+    return _restoring ??= _syncThenQuery().whenComplete(() => _restoring = null);
+  }
+
+  /// sync가 실패(취소 포함, 플러그인이 같은 코드로 묶어 구분할 수 없다)해도 조회는 한다.
+  /// 조회에서 사용 중인 구독이 나오면 성공이고, 아니면 '복원할 구매 없음'이 아니라 sync 오류로 실패를 알린다.
+  /// 조회까지 실패해도 알리는 것은 원래 sync 오류다(조회 오류는 기록만)
+  Future<void> _syncThenQuery() async {
+    if (_disposed) return;
     _attempted.clear();
-    return _query();
+    final syncInProgress = _appStoreSyncWait;
+    (Object, StackTrace)? syncFailure;
+    try {
+      await (syncInProgress ?? (_appStoreSyncWait = _waitForAppStoreSync()));
+    } catch (e, s) {
+      // 첫 복원은 30초에 화면을 놓아 준다. 사용자가 다시 눌렀다면 기기가 아는 소유 상태를 조회한다.
+      if (e is AppStoreSyncPending && syncInProgress == null) rethrow;
+      if (e is! AppStoreSyncPending) Logger.error('[Premium] sync: ${premiumErrorTag(e)}');
+      syncFailure = (e, s);
+    }
+    if (_disposed) return;
+    try {
+      await _query();
+    } catch (e) {
+      if (syncFailure == null) rethrow;
+      Logger.error('[Premium] restore: ${premiumErrorTag(e)}');
+      Error.throwWithStackTrace(syncFailure.$1, syncFailure.$2);
+    }
+    if (syncFailure != null && !_storeState.isActive) Error.throwWithStackTrace(syncFailure.$1, syncFailure.$2);
+  }
+
+  Future<void> _waitForAppStoreSync() {
+    var timedOut = false;
+    return Future<void>.microtask(_appStoreSync)
+        .whenComplete(() {
+          _appStoreSyncWait = null;
+          // 화면 대기가 끝난 뒤에도 동기화가 끝나는 시점의 소유 상태를 한 번 조회한다.
+          if (timedOut && !_disposed) unawaited(_silentQuery());
+        })
+        .timeout(
+          _appStoreSyncTimeout,
+          onTimeout: () {
+            timedOut = true;
+            throw AppStoreSyncPending(_appStoreSyncTimeout);
+          },
+        );
   }
 
   /// 조용한 소유 조회(iOS는 currentEntitlements, AppStore.sync 아님). 진행 중이면 끝난 뒤 한 번 더 한다

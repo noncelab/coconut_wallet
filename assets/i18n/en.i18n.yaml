@@ -3012,6 +3012,7 @@ premium:
     restored: "Purchases restored"
     nothing_to_restore: "No purchases to restore"
     restore_failed: "Couldn't restore purchases. Try again later"
+    restore_sync_pending: "The App Store is still checking your subscription.\nIt will be restored automatically once confirmed."
     manage_failed: "Couldn't open subscription management. Try again later"
     failed: "The payment didn't go through"
     already_subscribed: "You're already subscribed"
