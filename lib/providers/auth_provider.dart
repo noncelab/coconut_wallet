@@ -2,9 +2,11 @@ import 'dart:math';
 
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/repository/realm/realm_manager.dart';
 import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/wallet/wallet_background_photo_store.dart';
 import 'package:coconut_wallet/utils/hash_util.dart';
 import 'package:coconut_wallet/utils/logger.dart';
@@ -43,7 +45,10 @@ class AuthProvider extends ChangeNotifier {
   /// 생체인식 인증 활성화 여부
   bool get isBiometricsAuthEnabled => _canCheckBiometrics && _isSetBiometrics;
 
-  AuthProvider() {
+  final RealmManager _realmManager;
+  Future<void>? _resetting;
+
+  AuthProvider({required RealmManager realmManager}) : _realmManager = realmManager {
     _isSetBiometrics = _sharedPrefs.getBool(SharedPrefKeys.kIsSetBiometrics);
     _canCheckBiometrics = _sharedPrefs.getBool(SharedPrefKeys.kCanCheckBiometrics);
     _isSetPin = _sharedPrefs.getBool(SharedPrefKeys.kIsSetPin);
@@ -167,18 +172,53 @@ class AuthProvider extends ChangeNotifier {
 
   /// 비밀번호 분실
   Future<void> resetPassword() async {
+    if (_resetting == null && !_realmManager.hasPendingWalletReset) {
+      _commitWalletReset(pending: true);
+    }
+    await _clearPendingWalletReset();
+  }
+
+  /// A missing receipt with no active reset means S5 already finished before the splash mounted.
+  Future<void>? get walletResetCompletion {
+    try {
+      return _resetting ?? (_realmManager.hasPendingWalletReset ? null : Future<void>.value());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> resumePendingWalletReset() async {
+    if (_resetting == null && !_realmManager.hasPendingWalletReset) return false;
+    await _clearPendingWalletReset();
+    return true;
+  }
+
+  void _commitWalletReset({required bool pending}) {
+    try {
+      _realmManager.reset(pendingSecureCleanup: pending);
+    } catch (_) {
+      // The marker and wallet rows commit together, even when the acknowledgement is lost.
+      if (_realmManager.hasPendingWalletReset != pending) rethrow;
+    }
+  }
+
+  Future<void> _clearPendingWalletReset() =>
+      _resetting ??= YubikeyLockService.instance.clearForWalletReset(afterClear: _finishWalletReset).whenComplete(() {
+        _resetting = null;
+      });
+
+  Future<void> _finishWalletReset() async {
     _isSetBiometrics = false;
     _canCheckBiometrics = false;
     _isSetPin = false;
     _pinLength = 0;
 
-    await _secureStorageService.deleteAll();
     // 모으기 알림 설정 키만 지우면 기기에 예약한 알림이 남는다(B⑥ 버그 #2). 키를 지우기 전에 새 맞춤을 막고 '다음 실행에
     // 다시 지움' 표시를 남겨, 진행 중인 예약을 기다리다 앱이 꺼져도 다음 실행이 지운다(R3). 예약이 끝나면 마지막으로 지우고,
     // 지우지 못하면 다음 실행에서 다시 지운다. 키 지우기가 실패해도 막아 둔 알림은 풀고, 초기화는 이어 간다
     await GoalReminderController.beginAppReset();
     try {
-      await _sharedPrefs.deleteMultipleKeys(SharedPrefKeys.keysToReset);
+      await _sharedPrefs.deleteMultipleKeys(SharedPrefKeys.keysToReset, confirm: true);
     } finally {
       try {
         await GoalReminderController.resetForAppReset();
@@ -188,6 +228,7 @@ class AuthProvider extends ChangeNotifier {
     }
     await WalletBackgroundPhotoStore().deleteAll();
     await checkDeviceBiometrics();
+    _commitWalletReset(pending: false);
   }
 
   List<String> getShuffledNumberPad({bool isSettings = false}) {

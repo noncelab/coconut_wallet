@@ -59,6 +59,9 @@ class CohortVisibilityProvider extends Fake implements VisibilityProvider {
 
 class CohortAuthProvider extends Fake implements AuthProvider {
   @override
+  Future<bool> resumePendingWalletReset() async => false;
+
+  @override
   bool get isAuthEnabled => false;
   @override
   bool get isBiometricsAuthEnabled => false;

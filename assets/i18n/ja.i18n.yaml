@@ -3113,3 +3113,7 @@ wallet_card_detail_screen:
 
 wallet_selection_carousel: "1枚ずつ表示"
 wallet_selection_grid: "まとめて表示"
+
+yubikey_lock:
+  key_name: "YubiKey $number"
+  cleanup_retry: "アプリを起動できませんでした。"

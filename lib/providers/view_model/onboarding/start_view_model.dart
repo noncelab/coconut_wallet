@@ -11,11 +11,16 @@ import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/safety_provider.dart';
 import 'package:coconut_wallet/providers/visibility_provider.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/app_version_service.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+
+class StartupCleanupException implements Exception {
+  const StartupCleanupException();
+}
 
 class StartViewModel extends ChangeNotifier {
   /// Common variables ---------------------------------------------------------
@@ -49,12 +54,29 @@ class StartViewModel extends ChangeNotifier {
   int get walletCount => _visibilityProvider.walletCount;
 
   /// 시작 화면 결정
-  Future<AppEntryFlow> determineStartScreen() async {
-    // Splash 보여주기 위한 딜레이
-    await Future.delayed(const Duration(seconds: 1));
+  Future<AppEntryFlow> determineStartScreen({Future<void>? walletReset}) async {
+    if (walletReset != null) {
+      try {
+        await walletReset;
+      } catch (_) {
+        throw const StartupCleanupException();
+      }
+      _visibilityProvider.reloadWalletCount();
+    } else {
+      await Future.delayed(const Duration(seconds: 1));
+    }
+    await ensureVersionChecked();
     await _recordAppLaunch();
-    if (!hasLaunchedBefore) {
-      await _visibilityProvider.setHasLaunchedBefore();
+    try {
+      await _sharedPrefs.sharedPrefs.reload();
+      if (await _authProvider.resumePendingWalletReset()) _visibilityProvider.reloadWalletCount();
+      if (hasLaunchedBefore) {
+        await YubikeyLockService.instance.confirmFirstLaunchMarker();
+      } else {
+        await _visibilityProvider.setHasLaunchedBefore();
+      }
+    } catch (_) {
+      throw const StartupCleanupException();
     }
 
     debugPrint(

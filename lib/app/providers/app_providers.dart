@@ -44,9 +44,9 @@ List<SingleChildWidget> buildAppProviders({
   String? iosRegionCode,
 }) {
   return [
-    ChangeNotifierProvider(create: (_) => VisibilityProvider()),
+    ChangeNotifierProvider(create: (_) => VisibilityProvider(realmManager)),
     ChangeNotifierProvider(create: (_) => ConnectivityProvider()),
-    ChangeNotifierProvider(create: (_) => AuthProvider()),
+    ChangeNotifierProvider(create: (_) => AuthProvider(realmManager: realmManager)),
     ChangeNotifierProvider(create: (_) => FeatureSettingsProvider()),
     Provider.value(value: realmManager),
     Provider<AnalyticsService>(

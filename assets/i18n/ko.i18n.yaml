@@ -3122,3 +3122,7 @@ wallet_card_detail_screen:
 
 wallet_selection_carousel: "한 장씩 보기"
 wallet_selection_grid: "모아 보기"
+
+yubikey_lock:
+  key_name: "유비키 $number"
+  cleanup_retry: "앱을 시작하지 못했어요."

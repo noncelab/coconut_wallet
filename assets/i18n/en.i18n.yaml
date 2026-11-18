@@ -3116,3 +3116,7 @@ wallet_card_detail_screen:
 
 wallet_selection_carousel: "View one at a time"
 wallet_selection_grid: "View together"
+
+yubikey_lock:
+  key_name: "YubiKey $number"
+  cleanup_retry: "The app couldn’t start."

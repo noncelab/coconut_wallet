@@ -13,7 +13,8 @@ class RealmDebugService {
   RealmDebugService({required this.realmManager});
 
   /// 사용 가능한 Realm 테이블 목록
-  static List<String> availableTables = realmAllSchemas.map((schema) => schema.name).toList();
+  static List<String> availableTables =
+      realmAllSchemas.where((schema) => schema != RealmWalletReset.schema).map((schema) => schema.name).toList();
 
   /// 선택된 테이블에 따른 정렬 가능 필드 목록
   static Map<String, List<String>> sortableFields = {

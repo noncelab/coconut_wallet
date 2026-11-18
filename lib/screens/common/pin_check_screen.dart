@@ -3,7 +3,6 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
-import 'package:coconut_wallet/repository/realm/realm_manager.dart';
 import 'package:coconut_wallet/widgets/common/overlays/coconut_loading_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
@@ -13,8 +12,15 @@ import 'package:provider/provider.dart';
 class PinCheckScreen extends StatefulWidget {
   final bool appEntrance;
   final Function? onComplete;
+  final VoidCallback? onResetFailed;
   final bool allowBiometrics;
-  const PinCheckScreen({super.key, this.appEntrance = false, this.onComplete, this.allowBiometrics = true});
+  const PinCheckScreen({
+    super.key,
+    this.appEntrance = false,
+    this.onComplete,
+    this.onResetFailed,
+    this.allowBiometrics = true,
+  });
 
   @override
   State<PinCheckScreen> createState() => _PinCheckScreenState();
@@ -69,21 +75,19 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
     }
   }
 
-  void _verifyBiometric() async {
+  Future<void> _verifyBiometric() async {
+    final pinScreen = widget;
     _setLoading(true);
-    _authProvider
-        .authenticateWithBiometrics()
-        .then((value) {
-          if (value) {
-            if (!widget.appEntrance && mounted) {
-              Navigator.pop(context, true);
-            }
-            widget.onComplete?.call();
-          }
-        })
-        .whenComplete(() {
-          _setLoading(false);
-        });
+    try {
+      if (!await _authProvider.authenticateWithBiometrics()) return;
+      if (pinScreen.appEntrance && !mounted) return;
+      if (!pinScreen.appEntrance && mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, true);
+      }
+      pinScreen.onComplete?.call();
+    } finally {
+      _setLoading(false);
+    }
   }
 
   void _verifyPin() async {
@@ -169,14 +173,17 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
           title: t.alert.forgot_password.title,
           description: t.alert.forgot_password.description,
           onTapRight: () async {
-            await _authProvider.resetPassword();
-            if (!context.mounted) return;
-            // FIXME: 여기 await 안 넣어줘도 되는지??
-            Provider.of<RealmManager>(context, listen: false).reset();
-            widget.onComplete?.call();
-            if (mounted) {
+            var onResult = widget.onComplete;
+            final onFailure = widget.onResetFailed;
+            try {
+              await _authProvider.resetPassword();
+            } catch (_) {
+              onResult = onFailure;
+            }
+            if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
               Navigator.of(context).pop();
             }
+            if (mounted) onResult?.call();
           },
           onTapLeft: () {
             Navigator.of(context).pop();

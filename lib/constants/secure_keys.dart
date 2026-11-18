@@ -3,4 +3,5 @@ const kSecureStoragePinKey = 'pin';
 
 class SecureStorageKeys {
   static const String kSignedTransactionDraftPrefix = 'signed_transaction_draft_';
+  static const String yubikeyLock = 'yubikey_lock_v1';
 }

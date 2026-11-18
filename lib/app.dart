@@ -45,8 +45,8 @@ class CoconutWalletApp extends StatefulWidget {
 }
 
 class _CoconutWalletAppState extends State<CoconutWalletApp> {
-  /// 0 = splash, 1 = main, 2 = pin check
   AppEntryFlow _appEntryFlow = AppEntryFlow.splash;
+  Key? _startupRetryKey;
   int _homePage = 0;
 
   final RealmManager _realmManager = RealmManager();
@@ -103,13 +103,23 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
     _analyticsScreenObserver.refreshScreenName();
   }
 
-  /// startSplash 완료 콜백
-  void _completeSplash(AppEntryFlow appEntryFlow) {
+  void _completeEntry(AppEntryFlow appEntryFlow) {
+    bool pending;
+    try {
+      pending = _realmManager.hasPendingWalletReset;
+    } catch (_) {
+      pending = true;
+    }
     setState(() {
-      _appEntryFlow = appEntryFlow;
+      _startupRetryKey = pending ? UniqueKey() : null;
+      _appEntryFlow = pending ? AppEntryFlow.splash : appEntryFlow;
       _homePage = 0;
     });
     _analyticsScreenObserver.refreshScreenName();
+  }
+
+  void _completePin(AppEntryFlow next) {
+    if (_appEntryFlow == AppEntryFlow.pinCheck) _completeEntry(next);
   }
 
   @override
@@ -157,23 +167,21 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
               ],
               debugShowCheckedModeBanner: false,
               theme: cupertinoTheme,
-              home:
-                  _appEntryFlow == AppEntryFlow.splash
-                      ? StartScreen(onComplete: _completeSplash)
-                      : _appEntryFlow == AppEntryFlow.main
-                      ? HomeScreen(onPageChanged: _onHomePageChanged)
-                      : CustomLoadingOverlay(
-                        child: PinCheckScreen(
-                          appEntrance: true,
-                          onComplete: () {
-                            setState(() {
-                              _appEntryFlow = AppEntryFlow.main;
-                              _homePage = 0;
-                            });
-                            _analyticsScreenObserver.refreshScreenName();
-                          },
-                        ),
-                      ),
+              home: switch (_appEntryFlow) {
+                AppEntryFlow.main => HomeScreen(onPageChanged: _onHomePageChanged),
+                AppEntryFlow.pinCheck => CustomLoadingOverlay(
+                  child: PinCheckScreen(
+                    appEntrance: true,
+                    onComplete: () => _completePin(AppEntryFlow.main),
+                    onResetFailed: () => _completePin(AppEntryFlow.pinCheck),
+                  ),
+                ),
+                AppEntryFlow.splash => StartScreen(
+                  key: _startupRetryKey,
+                  showCleanupRetry: _startupRetryKey != null,
+                  onComplete: _completeEntry,
+                ),
+              },
               routes: buildAppRoutes(),
             );
           },

@@ -1,3 +1,4 @@
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutLayout, CoconutTypography;
 import 'package:coconut_wallet/analytics/analytics_parameter_values.dart';
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'dart:async';
@@ -14,6 +15,7 @@ import 'package:coconut_wallet/providers/visibility_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/utils/uri_launcher.dart';
 import 'package:coconut_wallet/widgets/common/icon/coconut_logo_icon.dart';
+import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/material.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/app_version_service.dart';
@@ -26,12 +28,13 @@ const Duration kSplashTransitionDuration = Duration(milliseconds: 3500);
 
 class StartScreen extends StatefulWidget {
   final void Function(AppEntryFlow nextScreen) onComplete;
+  final bool showCleanupRetry;
 
   /// 테스트에서 최신 버전 응답을 정할 때만 넘긴다. 없으면 스토어에 묻는다.
   @visibleForTesting
   final AppVersion? appVersionRepository;
 
-  const StartScreen({super.key, required this.onComplete, this.appVersionRepository});
+  const StartScreen({super.key, required this.onComplete, this.showCleanupRetry = false, this.appVersionRepository});
 
   @override
   State<StartScreen> createState() => _StartScreenState();
@@ -39,6 +42,8 @@ class StartScreen extends StatefulWidget {
 
 class _StartScreenState extends State<StartScreen> with SingleTickerProviderStateMixin {
   late StartViewModel _viewModel;
+  bool _cleanupFailed = false;
+  bool _entering = false;
   late final AnimationController _appearanceController;
   late final Animation<double> _appearanceAnimation;
 
@@ -46,38 +51,90 @@ class _StartScreenState extends State<StartScreen> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
 
-    return AnimatedBuilder(
-      animation: _appearanceAnimation,
-      builder: (context, _) {
-        final progress = _appearanceAnimation.value;
-        final themeLayerOpacity = Curves.easeInOutCubic.transform(progress);
-        final nativeLayerOpacity = 1 - Curves.easeOutCubic.transform(progress);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AnimatedBuilder(
+          animation: _appearanceAnimation,
+          builder: (context, _) {
+            final progress = _appearanceAnimation.value;
+            final themeLayerOpacity = Curves.easeInOutCubic.transform(progress);
+            final nativeLayerOpacity = 1 - Curves.easeOutCubic.transform(progress);
 
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            Opacity(opacity: nativeLayerOpacity, child: const _NativeSplashAppearance()),
-            Opacity(opacity: themeLayerOpacity, child: _ThemeSplashAppearance(colors: colors)),
-          ],
-        );
-      },
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Opacity(opacity: nativeLayerOpacity, child: const _NativeSplashAppearance()),
+                Opacity(opacity: themeLayerOpacity, child: _ThemeSplashAppearance(colors: colors)),
+              ],
+            );
+          },
+        ),
+        IgnorePointer(
+          ignoring: !_cleanupFailed,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 350),
+            switchInCurve: Curves.easeInOut,
+            switchOutCurve: Curves.easeInOut,
+            child: _cleanupFailed ? _cleanupError(colors) : null,
+          ),
+        ),
+      ],
     );
   }
+
+  Widget _cleanupError(CoconutColors colors) => Material(
+    color: colors.background,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        SafeArea(
+          minimum: const EdgeInsets.fromLTRB(
+            CoconutLayout.defaultPadding,
+            0,
+            CoconutLayout.defaultPadding,
+            FixedBottomButton.fixedBottomButtonDefaultHeight + FixedBottomButton.fixedBottomButtonDefaultBottomPadding,
+          ),
+          child: Center(
+            child: SingleChildScrollView(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  t.yubikey_lock.cleanup_retry,
+                  textAlign: TextAlign.center,
+                  style: CoconutTypography.body1_16.copyWith(color: colors.primaryText),
+                ),
+              ),
+            ),
+          ),
+        ),
+        FixedBottomButton(text: t.retry, onButtonClicked: _enterApp),
+      ],
+    ),
+  );
 
   @override
   void initState() {
     super.initState();
     _appearanceController = AnimationController(vsync: this, duration: kSplashTransitionDuration);
     _appearanceAnimation = CurvedAnimation(parent: _appearanceController, curve: Curves.easeOutCubic);
+    final auth = context.read<AuthProvider>();
     _viewModel = StartViewModel(
       Provider.of<VisibilityProvider>(context, listen: false),
-      Provider.of<AuthProvider>(context, listen: false),
+      auth,
       Provider.of<AnalyticsService>(context, listen: false),
       appVersionRepository: widget.appVersionRepository,
     );
 
-    _initialize();
-    _scheduleBackgroundTransition();
+    if (widget.showCleanupRetry) {
+      _appearanceController.value = 1;
+      final completion = auth.walletResetCompletion;
+      _cleanupFailed = completion == null;
+      if (completion != null) _enterApp(walletReset: completion);
+    } else {
+      _initialize();
+      _scheduleBackgroundTransition();
+    }
   }
 
   @override
@@ -88,6 +145,7 @@ class _StartScreenState extends State<StartScreen> with SingleTickerProviderStat
 
   void _initialize() async {
     await Future.wait([Future.delayed(const Duration(seconds: 3)), _viewModel.ensureVersionChecked()]);
+    if (!mounted) return;
     if (_viewModel.canUpdate) {
       bool finishDialogValue = await _showUpdateDialog();
       if (!finishDialogValue) {
@@ -95,8 +153,21 @@ class _StartScreenState extends State<StartScreen> with SingleTickerProviderStat
       }
     }
 
-    AppEntryFlow nextScreen = await _viewModel.determineStartScreen();
-    widget.onComplete(nextScreen);
+    if (mounted) await _enterApp();
+  }
+
+  Future<void> _enterApp({Future<void>? walletReset}) async {
+    if (_entering) return;
+    _entering = true;
+    if (_cleanupFailed) setState(() => _cleanupFailed = false);
+    try {
+      final next = await _viewModel.determineStartScreen(walletReset: walletReset);
+      if (mounted) widget.onComplete(next);
+    } on StartupCleanupException {
+      if (mounted) setState(() => _cleanupFailed = true);
+    } finally {
+      _entering = false;
+    }
   }
 
   void _scheduleBackgroundTransition() {
