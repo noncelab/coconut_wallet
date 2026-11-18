@@ -30,6 +30,7 @@ import 'package:coconut_wallet/screens/settings/unit_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/language_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/number_format_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/fiat_bottom_sheet.dart';
+import 'package:coconut_wallet/screens/settings/yubikey/yubikey_enable_screen.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
@@ -503,6 +504,11 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                                 if (mounted) setState(() {});
                               },
                             ),
+                          ),
+                        if (YubikeyEnableScreen.debugEntryAllowed && premium != null)
+                          _buildAnimatedButton(
+                            title: t.yubikey_lock.title,
+                            onPressed: () => YubikeyEnableScreen.openDebug(context),
                           ),
                       ],
                     ),

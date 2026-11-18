@@ -93,6 +93,7 @@ class CoconutTextField extends StatefulWidget {
   final Color? backgroundColor;
   final Color? textColor;
   final int? maxLength;
+  final int? minLines;
   final int? maxLines;
   final Widget? prefix;
   final Widget? suffix;
@@ -126,6 +127,10 @@ class CoconutTextField extends StatefulWidget {
   final bool? enableInteractiveSelection;
   final bool autocorrect;
   final bool enableSuggestions;
+  final bool enableIMEPersonalizedLearning;
+  final TextCapitalization textCapitalization;
+  final SmartDashesType? smartDashesType;
+  final SmartQuotesType? smartQuotesType;
   final bool enabled;
   final bool readOnly;
   final bool unfocusOnTapOutside;
@@ -156,6 +161,7 @@ class CoconutTextField extends StatefulWidget {
     this.backgroundColor,
     this.textColor,
     this.maxLength,
+    this.minLines,
     this.maxLines,
     this.prefix,
     this.suffix,
@@ -189,6 +195,10 @@ class CoconutTextField extends StatefulWidget {
     this.enableInteractiveSelection,
     this.autocorrect = false,
     this.enableSuggestions = false,
+    this.enableIMEPersonalizedLearning = true,
+    this.textCapitalization = TextCapitalization.none,
+    this.smartDashesType,
+    this.smartQuotesType,
     this.enabled = true,
     this.unfocusOnTapOutside = false,
     this.textOverflow = TextOverflow.ellipsis,
@@ -616,7 +626,8 @@ class _CoconutTextFieldState extends State<CoconutTextField> {
     final isUnderline = widget.style == CoconutTextFieldStyle.underline;
     final resolvedSuffix = _buildResolvedSuffix(context);
     final resolvedPadding = widget.padding ?? _resolvedDefaultPadding(isUnderline);
-    final resolvedHeight = widget.height ?? _resolvedDefaultHeight(isUnderline);
+    final resolvedMinLines = widget.obscureText ? null : widget.minLines;
+    final resolvedHeight = widget.height ?? (resolvedMinLines == null ? _resolvedDefaultHeight(isUnderline) : null);
     final resolvedSuffixEdgePadding = _resolvedSuffixEdgePadding(isUnderline);
     final resolvedMaxLines = widget.obscureText ? 1 : widget.maxLines;
     final resolvedTextHeight = _resolvedTextHeight(resolvedMaxLines);
@@ -697,6 +708,7 @@ class _CoconutTextFieldState extends State<CoconutTextField> {
                     cursorColor: _cursorColor,
                     decoration: const BoxDecoration(color: Colors.transparent),
                     maxLength: widget.maxLength,
+                    minLines: resolvedMinLines,
                     maxLines: resolvedMaxLines,
                     prefix:
                         widget.prefix == null
@@ -709,6 +721,10 @@ class _CoconutTextFieldState extends State<CoconutTextField> {
                     enableInteractiveSelection: widget.enableInteractiveSelection,
                     autocorrect: widget.autocorrect,
                     enableSuggestions: widget.enableSuggestions,
+                    enableIMEPersonalizedLearning: widget.enableIMEPersonalizedLearning,
+                    textCapitalization: widget.textCapitalization,
+                    smartDashesType: widget.smartDashesType,
+                    smartQuotesType: widget.smartQuotesType,
                     onEditingComplete: widget.onEditingComplete,
                     onTapOutside: widget.unfocusOnTapOutside ? (_) => widget.focusNode.unfocus() : null,
                     enabled: widget.enabled,

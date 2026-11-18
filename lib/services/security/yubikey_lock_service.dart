@@ -217,17 +217,25 @@ class YubikeyLockService {
     );
   }
 
-  Future<bool> authenticateKey({required YubikeyIosAlerts ios, required bool Function() isCurrent}) =>
-      _attempt((attempt) async {
-        bool current() => !attempt.cancelled && isCurrent();
-        final start = await read();
-        if (!start.isEnabled || !current()) return false;
-        return await _verifyKey(start, ios, current) != null && current();
-      });
+  Future<bool> authenticateKey({
+    required YubikeyIosAlerts ios,
+    required bool Function() isCurrent,
+    void Function(String requestId)? onStarted,
+  }) => _attempt((attempt) async {
+    bool current() => !attempt.cancelled && isCurrent();
+    final start = await read();
+    if (!start.isEnabled || !current()) return false;
+    return await _verifyKey(start, ios, current, onStarted: onStarted) != null && current();
+  });
 
-  Future<YubikeyLockState?> _verifyKey(YubikeyLockState start, YubikeyIosAlerts ios, bool Function() current) async {
+  Future<YubikeyLockState?> _verifyKey(
+    YubikeyLockState start,
+    YubikeyIosAlerts ios,
+    bool Function() current, {
+    void Function(String requestId)? onStarted,
+  }) async {
     final assertion = await platform.authenticate(
-      YubikeyAuthenticateRequest(ios: ios, allow: start.credentials.map((c) => c.key).toList()),
+      YubikeyAuthenticateRequest(ios: ios, allow: start.credentials.map((c) => c.key).toList(), onStarted: onStarted),
     );
     final id = base64UrlEncode(assertion.credentialId);
     return _serialized(() async {

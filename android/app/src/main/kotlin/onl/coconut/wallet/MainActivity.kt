@@ -28,6 +28,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingBitcoinUri: String? = null
     private var bitbox02Handler: Bitbox02MethodHandler? = null
     private var trezorHandler: TrezorMethodHandler? = null
+    private var recoveryShareVisibility: RecoveryShareVisibility? = null
     
     // Activity Alias 이름 (AndroidManifest.xml과 일치해야 함)
     private val EVENT_ICON_ALIAS = "onl.coconut.wallet.MainActivityEventIcon"
@@ -36,6 +37,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         osChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        recoveryShareVisibility = RecoveryShareVisibility(this, flutterEngine.dartExecutor.binaryMessenger)
         pendingBitcoinUri = extractBitcoinUri(intent)
 
         osChannel?.setMethodCallHandler { call, result ->
@@ -208,6 +210,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        recoveryShareVisibility?.dispose()
+        recoveryShareVisibility = null
         trezorHandler?.dispose()
         trezorHandler = null
         super.onDestroy()

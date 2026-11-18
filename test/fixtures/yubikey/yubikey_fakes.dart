@@ -20,6 +20,7 @@ class FakeLockStorage extends Fake implements SecureStorageRepository {
   bool rejectDelete = false;
   bool loseDeleteReply = false;
   Completer<void>? bulkDeleteGate;
+  Completer<void>? readGate;
   void Function()? onWrite;
   void Function()? onRead;
   Completer<void>? writeStarted;
@@ -39,6 +40,7 @@ class FakeLockStorage extends Fake implements SecureStorageRepository {
     onRead?.call();
     reads++;
     calls.add('read');
+    if (readGate != null) await readGate!.future;
     if (failReads) throw StateError('read unavailable');
     return value;
   }
@@ -78,6 +80,7 @@ class FakeYubikeyNative {
   final id = Uint8List.fromList([251, 255, 1, 2]);
   final cose = testCose;
   int signCount = 0;
+  void Function(MethodCall)? onCall;
   Object? Function(MethodCall, Map<String, Object?>)? response;
   PlatformException? error;
   PlatformException? cancelError;
@@ -98,7 +101,11 @@ class FakeYubikeyNative {
     messenger.setMockMethodCallHandler(const MethodChannel(methodChannelYubikey), _handle);
     messenger.setMockStreamHandler(
       const EventChannel(eventChannelYubikey),
-      MockStreamHandler.inline(onListen: (_, sink) => _events = sink),
+      MockStreamHandler.inline(
+        onListen: (_, sink) {
+          _events = sink;
+        },
+      ),
     );
   }
 
@@ -115,6 +122,7 @@ class FakeYubikeyNative {
 
   Future<Object?> _handle(MethodCall call) async {
     calls.add(call);
+    onCall?.call(call);
     final canUseNfc = nfc && (ios || nfcEnabled);
     final canUseUsb = !ios && usb;
     if (call.method == 'capabilities') {

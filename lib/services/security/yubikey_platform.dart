@@ -74,19 +74,22 @@ class YubikeyRegisterRequest {
     this.userName = 'Coconut Wallet',
     this.excludeCredentialIds = const [],
     this.timeoutMs = 60000,
+    this.onStarted,
   });
   final YubikeyIosAlerts ios;
   final String rpName;
   final String userName;
   final List<Uint8List> excludeCredentialIds;
   final int timeoutMs;
+  final void Function(String requestId)? onStarted;
 }
 
 class YubikeyAuthenticateRequest {
-  const YubikeyAuthenticateRequest({required this.allow, required this.ios, this.timeoutMs = 60000});
+  const YubikeyAuthenticateRequest({required this.allow, required this.ios, this.timeoutMs = 60000, this.onStarted});
   final List<YubikeyPublicKey> allow;
   final YubikeyIosAlerts ios;
   final int timeoutMs;
+  final void Function(String requestId)? onStarted;
 }
 
 /// The native register result includes the original COSE key and the counter of its
@@ -135,7 +138,7 @@ class YubikeyPlatform {
       'userId': base64Encode(_bytes(16)),
       'confirmClientDataHash': _clientDataHash('webauthn.get'),
       'excludeCredentialIds': excluded,
-    });
+    }, onStarted: request.onStarted);
     final credentialId = _bytesFromWire(result['credentialId'], id);
     final cose = _bytesFromWire(result['publicKeyCose'], id);
     if (!YubikeyPublicKey.validIdLength(credentialId.length) ||
@@ -162,7 +165,9 @@ class YubikeyPlatform {
     if (ids.isEmpty || ids.length != allow.length) {
       throw YubikeyPlatformException(YubikeyError.invalidArgument, requestId: id);
     }
-    final result = await _run(id, 'authenticate', 'webauthn.get', request.ios, request.timeoutMs, {'allow': allow});
+    final result = await _run(id, 'authenticate', 'webauthn.get', request.ios, request.timeoutMs, {
+      'allow': allow,
+    }, onStarted: request.onStarted);
     if (!ids.contains(result['credentialId'])) {
       throw YubikeyPlatformException(YubikeyError.invalidResponse, requestId: id);
     }
@@ -206,8 +211,9 @@ class YubikeyPlatform {
     String type,
     YubikeyIosAlerts ios,
     int timeoutMs,
-    Map<String, Object> fields,
-  ) async {
+    Map<String, Object> fields, {
+    void Function(String requestId)? onStarted,
+  }) async {
     if (timeoutMs <= 0) throw YubikeyPlatformException(YubikeyError.invalidArgument, requestId: id);
     final call = _YubikeyCall(id);
     final args = {
@@ -224,6 +230,7 @@ class YubikeyPlatform {
     };
     _active = call;
     try {
+      onStarted?.call(id);
       final result = await _invoke(method, args);
       if (result['requestId'] != id) throw YubikeyPlatformException(YubikeyError.invalidResponse, requestId: id);
       if (call.cancelRequested) throw YubikeyPlatformException(YubikeyError.cancelled, requestId: id);

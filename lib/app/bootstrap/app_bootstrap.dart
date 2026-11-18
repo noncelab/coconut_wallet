@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:coconut_lib/coconut_lib.dart';
@@ -9,6 +10,7 @@ import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/providers/preferences/electrum_server_provider.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
+import 'package:coconut_wallet/screens/settings/yubikey/yubikey_recovery_export.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -23,6 +25,7 @@ import 'system_ui_bootstrap.dart';
 class AppBootstrap {
   static Future<void> initialize() async {
     Provider.debugCheckInvalidValueType = null;
+    unawaited(cleanupYubikeyRecoveryExports());
     await SharedPrefsRepository().init();
     _applyPersistedTheme();
 
