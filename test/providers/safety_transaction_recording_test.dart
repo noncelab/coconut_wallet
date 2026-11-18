@@ -11,6 +11,7 @@ import 'package:coconut_wallet/providers/send_info_provider.dart';
 import 'package:coconut_wallet/providers/safety_provider.dart';
 import 'package:coconut_wallet/providers/transaction_provider.dart';
 import 'package:coconut_wallet/providers/utxo_tag_provider.dart';
+import 'package:coconut_wallet/model/security/yubikey_gate_result.dart';
 import 'package:coconut_wallet/providers/view_model/send/broadcasting_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/send/send_confirm_view_model.dart';
 import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
@@ -193,6 +194,7 @@ void main() {
       TransactionDraftRepository(realm),
       repository ?? utxos,
       draftId,
+      authorizeDispatch: (_) async => const YubikeyGateResult.passed(),
     );
     addTearDown(model.dispose);
     await model.setTxInfo();

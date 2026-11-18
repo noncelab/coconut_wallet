@@ -15,6 +15,7 @@ import 'package:coconut_wallet/model/error/app_error.dart';
 import 'package:coconut_wallet/model/wallet/transaction_record.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
+import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
@@ -27,22 +28,32 @@ import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart'
 import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
 import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
+import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/send/broadcasting_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_fee_bumping_screen.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_tween_button.dart';
 import 'package:coconut_wallet/widgets/features/send/tag_inheritance_dialog.dart';
+import 'package:coconut_wallet/widgets/features/yubikey/yubikey_connect_sheet.dart';
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:provider/provider.dart';
 
+import '../../../fixtures/yubikey/yubikey_fakes.dart';
 import '../../../mock/utxo_mock.dart';
 import '../../../repository/realm/test_realm_manager.dart';
 
 const _hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 final _source = getUtxoId(_hash, 0);
+
+class _Auth extends Fake with ChangeNotifier implements AuthProvider {
+  @override
+  bool get isAuthEnabled => false;
+}
 
 class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
   final WalletItemBase wallet;
@@ -74,8 +85,11 @@ class _Transactions extends Fake with ChangeNotifier implements TransactionProvi
   /// 수수료 올리기로 보낼 때 올리는 원래 거래(아직 대기 중)
   @override
   TransactionRecord? transaction;
+
+  /// 올리던 원래 거래가 그사이 블록에 들어갔는지
+  bool confirmed = false;
   @override
-  bool hasTransactionConfirmed(int walletId, String txHash) => false;
+  bool hasTransactionConfirmed(int walletId, String txHash) => confirmed;
 }
 
 class _Node extends Fake with ChangeNotifier implements NodeProvider {
@@ -142,6 +156,8 @@ void main() {
     bool pushed = false,
     FeeBumpingType? feeBumpingType,
   }) async {
+    // 노드에 넘기기 직전에 유비키 잠금 상태를 읽는다: 꺼진 상태
+    useGateWithLockOff();
     // Asset I/O must finish outside the fake clock before the send animation can start.
     await tester.runAsync(() => AssetLottie(TransactionLottiePath.checkSpinning).load());
     final vault = SingleSignatureVault.fromEntropy(Uint8List(16));
@@ -210,6 +226,7 @@ void main() {
                 ),
           ),
           ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences()),
+          ChangeNotifierProvider<AuthProvider>(create: (_) => _Auth()),
           ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
           ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
           ChangeNotifierProvider<NodeProvider>.value(value: node),
@@ -542,6 +559,164 @@ void main() {
       await tapSend(tester);
       await finish(tester, success: success);
       expect(RbfSentHandoff.take(), type != null && success ? transactionHash : isNull);
+    });
+  }
+
+  for (final covered in [false, true]) {
+    testWidgets(
+      'a key failure of a watch-only send is reported ${covered ? 'never over a screen that covered it' : 'on its own screen'}',
+      (tester) async {
+        // 아이폰 NFC는 닫을 연결 시트가 없어서, 키 오류가 전송 애니메이션이 끝나기 전에 화면에 닿는다.
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        try {
+          final hardware =
+              FakeYubikeyNative()
+                ..ios = true
+                ..install();
+          final lock = await testLock(FakeLockStorage());
+          await open(tester, count: 0);
+          YubikeyGate.service = lock.service;
+          hardware.hold = Completer<void>();
+          await tapSend(tester);
+          for (var frame = 0; frame < 80 && lock.service.platform.activeRequestId == null; frame++) {
+            await tester.pump(const Duration(milliseconds: 12));
+          }
+          expect(lock.service.platform.activeRequestId, isNotNull);
+          await tester.pump(const Duration(milliseconds: 475));
+          final failed = find.text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.error_popup_title));
+
+          hardware.error = PlatformException(code: 'TIMEOUT');
+          hardware.hold!.complete();
+          // 키 오류는 왔고 전송 애니메이션은 아직 끝나지 않았다. 그사이 다른 화면이 덮는다.
+          for (var frame = 0; frame < 4; frame++) {
+            await tester.pump(const Duration(milliseconds: 4));
+          }
+          expect(lock.service.platform.activeRequestId, isNull);
+          expect(failed, findsNothing);
+          if (covered) {
+            unawaited(
+              navigator.currentState!.push(
+                MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('next page'))),
+              ),
+            );
+          }
+          for (var frame = 0; frame < 30; frame++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(node.broadcasts, 0);
+          expect(failed, covered ? findsNothing : findsOneWidget);
+          if (covered) {
+            // 돌아오면 전송 화면은 다시 보낼 수 있는 상태다.
+            navigator.currentState!.pop();
+            navigated.clear();
+            for (var frame = 0; frame < 10; frame++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+            hardware
+              ..hold = null
+              ..error = null;
+            await tapSend(tester);
+            await finish(tester);
+            expect(navigated, [AppRouteNames.broadcastingComplete]);
+          }
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      },
+    );
+  }
+
+  testWidgets('with the YubiKey lock on, a watch-only send asks the key before the node and reports why it stopped', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      final hardware = FakeYubikeyNative()..install();
+      final lock = await testLock(FakeLockStorage());
+      hardware.calls.clear();
+      await open(tester, count: 0);
+      YubikeyGate.service = lock.service;
+      int keyRequests() => hardware.calls.where((call) => call.method == 'authenticate').length;
+      Future<void> send() async {
+        await tapSend(tester);
+        for (var frame = 0; frame < 20; frame++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      final failed = find.text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.error_popup_title));
+
+      // 닫기: 안내 없이 원래 화면으로 돌아가고, 다시 보낼 수 있다.
+      hardware.hold = Completer<void>();
+      await send();
+      expect(find.byType(YubikeyConnectSheet), findsOneWidget);
+      expect(node.broadcasts, 0);
+      await tester.tap(find.text(t.cancel));
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(node.broadcasts, 0);
+      expect(failed, findsNothing);
+
+      // 유비키 오류: 기존 전송 실패 안내에 사유가 한 번 보인다.
+      hardware
+        ..hold = null
+        ..error = PlatformException(code: 'TIMEOUT');
+      await send();
+      expect(failed, findsOneWidget);
+      expect(find.text(TextUtils.preventLineBreakInsideWords(t.yubikey_lock.errors.timeout)), findsOneWidget);
+      expect(node.broadcasts, 0);
+      await tester.tap(find.text(t.OK));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 통과: 그때 노드에 한 번 넘긴다.
+      hardware.error = null;
+      await tapSend(tester);
+      await finish(tester);
+      expect(keyRequests(), 3);
+      expect(navigated, [AppRouteNames.broadcastingComplete]);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  // 수수료를 올리던 원거래가 확정되면, 보내기 전이든 유비키를 묻는 동안이든 같은 팝업(거래 자세히 보기)을 보여 준다.
+  for (final during in [false, true]) {
+    testWidgets('a fee bump whose original confirmed ${during ? 'while the key was asked' : 'before sending'} '
+        'shows the confirmed popup with its details button', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        final hardware = FakeYubikeyNative()..install();
+        final lock = await testLock(FakeLockStorage());
+        hardware.hold = Completer<void>();
+        await open(tester, count: 0, feeBumpingType: FeeBumpingType.rbf);
+        YubikeyGate.service = lock.service;
+        final transactions =
+            tester.element(find.byType(BroadcastingScreen)).read<TransactionProvider>() as _Transactions;
+        transactions.confirmed = !during;
+        Future<void> advance() async {
+          for (var frame = 0; frame < 25; frame++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+
+        await tapSend(tester);
+        await advance();
+        if (during) {
+          expect(find.byType(YubikeyConnectSheet), findsOneWidget);
+          transactions.confirmed = true;
+          hardware.hold!.complete();
+          await advance();
+        }
+
+        final description = t.transaction_fee_bumping_screen.dialog.confirmed_alert_description;
+        expect(find.text(TextUtils.preventLineBreakInsideWords(description)), findsOneWidget);
+        expect(find.text(t.view_tx_details), findsOneWidget);
+        expect(find.text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.error_popup_title)), findsNothing);
+        expect(node.broadcasts, 0);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   }
 }

@@ -19,6 +19,7 @@ import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/material.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/app_version_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:provider/provider.dart';
 
 const Color kNativeSplashBackgroundColor = Color(0xFF121416);
@@ -34,7 +35,17 @@ class StartScreen extends StatefulWidget {
   @visibleForTesting
   final AppVersion? appVersionRepository;
 
-  const StartScreen({super.key, required this.onComplete, this.showCleanupRetry = false, this.appVersionRepository});
+  /// 테스트에서 유비키 잠금 상태를 정할 때만 넘긴다. 없으면 앱의 잠금 서비스를 쓴다.
+  @visibleForTesting
+  final YubikeyLockService? lockService;
+
+  const StartScreen({
+    super.key,
+    required this.onComplete,
+    this.showCleanupRetry = false,
+    this.appVersionRepository,
+    this.lockService,
+  });
 
   @override
   State<StartScreen> createState() => _StartScreenState();
@@ -124,6 +135,7 @@ class _StartScreenState extends State<StartScreen> with SingleTickerProviderStat
       auth,
       Provider.of<AnalyticsService>(context, listen: false),
       appVersionRepository: widget.appVersionRepository,
+      lockService: widget.lockService,
     );
 
     if (widget.showCleanupRetry) {

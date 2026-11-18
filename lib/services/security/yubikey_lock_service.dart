@@ -16,15 +16,20 @@ class YubikeyLockConfirmation {
     required YubikeyIosAlerts this.ios,
     required this.authenticateLocal,
     required this.isCurrent,
+    this.onStarted,
   }) : code = null;
   const YubikeyLockConfirmation.recovery({
     required String this.code,
     required this.authenticateLocal,
     required this.isCurrent,
-  }) : ios = null;
+  }) : ios = null,
+       onStarted = null;
 
   final YubikeyIosAlerts? ios;
   final String? code;
+
+  /// The native request ID of the key step, so a caller cancels only its own request.
+  final void Function(String requestId)? onStarted;
   final Future<bool> Function() authenticateLocal;
   final bool Function() isCurrent;
 }
@@ -151,7 +156,8 @@ class YubikeyLockService {
           return state;
         });
         if (start == null || !current()) return false;
-        final verified = code == null ? await _verifyKey(start, confirmation.ios!, current) : start;
+        final started = confirmation.onStarted;
+        final verified = code == null ? await _verifyKey(start, confirmation.ios!, current, onStarted: started) : start;
         if (verified == null || !current() || !await _prompt(attempt, confirmation.authenticateLocal) || !current()) {
           return false;
         }

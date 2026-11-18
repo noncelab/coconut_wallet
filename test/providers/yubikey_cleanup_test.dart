@@ -400,7 +400,8 @@ void main() {
     expect(journal(), isNull);
     final vm = startup(AuthProvider(realmManager: db));
     await vm.ensureVersionChecked();
-    expect(await vm.determineStartScreen(), AppEntryFlow.main);
+    // 초기화가 되돌려져 읽을 수 없는 잠금 레코드가 남아 있다. 잠금 상태를 모르면 홈이 아니라 유비키 시작 화면으로 간다.
+    expect(await vm.determineStartScreen(), AppEntryFlow.yubikey);
     expect(db.realm.find<RealmWalletBase>(1), isNotNull);
     expect(db.realm.find<RealmHotWalletMetadata>(1)!.secureStorageKey, secret);
     expect(items[secret], 'fixture');

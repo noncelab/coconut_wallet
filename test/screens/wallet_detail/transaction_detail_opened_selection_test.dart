@@ -56,6 +56,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import '../../fixtures/yubikey/yubikey_fakes.dart';
 import '../../mock/utxo_mock.dart';
 import '../../repository/realm/test_realm_manager.dart';
 import '../safety/safety_test_harness.dart' show findText;
@@ -789,6 +790,8 @@ void main() {
   testWidgets('a real RBF send from the detail ends on the new transaction detail with the same purpose', (
     tester,
   ) async {
+    // 노드에 넘기기 직전에 유비키 잠금 상태를 읽는다: 꺼진 상태
+    useGateWithLockOff();
     await tester.runAsync(() => AssetLottie(TransactionLottiePath.checkSpinning).load());
     final env = await open(tester, hash: _t, records: {_t: _sent(_t, 300)}, purpose: TransactionDetailPurpose.incident);
     await tester.tap(find.text(t.quick_send));

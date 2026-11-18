@@ -5,6 +5,10 @@ import 'dart:math';
 import 'package:coconut_wallet/app/bootstrap/platform_channels.dart';
 import 'package:coconut_wallet/constants/secure_keys.dart';
 import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
+import 'package:coconut_wallet/repository/secure_storage/yubikey_lock_repository.dart';
+import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_platform.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -205,4 +209,42 @@ class _FakeOperation {
     if (gate != null) await Future.any([gate.future, if (!deliverLateReply) _stopped.future]);
     if (!deliverLateReply && _reason != null) throw PlatformException(code: _reason!, details: {'requestId': id});
   }
+}
+
+/// A lock service over [storage]. With [enabled] it is already enrolled with the installed
+/// [FakeYubikeyNative] key, and `code` is its recovery code.
+Future<({YubikeyLockService service, String code})> testLock(FakeLockStorage storage, {bool enabled = true}) async {
+  final service = YubikeyLockService.forTesting(
+    repository: YubikeyLockRepository(storage: storage),
+    platform: YubikeyPlatform.withRandom(Random(4)),
+  );
+  var code = '';
+  if (enabled) {
+    final enrolled = await service.enable(
+      registration: const YubikeyRegisterRequest(ios: testAlerts),
+      requirements: () => (subscriptionIsActive: true, hasPin: true, allHotWalletsBackedUp: true),
+      isCurrent: () => true,
+      authenticateLocal: () async => true,
+      reenterCode: (draft) async => code = draft.display,
+    );
+    expect(enrolled, isTrue);
+  }
+  return (service: service, code: code);
+}
+
+class _NoLockRecord extends Fake implements SecureStorageRepository {
+  @override
+  Future<String?> read({required String key}) async => null;
+}
+
+/// Gives [YubikeyGate] a fresh lock that was never enabled, for this test only. Call it inside the test body:
+/// the service keeps a future queue, and a queue created outside a widget test's fake clock (the process-wide
+/// service after its first test, or one made in setUp) never advances inside it.
+void useGateWithLockOff() {
+  final original = YubikeyGate.service;
+  YubikeyGate.service = YubikeyLockService.forTesting(
+    repository: YubikeyLockRepository(storage: _NoLockRecord()),
+    platform: YubikeyPlatform.withRandom(Random(4)),
+  );
+  addTearDown(() => YubikeyGate.service = original);
 }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/app.dart';
 import 'package:coconut_wallet/constants/realm_constants.dart';
+import 'package:coconut_wallet/constants/secure_keys.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
@@ -112,6 +113,8 @@ void main() {
         throw PlatformException(code: 'LOCKED');
       }
       if (call.method == 'read') {
+        // 시작할 때 유비키 잠금 레코드도 읽는다: 없음(꺼짐).
+        if (call.arguments['key'] == SecureStorageKeys.yubikeyLock) return null;
         verifying = true;
         return pinReply.future;
       }

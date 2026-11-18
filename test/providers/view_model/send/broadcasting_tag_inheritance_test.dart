@@ -6,6 +6,8 @@ import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/error/app_error.dart';
+import 'package:coconut_wallet/model/security/yubikey_gate_result.dart';
+import 'package:coconut_wallet/model/wallet/hot_wallet_metadata.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
 import 'package:coconut_wallet/model/wallet/transaction_draft.dart';
 import 'package:coconut_wallet/model/wallet/transaction_record.dart';
@@ -34,7 +36,7 @@ const _inputHash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 const _previousHash = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
 class _WalletProvider extends Fake implements WalletProvider {
-  final WalletItemBase wallet;
+  WalletItemBase wallet;
   final Set<String> ownedAddresses = {};
 
   _WalletProvider(this.wallet);
@@ -100,6 +102,13 @@ class _NodeProvider extends Fake implements NodeProvider {
 
 class _TransactionProvider extends Fake implements TransactionProvider {
   TransactionRecord? previous;
+  final confirmed = <String>{};
+
+  @override
+  TransactionRecord? get transaction => previous;
+
+  @override
+  bool hasTransactionConfirmed(int walletId, String txHash) => confirmed.contains(txHash);
 
   @override
   TransactionRecord? getTransactionRecord(int walletId, String txHash) =>
@@ -117,6 +126,10 @@ void main() {
   late BroadcastingViewModel viewModel;
   late UtxoTagProvider tags;
   late SendInfoProvider sendInfo;
+  // 전송 직전 게이트. 기본은 유비키 잠금이 꺼진 상태(인증 없이 통과)다.
+  late Future<YubikeyGateResult> Function(Future<void> cancelled) authorize;
+  late int authorizations;
+  ({int walletId, String signedPsbt}) Function(String signedResult)? locallySigned;
 
   setUpAll(() {
     NetworkType.setNetworkType(NetworkType.testnet);
@@ -132,6 +145,9 @@ void main() {
       SinglesigWalletItem(id: 1, name: 'Test', colorIndex: 0, iconIndex: 0, descriptor: vault.descriptor),
     );
     tags = UtxoTagProvider(repository);
+    authorize = (_) async => const YubikeyGateResult.passed();
+    authorizations = 0;
+    locallySigned = null;
     manager.realm.write(() {
       manager.realm.add(
         UtxoMock.createUnspentRealmUtxo(walletId: 1, address: vault.getAddress(0), transactionHash: _inputHash),
@@ -185,6 +201,11 @@ void main() {
       TransactionDraftRepository(manager),
       repository,
       null,
+      authorizeDispatch: (cancelled) {
+        authorizations++;
+        return authorize(cancelled);
+      },
+      locallySigned: locallySigned?.call(sendInfo.signedResult!),
     );
     addTearDown(viewModel.dispose);
     expect(await viewModel.setTxInfo(), expectedExcludedStatus);
@@ -839,5 +860,255 @@ void main() {
     expect((await viewModel.broadcast(inheritedTagIds: ['savings']))!.isSuccess, isTrue);
     expect(viewModel.tagInheritanceFailed, isTrue);
     expect(node.broadcasts, 1);
+  });
+
+  group('dispatch authorization', () {
+    const passedWithLock = YubikeyGateResult.passed(lockOn: true);
+    SinglesigWalletItem walletItem({required bool hot}) => SinglesigWalletItem(
+      id: 1,
+      name: 'Test',
+      colorIndex: 0,
+      iconIndex: 0,
+      descriptor: vault.descriptor,
+      hotWalletMetadata:
+          hot
+              ? HotWalletMetadata(
+                walletId: 1,
+                secureStorageKey: 'key',
+                masterFingerprint: '00000000',
+                derivationPath: vault.derivationPath,
+                accountIndex: 0,
+                backupVerified: true,
+                enterPassphraseWhenSigning: false,
+                createdAt: DateTime(2026),
+              )
+              : null,
+    );
+    void setInputStatus(String status) {
+      manager.realm.write(() => manager.realm.find<RealmUtxo>(realmInputId)!.status = status);
+    }
+
+    test('a watch-only send asks once, after the connection is ready and before the node', () async {
+      node.connected = false;
+      node.reconnecting = Completer<bool>();
+      await initialize();
+      final gate = Completer<YubikeyGateResult>();
+      authorize = (_) => gate.future;
+
+      final pending = viewModel.broadcast(inheritedTagIds: const []);
+      await Future<void>.delayed(Duration.zero);
+      expect(authorizations, 0);
+      node.reconnecting!.complete(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(authorizations, 1);
+      expect(node.broadcasts, 0);
+      expect(viewModel.isBroadcastDispatched, isFalse);
+      gate.complete(passedWithLock);
+
+      expect((await pending)!.isSuccess, isTrue);
+      expect(authorizations, 1);
+      expect(node.broadcasts, 1);
+    });
+
+    test('a cancel while waiting for the connection never asks', () async {
+      node.connected = false;
+      node.reconnecting = Completer<bool>();
+      await initialize();
+
+      final pending = viewModel.broadcast(inheritedTagIds: const []);
+      await Future<void>.delayed(Duration.zero);
+      viewModel.cancelPendingBroadcast();
+      node.reconnecting!.complete(true);
+
+      expect(await pending, isNull);
+      expect(authorizations, 0);
+      expect(node.broadcasts, 0);
+    });
+
+    test('a cancel during the authorization reaches it, and its late pass never sends', () async {
+      await initialize();
+      final gate = Completer<YubikeyGateResult>();
+      var signalled = false;
+      authorize = (cancelled) {
+        cancelled.then((_) => signalled = true);
+        return gate.future;
+      };
+
+      final pending = viewModel.broadcast(inheritedTagIds: const []);
+      await Future<void>.delayed(Duration.zero);
+      expect(authorizations, 1);
+      viewModel.cancelPendingBroadcast();
+
+      expect(await pending, isNull);
+      expect(signalled, isTrue);
+      gate.complete(passedWithLock);
+      await Future<void>.delayed(Duration.zero);
+      expect(node.broadcasts, 0);
+      expect(viewModel.isBroadcastDispatched, isFalse);
+      expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.unspent);
+    });
+
+    test('a cancelled authorization ends as a cancel, and the next send asks again', () async {
+      await initialize();
+      authorize = (_) async => const YubikeyGateResult.cancelled();
+
+      expect(await viewModel.broadcast(inheritedTagIds: const []), isNull);
+      expect(node.broadcasts, 0);
+      expect(viewModel.isBroadcastDispatched, isFalse);
+
+      authorize = (_) async => passedWithLock;
+      expect((await viewModel.broadcast(inheritedTagIds: const []))!.isSuccess, isTrue);
+      expect(authorizations, 2);
+      expect(node.broadcasts, 1);
+    });
+
+    for (final (name, gate, message) in [
+      ('key', const YubikeyGateResult.failed(message: 'reason', lockOn: true), 'reason'),
+      ('lock record', const YubikeyGateResult.failed(message: 'unreadable'), 'unreadable'),
+      (
+        'biometric or PIN',
+        const YubikeyGateResult.failed(lockOn: true),
+        t.send_confirm_screen.authentication_failed_description,
+      ),
+    ]) {
+      test('a failed $name authorization is reported once without sending, tracking or local changes', () async {
+        addTag('savings', inputId);
+        await initialize();
+        viewModel.prepareTagInheritance();
+        authorize = (_) async => gate;
+
+        final result = await viewModel.broadcast(inheritedTagIds: ['savings']);
+
+        expect(BroadcastingViewModel.broadcastFailureMessage(result!.error.message), message);
+        expect(node.broadcasts, 0);
+        expect(node.lookups, 0);
+        expect(viewModel.isBroadcastResultUnknown, isFalse);
+        expect(viewModel.isBroadcastDispatched, isFalse);
+        expect(viewModel.isTransactionAccepted, isFalse);
+        expect(tagIds(inputId), ['savings']);
+        expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.unspent);
+      });
+    }
+
+    test('the hot wallet that just signed these bytes is not asked again', () async {
+      wallets.wallet = walletItem(hot: true);
+      locallySigned = (signed) => (walletId: 1, signedPsbt: signed);
+      authorize = (_) async => const YubikeyGateResult.cancelled();
+      await initialize();
+
+      expect((await viewModel.broadcast(inheritedTagIds: const []))!.isSuccess, isTrue);
+      expect(authorizations, 0);
+      expect(node.broadcasts, 1);
+    });
+
+    for (final (name, hot, handed) in <(String, bool, ({int walletId, String signedPsbt}) Function(String)?)>[
+      ('other signed bytes', true, (signed) => (walletId: 1, signedPsbt: '$signed ')),
+      ('another wallet', true, (signed) => (walletId: 2, signedPsbt: signed)),
+      ('a wallet that is not hot', false, (signed) => (walletId: 1, signedPsbt: signed)),
+      ('an externally signed transaction of a wallet that became hot', true, null),
+    ]) {
+      test('$name is asked before the node', () async {
+        wallets.wallet = walletItem(hot: hot);
+        locallySigned = handed;
+        authorize = (_) async => const YubikeyGateResult.cancelled();
+        await initialize();
+
+        expect(await viewModel.broadcast(inheritedTagIds: const []), isNull);
+        expect(authorizations, 1);
+        expect(node.broadcasts, 0);
+      });
+    }
+
+    test('the exemption is decided when the transaction is handed over, not when the screen opened', () async {
+      wallets.wallet = walletItem(hot: true);
+      locallySigned = (signed) => (walletId: 1, signedPsbt: signed);
+      authorize = (_) async => const YubikeyGateResult.cancelled();
+      node.connected = false;
+      node.reconnecting = Completer<bool>();
+      await initialize();
+
+      final pending = viewModel.broadcast(inheritedTagIds: const []);
+      await Future<void>.delayed(Duration.zero);
+      wallets.wallet = walletItem(hot: false);
+      node.reconnecting!.complete(true);
+
+      expect(await pending, isNull);
+      expect(authorizations, 1);
+      expect(node.broadcasts, 0);
+    });
+
+    test('resending an unanswered broadcast does not ask again', () async {
+      node.broadcastErrors.addAll([ErrorCodes.nodeUnknown, null]);
+      authorize = (_) async => passedWithLock;
+      await initialize();
+
+      expect((await viewModel.broadcast(inheritedTagIds: const []))!.isSuccess, isTrue);
+      expect(node.broadcasts, 2);
+      expect(authorizations, 1);
+    });
+
+    for (final (status, message) in [
+      ('locked', t.alert.error_send.locked_utxo_included),
+      ('outgoing', t.alert.error_send.used_utxo_included),
+    ]) {
+      test('an input that became $status while the key was asked is not sent', () async {
+        await initialize();
+        authorize = (_) async {
+          setInputStatus(status);
+          return passedWithLock;
+        };
+
+        final result = await viewModel.broadcast(inheritedTagIds: const []);
+
+        expect(BroadcastingViewModel.broadcastFailureMessage(result!.error.message), message);
+        expect(node.broadcasts, 0);
+        expect(node.lookups, 0);
+        expect(viewModel.isBroadcastDispatched, isFalse);
+      });
+    }
+
+    test('with the lock off the inputs are not checked again', () async {
+      await initialize();
+      authorize = (_) async {
+        setInputStatus('locked');
+        return const YubikeyGateResult.passed();
+      };
+
+      expect((await viewModel.broadcast(inheritedTagIds: const []))!.isSuccess, isTrue);
+      expect(node.broadcasts, 1);
+    });
+
+    test('fee bumping keeps its outgoing input but stops when the pinned original confirmed meanwhile', () async {
+      manager.realm.write(() {
+        final input = manager.realm.find<RealmUtxo>(realmInputId)!;
+        input.status = 'outgoing';
+        input.spentByTransactionHash = _previousHash;
+      });
+      transactions.previous = TransactionMock.createUnconfirmedTransactionRecord(transactionHash: _previousHash);
+      await initialize(feeBumpingType: FeeBumpingType.rbf);
+      authorize = (_) async {
+        // 묻는 동안 공유 provider가 가리키는 거래가 바뀌어도, 시작할 때 잡은 원거래를 본다.
+        transactions.previous = null;
+        transactions.confirmed.add(_previousHash);
+        return passedWithLock;
+      };
+
+      final blocked = await viewModel.broadcast(inheritedTagIds: const []);
+
+      expect(
+        BroadcastingViewModel.broadcastFailureMessage(blocked!.error.message),
+        t.transaction_fee_bumping_screen.dialog.confirmed_alert_description,
+      );
+      // 화면은 이 표시로 기존의 '거래 자세히 보기' 팝업을 고른다.
+      expect(viewModel.isOriginalConfirmed, isTrue);
+      expect(node.broadcasts, 0);
+
+      transactions.previous = TransactionMock.createUnconfirmedTransactionRecord(transactionHash: _previousHash);
+      transactions.confirmed.clear();
+      authorize = (_) async => passedWithLock;
+      expect((await viewModel.broadcast(inheritedTagIds: const []))!.isSuccess, isTrue);
+      expect(viewModel.isOriginalConfirmed, isFalse);
+      expect(node.broadcasts, 1);
+    });
   });
 }

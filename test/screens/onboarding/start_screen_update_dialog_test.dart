@@ -10,6 +10,7 @@ import 'package:coconut_wallet/screens/onboarding/start_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/app_version_service.dart';
 import 'package:coconut_wallet/services/model/response/app_version_response.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../analytics/screen_view_recorder.dart';
+import '../../fixtures/yubikey/yubikey_fakes.dart';
 import '../safety/safety_test_harness.dart' show findText;
 
 class _LatestVersion extends Fake implements AppVersion {
@@ -69,6 +71,9 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
   String get language => 'kr';
 }
 
+/// 유비키 잠금이 꺼진 새 서비스. 앱의 전역 서비스는 위젯 테스트 사이를 넘어가지 못해서 시험마다 새로 만든다.
+Future<YubikeyLockService> lockOff() async => (await testLock(FakeLockStorage(), enabled: false)).service;
+
 void main() {
   setUpAll(() async {
     PackageInfo.setMockInitialValues(
@@ -100,7 +105,11 @@ void main() {
         child: MaterialApp(
           theme: buildCoconutThemeData(),
           navigatorObservers: [recorder.observer],
-          home: StartScreen(onComplete: (flow) => next = flow, appVersionRepository: _LatestVersion('2.0.0')),
+          home: StartScreen(
+            onComplete: (flow) => next = flow,
+            appVersionRepository: _LatestVersion('2.0.0'),
+            lockService: await lockOff(),
+          ),
         ),
       ),
     );
@@ -135,6 +144,7 @@ void main() {
               showCleanupRetry: true,
               onComplete: (flow) => next = flow,
               appVersionRepository: _LatestVersion('1.0.0'),
+              lockService: await lockOff(),
             ),
           ),
         ),
@@ -184,7 +194,11 @@ void main() {
           ],
           child: MaterialApp(
             theme: buildCoconutThemeData(),
-            home: StartScreen(onComplete: (v) => flow = v, appVersionRepository: _LatestVersion('1.0.0')),
+            home: StartScreen(
+              onComplete: (v) => flow = v,
+              appVersionRepository: _LatestVersion('1.0.0'),
+              lockService: await lockOff(),
+            ),
           ),
         ),
       );

@@ -132,7 +132,8 @@ class SendConfirmViewModel extends ChangeNotifier {
         .catchError((_) {}),
   );
 
-  Future<void> signHotWallet({Uint8List? passphrase}) async {
+  /// 서명한 PSBT를 공유 SendInfo에 쓰고 그 값을 돌려준다. 전송 화면은 이 값으로 이 시도의 서명인지 확인한다.
+  Future<String> signHotWallet({Uint8List? passphrase}) async {
     final metadata = _walletListItemBase.hotWalletMetadata;
     final watchOnlyWallet = _walletListItemBase.walletBase;
     if (!isHotWallet || metadata == null || watchOnlyWallet is! SingleSignatureWallet || _unsignedPsbt == null) {
@@ -151,6 +152,7 @@ class SendConfirmViewModel extends ChangeNotifier {
       unsignedPsbt: unsignedPsbt,
     ));
     _sendInfoProvider.setSignedResult(signedPsbt);
+    return signedPsbt;
   }
 
   Future<bool> validateHotWalletPassphrase(Uint8List passphrase) async {

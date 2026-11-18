@@ -26,7 +26,7 @@ import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/send_info_provider.dart';
 import 'package:coconut_wallet/providers/view_model/send/send_confirm_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
-import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
+import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/send/broadcasting_screen.dart';
 import 'package:coconut_wallet/screens/send/hot_wallet_passphrase_input_sheet.dart';
 import 'package:coconut_wallet/services/hardware_wallet/bitbox02_connectivity_service.dart';
@@ -466,11 +466,15 @@ class _SendConfirmScreenState extends State<SendConfirmScreen> with SingleTicker
     if (!mounted) return;
     var shouldRestore = true;
     Uint8List? passphrase;
+    // 유비키를 물은 시도는 통과한 뒤에도, 서명을 시작하기 전까지 이 화면이 맨 위에 그대로 있어야 한다.
+    // 잠금이 꺼져 있으면 지금처럼 화면이 살아 있는지만 본다.
+    var keyAsked = false;
+    bool covered() => keyAsked && ModalRoute.of(context)?.isCurrent == false;
     try {
       if (requiresPassphrase) {
         var showIncorrectError = false;
         while (mounted) {
-          passphrase = await CommonBottomSheets.showBottomSheet<Uint8List>(
+          final submission = await CommonBottomSheets.showBottomSheet<HotWalletPassphraseSubmission>(
             context: context,
             screenName: AnalyticsScreenNames.sendHotWalletPassphraseSheet,
             title: t.send_confirm_screen.passphrase_input_title,
@@ -486,14 +490,16 @@ class _SendConfirmScreenState extends State<SendConfirmScreen> with SingleTicker
               onPassphraseInputResumed: _resumePassphraseInput,
             ),
           );
-          if (!mounted || passphrase == null) return;
+          passphrase = submission?.passphrase;
+          if (!mounted || submission == null || passphrase == null) return;
+          keyAsked = submission.lockOn;
 
           await _enterAuthenticationStage(requiresAuthentication: false);
-          if (!mounted) return;
+          if (!mounted || covered()) return;
           final isMatchingWallet = await AppGuard.runWithoutPrivacyScreen(
             () => viewModel.validateHotWalletPassphrase(passphrase!),
           );
-          if (!mounted) return;
+          if (!mounted || covered()) return;
           if (isMatchingWallet) {
             break;
           }
@@ -504,28 +510,22 @@ class _SendConfirmScreenState extends State<SendConfirmScreen> with SingleTicker
           _resumePassphraseInput();
         }
       } else {
-        final authenticated = await AppGuard.runWithoutPrivacyScreen(
-          () => FlutterHotWalletAuthenticator(context).authenticate(),
-        );
+        final gate = await YubikeyGate.run(context);
         if (!mounted) return;
-        if (!authenticated) {
-          await showInfoDialog(
-            context,
-            context.read<PreferenceProvider>().language,
-            t.send_confirm_screen.authentication_failed_title,
-            t.send_confirm_screen.authentication_failed_description,
-          );
+        if (!gate.isPassed) {
+          await showYubikeyGateFailure(context, gate);
           return;
         }
+        keyAsked = gate.lockOn;
       }
 
       setState(() => _signingStage = _HotWalletSigningStage.signing);
       await WidgetsBinding.instance.endOfFrame;
       await _signatureCompositionLoaded.future;
-      if (!mounted) return;
+      if (!mounted || covered()) return;
       final signingAnimationStartedAt = DateTime.now();
       _signatureController.repeat();
-      await AppGuard.runWithoutPrivacyScreen(() => viewModel.signHotWallet(passphrase: passphrase));
+      final signedPsbt = await AppGuard.runWithoutPrivacyScreen(() => viewModel.signHotWallet(passphrase: passphrase));
       if (!mounted) return;
       final signingAnimationElapsed = DateTime.now().difference(signingAnimationStartedAt);
       const minimumSigningAnimationDuration = Duration(milliseconds: 1500);
@@ -554,6 +554,7 @@ class _SendConfirmScreenState extends State<SendConfirmScreen> with SingleTicker
                 animateHotWalletEntry: true,
                 initialAmount: UnitUtil.convertBitcoinToSatoshi(viewModel.totalSendAmount ?? 0),
                 initialTotalAmount: viewModel.totalUsedAmount,
+                locallySigned: (walletId: viewModel.walletId, signedPsbt: signedPsbt),
               ),
           transitionsBuilder:
               (_, animation, secondaryAnimation, child) =>

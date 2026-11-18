@@ -21,13 +21,14 @@ import 'package:coconut_wallet/utils/system_chrome_util.dart';
 import 'package:flutter/material.dart';
 import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
 import 'package:coconut_wallet/screens/onboarding/start_screen.dart';
+import 'package:coconut_wallet/screens/onboarding/yubikey_start_lock_screen.dart';
 import 'package:coconut_wallet/app/deep_link/deep_link_listener.dart';
 import 'package:coconut_wallet/widgets/common/overlays/custom_loading_overlay.dart';
 import 'package:coconut_wallet/widgets/common/side_safe_area.dart';
 import 'package:provider/provider.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 
-enum AppEntryFlow { splash, main, pinCheck }
+enum AppEntryFlow { splash, main, pinCheck, yubikey }
 
 class CoconutWalletApp extends StatefulWidget {
   static late String kMempoolHost;
@@ -45,6 +46,7 @@ class CoconutWalletApp extends StatefulWidget {
 }
 
 class _CoconutWalletAppState extends State<CoconutWalletApp> {
+  /// splash → (yubikey | pinCheck) → main
   AppEntryFlow _appEntryFlow = AppEntryFlow.splash;
   Key? _startupRetryKey;
   int _homePage = 0;
@@ -82,7 +84,7 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
     if (settings.name == Navigator.defaultRouteName) {
       return switch (_appEntryFlow) {
         AppEntryFlow.splash => AnalyticsScreenNames.splash,
-        AppEntryFlow.pinCheck => AnalyticsScreenNames.pinCheck,
+        AppEntryFlow.pinCheck || AppEntryFlow.yubikey => AnalyticsScreenNames.pinCheck,
         AppEntryFlow.main => _homePage == 1 ? AnalyticsScreenNames.allFeatures : AnalyticsScreenNames.walletHome,
       };
     }
@@ -120,6 +122,10 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
 
   void _completePin(AppEntryFlow next) {
     if (_appEntryFlow == AppEntryFlow.pinCheck) _completeEntry(next);
+  }
+
+  void _completeYubikey(AppEntryFlow next) {
+    if (_appEntryFlow == AppEntryFlow.yubikey) _completeEntry(next);
   }
 
   @override
@@ -175,6 +181,10 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
                     onComplete: () => _completePin(AppEntryFlow.main),
                     onResetFailed: () => _completePin(AppEntryFlow.pinCheck),
                   ),
+                ),
+                AppEntryFlow.yubikey => YubikeyStartLockScreen(
+                  onUnlocked: () => _completeYubikey(AppEntryFlow.main),
+                  onResetFailed: () => _completeYubikey(AppEntryFlow.yubikey),
                 ),
                 AppEntryFlow.splash => StartScreen(
                   key: _startupRetryKey,

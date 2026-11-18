@@ -14,12 +14,18 @@ class PinCheckScreen extends StatefulWidget {
   final Function? onComplete;
   final VoidCallback? onResetFailed;
   final bool allowBiometrics;
+
+  /// 이 화면을 남겨 둔 채 인증을 여러 번 받는 곳(유비키 시작 잠금)에서 지금의 시도를 가리킨다.
+  /// 값이 바뀌면 입력하던 숫자를 비우고, 바뀌기 전에 시작한 PIN·생체 확인의 성공은 [onComplete]로 알리지 않는다.
+  /// 틀린 횟수는 그대로다.
+  final Object? inputScope;
   const PinCheckScreen({
     super.key,
     this.appEntrance = false,
     this.onComplete,
     this.onResetFailed,
     this.allowBiometrics = true,
+    this.inputScope,
   });
 
   @override
@@ -58,6 +64,12 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
   }
 
   @override
+  void didUpdateWidget(PinCheckScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.inputScope != oldWidget.inputScope) pin = '';
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (AppLifecycleState.paused == state) {
       _isPause = true;
@@ -81,6 +93,7 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
     try {
       if (!await _authProvider.authenticateWithBiometrics()) return;
       if (pinScreen.appEntrance && !mounted) return;
+      if (mounted && pinScreen.inputScope != widget.inputScope) return;
       if (!pinScreen.appEntrance && mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.pop(context, true);
       }
@@ -93,6 +106,7 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
   void _verifyPin() async {
     _setLoading(true);
     final inputPin = pin;
+    final scope = widget.inputScope;
     var isClosing = false;
     try {
       final isValid = await _authProvider.verifyPin(inputPin);
@@ -101,6 +115,7 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
       if (isValid) {
         _setLoading(false);
         isClosing = true;
+        if (scope != widget.inputScope) return;
         if (!widget.appEntrance) {
           Navigator.pop(context, true);
         }

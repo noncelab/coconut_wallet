@@ -4,6 +4,7 @@ import 'package:coconut_wallet/model/node/node_provider_state.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToolTip;
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
@@ -12,16 +13,19 @@ import 'package:coconut_wallet/app/router/app_routes.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/config/number_format_config.dart';
+import 'package:coconut_wallet/constants/lottie_path.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
 import 'package:coconut_wallet/enums/utxo_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
+import 'package:coconut_wallet/model/wallet/hot_wallet_metadata.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
 import 'package:coconut_wallet/model/wallet/transaction_draft.dart';
 import 'package:coconut_wallet/model/wallet/wallet_address.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
+import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/price_provider.dart';
@@ -30,17 +34,28 @@ import 'package:coconut_wallet/providers/utxo_tag_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
+import 'package:coconut_wallet/repository/shared_preference/safety_store.dart';
+import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
+import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
+import 'package:coconut_wallet/screens/send/hot_wallet_passphrase_input_sheet.dart';
 import 'package:coconut_wallet/screens/send/send_screen.dart';
 import 'package:coconut_wallet/widgets/features/send/vault_receiving_address_field.dart';
+import 'package:coconut_wallet/widgets/features/yubikey/yubikey_connect_sheet.dart';
 import 'package:coconut_wallet/providers/view_model/send/send_view_model.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loader_overlay/loader_overlay.dart';
+import 'package:lottie/lottie.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../fixtures/yubikey/yubikey_fakes.dart';
 import '../../../mock/utxo_mock.dart';
 import '../../../repository/realm/test_realm_manager.dart';
+import '../../../screens/safety/safety_test_harness.dart' show findText;
 
 class _CountingWallet extends SingleSignatureWallet {
   _CountingWallet(SingleSignatureWallet wallet)
@@ -101,6 +116,23 @@ class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
   List<UtxoState> getUtxoList(int walletId) => const [];
   @override
   List<UtxoState> getUtxoListByStatus(int walletId, UtxoStatus utxoStatus) => const [];
+}
+
+class _Auth extends Fake with ChangeNotifier implements AuthProvider {
+  bool pinSet = false;
+
+  /// PIN이 있으면 생체 인증의 답을 시험이 정한다.
+  final biometrics = Completer<bool>();
+  int biometricCalls = 0;
+
+  @override
+  bool get isAuthEnabled => pinSet;
+
+  @override
+  Future<bool> isBiometricsAuthValid() {
+    biometricCalls++;
+    return biometrics.future;
+  }
 }
 
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
@@ -172,9 +204,31 @@ void main() {
     bool verifyInputCompletion = false,
     bool verifyUriCompletion = false,
     bool verifyLoadingOverlay = false,
+    Future<void> Function(SendInfoProvider send)? exerciseHotWalletSigning,
+    bool hotWalletPassphrase = false,
+    _Auth? auth,
   }) async {
     final vault = SingleSignatureVault.fromEntropy(Uint8List(16));
-    final wallet = SinglesigWalletItem(id: 1, name: 'Test', colorIndex: 0, iconIndex: 0, descriptor: vault.descriptor);
+    final wallet = SinglesigWalletItem(
+      id: 1,
+      name: 'Test',
+      colorIndex: 0,
+      iconIndex: 0,
+      descriptor: vault.descriptor,
+      hotWalletMetadata:
+          exerciseHotWalletSigning == null
+              ? null
+              : HotWalletMetadata(
+                walletId: 1,
+                secureStorageKey: 'unused',
+                masterFingerprint: vault.keyStore.masterFingerprint,
+                derivationPath: vault.derivationPath,
+                accountIndex: 0,
+                backupVerified: true,
+                enterPassphraseWhenSigning: hotWalletPassphrase,
+                createdAt: DateTime(2026),
+              ),
+    );
     final countingWallet = _CountingWallet(wallet.walletBase as SingleSignatureWallet);
     wallet.walletBase = countingWallet;
     final selectedUtxos =
@@ -195,10 +249,12 @@ void main() {
     final tags = UtxoTagProvider(repository);
     addTearDown(tags.dispose);
     final pushes = _Pushes();
+    final sendInfo = SendInfoProvider();
     await tester.pumpWidget(
       MultiProvider(
         providers: [
-          Provider<SendInfoProvider>.value(value: SendInfoProvider()),
+          Provider<SendInfoProvider>.value(value: sendInfo),
+          ChangeNotifierProvider<AuthProvider>.value(value: auth ?? _Auth()),
           ChangeNotifierProvider<WalletProvider>(create: (_) => _Wallets(wallet, vault)),
           ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences(manualMode, unit: unit)),
           ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
@@ -391,6 +447,16 @@ void main() {
         reason: 'one input completion must build the transaction only once',
       );
     }
+    if (exerciseHotWalletSigning != null) {
+      final vm = tester.element(find.byType(PageView).first).read<SendViewModel>();
+      vm.setFeeRateText('1');
+      vm.setMaxMode(true);
+      vm.setAddressText(vault.getAddress(5), 0);
+      vm.validateAllFieldsOnFocusLost();
+      expect(vm.isReadyToSend, isTrue);
+      await tester.pump();
+      await exerciseHotWalletSigning(sendInfo);
+    }
     if (transactionDraftId != null) {
       final vm = tester.element(find.byType(PageView).first).read<SendViewModel>();
       vm.setAddressText('invalid', 0);
@@ -505,4 +571,196 @@ void main() {
   testWidgets('manual UTXO selection without chosen UTXOs opens the UTXO selection sheet on entry', (tester) async {
     expect(await opensUtxoSelectionSheetOnEntry(tester, manualMode: true), isTrue);
   });
+
+  // ---- 핫월렛 서명과 유비키 잠금 ----
+
+  /// 핫월렛 서명 시험의 준비(기본은 유비키 잠금이 켜진 상태).
+  /// 핫월렛 비밀은 없어서, 패스프레이즈 검증이나 서명까지 가면 실패 안내가 뜬다.
+  Future<FakeYubikeyNative> useLockedGate(WidgetTester tester, {bool lockOn = true}) async {
+    SharedPreferences.setMockInitialValues({});
+    // ignore: deprecated_member_use_from_same_package
+    SharedPrefsRepository().setSharedPreferencesForTest(await SharedPreferences.getInstance());
+    addTearDown(SafetyStore.resetForTest);
+    FlutterSecureStorage.setMockInitialValues({});
+    final hardware = FakeYubikeyNative()..install();
+    final lock = await testLock(FakeLockStorage(), enabled: lockOn);
+    hardware.calls.clear();
+    final original = YubikeyGate.service;
+    YubikeyGate.service = lock.service;
+    addTearDown(() => YubikeyGate.service = original);
+    // 서명 애니메이션 파일과 isolate의 미서명 거래 준비는 가짜 시계 밖에서 끝나야 한다.
+    await tester.runAsync(() => AssetLottie(ActionLottiePath.signature).load());
+    return hardware;
+  }
+
+  int keyRequests(FakeYubikeyNative hardware) => hardware.calls.where((call) => call.method == 'authenticate').length;
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  /// 보내기 화면의 [서명하기]. 서명 준비(isolate)가 끝나도록 실제 시간도 흘려보낸다.
+  Future<void> tapSign(WidgetTester tester) async {
+    await tester.tap(find.text(t.sign).first);
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 500)));
+    await settle(tester);
+  }
+
+  /// 생체 인증이 성공해 게이트가 통과를 돌려준 바로 다음 프레임에 다른 화면이 덮는다.
+  /// 게이트의 마지막 확인은 그 프레임 전에 끝나므로, 이 뒤를 막는 것은 화면의 확인뿐이다.
+  Future<NavigatorState> passBiometricsThenCover(WidgetTester tester, _Auth auth) async {
+    final navigator = Navigator.of(tester.element(find.byType(SendScreen)));
+    tester.binding.addPostFrameCallback((_) {
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('deep link'))));
+    });
+    auth.biometrics.complete(true);
+    await settle(tester);
+    expect(find.text('deep link'), findsOneWidget);
+    return navigator;
+  }
+
+  // PIN이 없으면 인증기 호출을 건너뛰던 자리: 유비키 잠금이 켜져 있으면 유비키는 묻는다.
+  testWidgets('hot wallet without a PIN: with the YubiKey lock on, signing starts only after one passed key', (
+    tester,
+  ) async {
+    final hardware = await useLockedGate(tester);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      await opensUtxoSelectionSheetOnEntry(
+        tester,
+        manualMode: true,
+        withSelectedUtxos: true,
+        exerciseHotWalletSigning: (send) async {
+          hardware.hold = Completer<void>();
+          await tapSign(tester);
+          expect(find.byType(YubikeyConnectSheet), findsOneWidget);
+          expect(keyRequests(hardware), 1);
+          expect(send.txWaitingForSign, isNull);
+
+          await tester.tap(find.text(t.cancel));
+          await settle(tester);
+          expect(send.txWaitingForSign, isNull);
+
+          hardware.hold = null;
+          await tapSign(tester);
+          expect(keyRequests(hardware), 2);
+          expect(send.txWaitingForSign, isNotNull);
+        },
+      );
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets(
+    'hot wallet with the YubiKey lock on: a screen that covers the send screen after the gate passed stops the signature',
+    (tester) async {
+      final hardware = await useLockedGate(tester);
+      final auth = _Auth()..pinSet = true;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        await opensUtxoSelectionSheetOnEntry(
+          tester,
+          manualMode: true,
+          withSelectedUtxos: true,
+          auth: auth,
+          exerciseHotWalletSigning: (send) async {
+            await tapSign(tester);
+            expect(keyRequests(hardware), 1);
+            expect(auth.biometricCalls, 1);
+            final navigator = await passBiometricsThenCover(tester, auth);
+            expect(send.txWaitingForSign, isNull);
+
+            // 덮은 화면이 닫히면 다시 서명할 수 있고, 유비키부터 다시 묻는다.
+            navigator.pop();
+            await settle(tester);
+            await tapSign(tester);
+            expect(keyRequests(hardware), 2);
+            expect(send.txWaitingForSign, isNotNull);
+          },
+        );
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+
+  // 잠금을 켠 적 없는 사용자의 서명은 이전과 같다: 생체 인증 뒤에 다른 화면이 덮어도 서명은 이어진다.
+  testWidgets('hot wallet with a PIN and the lock off: a screen covering the send screen does not stop signing', (
+    tester,
+  ) async {
+    final hardware = await useLockedGate(tester, lockOn: false);
+    final auth = _Auth()..pinSet = true;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      await opensUtxoSelectionSheetOnEntry(
+        tester,
+        manualMode: true,
+        withSelectedUtxos: true,
+        auth: auth,
+        exerciseHotWalletSigning: (send) async {
+          await tapSign(tester);
+          expect(auth.biometricCalls, 1);
+          await passBiometricsThenCover(tester, auth);
+          expect(hardware.calls, isEmpty);
+          expect(send.txWaitingForSign, isNotNull);
+        },
+      );
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets(
+    'hot wallet with a passphrase and the YubiKey lock on: a screen that covers the send screen after the sheet returned '
+    'stops before the passphrase is checked',
+    (tester) async {
+      final hardware = await useLockedGate(tester);
+      final auth = _Auth()..pinSet = true;
+      final sheet = find.byType(HotWalletPassphraseInputSheet);
+      // 패스프레이즈 검증까지 갔는가: 비밀이 없어서 검증은 서명 실패 안내나 '틀림' 재입력으로 끝난다.
+      bool passphraseWasChecked() =>
+          findText(t.send_confirm_screen.signing_failed_title).evaluate().isNotEmpty ||
+          find.text(t.wallet_home_screen.hot_wallet_setup.passphrase_incorrect).evaluate().isNotEmpty;
+      Future<void> submitPassphrase() async {
+        await tapSign(tester);
+        expect(sheet, findsOneWidget);
+        await tester.enterText(find.descendant(of: sheet, matching: find.byType(EditableText)), 'secret');
+        await tester.pump();
+        await tester.tap(find.descendant(of: sheet, matching: find.text(t.sign)));
+        await settle(tester);
+      }
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        await opensUtxoSelectionSheetOnEntry(
+          tester,
+          manualMode: true,
+          withSelectedUtxos: true,
+          auth: auth,
+          hotWalletPassphrase: true,
+          exerciseHotWalletSigning: (send) async {
+            await submitPassphrase();
+            expect(keyRequests(hardware), 1);
+            expect(auth.biometricCalls, 1);
+            final navigator = await passBiometricsThenCover(tester, auth);
+            expect(passphraseWasChecked(), isFalse);
+            expect(send.txWaitingForSign, isNull);
+
+            // 덮은 화면이 닫히면 다시 제출할 수 있고, 그때는 유비키 뒤에 패스프레이즈를 확인한다.
+            navigator.pop();
+            await settle(tester);
+            await submitPassphrase();
+            expect(keyRequests(hardware), 2);
+            expect(passphraseWasChecked(), isTrue);
+          },
+        );
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
 }

@@ -2,18 +2,17 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutTextField, CoconutPopup;
-import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
-import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
-import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
+import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
-import 'package:coconut_wallet/widgets/common/dialogs/dialog.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:provider/provider.dart';
+
+/// 시트가 돌려주는 값: 제출한 패스프레이즈와, 그 제출에서 유비키를 물었는지([lockOn]).
+typedef HotWalletPassphraseSubmission = ({Uint8List passphrase, bool lockOn});
 
 class HotWalletPassphraseInputSheet extends StatefulWidget {
   const HotWalletPassphraseInputSheet({
@@ -60,28 +59,37 @@ class _HotWalletPassphraseInputSheetState extends State<HotWalletPassphraseInput
   Future<void> _complete() async {
     if (_controller.text.isEmpty || _isSubmitting) return;
     _focusNode.unfocus();
+    // 인증하는 동안 입력이 바뀌어도 넘기는 값은 제출한 순간의 글자다.
+    final submitted = _controller.text;
     setState(() => _isSubmitting = true);
     if (widget.requiresAuthentication) {
       await widget.onAuthenticationStarted();
       if (!mounted) return;
-      final authenticated = await AppGuard.runWithoutPrivacyScreen(
-        () => FlutterHotWalletAuthenticator(context).authenticate(),
-      );
-      if (!mounted) return;
-      if (!authenticated) {
-        setState(() => _isSubmitting = false);
-        await showInfoDialog(
-          context,
-          context.read<PreferenceProvider>().language,
-          t.send_confirm_screen.authentication_failed_title,
-          t.send_confirm_screen.authentication_failed_description,
-        );
-        widget.onPassphraseInputResumed();
-        return;
-      }
+    }
+    // PIN이 없어도 유비키 잠금이 켜져 있으면 물어야 하므로 게이트는 항상 부른다.
+    final gate = await YubikeyGate.run(context, beforeKey: _hidePassphrase);
+    if (!mounted) return;
+    // 인증하는 동안 다른 화면이 이 시트를 덮었으면 닫지 않는다. 닫으면 그 화면이 닫히고 제출한 값을 받는다.
+    final covered = ModalRoute.of(context)?.isCurrent == false;
+    if (!gate.isPassed || covered) {
+      setState(() => _isSubmitting = false);
+      if (!gate.isPassed) await showYubikeyGateFailure(context, gate);
+      if (widget.requiresAuthentication) widget.onPassphraseInputResumed();
+      return;
     }
 
-    Navigator.pop(context, Uint8List.fromList(utf8.encode(_controller.text)));
+    final HotWalletPassphraseSubmission submission = (
+      passphrase: Uint8List.fromList(utf8.encode(submitted)),
+      lockOn: gate.lockOn,
+    );
+    Navigator.pop(context, submission);
+  }
+
+  /// 유비키 창이 뜨기 전에 보이게 해 둔 패스프레이즈를 다시 가린다.
+  Future<void> _hidePassphrase() async {
+    if (!_isPassphraseVisible || !mounted) return;
+    setState(() => _isPassphraseVisible = false);
+    await WidgetsBinding.instance.endOfFrame;
   }
 
   @override
