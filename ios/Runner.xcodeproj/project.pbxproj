@@ -9,11 +9,16 @@
 /* Begin PBXBuildFile section */
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
+		34D4F40B94074095B4A237C9 /* YubikeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFDC3C8216874677ACD643EC /* YubikeyTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		5BDE05CA37B7431FB7C74C09 /* Bitbox02MethodHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 593DC4AF28BA47E6BE6E6E8F /* Bitbox02MethodHandler.swift */; };
 		5D7E31AA2C8B4B699F014201 /* DeviceDekKeystore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D7E31A92C8B4B699F014201 /* DeviceDekKeystore.swift */; };
 		5F30C6482DD5909E007E3A6E /* LaunchScreenRegtest.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 5F30C6462DD5909E007E3A6E /* LaunchScreenRegtest.storyboard */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
+		62F169339956477E9E8CA3BD /* YubikeyMethodHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CEC2F656709462492F2DED9 /* YubikeyMethodHandler.swift */; };
+		52699F2874884B5BBF8883EB /* YubikeyCeremony.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5754ED3932C644358A39EC8D /* YubikeyCeremony.swift */; };
+		9C296998F3D0488A96A7BBC7 /* YubikeyCTAPConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64DD30C4D71F43888C85B1B8 /* YubikeyCTAPConnection.swift */; };
+		4416C46B444745D78AA95330 /* YubikeyVerifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 499D7B67771C426A9B5FD6CB /* YubikeyVerifier.swift */; };
 		E2C210210000000000000002 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2C210210000000000000001 /* SceneDelegate.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
@@ -28,6 +33,9 @@
 		CEB6D888FCEA72BDAB7E1DC5 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C67200FB8402D2CCB62072C5 /* Pods_Runner.framework */; };
 		DEB72D872E24830A0069ED9B /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = DEB72D852E24830A0069ED9B /* InfoPlist.strings */; };
 		DEB72D8B2E2483130069ED9B /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = DEB72D892E2483130069ED9B /* InfoPlist.strings */; };
+		5BB0D0B8290446DBBD80FC8C /* YubiKit in Frameworks */ = {isa = PBXBuildFile; productRef = B5625154E6DF4E2E813C8E29 /* YubiKit */; };
+		3266522EE1B24A48BBB09628 /* ctap2-es256.json in Resources */ = {isa = PBXBuildFile; fileRef = A9082E0741C04C0BABC05955 /* ctap2-es256.json */; };
+		2DCCFCD67B8A4F58B6EF664F /* YubikeyNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = 4C41186AECBC4D17B4E19705 /* YubikeyNotices.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -50,6 +58,7 @@
 		15505124E4324B10BB753A0B /* es */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = es; path = InfoPlist.strings; sourceTree = "<group>"; };
 		2BAFCA0EC6C14A8A8F6F98CF /* de */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = de; path = InfoPlist.strings; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
+		DFDC3C8216874677ACD643EC /* YubikeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YubikeyTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		36E8CAA72C7DD4F5001E9DFD /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
@@ -62,6 +71,10 @@
 		6FF3E0C33A9181B996B35318 /* Pods-RunnerTests.debug-mainnet.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug-mainnet.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug-mainnet.xcconfig"; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		3CEC2F656709462492F2DED9 /* YubikeyMethodHandler.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = YubikeyMethodHandler.swift; sourceTree = "<group>"; };
+		5754ED3932C644358A39EC8D /* YubikeyCeremony.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = YubikeyCeremony.swift; sourceTree = "<group>"; };
+		64DD30C4D71F43888C85B1B8 /* YubikeyCTAPConnection.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = YubikeyCTAPConnection.swift; sourceTree = "<group>"; };
+		499D7B67771C426A9B5FD6CB /* YubikeyVerifier.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = YubikeyVerifier.swift; sourceTree = "<group>"; };
 		E2C210210000000000000001 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		7622F082C09732A1226193C5 /* Pods-Runner.profile-mainnet.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile-mainnet.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile-mainnet.xcconfig"; sourceTree = "<group>"; };
 		77F214A313D1C80C7510A47B /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
@@ -99,6 +112,8 @@
 		EDD9A88919E9E1C81BDD9D06 /* Pods-Runner.debug-regtestlocal.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug-regtestlocal.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug-regtestlocal.xcconfig"; sourceTree = "<group>"; };
 		F3A2B1C0D9E8F7A6B5C4D3E2 /* BluetoothTransport.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BluetoothTransport.swift; sourceTree = "<group>"; };
 		F4958801C012CA22BE2F7AAD /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
+		A9082E0741C04C0BABC05955 /* ctap2-es256.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../test/fixtures/yubikey/ctap2-es256.json"; sourceTree = SOURCE_ROOT; };
+		4C41186AECBC4D17B4E19705 /* YubikeyNotices.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = YubikeyNotices.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -114,6 +129,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5BB0D0B8290446DBBD80FC8C /* YubiKit in Frameworks */,
 				C2C53B423004B27C000B5E93 /* TrezorBridge.xcframework in Frameworks */,
 				C8D7E6F5A4B302C1D0E9F8A7 /* bitboxbridge.xcframework in Frameworks */,
 				CEB6D888FCEA72BDAB7E1DC5 /* Pods_Runner.framework in Frameworks */,
@@ -158,6 +174,8 @@
 			isa = PBXGroup;
 			children = (
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
+				A9082E0741C04C0BABC05955 /* ctap2-es256.json */,
+				DFDC3C8216874677ACD643EC /* YubikeyTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -230,6 +248,11 @@
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
+				4C41186AECBC4D17B4E19705 /* YubikeyNotices.txt */,
+				3CEC2F656709462492F2DED9 /* YubikeyMethodHandler.swift */,
+				5754ED3932C644358A39EC8D /* YubikeyCeremony.swift */,
+				64DD30C4D71F43888C85B1B8 /* YubikeyCTAPConnection.swift */,
+				499D7B67771C426A9B5FD6CB /* YubikeyVerifier.swift */,
 				E2C210210000000000000001 /* SceneDelegate.swift */,
 				593DC4AF28BA47E6BE6E6E8F /* Bitbox02MethodHandler.swift */,
 				5D7E31A92C8B4B699F014201 /* DeviceDekKeystore.swift */,
@@ -315,6 +338,9 @@
 			dependencies = (
 			);
 			name = Runner;
+			packageProductDependencies = (
+				B5625154E6DF4E2E813C8E29 /* YubiKit */,
+			);
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
@@ -352,6 +378,9 @@
 				es,
 			);
 			mainGroup = 97C146E51CF9000F007C117D;
+			packageReferences = (
+				A7D01E331783405DBBB2FF43 /* XCRemoteSwiftPackageReference "yubikit-swift" */,
+			);
 			productRefGroup = 97C146EF1CF9000F007C117D /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -367,6 +396,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3266522EE1B24A48BBB09628 /* ctap2-es256.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -374,6 +404,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2DCCFCD67B8A4F58B6EF664F /* YubikeyNotices.txt in Resources */,
 				5F30C6482DD5909E007E3A6E /* LaunchScreenRegtest.storyboard in Resources */,
 				C27F3A112EB7A618000DF5BB /* InfoPlist.strings in Resources */,
 				DEB72D8B2E2483130069ED9B /* InfoPlist.strings in Resources */,
@@ -495,7 +526,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "#!/bin/bash\n\n\n# Configuration에 따른 앱 이름 설정\nif [[ \"${CONFIGURATION}\" == *\"mainnet\"* ]]; then\n    EN_APP_NAME=\"Coconut Wallet\"\n    KO_APP_NAME=\"코코넛 월렛\"\n    JA_APP_NAME=\"Coconut Wallet\"\n    DE_APP_NAME=\"Coconut Wallet\"\n    ES_APP_NAME=\"Coconut Wallet\"\nelif [[ \"${CONFIGURATION}\" == *\"regtest\"* ]]; then\n    EN_APP_NAME=\"Coconut Wallet-Regtest\"\n    KO_APP_NAME=\"코코넛 월렛 학습용\"\n    JA_APP_NAME=\"Coconut Wallet-Regtest\"\n    DE_APP_NAME=\"Coconut Wallet-Regtest\"\n    ES_APP_NAME=\"Coconut Wallet-Regtest\"\nelse\n    EN_APP_NAME=\"Coconut Wallet\"\n    KO_APP_NAME=\"코코넛 월렛\"\n    JA_APP_NAME=\"Coconut Wallet\"\n    DE_APP_NAME=\"Coconut Wallet\"\n    ES_APP_NAME=\"Coconut Wallet\"\nfi\n\n# 권한 문구 설정\nEN_NSCameraUsageDescription=\"Camera access is required for QR code scanning.\"\nKO_NSCameraUsageDescription=\"QR 코드 스캔을 위해 카메라가 필요합니다.\"\nJA_NSCameraUsageDescription=\"QRコードのスキャンにカメラへのアクセスが必要です。\"\nDE_NSCameraUsageDescription=\"Die Kamera wird zum Scannen von QR-Codes benötigt.\"\nES_NSCameraUsageDescription=\"Se necesita la cámara para escanear códigos QR.\"\n\nEN_NSFaceIDUsageDescription=\"Face ID is required to unlock the app.\"\nKO_NSFaceIDUsageDescription=\"앱의 잠금을 해제할 때 Face ID를 사용하기 위해 필요합니다.\"\nJA_NSFaceIDUsageDescription=\"アプリのロック解除にFace IDを使用するために必要です。\"\nDE_NSFaceIDUsageDescription=\"Face ID wird zum Entsperren der App benötigt.\"\nES_NSFaceIDUsageDescription=\"Se necesita Face ID para desbloquear la aplicación.\"\n\necho \"EN_APP_NAME: $EN_APP_NAME\"\necho \"KO_APP_NAME: $KO_APP_NAME\"\necho \"JA_APP_NAME: $JA_APP_NAME\"\n\n# 영어 InfoPlist.strings 파일 경로\nEN_STRINGS_PATH=\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/en.lproj\"\nEN_STRINGS_FILE=\"${EN_STRINGS_PATH}/InfoPlist.strings\"\n\n# 한국어 InfoPlist.strings 파일 경로\nKO_STRINGS_PATH=\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/ko.lproj\"\nKO_STRINGS_FILE=\"${KO_STRINGS_PATH}/InfoPlist.strings\"\n\n# 일본어 InfoPlist.strings 파일 경로\nJA_STRINGS_PATH=\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/ja.lproj\"\nJA_STRINGS_FILE=\"${JA_STRINGS_PATH}/InfoPlist.strings\"\n\n# 독일어 InfoPlist.strings 파일 경로\nDE_STRINGS_PATH=\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/de.lproj\"\nDE_STRINGS_FILE=\"${DE_STRINGS_PATH}/InfoPlist.strings\"\n\n# 스페인어 InfoPlist.strings 파일 경로\nES_STRINGS_PATH=\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/es.lproj\"\nES_STRINGS_FILE=\"${ES_STRINGS_PATH}/InfoPlist.strings\"\n\n# 디렉토리 생성\nmkdir -p \"$EN_STRINGS_PATH\"\nmkdir -p \"$KO_STRINGS_PATH\"\nmkdir -p \"$JA_STRINGS_PATH\"\nmkdir -p \"$DE_STRINGS_PATH\"\nmkdir -p \"$ES_STRINGS_PATH\"\n\n# InfoPlist.strings 생성\ncat > \"$EN_STRINGS_FILE\" <<EOF\nCFBundleDisplayName = \"$EN_APP_NAME\";\nNSCameraUsageDescription = \"$EN_NSCameraUsageDescription\";\nNSFaceIDUsageDescription = \"$EN_NSFaceIDUsageDescription\";\nEOF\n\ncat > \"$KO_STRINGS_FILE\" <<EOF\nCFBundleDisplayName = \"$KO_APP_NAME\";\nNSCameraUsageDescription = \"$KO_NSCameraUsageDescription\";\nNSFaceIDUsageDescription = \"$KO_NSFaceIDUsageDescription\";\nEOF\n\ncat > \"$JA_STRINGS_FILE\" <<EOF\nCFBundleDisplayName = \"$JA_APP_NAME\";\nNSCameraUsageDescription = \"$JA_NSCameraUsageDescription\";\nNSFaceIDUsageDescription = \"$JA_NSFaceIDUsageDescription\";\nEOF\n\ncat > \"$DE_STRINGS_FILE\" <<EOF\nCFBundleDisplayName = \"$DE_APP_NAME\";\nNSCameraUsageDescription = \"$DE_NSCameraUsageDescription\";\nNSFaceIDUsageDescription = \"$DE_NSFaceIDUsageDescription\";\nEOF\n\ncat > \"$ES_STRINGS_FILE\" <<EOF\nCFBundleDisplayName = \"$ES_APP_NAME\";\nNSCameraUsageDescription = \"$ES_NSCameraUsageDescription\";\nNSFaceIDUsageDescription = \"$ES_NSFaceIDUsageDescription\";\nEOF\n\n\necho \"✅ 앱 이름 및 권한 설명 설정 완료\"\necho \"📝 Configuration: $CONFIGURATION\"\necho \"📝 English App Name: $EN_APP_NAME\"\necho \"📝 Korean App Name: $KO_APP_NAME\"\n\n# DART_DEFINES에서 USE_FIREBASE 값 추출\nfor value in $(echo \"$DART_DEFINES\" | tr ',' '\\n'); do\n  decoded=$(echo \"$value\" | base64 --decode)\n  if [[ $decoded == USE_FIREBASE=* ]]; then\n    USE_FIREBASE_VALUE=\"${decoded#*=}\"\n  fi\ndone\n\nif [ \"$USE_FIREBASE_VALUE\" = \"true\" ]; then\n  echo \"✅ Firebase enabled - copying GoogleService-Info.plist\"\n  cp \"${PROJECT_DIR}/Runner/GoogleService-Info.plist\" \"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist\"\nelse\n  echo \"✅ Firebase disabled - skipping GoogleService-Info.plist\"\nfi\n\n";
+			shellScript = "#!/bin/bash\n\nif [[ \"$CONFIGURATION\" == Debug* ]]; then\n  cp \"$PROJECT_DIR/../test/fixtures/yubikey/ctap2-es256.json\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ctap2-es256.json\"\nfi\n\n# Configuration에 따른 앱 이름 설정\nif [[ \"${CONFIGURATION}\" == *\"mainnet\"* ]]; then\n    EN_APP_NAME=\"Coconut Wallet\"\n    KO_APP_NAME=\"코코넛 월렛\"\n    JA_APP_NAME=\"Coconut Wallet\"\n    DE_APP_NAME=\"Coconut Wallet\"\n    ES_APP_NAME=\"Coconut Wallet\"\nelif [[ \"${CONFIGURATION}\" == *\"regtest\"* ]]; then\n    EN_APP_NAME=\"Coconut Wallet-Regtest\"\n    KO_APP_NAME=\"코코넛 월렛 학습용\"\n    JA_APP_NAME=\"Coconut Wallet-Regtest\"\n    DE_APP_NAME=\"Coconut Wallet-Regtest\"\n    ES_APP_NAME=\"Coconut Wallet-Regtest\"\nelse\n    EN_APP_NAME=\"Coconut Wallet\"\n    KO_APP_NAME=\"코코넛 월렛\"\n    JA_APP_NAME=\"Coconut Wallet\"\n    DE_APP_NAME=\"Coconut Wallet\"\n    ES_APP_NAME=\"Coconut Wallet\"\nfi\n\n# 권한 문구 설정\nEN_NSCameraUsageDescription=\"Camera access is required for QR code scanning.\"\nKO_NSCameraUsageDescription=\"QR 코드 스캔을 위해 카메라가 필요합니다.\"\nJA_NSCameraUsageDescription=\"QRコードのスキャンにカメラへのアクセスが必要です。\"\nDE_NSCameraUsageDescription=\"Die Kamera wird zum Scannen von QR-Codes benötigt.\"\nES_NSCameraUsageDescription=\"Se necesita la cámara para escanear códigos QR.\"\n\nEN_NSFaceIDUsageDescription=\"Face ID is required to unlock the app.\"\nKO_NSFaceIDUsageDescription=\"앱의 잠금을 해제할 때 Face ID를 사용하기 위해 필요합니다.\"\nJA_NSFaceIDUsageDescription=\"アプリのロック解除にFace IDを使用するために必要です。\"\nDE_NSFaceIDUsageDescription=\"Face ID wird zum Entsperren der App benötigt.\"\nES_NSFaceIDUsageDescription=\"Se necesita Face ID para desbloquear la aplicación.\"\n\nEN_NFCReaderUsageDescription=\"NFC is used to register your security key and unlock your wallet.\"\nKO_NFCReaderUsageDescription=\"보안 키를 등록하고 지갑 잠금을 해제할 때 NFC를 사용합니다.\"\nJA_NFCReaderUsageDescription=\"セキュリティキーの登録とウォレットのロック解除にNFCを使用します。\"\nDE_NFCReaderUsageDescription=\"NFC wird verwendet, um deinen Sicherheitsschlüssel zu registrieren und deine Wallet zu entsperren.\"\nES_NFCReaderUsageDescription=\"Se usa NFC para registrar tu llave de seguridad y desbloquear tu billetera.\"\n\necho \"EN_APP_NAME: $EN_APP_NAME\"\necho \"KO_APP_NAME: $KO_APP_NAME\"\necho \"JA_APP_NAME: $JA_APP_NAME\"\n\n# 영어 InfoPlist.strings 파일 경로\nEN_STRINGS_PATH=\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/en.lproj\"\nEN_STRINGS_FILE=\"${EN_STRINGS_PATH}/InfoPlist.strings\"\n\n# 한국어 InfoPlist.strings 파일 경로\nKO_STRINGS_PATH=\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/ko.lproj\"\nKO_STRINGS_FILE=\"${KO_STRINGS_PATH}/InfoPlist.strings\"\n\n# 일본어 InfoPlist.strings 파일 경로\nJA_STRINGS_PATH=\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/ja.lproj\"\nJA_STRINGS_FILE=\"${JA_STRINGS_PATH}/InfoPlist.strings\"\n\n# 독일어 InfoPlist.strings 파일 경로\nDE_STRINGS_PATH=\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/de.lproj\"\nDE_STRINGS_FILE=\"${DE_STRINGS_PATH}/InfoPlist.strings\"\n\n# 스페인어 InfoPlist.strings 파일 경로\nES_STRINGS_PATH=\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/es.lproj\"\nES_STRINGS_FILE=\"${ES_STRINGS_PATH}/InfoPlist.strings\"\n\n# 디렉토리 생성\nmkdir -p \"$EN_STRINGS_PATH\"\nmkdir -p \"$KO_STRINGS_PATH\"\nmkdir -p \"$JA_STRINGS_PATH\"\nmkdir -p \"$DE_STRINGS_PATH\"\nmkdir -p \"$ES_STRINGS_PATH\"\n\n# InfoPlist.strings 생성\ncat > \"$EN_STRINGS_FILE\" <<EOF\nCFBundleDisplayName = \"$EN_APP_NAME\";\nNSCameraUsageDescription = \"$EN_NSCameraUsageDescription\";\nNSFaceIDUsageDescription = \"$EN_NSFaceIDUsageDescription\";\nNFCReaderUsageDescription = \"$EN_NFCReaderUsageDescription\";\nEOF\n\ncat > \"$KO_STRINGS_FILE\" <<EOF\nCFBundleDisplayName = \"$KO_APP_NAME\";\nNSCameraUsageDescription = \"$KO_NSCameraUsageDescription\";\nNSFaceIDUsageDescription = \"$KO_NSFaceIDUsageDescription\";\nNFCReaderUsageDescription = \"$KO_NFCReaderUsageDescription\";\nEOF\n\ncat > \"$JA_STRINGS_FILE\" <<EOF\nCFBundleDisplayName = \"$JA_APP_NAME\";\nNSCameraUsageDescription = \"$JA_NSCameraUsageDescription\";\nNSFaceIDUsageDescription = \"$JA_NSFaceIDUsageDescription\";\nNFCReaderUsageDescription = \"$JA_NFCReaderUsageDescription\";\nEOF\n\ncat > \"$DE_STRINGS_FILE\" <<EOF\nCFBundleDisplayName = \"$DE_APP_NAME\";\nNSCameraUsageDescription = \"$DE_NSCameraUsageDescription\";\nNSFaceIDUsageDescription = \"$DE_NSFaceIDUsageDescription\";\nNFCReaderUsageDescription = \"$DE_NFCReaderUsageDescription\";\nEOF\n\ncat > \"$ES_STRINGS_FILE\" <<EOF\nCFBundleDisplayName = \"$ES_APP_NAME\";\nNSCameraUsageDescription = \"$ES_NSCameraUsageDescription\";\nNSFaceIDUsageDescription = \"$ES_NSFaceIDUsageDescription\";\nNFCReaderUsageDescription = \"$ES_NFCReaderUsageDescription\";\nEOF\n\n\necho \"✅ 앱 이름 및 권한 설명 설정 완료\"\necho \"📝 Configuration: $CONFIGURATION\"\necho \"📝 English App Name: $EN_APP_NAME\"\necho \"📝 Korean App Name: $KO_APP_NAME\"\n\n# DART_DEFINES에서 USE_FIREBASE 값 추출\nfor value in $(echo \"$DART_DEFINES\" | tr ',' '\\n'); do\n  decoded=$(echo \"$value\" | base64 --decode)\n  if [[ $decoded == USE_FIREBASE=* ]]; then\n    USE_FIREBASE_VALUE=\"${decoded#*=}\"\n  fi\ndone\n\nif [ \"$USE_FIREBASE_VALUE\" = \"true\" ]; then\n  echo \"✅ Firebase enabled - copying GoogleService-Info.plist\"\n  cp \"${PROJECT_DIR}/Runner/GoogleService-Info.plist\" \"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist\"\nelse\n  echo \"✅ Firebase disabled - skipping GoogleService-Info.plist\"\nfi\n\n";
 		};
 		DFD5326D7C61DE059C053AD8 /* [CP] Embed Pods Frameworks */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -522,6 +553,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
+				34D4F40B94074095B4A237C9 /* YubikeyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -532,6 +564,10 @@
 				C2C53B473004B4CD000B5E93 /* TrezorBridgeFFI.swift in Sources */,
 				C2C53B493004BA05000B5E93 /* TrezorMethodHandler.swift in Sources */,
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
+				62F169339956477E9E8CA3BD /* YubikeyMethodHandler.swift in Sources */,
+				52699F2874884B5BBF8883EB /* YubikeyCeremony.swift in Sources */,
+				9C296998F3D0488A96A7BBC7 /* YubikeyCTAPConnection.swift in Sources */,
+				4416C46B444745D78AA95330 /* YubikeyVerifier.swift in Sources */,
 				E2C210210000000000000002 /* SceneDelegate.swift in Sources */,
 				5BDE05CA37B7431FB7C74C09 /* Bitbox02MethodHandler.swift in Sources */,
 				5D7E31AA2C8B4B699F014201 /* DeviceDekKeystore.swift in Sources */,
@@ -664,7 +700,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -688,7 +724,7 @@
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "코코넛 월렛";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LAUNCH_SCREEN = LaunchScreen;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -809,7 +845,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -825,13 +861,14 @@
 				APP_NAME = "코코넛 월렛";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = B4QCD2QSS8;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "코코넛 월렛";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LAUNCH_SCREEN = LaunchScreen;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -846,6 +883,7 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) YUBIKEY_DEBUG_FIXTURES";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -921,7 +959,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -937,13 +975,14 @@
 				APP_NAME = "코코넛 월렛 학습용";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIconRegtest;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = B4QCD2QSS8;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "코코넛 월렛";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LAUNCH_SCREEN = LaunchScreenRegtest;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -958,6 +997,7 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) YUBIKEY_DEBUG_FIXTURES";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -1027,7 +1067,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -1053,7 +1093,7 @@
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "코코넛 월렛";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LAUNCH_SCREEN = LaunchScreen;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1134,7 +1174,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -1160,7 +1200,7 @@
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "코코넛 월렛";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LAUNCH_SCREEN = LaunchScreenRegtest;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1241,7 +1281,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -1258,13 +1298,14 @@
 				APP_NAME = "코코넛 월렛";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = B4QCD2QSS8;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "코코넛 월렛";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LAUNCH_SCREEN = LaunchScreen;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1345,7 +1386,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -1362,13 +1403,14 @@
 				APP_NAME = "코코넛 월렛 학습용\n";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIconRegtest;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = B4QCD2QSS8;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "코코넛 월렛";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LAUNCH_SCREEN = LaunchScreenRegtest;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1455,7 +1497,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -1508,7 +1550,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -1527,13 +1569,14 @@
 				APP_NAME = "코코넛 월렛";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = B4QCD2QSS8;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "코코넛 월렛";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LAUNCH_SCREEN = LaunchScreen;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1548,6 +1591,7 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) YUBIKEY_DEBUG_FIXTURES";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -1562,13 +1606,14 @@
 				APP_NAME = "코코넛 월렛";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = B4QCD2QSS8;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "코코넛 월렛";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LAUNCH_SCREEN = LaunchScreen;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1640,6 +1685,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A7D01E331783405DBBB2FF43 /* XCRemoteSwiftPackageReference "yubikit-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Yubico/yubikit-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 1.4.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B5625154E6DF4E2E813C8E29 /* YubiKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A7D01E331783405DBBB2FF43 /* XCRemoteSwiftPackageReference "yubikit-swift" */;
+			productName = YubiKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 97C146E61CF9000F007C117D /* Project object */;
 }

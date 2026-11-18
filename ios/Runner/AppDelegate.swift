@@ -11,6 +11,7 @@ import LocalAuthentication
     private var bitbox02Handler: Bitbox02MethodHandler?
     private let deviceDekKeystore = DeviceDekKeystore()
     private let deviceDekQueue = DispatchQueue(label: "onl.coconut.wallet.device-dek")
+    private var yubikeyHandler: YubikeyMethodHandler?
     private var trezorHandler: TrezorMethodHandler?
 
   override func application(
@@ -153,6 +154,7 @@ import LocalAuthentication
 
     bitbox02Handler = Bitbox02MethodHandler(messenger: messenger)
     trezorHandler = TrezorMethodHandler(messenger: messenger)
+    yubikeyHandler = YubikeyMethodHandler(messenger: messenger)
   }
 
   override func application(

@@ -26,6 +26,12 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NFCReaderUsageDescription</key>
+	<string>NFC is used to register your security key and unlock your wallet.</string>
+	<key>com.apple.developer.nfc.readersession.iso7816.select-identifiers</key>
+	<array>
+		<string>A0000006472F0001</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Camera access is required for QR code scanning.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

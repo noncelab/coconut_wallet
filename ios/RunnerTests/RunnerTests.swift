@@ -59,7 +59,8 @@ class RunnerTests: XCTestCase {
     let messenger = RecordingMessenger()
     delegate.configurePlatformChannels(messenger: messenger)
     for name in ["onl.coconut.wallet/os", "onl.coconut.wallet/device-dek", "bitbox02", "trezor",
-                 "bitbox02/connectivity", "trezor/connectivity"] {
+                 "bitbox02/connectivity", "trezor/connectivity", "onl.coconut.wallet/yubikey",
+                 "onl.coconut.wallet/yubikey/events"] {
       XCTAssertNotNil(messenger.handlers[name], name)
     }
     XCTAssertEqual(try messenger.call("bitbox02", "isConnected") as? Bool, false)
@@ -68,7 +69,7 @@ class RunnerTests: XCTestCase {
   }
 }
 
-private final class RecordingMessenger: NSObject, FlutterBinaryMessenger {
+final class RecordingMessenger: NSObject, FlutterBinaryMessenger {
   var handlers: [String: FlutterBinaryMessageHandler] = [:]
   var sent: [(String, Data)] = []
   private var connection: FlutterBinaryMessengerConnection = 0
