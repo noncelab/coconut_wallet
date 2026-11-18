@@ -30,6 +30,9 @@
         android:maxSdkVersion="30" />
 
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <!-- 유비키 잠금: NFC로 키를 읽는다. NFC가 없는 기기도 설치되고 USB로 쓴다. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
     
     <application
         android:label="@string/app_name"
@@ -38,7 +41,10 @@
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"
-        android:dataExtractionRules="@xml/data_extraction_rules">
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:supportsRtl="false"
+        tools:replace="android:supportsRtl">
+        <!-- 유비키 SDK 매니페스트가 supportsRtl=true를 합쳐 넣는다. 지정하지 않았던 기존 값(false)을 유지한다. -->
         <!-- android:icon="@mipmap/ic_launcher_event"
         android:roundIcon="@mipmap/ic_launcher_event_round" 생일 주간 아이콘 -->
         <!-- android:icon="@mipmap/ic_launcher" 이벤트 아이콘 원복 시 ic_launcher로 적용 -->
