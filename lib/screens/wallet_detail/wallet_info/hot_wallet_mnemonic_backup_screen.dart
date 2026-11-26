@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/screens/common/hot_wallet_secret_view.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'dart:convert';
@@ -36,8 +37,8 @@ class HotWalletMnemonicBackupScreen extends StatefulWidget {
 }
 
 class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupScreen> {
-  late final List<String> _words;
-  late final String _passphraseDisplay;
+  late List<String> _words;
+  late String _passphraseDisplay;
   bool _isWarningVisible = true;
   bool _isPassphraseVisible = false;
   bool _isStartingConfirmation = false;
@@ -53,6 +54,22 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
         .toList(growable: false);
     _passphraseDisplay = utf8.decode(widget.passphrase);
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    HotWalletSecretView.onLeave(context, _dropSecrets);
+  }
+
+  void _dropSecrets() {
+    _words = const [];
+    _passphraseDisplay = '';
+    // 뒤로 닫히는 중이었다면 남은 퇴장 프레임에 빈 내용을 그린다.
+    if (mounted) setState(() {});
+  }
+
+  @visibleForTesting
+  bool get holdsSecret => _words.isNotEmpty || _passphraseDisplay.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +98,9 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: _PassphraseCard(
-                        passphrase: _passphraseDisplay,
+                        key: const ValueKey('passphrase-card'),
+                        // 가린 동안에는 카드가 원문을 들고 있지 않게 한다.
+                        passphrase: _isPassphraseVisible ? _passphraseDisplay : '••••••••',
                         isVisible: _isPassphraseVisible,
                         onPressed: () => setState(() => _isPassphraseVisible = !_isPassphraseVisible),
                       ),
@@ -153,7 +172,7 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
     _isStartingConfirmation = true;
     try {
       if (!mounted) return;
-      final isConfirmed = await Navigator.pushNamed(
+      final isConfirmed = await HotWalletSecretView.pushNamed(
         context,
         AppRouteNames.mnemonicBackupConfirm,
         arguments: MnemonicBackupConfirmRouteArgs(
@@ -171,7 +190,7 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
 }
 
 class _PassphraseCard extends StatelessWidget {
-  const _PassphraseCard({required this.passphrase, required this.isVisible, required this.onPressed});
+  const _PassphraseCard({super.key, required this.passphrase, required this.isVisible, required this.onPressed});
 
   final String passphrase;
   final bool isVisible;
@@ -201,7 +220,7 @@ class _PassphraseCard extends StatelessWidget {
                     ),
                     CoconutLayout.spacing_100h,
                     Text(
-                      isVisible ? passphrase : '••••••••',
+                      passphrase,
                       maxLines: isVisible ? null : 1,
                       style: CoconutTypography.body1_16.setColor(context.coconutColors.secondaryText),
                     ),

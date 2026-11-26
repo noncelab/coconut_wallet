@@ -54,17 +54,24 @@ class AppGuard extends StatefulWidget {
   static bool _isPrivacyEnabled = true;
   static int _inactivePrivacyBypasses = 0;
 
+  /// 진행 중인 [runWithoutPrivacyScreen] 수와, 그 작업들이 모두 끝나면 화면보호기를 다시 켤지.
+  /// 겹친 작업 중 먼저 끝난 쪽이 아직 진행 중인 쪽의 예외까지 풀지 않게 합니다.
+  static int _privacyBypasses = 0;
+  static bool _enablePrivacyAfterBypasses = false;
+
   /// 화면보호기 활성화 여부를 반환합니다.
   static bool get isPrivacyEnabled => _isPrivacyEnabled;
 
-  /// 화면보호기를 활성화합니다.
+  /// 화면보호기를 활성화합니다. 진행 중인 작업이 있어도 바로 적용됩니다.
   static void enablePrivacyScreen() {
     _isPrivacyEnabled = true;
+    _enablePrivacyAfterBypasses = false;
   }
 
   /// 화면보호기를 비활성화합니다.
   static void disablePrivacyScreen() {
     _isPrivacyEnabled = false;
+    _enablePrivacyAfterBypasses = false;
   }
 
   /// 생체인증처럼 앱이 일시적으로 inactive 상태가 되는 작업 동안 화면보호기를
@@ -84,14 +91,17 @@ class AppGuard extends StatefulWidget {
         _inactivePrivacyBypasses--;
       }
     }
-    final wasPrivacyEnabled = _isPrivacyEnabled;
-    disablePrivacyScreen();
+    // 먼저 끝난 작업이 미뤄 둔 '다시 켜기'는 새 작업이 이어받습니다.
+    final wasPrivacyEnabled = _isPrivacyEnabled || _enablePrivacyAfterBypasses;
+    _enablePrivacyAfterBypasses = false;
+    _privacyBypasses++;
+    _isPrivacyEnabled = false;
     try {
       return await action();
     } finally {
-      if (wasPrivacyEnabled) {
-        enablePrivacyScreen();
-      }
+      _privacyBypasses--;
+      if (wasPrivacyEnabled) _enablePrivacyAfterBypasses = true;
+      if (_privacyBypasses == 0 && _enablePrivacyAfterBypasses) enablePrivacyScreen();
     }
   }
 

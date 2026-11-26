@@ -100,7 +100,7 @@ sequenceDiagram
 
 Before signing, the derived extended public key must match the wallet being used. This prevents a mnemonic or passphrase for another wallet from signing through the wrong wallet record. The resulting PSBT is also parsed and checked as a signed transaction before it is returned.
 
-Authentication is enforced by the calling UI through `FlutterHotWalletAuthenticator` or `HotWalletUnlockService`. `HotWalletSigningService` and `HotWalletSecretRepository.unlockAfterAuthentication` assume that this check has already completed; they do not independently verify app authentication state. New sensitive call sites must preserve this boundary.
+Authentication is enforced by the calling UI through `YubikeyGate` (which runs `FlutterHotWalletAuthenticator`) or `HotWalletSecretView`. `HotWalletSigningService` and `HotWalletSecretRepository.unlockAfterAuthentication` assume that this check has already completed; they do not independently verify app authentication state. New sensitive call sites must preserve this boundary.
 
 Secret values are handled as mutable byte arrays where practical. The implementation overwrites the DEK, mnemonic, passphrase, decoded payload, and signing copies after use. This is a best-effort memory hygiene measure; managed runtimes and platform channels may create internal copies that the application cannot reliably erase.
 
@@ -140,6 +140,6 @@ For stronger isolation, use a watch-only wallet with Coconut Vault or another su
 - [`lib/services/security/device_dek_keystore.dart`](../../lib/services/security/device_dek_keystore.dart): Dart interface for native device-key operations
 - [`android/app/src/main/kotlin/onl/coconut/wallet/DeviceDekKeystoreHandler.kt`](../../android/app/src/main/kotlin/onl/coconut/wallet/DeviceDekKeystoreHandler.kt): Android StrongBox and TEE implementation
 - [`ios/Runner/DeviceDekKeystore.swift`](../../ios/Runner/DeviceDekKeystore.swift): iOS Secure Enclave implementation
-- [`lib/services/security/hot_wallet_unlock_service.dart`](../../lib/services/security/hot_wallet_unlock_service.dart): authenticated mnemonic access
+- [`lib/screens/common/hot_wallet_secret_view.dart`](../../lib/screens/common/hot_wallet_secret_view.dart): authenticated mnemonic access
 - [`lib/services/security/hot_wallet_signing_service.dart`](../../lib/services/security/hot_wallet_signing_service.dart): wallet verification, signing, and memory cleanup
 - [`lib/screens/common/flutter_hot_wallet_authenticator.dart`](../../lib/screens/common/flutter_hot_wallet_authenticator.dart): biometric and app-PIN policy

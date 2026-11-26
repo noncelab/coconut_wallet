@@ -81,7 +81,7 @@ class HotWalletSecretRepository {
   ///
   /// 이 메서드는 인증 상태를 판단하지 않고, 저장된 기기 키 경로로 DEK와
   /// payload를 복호화한다.
-  /// 사용자 인증 정책은 HotWalletUnlockService에서 처리한다.
+  /// 사용자 인증 정책은 HotWalletSecretView(보기)와 서명 화면에서 처리한다.
   /// 프로덕션 UI에서는 이 메서드를 직접 호출하지 않는다.
   Future<HotWalletPlaintext> unlockAfterAuthentication(String storageKey) async {
     final secret = await _readSecret(storageKey);

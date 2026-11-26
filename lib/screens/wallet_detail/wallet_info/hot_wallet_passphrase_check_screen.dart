@@ -1,5 +1,6 @@
 import 'package:coconut_design_system/coconut_design_system.dart'
     hide CoconutAppBar, CoconutTextField, CoconutTextFieldStyle;
+import 'package:coconut_wallet/screens/common/hot_wallet_secret_view.dart';
 import 'package:coconut_wallet/constants/lottie_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/extensions/widget_animation_extensions.dart';
@@ -43,7 +44,12 @@ class _HotWalletPassphraseCheckScreenState extends State<HotWalletPassphraseChec
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    HotWalletSecretView.onLeave(context, _dropInput);
     if (MediaQuery.disableAnimationsOf(context)) _successCheckController.value = 1;
+  }
+
+  void _dropInput() {
+    if (mounted) _controller.clear();
   }
 
   void _handleChanged() {
@@ -248,7 +254,8 @@ class _HotWalletPassphraseCheckScreenState extends State<HotWalletPassphraseChec
       _isCorrect = true;
     });
     await Future<void>.delayed(const Duration(milliseconds: 900));
-    if (!mounted) return;
+    // 백그라운드에서 걷힌 화면은 다음 프레임까지 살아 있다. 그 화면이 아래 화면을 닫지 않게 한다.
+    if (!mounted || ModalRoute.of(context)?.isActive != true) return;
     Navigator.pop(context, true);
   }
 }

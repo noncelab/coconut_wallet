@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/screens/common/hot_wallet_secret_view.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'dart:async';
@@ -139,14 +140,27 @@ class _MnemonicBackupConfirmScreenState extends State<MnemonicBackupConfirmScree
   }
 
   @override
-  void dispose() {
-    _controller.removeListener(_handleInputChanged);
-    _controller.clear();
-    _controller.dispose();
-    _focusNode.dispose();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    HotWalletSecretView.onLeave(context, _dropSecrets);
+  }
+
+  void _dropSecrets() {
+    if (mounted) _controller.clear();
     for (final word in _wordBytes) {
       word.fillRange(0, word.length, 0);
     }
+  }
+
+  @visibleForTesting
+  bool get holdsSecret => _controller.text.isNotEmpty || _wordBytes.any((word) => word.any((byte) => byte != 0));
+
+  @override
+  void dispose() {
+    _controller.removeListener(_handleInputChanged);
+    _dropSecrets();
+    _controller.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -317,14 +331,16 @@ class _MnemonicBackupConfirmScreenState extends State<MnemonicBackupConfirmScree
       if (!mounted) return;
       _focusNode.unfocus();
       await Future<void>.delayed(const Duration(milliseconds: 250));
-      if (!mounted) return;
-      final isComplete = await Navigator.pushNamed(
+      // 백그라운드에서 걷힌 화면은 다음 프레임까지 살아 있다. 그 화면이 다음 화면을 올리지 않게 한다.
+      if (!mounted || ModalRoute.of(context)?.isActive != true) return;
+      final isComplete = await HotWalletSecretView.pushNamed(
         context,
         AppRouteNames.mnemonicBackupComplete,
         arguments: MnemonicBackupCompleteRouteArgs(
           walletId: widget.walletId,
           continueToAppLockGuide: widget.continueToAppLockGuide,
         ),
+        showsSecret: false,
       );
       if (!mounted || isComplete != true) return;
       Navigator.pop(context, true);

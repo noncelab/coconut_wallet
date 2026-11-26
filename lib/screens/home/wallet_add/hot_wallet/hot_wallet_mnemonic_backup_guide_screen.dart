@@ -5,17 +5,14 @@ import 'package:coconut_wallet/app/router/route_args.dart';
 import 'dart:typed_data';
 
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar;
-import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/constants/lottie_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/extensions/widget_animation_extensions.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
-import 'package:coconut_wallet/model/wallet/hot_wallet_secret.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
-import 'package:coconut_wallet/services/security/hot_wallet_unlock_service.dart';
-import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
+import 'package:coconut_wallet/screens/common/hot_wallet_secret_view.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
@@ -423,38 +420,22 @@ class _HotWalletMnemonicBackupGuideScreenState extends State<HotWalletMnemonicBa
     if (widget.showWalletCreatedIntro) {
       _analyticsService.logBackupPromptTapped(BackupPromptLocation.postCreate);
     }
-    HotWalletPlaintext? plaintext;
     try {
-      final Uint8List mnemonic;
-      final Uint8List passphrase;
-      if (widget.secureStorageKey != null) {
-        plaintext = await AppGuard.runWithoutPrivacyScreen(
-          () => HotWalletUnlockService(
-            authenticator: FlutterHotWalletAuthenticator(context),
-          ).unlock(widget.secureStorageKey!),
+      final Object? isBackupConfirmed;
+      final storageKey = widget.secureStorageKey;
+      if (storageKey != null) {
+        isBackupConfirmed = await HotWalletSecretView.open(
+          context,
+          storageKey: storageKey,
+          show: (plaintext) => _showMnemonic(plaintext.mnemonic, plaintext.passphrase),
         );
-        if (!mounted || plaintext == null) return;
-        mnemonic = plaintext.mnemonic;
-        passphrase = plaintext.passphrase;
       } else {
-        final mnemonicBytes = widget.mnemonic;
-        final passphraseBytes = widget.passphrase;
-        if (mnemonicBytes == null || passphraseBytes == null) return;
-        mnemonic = mnemonicBytes;
-        passphrase = passphraseBytes;
+        // 방금 만든 지갑의 첫 니모닉: 아직 저장된 비밀을 여는 것이 아니라서 인증하지 않는다.
+        final mnemonic = widget.mnemonic;
+        final passphrase = widget.passphrase;
+        if (mnemonic == null || passphrase == null) return;
+        isBackupConfirmed = await _showMnemonic(mnemonic, passphrase);
       }
-
-      final isBackupConfirmed = await Navigator.pushNamed(
-        context,
-        AppRouteNames.hotWalletMnemonicBackup,
-        arguments: HotWalletMnemonicBackupRouteArgs(
-          mnemonic: mnemonic,
-          passphrase: passphrase,
-          enterPassphraseWhenSigning: widget.enterPassphraseWhenSigning,
-          walletId: widget.walletId,
-          continueToAppLockGuide: widget.continueToAppLockGuide,
-        ),
-      );
       if (!mounted || isBackupConfirmed != true) return;
       if (!widget.continueToAppLockGuide) {
         _finish();
@@ -467,13 +448,20 @@ class _HotWalletMnemonicBackupGuideScreenState extends State<HotWalletMnemonicBa
         t.alert.error_occurs,
         error.toString(),
       );
-    } finally {
-      // secureStorageKey 경로에서 unlock한 plaintext는 이 화면이 소유한다.
-      // 바이트를 하위 화면에 전달한 뒤 하위 화면이 dispose될 때까지 기다렸다가
-      // (await Navigator.pushNamed 완료 후) wipe한다.
-      plaintext?.wipe();
     }
   }
+
+  Future<Object?> _showMnemonic(Uint8List mnemonic, Uint8List passphrase) => Navigator.pushNamed(
+    context,
+    AppRouteNames.hotWalletMnemonicBackup,
+    arguments: HotWalletMnemonicBackupRouteArgs(
+      mnemonic: mnemonic,
+      passphrase: passphrase,
+      enterPassphraseWhenSigning: widget.enterPassphraseWhenSigning,
+      walletId: widget.walletId,
+      continueToAppLockGuide: widget.continueToAppLockGuide,
+    ),
+  );
 
   Future<void> _showBackupPreparation() async {
     if (!mounted || _hasShownPreparation) return;
