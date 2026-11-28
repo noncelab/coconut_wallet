@@ -203,6 +203,7 @@ class WalletProvider extends ChangeNotifier {
   }
 
   Future<bool> _reconcileHotWalletLifecycle() async {
+    if (!await _isHotWalletStorageReadable()) return false;
     final metadataList = _walletRepository.getHotWalletMetadataList();
     var walletListChanged = false;
     Set<String>? indexedKeys;
@@ -266,6 +267,15 @@ class WalletProvider extends ChangeNotifier {
     await _cleanupOrphanHardwareAliasesIgnoringFailure(referencedKeys);
 
     return walletListChanged;
+  }
+
+  Future<bool> _isHotWalletStorageReadable() async {
+    try {
+      return await _hotWalletSecretRepository.isStorageReadable();
+    } catch (error) {
+      Logger.error('Failed to check hot wallet storage availability: $error');
+      return false;
+    }
   }
 
   Future<bool?> _containsHotWalletSecret(String storageKey) async {
@@ -649,6 +659,38 @@ class WalletProvider extends ChangeNotifier {
         watchOnlyWalletIdToConvert: watchOnlyWalletIdToConvert,
       ),
     );
+  }
+
+  /// [runHotWalletLifecycleOperation] 안에서 호출
+  Future<SinglesigWalletItem> replaceHotWalletSecret(
+    int walletId, {
+    required String descriptor,
+    required String secureStorageKey,
+    required bool enterPassphraseWhenSigning,
+  }) async {
+    final previousMetadata = _walletRepository.getHotWalletMetadata(walletId);
+    if (previousMetadata == null) {
+      throw StateError('Hot wallet metadata not found: $walletId');
+    }
+    final replacedWallet = await _walletRepository.replaceHotWalletSecret(
+      walletId,
+      expectedDescriptor: descriptor,
+      secureStorageKey: secureStorageKey,
+      enterPassphraseWhenSigning: enterPassphraseWhenSigning,
+      replacedAt: DateTime.now(),
+    );
+    await _deleteHotWalletSecretIgnoringFailure(previousMetadata.secureStorageKey);
+
+    final updatedWallets = List<WalletItemBase>.of(_walletItemList);
+    final index = updatedWallets.indexWhere((item) => item.id == walletId);
+    if (index == -1) {
+      updatedWallets.add(replacedWallet);
+    } else {
+      updatedWallets[index] = replacedWallet;
+    }
+    _setWalletItemList(updatedWallets);
+    notifyListeners();
+    return replacedWallet;
   }
 
   Future<SinglesigWalletItem> _addHotWallet(

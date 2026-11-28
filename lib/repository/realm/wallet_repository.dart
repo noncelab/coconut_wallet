@@ -24,6 +24,10 @@ import 'package:coconut_wallet/repository/shared_preference/shared_prefs_reposit
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:realm/realm.dart';
 
+class HotWalletDescriptorMismatchError extends StateError {
+  HotWalletDescriptorMismatchError() : super('The hot wallet descriptor does not match');
+}
+
 class WalletRepository extends BaseRepository {
   final SharedPrefsRepository _sharedPrefs;
   final TransactionDraftRepository _transactionDraftRepository;
@@ -226,18 +230,7 @@ class WalletRepository extends BaseRepository {
     }
 
     final expectedWallet = SingleSignatureWallet.fromDescriptor(expectedDescriptor);
-    final existingWallet = SingleSignatureWallet.fromDescriptor(walletBase.descriptor);
-    if (expectedWallet.addressType != existingWallet.addressType ||
-        expectedWallet.derivationPath != existingWallet.derivationPath ||
-        !const ListEquality<int>().equals(
-          expectedWallet.keyStore.extendedPublicKey.publicKey,
-          existingWallet.keyStore.extendedPublicKey.publicKey,
-        ) ||
-        !const ListEquality<int>().equals(
-          expectedWallet.keyStore.extendedPublicKey.chainCode,
-          existingWallet.keyStore.extendedPublicKey.chainCode,
-        ) ||
-        expectedWallet.getAddress(0) != existingWallet.getAddress(0)) {
+    if (!_isSameSinglesigKey(expectedWallet, SingleSignatureWallet.fromDescriptor(walletBase.descriptor))) {
       throw StateError('The watch-only wallet descriptor does not match');
     }
 
@@ -278,6 +271,58 @@ class WalletRepository extends BaseRepository {
     });
 
     return mapRealmToSingleSigWalletItem(walletBase, walletBase.descriptor, WalletImportSource.coconutVault, metadata);
+  }
+
+  /// 이 기기에 니모닉이 없는 Hot wallet에 같은 시드로 새로 저장한 secret을 연결한다.
+  ///
+  /// 지갑 ID와 온체인 데이터는 유지한다. 호출자는 교체가 끝난 뒤 이전 secret을 제거해야 한다.
+  Future<SinglesigWalletItem> replaceHotWalletSecret(
+    int walletId, {
+    required String expectedDescriptor,
+    required String secureStorageKey,
+    required bool enterPassphraseWhenSigning,
+    required DateTime replacedAt,
+  }) async {
+    final walletBase = realm.find<RealmWalletBase>(walletId);
+    final realmMetadata = realm.find<RealmHotWalletMetadata>(walletId);
+    if (walletBase == null || realmMetadata == null) {
+      throw StateError('Hot wallet not found: $walletId');
+    }
+    if (!_isSameSinglesigKey(
+      SingleSignatureWallet.fromDescriptor(expectedDescriptor),
+      SingleSignatureWallet.fromDescriptor(walletBase.descriptor),
+    )) {
+      throw HotWalletDescriptorMismatchError();
+    }
+
+    await realm.writeAsync(() {
+      realmMetadata.secureStorageKey = secureStorageKey;
+      realmMetadata.enterPassphraseWhenSigning = enterPassphraseWhenSigning;
+      realmMetadata.backupVerified = true;
+      realmMetadata.backupVerifiedAt = replacedAt;
+      realmMetadata.lifecycleStateName = HotWalletLifecycleState.active.name;
+    });
+
+    return mapRealmToSingleSigWalletItem(
+      walletBase,
+      walletBase.descriptor,
+      null,
+      mapRealmToHotWalletMetadata(realmMetadata),
+    );
+  }
+
+  bool _isSameSinglesigKey(SingleSignatureWallet expected, SingleSignatureWallet existing) {
+    return expected.addressType == existing.addressType &&
+        expected.derivationPath == existing.derivationPath &&
+        const ListEquality<int>().equals(
+          expected.keyStore.extendedPublicKey.publicKey,
+          existing.keyStore.extendedPublicKey.publicKey,
+        ) &&
+        const ListEquality<int>().equals(
+          expected.keyStore.extendedPublicKey.chainCode,
+          existing.keyStore.extendedPublicKey.chainCode,
+        ) &&
+        expected.getAddress(0) == existing.getAddress(0);
   }
 
   /// 기존 Hot wallet의 ID와 온체인 데이터를 유지한 채 Watch-only 지갑으로 전환한다.

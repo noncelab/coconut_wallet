@@ -12,7 +12,7 @@ class SeedQrInputSection extends StatelessWidget {
     required this.scrollController,
     required this.scannedResult,
     required this.passphraseOptions,
-    required this.walletNameField,
+    this.walletNameField,
   });
 
   final ScrollController? scrollController;
@@ -32,8 +32,7 @@ class SeedQrInputSection extends StatelessWidget {
           scannedResult,
           const SizedBox(height: 28),
           passphraseOptions!,
-          const SizedBox(height: 28),
-          walletNameField!,
+          if (walletNameField != null) ...[const SizedBox(height: 28), walletNameField!],
         ],
       ),
     );

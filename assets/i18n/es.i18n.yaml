@@ -617,6 +617,11 @@ wallet_home_screen:
     seed_qr_invalid: "Este código Seed QR no es válido."
     switch_to_mnemonic_title: "Cambiar a entrada manual"
     switch_to_mnemonic_description: "¿Borrar los datos escaneados e introducir la mnemónica manualmente?"
+    secret_unavailable_title: "Mnemónico no encontrado"
+    secret_unavailable_description: "Este dispositivo no tiene el mnemónico de esta billetera. Restáurala de nuevo."
+    secret_unavailable_restore: "Restaurar"
+    descriptor_mismatch_title: "Mnemónico de otra billetera"
+    descriptor_mismatch_description: "Introduce el mnemónico de esta billetera."
   hot_wallet_setup:
     wallet_created_title: "¡Tu nueva billetera caliente\nestá lista!"
     backup_title: "Guardar el mnemónico"

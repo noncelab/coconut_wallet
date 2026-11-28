@@ -73,6 +73,7 @@ import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.da
 import 'package:coconut_wallet/widgets/features/transaction/card/transaction_draft_card.dart';
 import 'package:coconut_wallet/widgets/features/send/send_amount_header.dart';
 import 'package:coconut_wallet/widgets/features/home/all_features_hint.dart';
+import 'package:coconut_wallet/widgets/common/dialogs/hot_wallet_secret_unavailable_dialog.dart';
 import 'package:coconut_wallet/widgets/common/dialogs/dialog.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:coconut_wallet/widgets/common/effects/ripple_effect.dart';
@@ -1031,7 +1032,9 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                   FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
         ),
       );
-    } catch (_) {
+    } catch (error) {
+      if (!mounted) return;
+      if (await showHotWalletSecretUnavailableDialogIfNeeded(context, error, signingViewModel.walletId)) return;
       if (!mounted) return;
       await showInfoDialog(
         context,

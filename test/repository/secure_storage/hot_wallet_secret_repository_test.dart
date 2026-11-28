@@ -370,6 +370,67 @@ void main() {
     expect(deletedAliases, contains(orphanAlias));
   });
 
+  test('참조 중인 secret을 하나라도 읽지 못하면 hardware alias를 지우지 않는다', () async {
+    const readableKey = 'hot_wallet_secret_readable';
+    const unreadableKey = 'hot_wallet_secret_unreadable';
+    await createSecret(readableKey);
+    await createSecret(unreadableKey);
+    final unreadableAlias = (await readSecret(unreadableKey)).deviceWrappedDek.alias!;
+    await storage.delete(key: unreadableKey);
+    const orphanAlias = 'hot_wallet_device_key_orphan';
+    osKeys[orphanAlias] = Uint8List(32);
+
+    await repository.cleanupOrphanHardwareAliases({readableKey, unreadableKey});
+
+    expect(osKeys, contains(unreadableAlias));
+    expect(osKeys, contains(orphanAlias));
+    expect(deletedAliases, isEmpty);
+  });
+
+  group('이 기기에 니모닉을 풀 재료가 없으면 사유를 담아 실패한다', () {
+    Matcher unavailable(HotWalletSecretUnavailableReason reason) =>
+        throwsA(isA<HotWalletSecretUnavailableError>().having((error) => error.reason, 'reason', reason));
+
+    test('secret 레코드 없음', () async {
+      await expectLater(
+        repository.unlockAfterAuthentication('hot_wallet_secret_missing'),
+        unavailable(HotWalletSecretUnavailableReason.secretMissing),
+      );
+    });
+
+    test('기기 키 없음', () async {
+      const storageKey = 'hot_wallet_secret_missing_device_key';
+      await createSecret(storageKey);
+      unwrapFailureCode = 'KEY_NOT_FOUND';
+
+      await expectLater(
+        repository.unlockAfterAuthentication(storageKey),
+        unavailable(HotWalletSecretUnavailableReason.deviceKeyMissing),
+      );
+    });
+
+    test('fallback 키 없음', () async {
+      hardwareAvailable = false;
+      const storageKey = 'hot_wallet_secret_missing_fallback_key';
+      await createSecret(storageKey);
+      final secret = await readSecret(storageKey);
+      await storage.delete(key: secret.deviceWrappedDek.alias!);
+
+      await expectLater(
+        repository.unlockAfterAuthentication(storageKey),
+        unavailable(HotWalletSecretUnavailableReason.fallbackKeyMissing),
+      );
+    });
+
+    test('다른 기기 키 오류는 사유 없이 그대로 전파한다', () async {
+      const storageKey = 'hot_wallet_secret_other_unwrap_error';
+      await createSecret(storageKey);
+      unwrapFailureCode = 'KEYSTORE_FAILED';
+
+      await expectLater(repository.unlockAfterAuthentication(storageKey), throwsA(isA<PlatformException>()));
+    });
+  });
+
   test('손상된 JSON과 지원하지 않는 version을 거부한다', () async {
     const storageKey = 'hot_wallet_secret_invalid_model';
     await storage.write(key: storageKey, value: '{invalid-json');

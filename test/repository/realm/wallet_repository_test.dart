@@ -410,6 +410,60 @@ void main() {
       expect((await walletRepository.getWalletItemList()).single.hasLocalKey, isFalse);
     });
 
+    test('니모닉이 없는 핫월렛에 같은 시드의 secret을 다시 연결하면 지갑 ID와 정보가 유지됨', () async {
+      final hotWallet = await walletRepository.addHotWallet(
+        createSinglesigWallet(name: 'Moved Hot Wallet'),
+        secureStorageKey: 'hot_wallet_secret_previous',
+        backupVerified: false,
+        enterPassphraseWhenSigning: false,
+        createdAt: DateTime.utc(2026, 9, 9),
+        lifecycleState: HotWalletLifecycleState.recoveryRequired,
+      );
+      final replacedAt = DateTime.utc(2026, 11, 28);
+
+      final replaced = await walletRepository.replaceHotWalletSecret(
+        hotWallet.id,
+        expectedDescriptor: hotWallet.descriptor,
+        secureStorageKey: 'hot_wallet_secret_replaced',
+        enterPassphraseWhenSigning: true,
+        replacedAt: replacedAt,
+      );
+
+      expect(replaced.id, hotWallet.id);
+      expect(replaced.name, 'Moved Hot Wallet');
+      final metadata = walletRepository.getHotWalletMetadata(hotWallet.id)!;
+      expect(metadata.secureStorageKey, 'hot_wallet_secret_replaced');
+      expect(metadata.enterPassphraseWhenSigning, isTrue);
+      expect(metadata.backupVerified, isTrue);
+      expect(metadata.backupVerifiedAt, replacedAt);
+      expect(metadata.lifecycleState, HotWalletLifecycleState.active);
+      expect((await walletRepository.getWalletItemList()).single.id, hotWallet.id);
+    });
+
+    test('다른 시드로 secret 교체를 시도하면 기존 핫월렛을 변경하지 않음', () async {
+      final hotWallet = await walletRepository.addHotWallet(
+        createSinglesigWallet(),
+        secureStorageKey: 'hot_wallet_secret_previous',
+        backupVerified: true,
+        enterPassphraseWhenSigning: false,
+        createdAt: DateTime.utc(2026, 9, 9),
+        lifecycleState: HotWalletLifecycleState.active,
+      );
+
+      await expectLater(
+        walletRepository.replaceHotWalletSecret(
+          hotWallet.id,
+          expectedDescriptor: SingleSignatureVault.random().descriptor,
+          secureStorageKey: 'hot_wallet_secret_other_seed',
+          enterPassphraseWhenSigning: false,
+          replacedAt: DateTime.utc(2026, 11, 28),
+        ),
+        throwsA(isA<HotWalletDescriptorMismatchError>()),
+      );
+
+      expect(walletRepository.getHotWalletMetadata(hotWallet.id)!.secureStorageKey, 'hot_wallet_secret_previous');
+    });
+
     test('active가 아닌 핫월렛은 지갑 목록에 포함하지 않음', () async {
       final creating = await walletRepository.addHotWallet(
         createSinglesigWallet(name: 'Creating Wallet'),

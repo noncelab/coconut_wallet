@@ -280,6 +280,7 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
     int iconIndex = 0,
     String? derivedDescriptor,
     int? watchOnlyWalletIdToConvert,
+    int? hotWalletIdToReplaceSecret,
   }) async {
     if (!isMnemonicValid || !isPassphraseValid || _isRestoring) {
       throw StateError('Invalid restore input');
@@ -330,6 +331,14 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
             );
           } finally {
             passphraseToStore.fillRange(0, passphraseToStore.length, 0);
+          }
+          if (hotWalletIdToReplaceSecret != null) {
+            return await walletProvider.replaceHotWalletSecret(
+              hotWalletIdToReplaceSecret,
+              descriptor: descriptor,
+              secureStorageKey: storageKey,
+              enterPassphraseWhenSigning: enterPassphraseWhenSigning,
+            );
           }
           return await walletProvider.addHotWallet(
             wallet,

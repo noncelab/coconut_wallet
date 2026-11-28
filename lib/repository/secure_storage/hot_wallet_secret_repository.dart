@@ -8,6 +8,16 @@ import 'package:coconut_wallet/services/security/device_dek_keystore.dart';
 import 'package:coconut_wallet/services/wallet/hot_wallet_crypto_service.dart';
 import 'package:flutter/services.dart';
 
+enum HotWalletSecretUnavailableReason { secretMissing, deviceKeyMissing, fallbackKeyMissing }
+
+/// 이 기기에 니모닉을 풀 재료가 없음
+class HotWalletSecretUnavailableError extends StateError {
+  HotWalletSecretUnavailableError(this.reason)
+    : super('Hot wallet secret is unavailable on this device: ${reason.name}');
+
+  final HotWalletSecretUnavailableReason reason;
+}
+
 class HotWalletSecretRepository {
   HotWalletSecretRepository({
     SecureStorageRepository? secureStorage,
@@ -130,9 +140,10 @@ class HotWalletSecretRepository {
           referencedAliases.add(wrapped.alias!);
         }
       } on StateError {
-        // secret 레코드가 없다면 연결된 alias도 없다고 간주한다.
+        // 기기 잠금 중에는 있는 secret도 없다고 읽힐 수 있어 삭제 보류
+        return;
       } on FormatException {
-        // Secret이 없거나 손상된 지갑은 보존할 hardware alias를 확인할 수 없다.
+        return;
       }
     }
 
@@ -150,6 +161,8 @@ class HotWalletSecretRepository {
       }
     }
   }
+
+  Future<bool> isStorageReadable() => _secureStorage.isProtectedDataAvailable();
 
   Future<bool> contains(String storageKey) async {
     return await _secureStorage.read(key: storageKey) != null;
@@ -204,10 +217,18 @@ class HotWalletSecretRepository {
       if (alias == null || alias.isEmpty) {
         throw const FormatException('Hardware key alias is missing');
       }
-      final dek = await _deviceKeystore.unwrap(
-        alias: alias,
-        ciphertext: Uint8List.fromList(base64Decode(wrapped.encryptedDek.cipherText)),
-      );
+      final Uint8List dek;
+      try {
+        dek = await _deviceKeystore.unwrap(
+          alias: alias,
+          ciphertext: Uint8List.fromList(base64Decode(wrapped.encryptedDek.cipherText)),
+        );
+      } on PlatformException catch (error) {
+        if (error.code == 'KEY_NOT_FOUND') {
+          throw HotWalletSecretUnavailableError(HotWalletSecretUnavailableReason.deviceKeyMissing);
+        }
+        rethrow;
+      }
       // MethodChannel이 반환하는 TypedData는 플랫폼에 따라 수정 불가능한
       // view일 수 있다. 사용 후 메모리를 0으로 덮어쓸 수 있도록 앱이 소유한
       // mutable buffer로 즉시 복사한다.
@@ -220,7 +241,7 @@ class HotWalletSecretRepository {
     }
     final encodedKey = await _secureStorage.read(key: fallbackStorageKey);
     if (encodedKey == null) {
-      throw StateError('Hot wallet fallback key not found');
+      throw HotWalletSecretUnavailableError(HotWalletSecretUnavailableReason.fallbackKeyMissing);
     }
     final fallbackKey = Uint8List.fromList(base64Decode(encodedKey));
     try {
@@ -232,7 +253,7 @@ class HotWalletSecretRepository {
 
   Future<HotWalletSecret> _readSecret(String storageKey) async {
     final encoded = await _secureStorage.read(key: storageKey);
-    if (encoded == null) throw StateError('Hot wallet secret not found');
+    if (encoded == null) throw HotWalletSecretUnavailableError(HotWalletSecretUnavailableReason.secretMissing);
     return HotWalletSecret.decode(encoded);
   }
 

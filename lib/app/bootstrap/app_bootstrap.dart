@@ -17,6 +17,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
+import 'migrated_install_cleanup.dart';
 import 'platform_channels.dart';
 import 'system_ui_bootstrap.dart';
 
@@ -24,6 +25,7 @@ class AppBootstrap {
   static Future<void> initialize() async {
     Provider.debugCheckInvalidValueType = null;
     await SharedPrefsRepository().init();
+    await MigratedInstallCleanup().runIfNeeded();
     _applyPersistedTheme();
 
     await configureSystemUi();
