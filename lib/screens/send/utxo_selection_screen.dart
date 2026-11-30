@@ -81,6 +81,7 @@ class _UtxoSelectionScreenState extends State<UtxoSelectionScreen> {
     UtxoOrder.byAmountAsc,
     UtxoOrder.byTimestampDesc,
     UtxoOrder.byTimestampAsc,
+    UtxoOrder.byAddressIndexAsc,
   ];
 
   final GlobalKey _orderDropdownButtonKey = GlobalKey();
@@ -359,6 +360,8 @@ class _UtxoSelectionScreenState extends State<UtxoSelectionScreen> {
         return 2;
       case UtxoOrder.byTimestampAsc:
         return 3;
+      case UtxoOrder.byAddressIndexAsc:
+        return 4;
     }
   }
 
