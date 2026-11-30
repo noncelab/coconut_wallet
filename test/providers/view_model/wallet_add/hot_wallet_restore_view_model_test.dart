@@ -122,6 +122,22 @@ void main() {
     expect(viewModel.suggestions, contains('apple'));
   });
 
+  test('Seed QR 단어로 단어 수와 입력 칸을 바꾸고 MFP를 파생한다', () async {
+    final vm = HotWalletRestoreViewModel(secretRepository: _FakeSecretRepository());
+    vm.setScannedWords([...List.filled(23, 'abandon'), 'art']);
+    expect(vm.wordCount, 24);
+    expect(vm.words.last, 'art');
+    expect(vm.isMnemonicValid, isTrue);
+
+    vm.setScannedWords([...List.filled(11, 'abandon'), 'about']);
+    expect(vm.wordCount, 12);
+    expect(vm.words, [...List.filled(11, 'abandon'), 'about']);
+    expect(await vm.deriveMasterFingerprint(), '73C5DA0A');
+
+    vm.setScannedWords(List.filled(15, 'abandon'));
+    expect(vm.wordCount, 12);
+  });
+
   test('이름 검사는 지갑 식별 후 적용하고 시드 입력이 바뀌면 초기화한다', () async {
     final vm = HotWalletRestoreViewModel();
     final provider = _NameConflictProvider();

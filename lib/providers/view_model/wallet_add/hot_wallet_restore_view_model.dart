@@ -54,8 +54,6 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
   bool _enterPassphraseWhenSigning = true;
   String _passphrase = '';
   bool _isRestoring = false;
-  Uint8List? _scannedMnemonic;
-  int? _scannedMnemonicWordCount;
   bool _disposed = false;
   String? _validatedDescriptor;
   int _inputRevision = 0;
@@ -98,23 +96,12 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
   bool get enterPassphraseWhenSigning => _enterPassphraseWhenSigning;
   String get passphrase => _passphrase;
   bool get isRestoring => _isRestoring;
-  bool get hasScannedMnemonic => _scannedMnemonic != null;
-  int? get scannedMnemonicWordCount => _scannedMnemonicWordCount;
 
   bool isKnownWord(int index) => _words[index].isEmpty || WalletUtility.isInMnemonicWordList(_words[index]);
 
   bool get areAllWordsFilled => _words.every((word) => word.isNotEmpty);
 
   bool get isMnemonicValid {
-    final scannedMnemonic = _scannedMnemonic;
-    if (scannedMnemonic != null) {
-      final bytes = Uint8List.fromList(scannedMnemonic);
-      try {
-        return WalletUtility.validateMnemonic(bytes);
-      } finally {
-        bytes.fillRange(0, bytes.length, 0);
-      }
-    }
     if (!areAllWordsFilled || _words.any((word) => !WalletUtility.isInMnemonicWordList(word))) {
       return false;
     }
@@ -183,28 +170,16 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
     _notifySafely();
   }
 
-  void setScannedMnemonic(Uint8List mnemonic, int wordCount) {
-    clearScannedMnemonic(notify: false);
-    _scannedMnemonic = Uint8List.fromList(mnemonic);
-    _scannedMnemonicWordCount = wordCount;
+  void setScannedWords(List<String> values) {
+    if (values.length != 12 && values.length != 24) return;
+    _invalidateDescriptor();
+    _wordCount = values.length;
+    _words = values.map((value) => value.trim().toLowerCase()).toList();
     _activeWordIndex = null;
     _notifySafely();
   }
 
-  void clearScannedMnemonic({bool notify = true}) {
-    _invalidateDescriptor();
-    _scannedMnemonic?.fillRange(0, _scannedMnemonic!.length, 0);
-    _scannedMnemonic = null;
-    _scannedMnemonicWordCount = null;
-    if (notify) _notifySafely();
-  }
-
-  Uint8List _copyMnemonic() {
-    final scannedMnemonic = _scannedMnemonic;
-    return scannedMnemonic != null
-        ? Uint8List.fromList(scannedMnemonic)
-        : Uint8List.fromList(utf8.encode(_words.join(' ')));
-  }
+  Uint8List _copyMnemonic() => Uint8List.fromList(utf8.encode(_words.join(' ')));
 
   void setUsePassphrase(bool value) {
     _invalidateDescriptor();
@@ -255,8 +230,8 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
   }
 
   Future<String> deriveMasterFingerprint() async {
-    if (!hasScannedMnemonic || !isPassphraseValid) {
-      throw StateError('Invalid Seed QR input');
+    if (!isMnemonicValid || !isPassphraseValid) {
+      throw StateError('Invalid restore input');
     }
     final mnemonic = _copyMnemonic();
     var passphrase = Uint8List(0);
@@ -374,7 +349,6 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    clearScannedMnemonic(notify: false);
     super.dispose();
   }
 }
