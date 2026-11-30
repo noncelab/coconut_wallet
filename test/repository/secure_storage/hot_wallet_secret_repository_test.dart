@@ -431,6 +431,32 @@ void main() {
     });
   });
 
+  group('isUnavailable', () {
+    test('니모닉을 풀 수 있으면 false', () async {
+      const storageKey = 'hot_wallet_secret_available';
+      await createSecret(storageKey);
+
+      expect(await repository.isUnavailable(storageKey), isFalse);
+    });
+
+    test('secret 레코드나 기기 키가 없으면 true', () async {
+      const storageKey = 'hot_wallet_secret_missing_key_check';
+      await createSecret(storageKey);
+      unwrapFailureCode = 'KEY_NOT_FOUND';
+
+      expect(await repository.isUnavailable('hot_wallet_secret_absent'), isTrue);
+      expect(await repository.isUnavailable(storageKey), isTrue);
+    });
+
+    test('다른 기기 키 오류는 그대로 전파한다', () async {
+      const storageKey = 'hot_wallet_secret_other_error_check';
+      await createSecret(storageKey);
+      unwrapFailureCode = 'KEYSTORE_FAILED';
+
+      await expectLater(repository.isUnavailable(storageKey), throwsA(isA<PlatformException>()));
+    });
+  });
+
   test('손상된 JSON과 지원하지 않는 version을 거부한다', () async {
     const storageKey = 'hot_wallet_secret_invalid_model';
     await storage.write(key: storageKey, value: '{invalid-json');

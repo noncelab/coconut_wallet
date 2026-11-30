@@ -458,7 +458,7 @@ void main() {
           enterPassphraseWhenSigning: false,
           replacedAt: DateTime.utc(2026, 11, 28),
         ),
-        throwsA(isA<HotWalletDescriptorMismatchError>()),
+        throwsA(isA<StateError>()),
       );
 
       expect(walletRepository.getHotWalletMetadata(hotWallet.id)!.secureStorageKey, 'hot_wallet_secret_previous');

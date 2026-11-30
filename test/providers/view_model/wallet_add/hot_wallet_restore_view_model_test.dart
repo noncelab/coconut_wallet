@@ -113,6 +113,44 @@ class _NameConflictProvider extends Fake implements WalletProvider {
   }
 }
 
+class _ReconnectProvider extends _NameConflictProvider {
+  int? reconnectWalletId;
+  Completer<void>? gate;
+  final List<String> checkedDescriptors = [];
+
+  @override
+  Future<int?> findHotWalletIdWithUnavailableSecret(String descriptor) async {
+    checkedDescriptors.add(descriptor);
+    await gate?.future;
+    return reconnectWalletId;
+  }
+
+  int? replacedWalletId;
+  String? replacedSecureStorageKey;
+  Object? replaceError;
+
+  Set<int> walletIdsWithDescriptor = {};
+
+  @override
+  bool isHotWalletWithDescriptor(int walletId, String descriptor) => walletIdsWithDescriptor.contains(walletId);
+
+  @override
+  Future<T> runHotWalletLifecycleOperation<T>(Future<T> Function() operation) => operation();
+
+  @override
+  Future<SinglesigWalletItem> replaceHotWalletSecret(
+    int walletId, {
+    required String descriptor,
+    required String secureStorageKey,
+    required bool enterPassphraseWhenSigning,
+  }) async {
+    if (replaceError != null) throw replaceError!;
+    replacedWalletId = walletId;
+    replacedSecureStorageKey = secureStorageKey;
+    return SinglesigWalletItem(id: walletId, name: 'existing', colorIndex: 0, iconIndex: 0, descriptor: descriptor);
+  }
+}
+
 void main() {
   test('완성된 니모닉 단어도 추천 목록에 유지한다', () {
     final viewModel = HotWalletRestoreViewModel();
@@ -120,6 +158,161 @@ void main() {
     viewModel.updateWord(0, 'apple');
 
     expect(viewModel.suggestions, contains('apple'));
+  });
+
+  group('니모닉 없는 핫월렛에 다시 연결', () {
+    test('대상이 없으면 아무것도 저장하지 않고 null', () async {
+      final secrets = _RecordingSecretRepository();
+      final vm = HotWalletRestoreViewModel(secretRepository: secrets);
+      final provider = _ReconnectProvider();
+      vm.applyWords(0, [...List.filled(11, 'abandon'), 'about']);
+      final descriptor = await vm.deriveDescriptor();
+
+      expect(await vm.reconnectToExistingHotWallet(provider, descriptor), (
+        result: HotWalletReconnectResult.noTarget,
+        walletId: null,
+      ));
+      expect(secrets.createCalls, 0);
+      expect(provider.replacedWalletId, isNull);
+    });
+
+    test('대상이 있으면 새 secret을 저장해 그 지갑에 연결하고 ID 반환', () async {
+      final secrets = _RecordingSecretRepository();
+      final vm = HotWalletRestoreViewModel(secretRepository: secrets);
+      final provider = _ReconnectProvider()..reconnectWalletId = 7;
+      vm.applyWords(0, [...List.filled(11, 'abandon'), 'about']);
+      final descriptor = await vm.deriveDescriptor();
+
+      expect(await vm.reconnectToExistingHotWallet(provider, descriptor), (
+        result: HotWalletReconnectResult.reconnected,
+        walletId: 7,
+      ));
+      expect(secrets.createCalls, 1);
+      expect(provider.replacedWalletId, 7);
+      expect(provider.replacedSecureStorageKey, 'hot_wallet_secret_restore_test');
+      expect(vm.isRestoring, isFalse);
+    });
+
+    test('연결에 실패하면 저장한 secret을 지우고 오류를 전달', () async {
+      final secrets = _RecordingSecretRepository();
+      final vm = HotWalletRestoreViewModel(secretRepository: secrets);
+      final provider =
+          _ReconnectProvider()
+            ..reconnectWalletId = 7
+            ..replaceError = StateError('replace failed');
+      vm.applyWords(0, [...List.filled(11, 'abandon'), 'about']);
+      final descriptor = await vm.deriveDescriptor();
+
+      await expectLater(vm.reconnectToExistingHotWallet(provider, descriptor), throwsStateError);
+      expect(secrets.deleteCalls, 1);
+      expect(vm.isRestoring, isFalse);
+    });
+  });
+
+  group('니모닉 없음 팝업에서 연 복원', () {
+    test('처음부터 다시 연결로 보고, 그 지갑의 니모닉이면 연결함', () async {
+      final secrets = _RecordingSecretRepository();
+      final vm = HotWalletRestoreViewModel(secretRepository: secrets, targetHotWalletId: 7);
+      final provider = _ReconnectProvider()..walletIdsWithDescriptor = {7};
+      expect(vm.isReconnecting, isTrue);
+      vm.applyWords(0, [...List.filled(11, 'abandon'), 'about']);
+      final descriptor = await vm.deriveDescriptor();
+
+      expect(await vm.reconnectToExistingHotWallet(provider, descriptor), (
+        result: HotWalletReconnectResult.reconnected,
+        walletId: 7,
+      ));
+      expect(provider.replacedWalletId, 7);
+      expect(provider.checkedDescriptors, isEmpty);
+    });
+
+    test('다른 지갑의 니모닉이면 저장하지 않고 알림', () async {
+      final secrets = _RecordingSecretRepository();
+      final vm = HotWalletRestoreViewModel(secretRepository: secrets, targetHotWalletId: 7);
+      final provider =
+          _ReconnectProvider()
+            ..walletIdsWithDescriptor = {3}
+            ..reconnectWalletId = 3;
+      vm.applyWords(0, [...List.filled(11, 'abandon'), 'about']);
+      final descriptor = await vm.deriveDescriptor();
+
+      expect(await vm.reconnectToExistingHotWallet(provider, descriptor), (
+        result: HotWalletReconnectResult.otherWalletMnemonic,
+        walletId: null,
+      ));
+      expect(secrets.createCalls, 0);
+      expect(provider.replacedWalletId, isNull);
+    });
+  });
+
+  group('다시 연결할 핫월렛 미리 확인', () {
+    const mnemonic = [
+      'abandon',
+      'abandon',
+      'abandon',
+      'abandon',
+      'abandon',
+      'abandon',
+      'abandon',
+      'abandon',
+      'abandon',
+      'abandon',
+      'abandon',
+      'about',
+    ];
+
+    test('대상이 있으면 ID를 담고, 이름 검사는 복원 버튼 전처럼 꺼진 채 둔다', () async {
+      final vm = HotWalletRestoreViewModel();
+      final provider = _ReconnectProvider()..reconnectWalletId = 7;
+      vm.applyWords(0, mnemonic);
+
+      await vm.updateHotWalletToReconnect(provider);
+
+      expect(vm.isReconnecting, isTrue);
+      expect(provider.checkedDescriptors, hasLength(1));
+      expect(vm.hasWalletNameConflict(provider, 'taken'), isFalse);
+    });
+
+    test('시드 입력이 바뀌면 대상을 지운다', () async {
+      final vm = HotWalletRestoreViewModel();
+      final provider = _ReconnectProvider()..reconnectWalletId = 7;
+      vm.applyWords(0, mnemonic);
+      await vm.updateHotWalletToReconnect(provider);
+
+      vm.setUsePassphrase(true);
+
+      expect(vm.isReconnecting, isFalse);
+    });
+
+    test('확인하는 사이 입력이 바뀌면 옛 결과를 버린다', () async {
+      final vm = HotWalletRestoreViewModel();
+      final provider =
+          _ReconnectProvider()
+            ..reconnectWalletId = 7
+            ..gate = Completer<void>();
+      vm.applyWords(0, mnemonic);
+
+      final checking = vm.updateHotWalletToReconnect(provider);
+      while (provider.checkedDescriptors.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      vm.updateWord(11, 'abandon');
+      provider.gate!.complete();
+      await checking;
+
+      expect(vm.isReconnecting, isFalse);
+    });
+
+    test('입력이 유효하지 않으면 확인하지 않는다', () async {
+      final vm = HotWalletRestoreViewModel();
+      final provider = _ReconnectProvider()..reconnectWalletId = 7;
+      vm.applyWords(0, mnemonic.take(11));
+
+      await vm.updateHotWalletToReconnect(provider);
+
+      expect(provider.checkedDescriptors, isEmpty);
+      expect(vm.isReconnecting, isFalse);
+    });
   });
 
   test('Seed QR 단어로 단어 수와 입력 칸을 바꾸고 MFP를 파생한다', () async {

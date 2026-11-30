@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
@@ -8,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 /// [error]가 이 기기에 니모닉이 없다는 오류일 때만 복원 안내를 띄우고 true 반환
+/// 복원하기는 [walletId] 지갑의 니모닉만 받는 복원 화면을 엶
 Future<bool> showHotWalletSecretUnavailableDialogIfNeeded(BuildContext context, Object error, int walletId) async {
   if (error is! HotWalletSecretUnavailableError) return false;
 
@@ -25,10 +28,13 @@ Future<bool> showHotWalletSecretUnavailableDialogIfNeeded(BuildContext context, 
     },
   );
   if (shouldRestore && context.mounted) {
-    await Navigator.pushNamed(
-      context,
-      AppRouteNames.hotWalletRestore,
-      arguments: HotWalletRestoreRouteArgs(hotWalletIdToReplaceSecret: walletId),
+    // 호출부가 서명용 비밀값을 바로 지울 수 있도록 복원 화면이 닫히길 기다리지 않음
+    unawaited(
+      Navigator.pushNamed(
+        context,
+        AppRouteNames.hotWalletRestore,
+        arguments: HotWalletRestoreRouteArgs(hotWalletIdToReplaceSecret: walletId),
+      ),
     );
   }
   return true;

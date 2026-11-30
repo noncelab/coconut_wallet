@@ -37,7 +37,6 @@ import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/utils/wallet_sync_result_util.dart';
-import 'package:coconut_wallet/repository/realm/wallet_repository.dart';
 import 'package:coconut_wallet/utils/wallet_name_util.dart';
 import 'package:coconut_wallet/utils/seed_qr_decoder.dart';
 import 'package:coconut_wallet/utils/app_settings_util.dart' as app_settings;
@@ -65,8 +64,8 @@ class HotWalletRestoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) => HotWalletRestoreViewModel(),
-      child: _HotWalletRestoreView(hotWalletIdToReplaceSecret: hotWalletIdToReplaceSecret),
+      create: (_) => HotWalletRestoreViewModel(targetHotWalletId: hotWalletIdToReplaceSecret),
+      child: const _HotWalletRestoreView(),
     );
   }
 }
@@ -125,9 +124,7 @@ class WordSuggestableController extends TextEditingController {
 }
 
 class _HotWalletRestoreView extends StatefulWidget {
-  const _HotWalletRestoreView({this.hotWalletIdToReplaceSecret});
-
-  final int? hotWalletIdToReplaceSecret;
+  const _HotWalletRestoreView();
 
   @override
   State<_HotWalletRestoreView> createState() => _HotWalletRestoreViewState();
@@ -172,10 +169,8 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
 
   String get _walletName => _nameController.text.trim().isEmpty ? _suggestedName : _nameController.text.trim();
 
-  bool get _isReplacingSecret => widget.hotWalletIdToReplaceSecret != null;
-
   bool get _isWalletNameDuplicated =>
-      !_isReplacingSecret &&
+      !context.read<HotWalletRestoreViewModel>().isReconnecting &&
       !_isSubmitting &&
       !_isLeavingScreen &&
       context.read<HotWalletRestoreViewModel>().hasWalletNameConflict(context.read<WalletProvider>(), _walletName);
@@ -658,6 +653,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     _masterFingerprintDebounce?.cancel();
     final requestId = ++_masterFingerprintRequestId;
     final viewModel = context.read<HotWalletRestoreViewModel>();
+    final walletProvider = context.read<WalletProvider>();
     if (!viewModel.isMnemonicValid || !viewModel.isPassphraseValid) {
       if ((_masterFingerprint != null || _isMasterFingerprintLoading) && mounted) {
         setState(() {
@@ -674,6 +670,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       });
     }
     _masterFingerprintDebounce = Timer(immediate ? Duration.zero : const Duration(milliseconds: 300), () async {
+      unawaited(viewModel.updateHotWalletToReconnect(walletProvider));
       try {
         final fingerprint = await viewModel.deriveMasterFingerprint();
         if (!mounted || requestId != _masterFingerprintRequestId) return;
@@ -762,7 +759,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       scrollController: _scrollController,
       mnemonicInput: _buildMnemonicGrid(viewModel),
       passphraseOptions: _buildPassphraseSection(viewModel),
-      walletNameField: _isReplacingSecret ? null : _buildWalletNameField(),
+      walletNameField: viewModel.isReconnecting ? null : _buildWalletNameField(),
       overlay: _isWordCountDropdownVisible ? _buildWordCountDropdown() : null,
     );
   }
@@ -1213,8 +1210,38 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     }
     if (!mounted) return;
 
-    if (_isReplacingSecret) {
-      await _replaceSecret(viewModel, walletProvider, descriptor);
+    final ({HotWalletReconnectResult result, int? walletId}) reconnect;
+    try {
+      reconnect = await viewModel.reconnectToExistingHotWallet(walletProvider, descriptor);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isCheckingDuplicate = false);
+      await _showRestoreFailedDialog();
+      return;
+    }
+    if (!mounted) return;
+    if (reconnect.result == HotWalletReconnectResult.otherWalletMnemonic) {
+      setState(() => _isCheckingDuplicate = false);
+      await showInfoDialog(
+        context,
+        context.read<PreferenceProvider>().language,
+        t.wallet_home_screen.hot_wallet_restore.descriptor_mismatch_title,
+        t.wallet_home_screen.hot_wallet_restore.descriptor_mismatch_description,
+      );
+      return;
+    }
+    final reconnectedWalletId = reconnect.walletId;
+    if (reconnectedWalletId != null) {
+      vibrateMedium();
+      setState(() {
+        _isCheckingDuplicate = false;
+        _isLeavingScreen = true;
+      });
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppRouteNames.walletDetail,
+        (route) => route.isFirst,
+        arguments: WalletDetailRouteArgs(id: reconnectedWalletId),
+      );
       return;
     }
 
@@ -1284,48 +1311,6 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
           arguments: WalletDetailRouteArgs(id: restoredWallet.id),
         );
       }
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isCheckingDuplicate = false);
-      await _showRestoreFailedDialog();
-    }
-  }
-
-  Future<void> _replaceSecret(
-    HotWalletRestoreViewModel viewModel,
-    WalletProvider walletProvider,
-    String descriptor,
-  ) async {
-    final walletId = widget.hotWalletIdToReplaceSecret!;
-    try {
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
-      await viewModel.restore(
-        walletProvider: walletProvider,
-        walletName: _walletName,
-        derivedDescriptor: descriptor,
-        hotWalletIdToReplaceSecret: walletId,
-      );
-      if (!mounted) return;
-      vibrateMedium();
-      setState(() {
-        _isCheckingDuplicate = false;
-        _isLeavingScreen = true;
-      });
-      Navigator.of(context).pushNamedAndRemoveUntil(
-        AppRouteNames.walletDetail,
-        (route) => route.isFirst,
-        arguments: WalletDetailRouteArgs(id: walletId),
-      );
-    } on HotWalletDescriptorMismatchError {
-      if (!mounted) return;
-      setState(() => _isCheckingDuplicate = false);
-      await showInfoDialog(
-        context,
-        context.read<PreferenceProvider>().language,
-        t.wallet_home_screen.hot_wallet_restore.descriptor_mismatch_title,
-        t.wallet_home_screen.hot_wallet_restore.descriptor_mismatch_description,
-      );
     } catch (_) {
       if (!mounted) return;
       setState(() => _isCheckingDuplicate = false);

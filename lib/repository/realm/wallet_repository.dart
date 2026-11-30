@@ -24,10 +24,6 @@ import 'package:coconut_wallet/repository/shared_preference/shared_prefs_reposit
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:realm/realm.dart';
 
-class HotWalletDescriptorMismatchError extends StateError {
-  HotWalletDescriptorMismatchError() : super('The hot wallet descriptor does not match');
-}
-
 class WalletRepository extends BaseRepository {
   final SharedPrefsRepository _sharedPrefs;
   final TransactionDraftRepository _transactionDraftRepository;
@@ -292,7 +288,7 @@ class WalletRepository extends BaseRepository {
       SingleSignatureWallet.fromDescriptor(expectedDescriptor),
       SingleSignatureWallet.fromDescriptor(walletBase.descriptor),
     )) {
-      throw HotWalletDescriptorMismatchError();
+      throw StateError('The hot wallet descriptor does not match');
     }
 
     await realm.writeAsync(() {
@@ -418,13 +414,18 @@ class WalletRepository extends BaseRepository {
     });
   }
 
-  bool containsHotWalletDescriptor(String descriptor) {
+  bool containsHotWalletDescriptor(String descriptor) => findHotWalletIdsByDescriptor(descriptor).isNotEmpty;
+
+  /// 목록에서 숨긴 Hot wallet과 생성·삭제 중 남은 기록까지 포함해 검색
+  List<int> findHotWalletIdsByDescriptor(String descriptor) {
     final address = SingleSignatureWallet.fromDescriptor(descriptor).getAddress(0);
     final hotWalletIds = realm.all<RealmHotWalletMetadata>().map((metadata) => metadata.walletId).toSet();
-    return realm
-        .all<RealmWalletBase>()
-        .where((wallet) => hotWalletIds.contains(wallet.id))
-        .any((wallet) => SingleSignatureWallet.fromDescriptor(wallet.descriptor).getAddress(0) == address);
+    return [
+      for (final wallet in realm.all<RealmWalletBase>())
+        if (hotWalletIds.contains(wallet.id) &&
+            SingleSignatureWallet.fromDescriptor(wallet.descriptor).getAddress(0) == address)
+          wallet.id,
+    ];
   }
 
   int _getAccountIndex(String derivationPath) {

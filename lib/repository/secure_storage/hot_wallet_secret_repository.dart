@@ -164,6 +164,18 @@ class HotWalletSecretRepository {
 
   Future<bool> isStorageReadable() => _secureStorage.isProtectedDataAvailable();
 
+  /// 니모닉을 풀 재료가 없다고 확인됐을 때만 true, 그 밖의 실패는 그대로 던짐
+  Future<bool> isUnavailable(String storageKey) async {
+    try {
+      final secret = await _readSecret(storageKey);
+      final dek = await _unwrapDek(secret.deviceWrappedDek);
+      dek.fillRange(0, dek.length, 0);
+      return false;
+    } on HotWalletSecretUnavailableError {
+      return true;
+    }
+  }
+
   Future<bool> contains(String storageKey) async {
     return await _secureStorage.read(key: storageKey) != null;
   }
