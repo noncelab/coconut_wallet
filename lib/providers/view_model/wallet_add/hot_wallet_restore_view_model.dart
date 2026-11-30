@@ -43,14 +43,12 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
   bool _isRestoring = false;
   bool _disposed = false;
   String? _validatedDescriptor;
-  int? _hotWalletIdToReconnect;
   int _inputRevision = 0;
   List<(int, String, String, WalletType)>? _nameValidationSnapshot;
   final Set<String> _conflictingNames = {};
 
   void _invalidateDescriptor() {
     _validatedDescriptor = null;
-    _hotWalletIdToReconnect = null;
     _nameValidationSnapshot = null;
     _conflictingNames.clear();
     _inputRevision++;
@@ -87,7 +85,7 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
   bool get isRestoring => _isRestoring;
 
   /// 기존 핫월렛에 다시 연결하는 복원이면 true, 지갑 이름을 받지 않음
-  bool get isReconnecting => targetHotWalletId != null || _hotWalletIdToReconnect != null;
+  bool get isReconnecting => targetHotWalletId != null;
 
   bool isKnownWord(int index) => _words[index].isEmpty || WalletUtility.isInMnemonicWordList(_words[index]);
 
@@ -206,31 +204,18 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
     return descriptor;
   }
 
-  /// 기존 핫월렛에 다시 연결할 수 있으면 연결하고 그 지갑 ID 반환
+  /// 니모닉 없음 팝업에서 연 복원이거나 [walletId]를 주면 그 지갑에 다시 연결하고 지갑 ID 반환
   ///
-  /// [targetHotWalletId]가 있으면 그 지갑과 descriptor가 같을 때만 연결하고, 다르면 저장하지 않음.
-  /// 없으면 이 기기에서 니모닉을 풀 수 없는 같은 핫월렛이 있을 때만 연결함.
+  /// 그 지갑과 descriptor가 다르면 저장하지 않음.
   Future<({HotWalletReconnectResult result, int? walletId})> reconnectToExistingHotWallet(
     WalletProvider walletProvider,
-    String descriptor,
-  ) async {
-    final target = targetHotWalletId;
-    final int? walletId;
-    if (target != null) {
-      if (!walletProvider.isHotWalletWithDescriptor(target, descriptor)) {
-        return (result: HotWalletReconnectResult.otherWalletMnemonic, walletId: null);
-      }
-      walletId = target;
-    } else {
-      walletId = await walletProvider.findHotWalletIdWithUnavailableSecret(descriptor);
-      if (walletId == null) {
-        // 미리 확인과 결과가 달라지면 이름 입력란을 다시 보여 줌
-        if (_hotWalletIdToReconnect != null) {
-          _hotWalletIdToReconnect = null;
-          _notifySafely();
-        }
-        return (result: HotWalletReconnectResult.noTarget, walletId: null);
-      }
+    String descriptor, {
+    int? walletId,
+  }) async {
+    walletId ??= targetHotWalletId;
+    if (walletId == null) return (result: HotWalletReconnectResult.noTarget, walletId: null);
+    if (!walletProvider.isHotWalletWithDescriptor(walletId, descriptor)) {
+      return (result: HotWalletReconnectResult.otherWalletMnemonic, walletId: null);
     }
     await restore(
       walletProvider: walletProvider,
@@ -241,24 +226,13 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
     return (result: HotWalletReconnectResult.reconnected, walletId: walletId);
   }
 
-  /// 입력 중 MFP와 다시 연결 대상을 시드 파생 한 번으로 구함, 다시 연결 최종 판단은 복원 버튼을 누를 때 다시 함
-  Future<String> derivePreview(WalletProvider walletProvider) async {
-    final revision = _inputRevision;
+  /// 일반 복원에서 같은 지갑이 이미 있을 때, 그 지갑의 니모닉을 이 기기에서 쓸 수 없으면 다시 연결을 권함
+  Future<bool> canReconnectDuplicate(WalletProvider walletProvider, int walletId) =>
+      walletProvider.isHotWalletSecretUnavailable(walletId);
+
+  Future<String> deriveMasterFingerprint() async {
     final descriptor = await _computeDescriptor();
-    final masterFingerprint = SingleSignatureWallet.fromDescriptor(descriptor).keyStore.masterFingerprint;
-    if (targetHotWalletId == null) {
-      int? walletId;
-      try {
-        walletId = await walletProvider.findHotWalletIdWithUnavailableSecret(descriptor);
-      } catch (_) {
-        walletId = null;
-      }
-      if (revision == _inputRevision && !_disposed && walletId != _hotWalletIdToReconnect) {
-        _hotWalletIdToReconnect = walletId;
-        _notifySafely();
-      }
-    }
-    return masterFingerprint;
+    return SingleSignatureWallet.fromDescriptor(descriptor).keyStore.masterFingerprint;
   }
 
   Future<String> _computeDescriptor() async {

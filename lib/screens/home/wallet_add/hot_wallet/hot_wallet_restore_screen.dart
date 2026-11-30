@@ -654,7 +654,6 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     _masterFingerprintDebounce?.cancel();
     final requestId = ++_masterFingerprintRequestId;
     final viewModel = context.read<HotWalletRestoreViewModel>();
-    final walletProvider = context.read<WalletProvider>();
     if (!viewModel.isMnemonicValid || !viewModel.isPassphraseValid) {
       if ((_masterFingerprint != null || _isMasterFingerprintLoading) && mounted) {
         setState(() {
@@ -672,7 +671,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     }
     _masterFingerprintDebounce = Timer(immediate ? Duration.zero : const Duration(milliseconds: 300), () async {
       try {
-        final fingerprint = await viewModel.derivePreview(walletProvider);
+        final fingerprint = await viewModel.deriveMasterFingerprint();
         if (!mounted || requestId != _masterFingerprintRequestId) return;
         setState(() {
           _masterFingerprint = fingerprint;
@@ -1239,7 +1238,15 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
 
     final duplicateHotWallet = walletProvider.findSameSinglesigWallet(descriptor, hasLocalKey: true);
     if (duplicateHotWallet != null) {
+      final canReconnect = await viewModel.canReconnectDuplicate(walletProvider, duplicateHotWallet.id);
+      if (!mounted) return;
       setState(() => _isCheckingDuplicate = false);
+      if (canReconnect) {
+        if (await _showReconnectDuplicatePopup(duplicateHotWallet) == true && mounted) {
+          await _reconnectDuplicate(viewModel, walletProvider, descriptor, duplicateHotWallet.id);
+        }
+        return;
+      }
       await showInfoDialog(
         context,
         context.read<PreferenceProvider>().language,
@@ -1305,6 +1312,60 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       (route) => route.isFirst,
       arguments: WalletDetailRouteArgs(id: walletId),
     );
+  }
+
+  Future<bool?> _showReconnectDuplicatePopup(SinglesigWalletItem duplicateHotWallet) {
+    final strings = t.wallet_home_screen.hot_wallet_restore;
+    return showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => CoconutPopup(
+            languageCode: context.read<PreferenceProvider>().language,
+            title: strings.duplicate_wallet_title,
+            description: '',
+            descriptionSpan: TextSpan(
+              children: [
+                buildDuplicateWalletDescriptionSpan(name: duplicateHotWallet.name, type: strings.hot_wallet_type),
+                TextSpan(
+                  text: '${strings.duplicate_wallet_sentence_end}\n${strings.duplicate_wallet_secret_unavailable}',
+                ),
+              ],
+            ),
+            backgroundColor: context.coconutColors.popupBackground.withValues(alpha: 0.7),
+            leftButtonText: t.close,
+            leftButtonColor: context.coconutColors.primaryText,
+            onTapLeft: () => Navigator.of(dialogContext).pop(false),
+            rightButtonText: strings.reconnect,
+            rightButtonColor: context.coconutColors.primaryText,
+            onTapRight: () => Navigator.of(dialogContext).pop(true),
+          ),
+    );
+  }
+
+  Future<void> _reconnectDuplicate(
+    HotWalletRestoreViewModel viewModel,
+    WalletProvider walletProvider,
+    String descriptor,
+    int walletId,
+  ) async {
+    setState(() => _isCheckingDuplicate = true);
+    final ({HotWalletReconnectResult result, int? walletId}) reconnect;
+    try {
+      reconnect = await viewModel.reconnectToExistingHotWallet(walletProvider, descriptor, walletId: walletId);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isCheckingDuplicate = false);
+      await _showRestoreFailedDialog();
+      return;
+    }
+    if (!mounted) return;
+    final reconnectedWalletId = reconnect.walletId;
+    if (reconnectedWalletId == null) {
+      setState(() => _isCheckingDuplicate = false);
+      await _showRestoreFailedDialog();
+      return;
+    }
+    await _openRestoredWallet(reconnectedWalletId);
   }
 
   Future<bool?> _showWatchOnlyDuplicatePopup(SinglesigWalletItem duplicateWatchOnly) {

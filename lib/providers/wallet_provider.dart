@@ -354,39 +354,18 @@ class WalletProvider extends ChangeNotifier {
     );
   }
 
-  /// [walletId] 핫월렛의 descriptor가 같으면 true, 생성·삭제 중인 지갑이면 StateError
-  bool isHotWalletWithDescriptor(int walletId, String descriptor) {
-    final lifecycleState = _walletRepository.getHotWalletMetadata(walletId)?.lifecycleState;
-    if (lifecycleState != HotWalletLifecycleState.active &&
-        lifecycleState != HotWalletLifecycleState.recoveryRequired) {
-      throw StateError('Hot wallet $walletId cannot be restored in state $lifecycleState');
-    }
-    return _walletRepository.findHotWalletIdsByDescriptor(descriptor).contains(walletId);
-  }
+  bool isHotWalletWithDescriptor(int walletId, String descriptor) =>
+      _walletRepository.hasSameHotWalletDescriptor(walletId, descriptor);
 
-  /// 같은 descriptor의 Hot wallet이 있고 이 기기에서 니모닉을 풀 수 없다고 확인되면 그 ID, 아니면 null
-  Future<int?> findHotWalletIdWithUnavailableSecret(String descriptor) async {
-    final HotWalletMetadata? metadata;
+  /// 이 기기에서 니모닉을 풀 수 없다고 확인되면 true, 확인할 수 없으면 false
+  Future<bool> isHotWalletSecretUnavailable(int walletId) async {
+    final metadata = _walletRepository.getHotWalletMetadata(walletId);
+    if (metadata == null || !await _isHotWalletStorageReadable()) return false;
     try {
-      metadata = _walletRepository
-          .findHotWalletIdsByDescriptor(descriptor)
-          .map(_walletRepository.getHotWalletMetadata)
-          .firstWhereOrNull(
-            (metadata) =>
-                metadata?.lifecycleState == HotWalletLifecycleState.active ||
-                metadata?.lifecycleState == HotWalletLifecycleState.recoveryRequired,
-          );
+      return await _hotWalletSecretRepository.isUnavailable(metadata.secureStorageKey);
     } catch (error) {
-      Logger.error('Failed to find hot wallet to reconnect: $error');
-      return null;
-    }
-    if (metadata == null) return null;
-    if (!await _isHotWalletStorageReadable()) return null;
-    try {
-      return await _hotWalletSecretRepository.isUnavailable(metadata.secureStorageKey) ? metadata.walletId : null;
-    } catch (error) {
-      Logger.error('Failed to check hot wallet secret availability ${metadata.walletId}: $error');
-      return null;
+      Logger.error('Failed to check hot wallet secret availability $walletId: $error');
+      return false;
     }
   }
 
@@ -717,26 +696,21 @@ class WalletProvider extends ChangeNotifier {
     );
     await _deleteHotWalletSecretIgnoringFailure(previousMetadata.secureStorageKey);
 
+    // Realm에 새 secret을 기록한 뒤에는 실패를 던지지 않음(호출자가 새 secret을 지우지 않도록)
     final index = _walletItemList.indexWhere((item) => item.id == walletId);
     if (index != -1) {
       final updatedWallets = List<WalletItemBase>.of(_walletItemList);
       updatedWallets[index] = replacedWallet;
       _setWalletItemList(updatedWallets);
-      notifyListeners();
-      return replacedWallet;
-    }
-
-    // 목록에서 숨겨져 있던 recoveryRequired 지갑
-    _setWalletItemList(await _fetchWalletListFromDB());
-    try {
-      await _saveWalletCount(_walletItemList.length);
-      await _preferenceProvider.setWalletPreferences(_walletItemList);
-      await addToWalletOrder(walletId);
-    } catch (error) {
-      Logger.error('Hot wallet secret was replaced, but post-activation preferences failed: $error');
+    } else {
+      try {
+        _setWalletItemList(await _fetchWalletListFromDB());
+      } catch (error) {
+        Logger.error('Failed to reload wallets after replacing hot wallet secret: $error');
+      }
     }
     notifyListeners();
-    return _walletItemList.whereType<SinglesigWalletItem>().firstWhere((item) => item.id == walletId);
+    return replacedWallet;
   }
 
   Future<SinglesigWalletItem> _addHotWallet(

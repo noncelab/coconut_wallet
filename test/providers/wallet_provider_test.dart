@@ -86,7 +86,10 @@ class FakeWalletRepository extends Fake implements WalletRepository {
   WatchOnlyWallet? lastUpdatedWallet;
 
   @override
-  Future<List<WalletItemBase>> getWalletItemList() async => List.of(walletItems);
+  Future<List<WalletItemBase>> getWalletItemList() async {
+    if (getWalletItemListError != null) throw getWalletItemListError!;
+    return List.of(walletItems);
+  }
 
   @override
   List<HotWalletMetadata> getHotWalletMetadataList() => List.unmodifiable(hotWalletMetadata);
@@ -108,19 +111,11 @@ class FakeWalletRepository extends Fake implements WalletRepository {
   );
 
   @override
-  bool containsHotWalletDescriptor(String descriptor) => findHotWalletIdsByDescriptor(descriptor).isNotEmpty;
+  bool containsHotWalletDescriptor(String descriptor) => hotWalletMetadata.any(
+    (metadata) => walletItems.any((wallet) => wallet.id == metadata.walletId && wallet.descriptor == descriptor),
+  );
 
-  final List<WalletItemBase> hiddenWalletItems = [];
-
-  @override
-  List<int> findHotWalletIdsByDescriptor(String descriptor) => [
-    for (final metadata in hotWalletMetadata)
-      if ([
-        ...walletItems,
-        ...hiddenWalletItems,
-      ].any((wallet) => wallet.id == metadata.walletId && wallet.descriptor == descriptor))
-        metadata.walletId,
-  ];
+  Object? getWalletItemListError;
 
   @override
   Future<TaprootWalletItem> addTaprootWallet(WatchOnlyWallet watchOnlyWallet) async {
@@ -178,7 +173,6 @@ class FakeWalletRepository extends Fake implements WalletRepository {
       for (final metadata in hotWalletMetadata)
         if (metadata.walletId == walletId) result.hotWalletMetadata! else metadata,
     ];
-    hiddenWalletItems.removeWhere((wallet) => wallet.id == walletId);
     final index = walletItems.indexWhere((wallet) => wallet.id == walletId);
     if (index == -1) {
       walletItems.add(result);
@@ -229,7 +223,7 @@ class FakeWalletRepository extends Fake implements WalletRepository {
       createdAt: current.createdAt,
       lifecycleState: state,
     );
-    hiddenWalletItems.addAll(walletItems.where((wallet) => wallet.id == walletId));
+    if (state == HotWalletLifecycleState.recoveryRequired) return;
     walletItems.removeWhere((wallet) => wallet.id == walletId);
     if (state == HotWalletLifecycleState.active && addHotWalletResult.id == walletId) {
       walletItems.add(addHotWalletResult);
@@ -1417,7 +1411,7 @@ void main() {
       provider.dispose();
     });
 
-    test('active metadata에 연결된 secret이 없으면 recoveryRequired로 변경하고 목록에서 제외함', () async {
+    test('active metadata에 연결된 secret이 없으면 recoveryRequired로 바꾸되 목록에는 남김', () async {
       final hotWallet = _createSinglesigWalletListItem(isHotWallet: true);
       final walletRepo =
           FakeWalletRepository()
@@ -1426,7 +1420,7 @@ void main() {
 
       final provider = await _buildProvider(walletRepo);
 
-      expect(provider.walletItemList, isEmpty);
+      expect(provider.walletItemList, [hotWallet]);
       expect(walletRepo.hotWalletMetadata.single.lifecycleState, HotWalletLifecycleState.recoveryRequired);
 
       provider.dispose();
@@ -1451,109 +1445,37 @@ void main() {
       provider.dispose();
     });
 
-    group('같은 니모닉으로 다시 연결할 핫월렛 찾기', () {
-      Future<(WalletProvider, FakeWalletRepository)> build({
-        required FakeHotWalletSecretRepository secretRepository,
-        HotWalletLifecycleState lifecycleState = HotWalletLifecycleState.active,
-      }) async {
-        final hotWallet = _createSinglesigWalletListItem(isHotWallet: true);
+    group('니모닉을 이 기기에서 쓸 수 없는지 확인', () {
+      Future<(WalletProvider, FakeHotWalletSecretRepository)> build(FakeHotWalletSecretRepository secrets) async {
         final walletRepo =
             FakeWalletRepository()
-              ..walletItems = [hotWallet]
-              ..hotWalletMetadata = [_createHotWalletMetadata(lifecycleState: lifecycleState)];
-        final provider = await _buildProvider(walletRepo, secretRepository: secretRepository);
-        return (provider, walletRepo);
+              ..walletItems = [_createSinglesigWalletListItem(isHotWallet: true)]
+              ..hotWalletMetadata = [_createHotWalletMetadata()];
+        return (await _buildProvider(walletRepo, secretRepository: secrets), secrets);
       }
 
-      test('기기 키가 없으면 그 지갑 ID', () async {
-        final secretRepository = FakeHotWalletSecretRepository({'local_wallet_seed_1'})
-          ..keysWithMissingDeviceKey = {'local_wallet_seed_1'};
-        final (provider, _) = await build(secretRepository: secretRepository);
-
-        expect(await provider.findHotWalletIdWithUnavailableSecret(_singlesigDescriptor), 1);
-
-        provider.dispose();
-      });
-
-      test('목록에서 숨긴 recoveryRequired 지갑도 찾음', () async {
-        final (provider, _) = await build(secretRepository: FakeHotWalletSecretRepository());
-
-        expect(provider.walletItemList, isEmpty);
-        expect(await provider.findHotWalletIdWithUnavailableSecret(_singlesigDescriptor), 1);
-
-        provider.dispose();
-      });
-
-      test('생성·삭제 중 남은 기록이 먼저 잡혀도 건너뛰고 대상 지갑을 찾음', () async {
-        final leftover = _createSinglesigWalletListItem(id: 9, isHotWallet: true);
-        final hotWallet = _createSinglesigWalletListItem(isHotWallet: true);
-        final walletRepo =
-            FakeWalletRepository()
-              ..walletItems = [leftover, hotWallet]
-              ..hotWalletMetadata = [
-                _createHotWalletMetadata(
-                  walletId: 9,
-                  storageKey: 'hot_wallet_secret_leftover',
-                  lifecycleState: HotWalletLifecycleState.creating,
-                ),
-                _createHotWalletMetadata(),
-              ];
-        final secretRepository = FakeHotWalletSecretRepository({'local_wallet_seed_1'})
-          ..keysWithMissingDeviceKey = {'local_wallet_seed_1'};
-        final provider = await _buildProvider(walletRepo, secretRepository: secretRepository);
-        walletRepo.walletItems = [leftover, hotWallet];
-        walletRepo.hotWalletMetadata = [
-          _createHotWalletMetadata(
-            walletId: 9,
-            storageKey: 'hot_wallet_secret_leftover',
-            lifecycleState: HotWalletLifecycleState.creating,
-          ),
-          _createHotWalletMetadata(),
-        ];
-
-        expect(await provider.findHotWalletIdWithUnavailableSecret(_singlesigDescriptor), 1);
-
-        provider.dispose();
-      });
-
-      test('지정한 지갑이 생성·삭제 중이면 descriptor 비교 대신 StateError', () async {
-        final (provider, walletRepo) = await build(
-          secretRepository: FakeHotWalletSecretRepository({'local_wallet_seed_1'}),
+      test('기기 키나 레코드가 없으면 true', () async {
+        final (provider, secrets) = await build(
+          FakeHotWalletSecretRepository({'local_wallet_seed_1'})..keysWithMissingDeviceKey = {'local_wallet_seed_1'},
         );
-        expect(provider.isHotWalletWithDescriptor(1, _singlesigDescriptor), isTrue);
-        walletRepo.hotWalletMetadata = [_createHotWalletMetadata(lifecycleState: HotWalletLifecycleState.deleting)];
-
-        expect(() => provider.isHotWalletWithDescriptor(1, _singlesigDescriptor), throwsStateError);
-
+        expect(await provider.isHotWalletSecretUnavailable(1), isTrue);
+        secrets.storedKeys.clear();
+        expect(await provider.isHotWalletSecretUnavailable(1), isTrue);
         provider.dispose();
       });
 
-      test('니모닉을 풀 수 있으면 null', () async {
-        final (provider, _) = await build(secretRepository: FakeHotWalletSecretRepository({'local_wallet_seed_1'}));
+      test('니모닉을 풀 수 있거나, 다른 오류거나, 저장소를 읽을 수 없으면 false', () async {
+        final (provider, secrets) = await build(FakeHotWalletSecretRepository({'local_wallet_seed_1'}));
+        expect(await provider.isHotWalletSecretUnavailable(1), isFalse);
 
-        expect(await provider.findHotWalletIdWithUnavailableSecret(_singlesigDescriptor), isNull);
+        secrets.keysWithMissingDeviceKey = {'local_wallet_seed_1'};
+        secrets.storageReadable = false;
+        expect(await provider.isHotWalletSecretUnavailable(1), isFalse);
 
-        provider.dispose();
-      });
-
-      test('확인 중 다른 오류가 나면 null', () async {
-        final secretRepository = FakeHotWalletSecretRepository({'local_wallet_seed_1'});
-        final (provider, _) = await build(secretRepository: secretRepository);
-        secretRepository.unavailabilityCheckError = PlatformException(code: 'KEYSTORE_FAILED');
-
-        expect(await provider.findHotWalletIdWithUnavailableSecret(_singlesigDescriptor), isNull);
-
-        provider.dispose();
-      });
-
-      test('저장소를 읽을 수 없으면 null', () async {
-        final secretRepository = FakeHotWalletSecretRepository({'local_wallet_seed_1'})
-          ..keysWithMissingDeviceKey = {'local_wallet_seed_1'};
-        final (provider, _) = await build(secretRepository: secretRepository);
-        secretRepository.storageReadable = false;
-
-        expect(await provider.findHotWalletIdWithUnavailableSecret(_singlesigDescriptor), isNull);
-
+        secrets.storageReadable = true;
+        secrets.unavailabilityCheckError = PlatformException(code: 'KEYSTORE_FAILED');
+        expect(await provider.isHotWalletSecretUnavailable(1), isFalse);
+        expect(await provider.isHotWalletSecretUnavailable(99), isFalse);
         provider.dispose();
       });
     });
@@ -1592,7 +1514,7 @@ void main() {
       provider.dispose();
     });
 
-    test('목록에서 숨긴 핫월렛에 다시 연결하면 목록에 다시 넣고 지갑 순서를 맞춤', () async {
+    test('목록에 없는 지갑에 다시 연결해도 목록을 다시 읽고, 다시 읽기에 실패해도 오류를 던지지 않음', () async {
       final hotWallet = _createSinglesigWalletListItem(isHotWallet: true);
       final replacedWallet = SinglesigWalletItem(
         id: hotWallet.id,
@@ -1604,17 +1526,12 @@ void main() {
       );
       final walletRepo =
           FakeWalletRepository()
-            ..walletItems = [hotWallet]
             ..hotWalletMetadata = [_createHotWalletMetadata()]
             ..replaceHotWalletSecretResult = replacedWallet;
-      final preferenceProvider = FakePreferenceProvider();
-      final secretRepository = FakeHotWalletSecretRepository();
-      final provider = await _buildProvider(
-        walletRepo,
-        preferenceProvider: preferenceProvider,
-        secretRepository: secretRepository,
-      );
+      final secretRepository = FakeHotWalletSecretRepository({'local_wallet_seed_1'});
+      final provider = await _buildProvider(walletRepo, secretRepository: secretRepository);
       expect(provider.walletItemList, isEmpty);
+      walletRepo.getWalletItemListError = StateError('realm read failed');
 
       final result = await provider.runHotWalletLifecycleOperation(
         () => provider.replaceHotWalletSecret(
@@ -1624,11 +1541,19 @@ void main() {
           enterPassphraseWhenSigning: false,
         ),
       );
-
-      expect(result.id, hotWallet.id);
-      expect(provider.walletItemList.single.id, hotWallet.id);
-      expect(preferenceProvider.setWalletOrderCallCount, 1);
+      expect(result, replacedWallet);
       expect(secretRepository.deletedKeys, ['local_wallet_seed_1']);
+
+      walletRepo.getWalletItemListError = null;
+      await provider.runHotWalletLifecycleOperation(
+        () => provider.replaceHotWalletSecret(
+          hotWallet.id,
+          descriptor: _singlesigDescriptor,
+          secureStorageKey: 'hot_wallet_secret_replaced_again',
+          enterPassphraseWhenSigning: false,
+        ),
+      );
+      expect(provider.walletItemList.single.id, hotWallet.id);
 
       provider.dispose();
     });

@@ -614,6 +614,9 @@ wallet_home_screen:
     secret_unavailable_title: "ไม่พบวลีกู้คืน"
     secret_unavailable_description: "อุปกรณ์นี้ไม่มีวลีกู้คืนของกระเป๋านี้ กรุณากู้คืนอีกครั้ง"
     secret_unavailable_restore: "กู้คืน"
+    duplicate_wallet_sentence_end: ""
+    duplicate_wallet_secret_unavailable: "อุปกรณ์นี้ไม่มีวลีกู้คืนของกระเป๋านี้"
+    reconnect: "เชื่อมต่ออีกครั้ง"
     descriptor_mismatch_title: "วลีกู้คืนของกระเป๋าอื่น"
     descriptor_mismatch_description: "กรุณาใส่วลีกู้คืนของกระเป๋านี้"
   hot_wallet_setup:

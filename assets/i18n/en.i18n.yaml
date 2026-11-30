@@ -614,6 +614,9 @@ wallet_home_screen:
     secret_unavailable_title: "Mnemonic not found"
     secret_unavailable_description: "This device doesn't have this wallet's mnemonic. Please restore it again."
     secret_unavailable_restore: "Restore"
+    duplicate_wallet_sentence_end: "."
+    duplicate_wallet_secret_unavailable: "This device doesn't have this wallet's mnemonic."
+    reconnect: "Reconnect"
     descriptor_mismatch_title: "Different wallet's mnemonic"
     descriptor_mismatch_description: "Enter this wallet's mnemonic."
   hot_wallet_setup:

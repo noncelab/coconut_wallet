@@ -5,6 +5,7 @@ import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/repository/secure_storage/hot_wallet_secret_repository.dart';
+import 'package:coconut_wallet/screens/home/wallet_add/wallet_add_actions.dart';
 import 'package:coconut_wallet/widgets/common/dialogs/dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -27,15 +28,16 @@ Future<bool> showHotWalletSecretUnavailableDialogIfNeeded(BuildContext context, 
       Navigator.pop(context);
     },
   );
-  if (shouldRestore && context.mounted) {
-    // 호출부가 서명용 비밀값을 바로 지울 수 있도록 복원 화면이 닫히길 기다리지 않음
-    unawaited(
-      Navigator.pushNamed(
-        context,
-        AppRouteNames.hotWalletRestore,
-        arguments: HotWalletRestoreRouteArgs(hotWalletIdToReplaceSecret: walletId),
-      ),
-    );
-  }
+  // 호출부가 서명용 비밀값을 바로 지울 수 있도록 복원 화면 진입을 기다리지 않음
+  if (shouldRestore && context.mounted) unawaited(_openRestore(context, walletId));
   return true;
+}
+
+Future<void> _openRestore(BuildContext context, int walletId) async {
+  if (!await WalletAddActions.ensureDevicePasscode(context) || !context.mounted) return;
+  await Navigator.pushNamed(
+    context,
+    AppRouteNames.hotWalletRestore,
+    arguments: HotWalletRestoreRouteArgs(hotWalletIdToReplaceSecret: walletId),
+  );
 }

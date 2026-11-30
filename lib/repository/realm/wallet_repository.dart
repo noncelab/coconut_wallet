@@ -47,7 +47,9 @@ class WalletRepository extends BaseRepository {
 
     for (var i = 0; i < walletBases.length; i++) {
       final hotWalletMetadata = hotWalletMetadataMap[walletBases[i].id];
-      if (hotWalletMetadata != null && hotWalletMetadata.lifecycleState != HotWalletLifecycleState.active) {
+      // 이 기기에 니모닉이 없는 recoveryRequired 지갑도 보여 주고, 서명할 때 다시 복원하도록 안내함
+      if (hotWalletMetadata?.lifecycleState == HotWalletLifecycleState.creating ||
+          hotWalletMetadata?.lifecycleState == HotWalletLifecycleState.deleting) {
         continue;
       }
       if (walletBases[i].walletType == WalletType.singleSignature.name) {
@@ -290,6 +292,11 @@ class WalletRepository extends BaseRepository {
     )) {
       throw StateError('The hot wallet descriptor does not match');
     }
+    final lifecycleState = HotWalletLifecycleState.fromName(realmMetadata.lifecycleStateName);
+    if (lifecycleState != HotWalletLifecycleState.active &&
+        lifecycleState != HotWalletLifecycleState.recoveryRequired) {
+      throw StateError('Hot wallet $walletId cannot be restored in state $lifecycleState');
+    }
 
     await realm.writeAsync(() {
       realmMetadata.secureStorageKey = secureStorageKey;
@@ -414,18 +421,22 @@ class WalletRepository extends BaseRepository {
     });
   }
 
-  bool containsHotWalletDescriptor(String descriptor) => findHotWalletIdsByDescriptor(descriptor).isNotEmpty;
-
-  /// 목록에서 숨긴 Hot wallet과 생성·삭제 중 남은 기록까지 포함해 검색
-  List<int> findHotWalletIdsByDescriptor(String descriptor) {
+  bool containsHotWalletDescriptor(String descriptor) {
     final address = SingleSignatureWallet.fromDescriptor(descriptor).getAddress(0);
     final hotWalletIds = realm.all<RealmHotWalletMetadata>().map((metadata) => metadata.walletId).toSet();
-    return [
-      for (final wallet in realm.all<RealmWalletBase>())
-        if (hotWalletIds.contains(wallet.id) &&
-            SingleSignatureWallet.fromDescriptor(wallet.descriptor).getAddress(0) == address)
-          wallet.id,
-    ];
+    return realm
+        .all<RealmWalletBase>()
+        .where((wallet) => hotWalletIds.contains(wallet.id))
+        .any((wallet) => SingleSignatureWallet.fromDescriptor(wallet.descriptor).getAddress(0) == address);
+  }
+
+  bool hasSameHotWalletDescriptor(int walletId, String descriptor) {
+    final walletBase = realm.find<RealmWalletBase>(walletId);
+    if (walletBase == null || realm.find<RealmHotWalletMetadata>(walletId) == null) return false;
+    return _isSameSinglesigKey(
+      SingleSignatureWallet.fromDescriptor(descriptor),
+      SingleSignatureWallet.fromDescriptor(walletBase.descriptor),
+    );
   }
 
   int _getAccountIndex(String derivationPath) {

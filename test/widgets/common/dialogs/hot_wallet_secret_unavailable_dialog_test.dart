@@ -2,6 +2,7 @@ import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/repository/secure_storage/hot_wallet_secret_repository.dart';
 import 'package:coconut_wallet/widgets/common/dialogs/hot_wallet_secret_unavailable_dialog.dart';
@@ -14,14 +15,26 @@ class _FakePreferenceProvider extends Fake implements PreferenceProvider {
   String get language => 'ko';
 }
 
+class _FakeAuthProvider extends Fake implements AuthProvider {
+  _FakeAuthProvider({required this.devicePasscodeSet});
+
+  final bool devicePasscodeSet;
+
+  @override
+  Future<bool> isDevicePasscodeSet() async => devicePasscodeSet;
+}
+
 void main() {
   setUp(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
-  Future<BuildContext> pumpHost(WidgetTester tester) async {
+  Future<BuildContext> pumpHost(WidgetTester tester, {bool devicePasscodeSet = true}) async {
     late BuildContext hostContext;
     await tester.pumpWidget(
-      InheritedProvider<PreferenceProvider>.value(
-        value: _FakePreferenceProvider(),
+      MultiProvider(
+        providers: [
+          InheritedProvider<PreferenceProvider>.value(value: _FakePreferenceProvider()),
+          InheritedProvider<AuthProvider>.value(value: _FakeAuthProvider(devicePasscodeSet: devicePasscodeSet)),
+        ],
         child: MaterialApp(
           theme: buildCoconutThemeData(),
           routes: {
@@ -75,6 +88,26 @@ void main() {
 
     expect(find.text('restore screen 7'), findsOneWidget);
     expect(completed, isTrue);
+  });
+
+  testWidgets('기기 비밀번호가 없으면 설정 안내를 띄우고 복원 화면을 열지 않음', (tester) async {
+    final context = await pumpHost(tester, devicePasscodeSet: false);
+    var completed = false;
+
+    showHotWalletSecretUnavailableDialogIfNeeded(
+      context,
+      HotWalletSecretUnavailableError(HotWalletSecretUnavailableReason.deviceKeyMissing),
+      7,
+    ).then((shown) => completed = shown);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.textContaining(t.wallet_home_screen.hot_wallet_restore.secret_unavailable_restore, findRichText: true),
+    );
+    await tester.pumpAndSettle();
+
+    expect(completed, isTrue);
+    expect(find.textContaining(t.go_to_settings, findRichText: true), findsOneWidget);
+    expect(find.text('restore screen 7'), findsNothing);
   });
 
   testWidgets('닫기를 누르면 복원 화면을 열지 않고 true', (tester) async {
