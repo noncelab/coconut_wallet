@@ -63,7 +63,7 @@ class UtxoSelectionScreen extends StatefulWidget {
     this.showSkipButton = false,
     this.minimumSelectableUtxoAmount,
     this.backgroundColor,
-    this.showChangeFilter = false,
+    this.showChangeFilter = true,
   });
 
   @override
