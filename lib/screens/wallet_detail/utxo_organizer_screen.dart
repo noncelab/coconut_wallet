@@ -14,9 +14,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 class UtxoOrganizerScreen extends StatefulWidget {
-  const UtxoOrganizerScreen({super.key, required this.id});
+  const UtxoOrganizerScreen({super.key, required this.id, this.initialMergeUtxoIds});
 
   final int id;
+
+  /// 합치기 탭에서 미리 선택해 둘 UTXO id
+  final Set<String>? initialMergeUtxoIds;
 
   @override
   State<UtxoOrganizerScreen> createState() => _UtxoOrganizerScreenState();
@@ -82,7 +85,11 @@ class _UtxoOrganizerScreenState extends State<UtxoOrganizerScreen> with SelfLogg
       body: IndexedStack(
         index: _selectedIndex,
         children: [
-          UtxoMergeScreen(id: widget.id, isActive: _selectedIndex == 0),
+          UtxoMergeScreen(
+            id: widget.id,
+            isActive: _selectedIndex == 0,
+            initialSelectedUtxoIds: widget.initialMergeUtxoIds,
+          ),
           if (_hasVisitedSplit)
             UtxoSplitScreen(id: widget.id, isActive: _selectedIndex == 1)
           else

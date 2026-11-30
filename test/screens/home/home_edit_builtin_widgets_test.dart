@@ -3908,7 +3908,8 @@ void main() {
               expect(position.physics, isA<BouncingScrollPhysics>());
               expect(position.maxScrollExtent, shortContent ? 0 : greaterThan(0));
               final viewport = tester.getRect(list);
-              expect(viewport.bottom, lessThanOrEqualTo(size.height - bottomInset));
+              // 하단 SafeArea를 쓰지 않으므로 목록은 홈 인디케이터 영역까지 이어진다. 끝 콘텐츠는 하단 여백 덕에 가려지지 않는다.
+              expect(viewport.bottom, size.height);
               for (final bottom in [false, true]) {
                 final edge = bottom ? position.maxScrollExtent : position.minScrollExtent;
                 for (final cancel in [false, true]) {

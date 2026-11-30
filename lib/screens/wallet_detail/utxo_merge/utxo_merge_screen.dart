@@ -61,7 +61,10 @@ class UtxoMergeScreen extends StatefulWidget {
   final int id;
   final bool isActive;
 
-  const UtxoMergeScreen({super.key, required this.id, required this.isActive});
+  /// 미리 선택해 둘 UTXO id(작은 금액 합치기). 쓸 수 있는 UTXO가 2개 이상 남을 때만 적용한다.
+  final Set<String>? initialSelectedUtxoIds;
+
+  const UtxoMergeScreen({super.key, required this.id, required this.isActive, this.initialSelectedUtxoIds});
 
   @override
   State<UtxoMergeScreen> createState() => _UtxoMergeScreenState();
@@ -110,6 +113,12 @@ class _UtxoMergeScreenState extends State<UtxoMergeScreen> with SingleTickerProv
       context.read<NodeProvider>(),
       _onWalletSynced,
     )..initialize();
+    if (widget.initialSelectedUtxoIds != null && _viewModel.applyInitialSelection(widget.initialSelectedUtxoIds!)) {
+      // 첫 프레임 뒤에 합치기 거래를 준비한다. 수수료는 화면이 열린 뒤 받아 오므로 받으면 다시 준비된다.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_viewModel.prepareMergeTransaction());
+      });
+    }
     _lastObservedSummaryMergeState = _viewModel.mergeState;
     _lastUsedUtxoExcludedNonce = _viewModel.usedUtxoExcludedNonce;
     _viewModel.addListener(_handleMergeSummaryStateChanged);

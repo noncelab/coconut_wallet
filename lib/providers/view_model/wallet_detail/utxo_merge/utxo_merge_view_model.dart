@@ -277,6 +277,24 @@ class UtxoMergeViewModel extends ChangeNotifier with FeeRateMixin {
     notifyListeners();
   }
 
+  /// 다른 화면이 고른 UTXO를 미리 선택한 상태로 연다. 작은 금액 합치기(0.001 BTC 이하) 기준으로 두고,
+  /// 지금 쓸 수 있는 UTXO만 남겨 2개 이상일 때만 적용한다. 적용했으면 true.
+  /// 기존 진입(미리 선택 없음)은 이 함수를 부르지 않으므로 동작이 같다.
+  bool applyInitialSelection(Set<String> utxoIds) {
+    final usableIds = {
+      for (final utxo in _utxoList)
+        if (utxoIds.contains(utxo.utxoId) && utxo.amount <= 100_000) utxo.utxoId,
+    };
+    if (usableIds.length < 2) return false;
+    _selectedMergeMethod = UtxoMergeMethod.smallAmounts;
+    _didConfirmMergeMethod = true;
+    confirmAmountRangeSelection(range: UtxoAmountRange.below0001, customAmountText: null, isLessThan: false);
+    _editedSelectedUtxoIds = usableIds;
+    _currentStep = UtxoMergeStep.selectReceiveAddress;
+    notifyListeners();
+    return true;
+  }
+
   List<UtxoState> _loadAvailableUtxos() {
     final utxos =
         _utxoRepository.getUtxoStateList(walletId).where((utxo) => utxo.status == UtxoStatus.unspent).toList();

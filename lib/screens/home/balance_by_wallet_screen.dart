@@ -15,10 +15,10 @@ import 'package:coconut_wallet/services/home/home_widget_math.dart';
 import 'package:coconut_wallet/services/home/wallet_balance_detail_math.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_period_chips.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/home_segment_chips.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/wallet_widget_views.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:intl/intl.dart';
 
 /// 호들 인사이트의 '지갑별 잔액' 카드에서 열 때 쓰는 기본 Hero 태그.
@@ -171,6 +171,7 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
           ),
           body: SafeArea(
             top: false,
+            bottom: false,
             child: ListView(
               key: const Key('balance-by-wallet-list'),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
@@ -857,7 +858,7 @@ class _WalletListCard extends StatelessWidget {
             CoconutLayout.spacing_300h,
             Align(
               alignment: Alignment.centerLeft,
-              child: _SortChips(
+              child: HomeSegmentChips(
                 selected: sort == WalletBalanceSort.balance ? 0 : 1,
                 items: [
                   (key: const Key('balance-by-wallet-sort-balance'), label: strings.sort_balance),
@@ -944,96 +945,5 @@ class _WalletListCard extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-/// 정렬 칩. 모양·동작은 [BalanceHistoryPeriodChips]와 같고(묶음 막대 + 선택 칸 슬라이드),
-/// 칸 크기만 이전 정렬 버튼과 같게 키웠다. 기간 칩 위젯은 다른 화면이 쓰므로 건드리지 않고 이 화면에 둔다.
-class _SortChips extends StatelessWidget {
-  final int selected;
-  final List<({Key key, String label})> items;
-  final ValueChanged<int> onSelected;
-
-  const _SortChips({required this.selected, required this.items, required this.onSelected});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.coconutColors;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: colors.homeBackground, borderRadius: BorderRadius.circular(10)),
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: selected.toDouble()),
-        duration:
-            MediaQuery.disableAnimationsOf(context) || MediaQuery.accessibleNavigationOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        builder:
-            (context, position, child) =>
-                _SortChipBackground(position: position, selectedColor: colors.primaryText, child: child!),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < items.length; i++)
-              GestureDetector(
-                key: items[i].key,
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onSelected(i),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  child: Text(
-                    items[i].label,
-                    style: CoconutTypography.body3_12.copyWith(
-                      color: i == selected ? colors.background : colors.tertiaryText,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SortChipBackground extends SingleChildRenderObjectWidget {
-  final double position;
-  final Color selectedColor;
-
-  const _SortChipBackground({required this.position, required this.selectedColor, required super.child});
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderSortChipBackground(position, selectedColor);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderSortChipBackground renderObject) {
-    renderObject
-      ..position = position
-      ..selectedColor = selectedColor
-      ..markNeedsPaint();
-  }
-}
-
-class _RenderSortChipBackground extends RenderProxyBox {
-  double position;
-  Color selectedColor;
-
-  _RenderSortChipBackground(this.position, this.selectedColor);
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final row = child! as RenderFlex;
-    final rects = <Rect>[];
-    for (RenderBox? chip = row.firstChild; chip != null; chip = row.childAfter(chip)) {
-      rects.add((chip.parentData! as FlexParentData).offset & chip.size);
-    }
-    final value = position.clamp(0.0, rects.length - 1.0);
-    final selectedRect = Rect.lerp(rects[value.floor()], rects[value.ceil()], value - value.floor())!;
-    context.canvas.drawRRect(
-      RRect.fromRectAndRadius(selectedRect.shift(offset), const Radius.circular(8)),
-      Paint()..color = selectedColor,
-    );
-    super.paint(context, offset);
   }
 }

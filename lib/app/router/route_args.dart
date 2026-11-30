@@ -51,7 +51,10 @@ class WalletDetailRouteArgs {
 
 class UtxoOrganizerRouteArgs {
   final int id;
-  const UtxoOrganizerRouteArgs({required this.id});
+
+  /// 합치기 화면에서 미리 선택해 둘 UTXO id. 없으면 기존처럼 처음부터 고른다.
+  final Set<String>? initialMergeUtxoIds;
+  const UtxoOrganizerRouteArgs({required this.id, this.initialMergeUtxoIds});
 }
 
 class WalletBackupDataRouteArgs {
