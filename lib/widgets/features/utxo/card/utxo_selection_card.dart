@@ -86,20 +86,6 @@ class UtxoSelectionCard extends StatelessWidget {
                   ),
                   Row(
                     children: [
-                      // 주소 순번(파생 경로의 마지막 숫자)을 날짜 앞에 보여 준다.
-                      Text(
-                        '${utxo.addressIndex}',
-                        key: const ValueKey('utxo_selection_card_address_index'),
-                        style: CoconutTypography.body3_12_Number.setColor(
-                          isLocked ? dimmedTextColor : colors.secondaryText,
-                        ),
-                      ),
-                      Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 8),
-                        color: isLocked ? dimmedTextColor : colors.secondaryText,
-                        width: 1,
-                        height: 10,
-                      ),
                       Text(
                         dateString[0],
                         style: CoconutTypography.body3_12_Number.setColor(
@@ -120,40 +106,48 @@ class UtxoSelectionCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  Visibility(
-                    visible: utxoTags?.isNotEmpty == true || utxo.isChange,
-                    child: Container(
-                      margin: const EdgeInsets.only(top: 4),
-                      child: Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        children: [
-                          if (utxo.isChange)
-                            IntrinsicWidth(
-                              child: CoconutChip(
-                                minWidth: chipMinWidth,
-                                color: colors.surfaceInfoChip,
-                                borderColor: colors.surfaceInfoChip,
-                                label: t.change,
-                                labelSize: chipLabelSize,
-                                labelColor: colors.primaryText,
-                              ),
+                  Container(
+                    margin: const EdgeInsets.only(top: 4),
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        if (utxo.isChange)
+                          IntrinsicWidth(
+                            child: CoconutChip(
+                              minWidth: chipMinWidth,
+                              color: colors.surfaceInfoChip,
+                              borderColor: colors.surfaceInfoChip,
+                              label: t.change,
+                              labelSize: chipLabelSize,
+                              labelColor: colors.primaryText,
                             ),
-                          ...List.generate(utxoTags?.length ?? 0, (index) {
-                            Color foregroundColor = tagColorPalette[utxoTags?[index].colorIndex ?? 0];
-                            return IntrinsicWidth(
-                              child: CoconutChip(
-                                minWidth: chipMinWidth,
-                                color: CoconutColors.backgroundColorPaletteDark[utxoTags?[index].colorIndex ?? 0],
-                                borderColor: foregroundColor,
-                                label: '#${utxoTags?[index].name ?? ''}',
-                                labelSize: chipLabelSize,
-                                labelColor: foregroundColor,
-                              ),
-                            );
-                          }),
-                        ],
-                      ),
+                          ),
+                        IntrinsicWidth(
+                          key: const ValueKey('utxo_selection_card_address_index'),
+                          child: CoconutChip(
+                            minWidth: chipMinWidth,
+                            color: colors.surfaceInfoChip,
+                            borderColor: colors.surfaceInfoChip,
+                            label: t.address_list_screen.address_index(index: utxo.addressIndex),
+                            labelSize: chipLabelSize,
+                            labelColor: colors.primaryText,
+                          ),
+                        ),
+                        ...List.generate(utxoTags?.length ?? 0, (index) {
+                          Color foregroundColor = tagColorPalette[utxoTags?[index].colorIndex ?? 0];
+                          return IntrinsicWidth(
+                            child: CoconutChip(
+                              minWidth: chipMinWidth,
+                              color: CoconutColors.backgroundColorPaletteDark[utxoTags?[index].colorIndex ?? 0],
+                              borderColor: foregroundColor,
+                              label: '#${utxoTags?[index].name ?? ''}',
+                              labelSize: chipLabelSize,
+                              labelColor: foregroundColor,
+                            ),
+                          );
+                        }),
+                      ],
                     ),
                   ),
                 ],

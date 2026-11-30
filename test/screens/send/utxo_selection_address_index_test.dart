@@ -111,18 +111,19 @@ void main() {
 
   String shownAddressIndexOf(WidgetTester tester, UtxoState utxo) {
     final card = find.byWidgetPredicate((widget) => widget is UtxoSelectionCard && widget.utxo.utxoId == utxo.utxoId);
-    return tester.widget<Text>(find.descendant(of: card, matching: find.byKey(_addressIndexKey))).data!;
+    final chip = find.descendant(of: card, matching: find.byKey(_addressIndexKey));
+    return tester.widget<Text>(find.descendant(of: chip, matching: find.byType(Text))).data!;
   }
 
-  testWidgets('UTXO 카드마다 그 UTXO가 들어 있는 주소의 순번이 보인다', (tester) async {
+  testWidgets('UTXO 카드마다 그 UTXO가 들어 있는 주소의 순번이 칩으로 보인다', (tester) async {
     final receive = _utxo(12, 50000);
     final change = _utxo(3, 20000, isChange: true);
     final locked = _utxo(40, 30000, status: UtxoStatus.locked);
     await pump(tester, [receive, change, locked]);
 
-    expect(shownAddressIndexOf(tester, receive), '12');
-    expect(shownAddressIndexOf(tester, change), '3');
-    expect(shownAddressIndexOf(tester, locked), '40');
+    expect(shownAddressIndexOf(tester, receive), '주소 - 12');
+    expect(shownAddressIndexOf(tester, change), '주소 - 3');
+    expect(shownAddressIndexOf(tester, locked), '주소 - 40');
     expect(tester.takeException(), isNull);
   });
 }
