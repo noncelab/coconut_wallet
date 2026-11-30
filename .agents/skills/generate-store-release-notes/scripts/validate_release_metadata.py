@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 
 
-APP_STORE_LOCALES = ("ko", "en-US", "ja", "es-ES", "de-DE")
-PLAY_STORE_LOCALES = ("ko-KR", "en-US", "ja-JP", "es-ES", "de-DE")
+APP_STORE_LOCALES = ("ko", "en-US", "ja", "es-ES", "de-DE", "th")
+PLAY_STORE_LOCALES = ("ko-KR", "en-US", "ja-JP", "es-ES", "de-DE", "th")
 MAX_CHARACTERS = 500
 
 
