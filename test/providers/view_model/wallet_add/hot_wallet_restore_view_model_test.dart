@@ -266,7 +266,7 @@ void main() {
       final provider = _ReconnectProvider()..reconnectWalletId = 7;
       vm.applyWords(0, mnemonic);
 
-      await vm.updateHotWalletToReconnect(provider);
+      await vm.derivePreview(provider);
 
       expect(vm.isReconnecting, isTrue);
       expect(provider.checkedDescriptors, hasLength(1));
@@ -277,7 +277,7 @@ void main() {
       final vm = HotWalletRestoreViewModel();
       final provider = _ReconnectProvider()..reconnectWalletId = 7;
       vm.applyWords(0, mnemonic);
-      await vm.updateHotWalletToReconnect(provider);
+      await vm.derivePreview(provider);
 
       vm.setUsePassphrase(true);
 
@@ -292,7 +292,7 @@ void main() {
             ..gate = Completer<void>();
       vm.applyWords(0, mnemonic);
 
-      final checking = vm.updateHotWalletToReconnect(provider);
+      final checking = vm.derivePreview(provider);
       while (provider.checkedDescriptors.isEmpty) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
@@ -303,12 +303,29 @@ void main() {
       expect(vm.isReconnecting, isFalse);
     });
 
+    test('복원 버튼을 누를 때 대상이 없어지면 미리 확인 결과를 지워 이름 입력란을 다시 보여 줌', () async {
+      final vm = HotWalletRestoreViewModel();
+      final provider = _ReconnectProvider()..reconnectWalletId = 7;
+      vm.applyWords(0, mnemonic);
+      await vm.derivePreview(provider);
+      expect(vm.isReconnecting, isTrue);
+
+      provider.reconnectWalletId = null;
+      final descriptor = await vm.deriveDescriptor();
+
+      expect(await vm.reconnectToExistingHotWallet(provider, descriptor), (
+        result: HotWalletReconnectResult.noTarget,
+        walletId: null,
+      ));
+      expect(vm.isReconnecting, isFalse);
+    });
+
     test('입력이 유효하지 않으면 확인하지 않는다', () async {
       final vm = HotWalletRestoreViewModel();
       final provider = _ReconnectProvider()..reconnectWalletId = 7;
       vm.applyWords(0, mnemonic.take(11));
 
-      await vm.updateHotWalletToReconnect(provider);
+      await expectLater(vm.derivePreview(provider), throwsStateError);
 
       expect(provider.checkedDescriptors, isEmpty);
       expect(vm.isReconnecting, isFalse);
@@ -325,7 +342,7 @@ void main() {
     vm.setScannedWords([...List.filled(11, 'abandon'), 'about']);
     expect(vm.wordCount, 12);
     expect(vm.words, [...List.filled(11, 'abandon'), 'about']);
-    expect(await vm.deriveMasterFingerprint(), '73C5DA0A');
+    expect(await vm.derivePreview(_ReconnectProvider()), '73C5DA0A');
 
     vm.setScannedWords(List.filled(15, 'abandon'));
     expect(vm.wordCount, 12);

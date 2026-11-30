@@ -1516,6 +1516,18 @@ void main() {
         provider.dispose();
       });
 
+      test('지정한 지갑이 생성·삭제 중이면 descriptor 비교 대신 StateError', () async {
+        final (provider, walletRepo) = await build(
+          secretRepository: FakeHotWalletSecretRepository({'local_wallet_seed_1'}),
+        );
+        expect(provider.isHotWalletWithDescriptor(1, _singlesigDescriptor), isTrue);
+        walletRepo.hotWalletMetadata = [_createHotWalletMetadata(lifecycleState: HotWalletLifecycleState.deleting)];
+
+        expect(() => provider.isHotWalletWithDescriptor(1, _singlesigDescriptor), throwsStateError);
+
+        provider.dispose();
+      });
+
       test('니모닉을 풀 수 있으면 null', () async {
         final (provider, _) = await build(secretRepository: FakeHotWalletSecretRepository({'local_wallet_seed_1'}));
 

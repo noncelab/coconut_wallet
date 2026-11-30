@@ -56,6 +56,7 @@ Future<void> waitUntilProtectedDataAvailable({
   required Future<bool> Function() isAvailable,
   required Stream<bool>? changes,
 }) async {
+  // 잠금 해제 이벤트 스트림이 없는 플랫폼은 기다릴 수단이 없어 바로 진행
   if (changes == null) return;
   final becameAvailable = Completer<void>();
   void stopWaiting() {

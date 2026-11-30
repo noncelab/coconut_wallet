@@ -140,7 +140,7 @@ class HotWalletSecretRepository {
           referencedAliases.add(wrapped.alias!);
         }
       } on StateError {
-        // 기기 잠금 중에는 있는 secret도 없다고 읽힐 수 있어 삭제 보류
+        // 잠금 중 오판으로 쓰는 기기 키를 지우지 않도록 레코드 없음에도 정리 중단, 고아 키가 남는 것은 감수
         return;
       } on FormatException {
         return;

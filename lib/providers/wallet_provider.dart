@@ -354,8 +354,15 @@ class WalletProvider extends ChangeNotifier {
     );
   }
 
-  bool isHotWalletWithDescriptor(int walletId, String descriptor) =>
-      _walletRepository.findHotWalletIdsByDescriptor(descriptor).contains(walletId);
+  /// [walletId] 핫월렛의 descriptor가 같으면 true, 생성·삭제 중인 지갑이면 StateError
+  bool isHotWalletWithDescriptor(int walletId, String descriptor) {
+    final lifecycleState = _walletRepository.getHotWalletMetadata(walletId)?.lifecycleState;
+    if (lifecycleState != HotWalletLifecycleState.active &&
+        lifecycleState != HotWalletLifecycleState.recoveryRequired) {
+      throw StateError('Hot wallet $walletId cannot be restored in state $lifecycleState');
+    }
+    return _walletRepository.findHotWalletIdsByDescriptor(descriptor).contains(walletId);
+  }
 
   /// 같은 descriptor의 Hot wallet이 있고 이 기기에서 니모닉을 풀 수 없다고 확인되면 그 ID, 아니면 null
   Future<int?> findHotWalletIdWithUnavailableSecret(String descriptor) async {

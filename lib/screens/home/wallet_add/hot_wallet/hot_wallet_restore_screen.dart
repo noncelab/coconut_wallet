@@ -633,6 +633,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       _isSeedQrProcessing = false;
       return;
     }
+    // 단어를 입력 칸에 보여 주므로 직접 입력과 같이 문자열로 다룸
     final words = utf8.decode(mnemonic, allowMalformed: false).split(' ');
     mnemonic.fillRange(0, mnemonic.length, 0);
     await _seedQrScannerController?.pauseCamera();
@@ -670,9 +671,8 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       });
     }
     _masterFingerprintDebounce = Timer(immediate ? Duration.zero : const Duration(milliseconds: 300), () async {
-      unawaited(viewModel.updateHotWalletToReconnect(walletProvider));
       try {
-        final fingerprint = await viewModel.deriveMasterFingerprint();
+        final fingerprint = await viewModel.derivePreview(walletProvider);
         if (!mounted || requestId != _masterFingerprintRequestId) return;
         setState(() {
           _masterFingerprint = fingerprint;
@@ -1232,16 +1232,8 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     }
     final reconnectedWalletId = reconnect.walletId;
     if (reconnectedWalletId != null) {
-      vibrateMedium();
-      setState(() {
-        _isCheckingDuplicate = false;
-        _isLeavingScreen = true;
-      });
-      Navigator.of(context).pushNamedAndRemoveUntil(
-        AppRouteNames.walletDetail,
-        (route) => route.isFirst,
-        arguments: WalletDetailRouteArgs(id: reconnectedWalletId),
-      );
+      // 새 지갑 추가가 아니라 기존 지갑 복구라 추가 완료 이벤트는 남기지 않음
+      await _openRestoredWallet(reconnectedWalletId);
       return;
     }
 
@@ -1292,30 +1284,27 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       );
       _analyticsService.logHotWalletAddCompleted(isRestore: true);
       if (!mounted) return;
-      vibrateMedium();
-      setState(() => _isCheckingDuplicate = false);
-      if (context.read<AuthProvider>().isAuthEnabled) {
-        setState(() => _isLeavingScreen = true);
-        Navigator.of(context).pushNamedAndRemoveUntil(
-          AppRouteNames.walletDetail,
-          (route) => route.isFirst,
-          arguments: WalletDetailRouteArgs(id: restoredWallet.id),
-        );
-      } else {
-        await showHotWalletAppLockGuideBottomSheet(context);
-        if (!mounted) return;
-        setState(() => _isLeavingScreen = true);
-        Navigator.of(context).pushNamedAndRemoveUntil(
-          AppRouteNames.walletDetail,
-          (route) => route.isFirst,
-          arguments: WalletDetailRouteArgs(id: restoredWallet.id),
-        );
-      }
+      await _openRestoredWallet(restoredWallet.id);
     } catch (_) {
       if (!mounted) return;
       setState(() => _isCheckingDuplicate = false);
       await _showRestoreFailedDialog();
     }
+  }
+
+  Future<void> _openRestoredWallet(int walletId) async {
+    vibrateMedium();
+    setState(() => _isCheckingDuplicate = false);
+    if (!context.read<AuthProvider>().isAuthEnabled) {
+      await showHotWalletAppLockGuideBottomSheet(context);
+      if (!mounted) return;
+    }
+    setState(() => _isLeavingScreen = true);
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      AppRouteNames.walletDetail,
+      (route) => route.isFirst,
+      arguments: WalletDetailRouteArgs(id: walletId),
+    );
   }
 
   Future<bool?> _showWatchOnlyDuplicatePopup(SinglesigWalletItem duplicateWatchOnly) {

@@ -23,24 +23,6 @@ String _deriveDescriptor(({Uint8List mnemonic, Uint8List passphrase, String netw
   }
 }
 
-String _deriveMasterFingerprint(({Uint8List mnemonic, Uint8List passphrase, String networkType}) input) {
-  Seed? seed;
-  try {
-    NetworkType.setNetworkType(NetworkType.getNetworkType(input.networkType));
-    seed = Seed.fromMnemonic(input.mnemonic, passphrase: input.passphrase);
-    final vault = SingleSignatureVault.fromSeed(seed);
-    try {
-      return vault.keyStore.masterFingerprint;
-    } finally {
-      vault.keyStore.wipeSeed();
-    }
-  } finally {
-    seed?.wipe();
-    input.mnemonic.fillRange(0, input.mnemonic.length, 0);
-    input.passphrase.fillRange(0, input.passphrase.length, 0);
-  }
-}
-
 enum HotWalletReconnectResult { noTarget, reconnected, otherWalletMnemonic }
 
 class HotWalletRestoreViewModel extends ChangeNotifier {
@@ -241,7 +223,14 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
       walletId = target;
     } else {
       walletId = await walletProvider.findHotWalletIdWithUnavailableSecret(descriptor);
-      if (walletId == null) return (result: HotWalletReconnectResult.noTarget, walletId: null);
+      if (walletId == null) {
+        // 미리 확인과 결과가 달라지면 이름 입력란을 다시 보여 줌
+        if (_hotWalletIdToReconnect != null) {
+          _hotWalletIdToReconnect = null;
+          _notifySafely();
+        }
+        return (result: HotWalletReconnectResult.noTarget, walletId: null);
+      }
     }
     await restore(
       walletProvider: walletProvider,
@@ -252,19 +241,24 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
     return (result: HotWalletReconnectResult.reconnected, walletId: walletId);
   }
 
-  /// 입력 중 미리 확인, 최종 판단은 복원 버튼을 누를 때 다시 함
-  Future<void> updateHotWalletToReconnect(WalletProvider walletProvider) async {
-    if (targetHotWalletId != null) return;
+  /// 입력 중 MFP와 다시 연결 대상을 시드 파생 한 번으로 구함, 다시 연결 최종 판단은 복원 버튼을 누를 때 다시 함
+  Future<String> derivePreview(WalletProvider walletProvider) async {
     final revision = _inputRevision;
-    int? walletId;
-    try {
-      walletId = await walletProvider.findHotWalletIdWithUnavailableSecret(await _computeDescriptor());
-    } catch (_) {
-      walletId = null;
+    final descriptor = await _computeDescriptor();
+    final masterFingerprint = SingleSignatureWallet.fromDescriptor(descriptor).keyStore.masterFingerprint;
+    if (targetHotWalletId == null) {
+      int? walletId;
+      try {
+        walletId = await walletProvider.findHotWalletIdWithUnavailableSecret(descriptor);
+      } catch (_) {
+        walletId = null;
+      }
+      if (revision == _inputRevision && !_disposed && walletId != _hotWalletIdToReconnect) {
+        _hotWalletIdToReconnect = walletId;
+        _notifySafely();
+      }
     }
-    if (revision != _inputRevision || _disposed || walletId == _hotWalletIdToReconnect) return;
-    _hotWalletIdToReconnect = walletId;
-    _notifySafely();
+    return masterFingerprint;
   }
 
   Future<String> _computeDescriptor() async {
@@ -276,25 +270,6 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
     try {
       passphrase = NfkdUtil.encodeNfkd(_usePassphrase ? _passphrase : '');
       return await compute(_deriveDescriptor, (
-        mnemonic: mnemonic,
-        passphrase: passphrase,
-        networkType: NetworkType.currentNetworkType.toString(),
-      ));
-    } finally {
-      mnemonic.fillRange(0, mnemonic.length, 0);
-      passphrase.fillRange(0, passphrase.length, 0);
-    }
-  }
-
-  Future<String> deriveMasterFingerprint() async {
-    if (!isMnemonicValid || !isPassphraseValid) {
-      throw StateError('Invalid restore input');
-    }
-    final mnemonic = _copyMnemonic();
-    var passphrase = Uint8List(0);
-    try {
-      passphrase = NfkdUtil.encodeNfkd(_usePassphrase ? _passphrase : '');
-      return await compute(_deriveMasterFingerprint, (
         mnemonic: mnemonic,
         passphrase: passphrase,
         networkType: NetworkType.currentNetworkType.toString(),
