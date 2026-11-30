@@ -20,6 +20,7 @@ import 'package:coconut_wallet/services/home/wallet_widget_definitions.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/features/home/wallet_onboarding_view.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
+import 'package:coconut_wallet/screens/home/utxo_summary_screen.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/utxo_summary_view.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/wallet_widget_views.dart';
@@ -220,6 +221,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
         ],
       ),
       body: SafeArea(
+        bottom: false,
         child:
             viewModel.isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -278,7 +280,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                                   _section(
                                     HodlInsightsSection.utxo,
                                     title: _SectionTitle(t.hodl_insights.utxo_summary, top: 0),
-                                    child: _UtxoSummaryCard(viewModel: viewModel),
+                                    child: _UtxoSummaryCard(viewModel: viewModel, filledProgress: _filledProgress),
                                   ),
                                   _section(
                                     HodlInsightsSection.activity,
@@ -1216,17 +1218,21 @@ class _BalanceByWalletCard extends StatelessWidget {
   }
 }
 
+/// UTXO 요약 카드. 누르면 UTXO 요약 상세로 이어진다. 전환은 목표 수량·지갑별 잔액 카드와 같다.
 class _UtxoSummaryCard extends StatelessWidget {
   final HodlInsightsViewModel viewModel;
+  final Set<String> filledProgress;
 
-  const _UtxoSummaryCard({required this.viewModel});
+  const _UtxoSummaryCard({required this.viewModel, required this.filledProgress});
 
   @override
   Widget build(BuildContext context) {
-    return _InsightCard(
+    final card = _InsightCard(
       child: _OpenProgress(
         progress: 1,
         curve: Curves.linear,
+        filled: filledProgress,
+        filledId: 'utxo',
         builder:
             (context, shown) => UtxoSummaryView(
               keyPrefix: 'hodl-insights',
@@ -1236,6 +1242,18 @@ class _UtxoSummaryCard extends StatelessWidget {
               shown: shown,
             ),
       ),
+    );
+    // 홈 위젯에서 열었으면 이미 그 카드의 Hero 안에 있다. 그 태그로 상세 화면에 이어진다.
+    final ancestorHero = context.findAncestorWidgetOfExactType<Hero>();
+    final heroTag = ancestorHero?.tag ?? utxoSummaryHeroTag;
+    return GestureDetector(
+      key: const Key('hodl-insights-utxo-card'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => UtxoSummaryScreen.open(context, viewModel, heroTag: heroTag),
+      child:
+          ancestorHero != null
+              ? card
+              : Hero(tag: utxoSummaryHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: card),
     );
   }
 }

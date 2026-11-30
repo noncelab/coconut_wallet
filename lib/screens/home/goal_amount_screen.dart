@@ -253,6 +253,7 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
           ),
           body: SafeArea(
             top: false,
+            bottom: false,
             child: ListView(
               key: const Key('goal-amount-list'),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
