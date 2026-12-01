@@ -301,6 +301,19 @@ void main() {
           expect(titleRect.width, closeTo(tester.getSize(title).width, 0.01), reason: 'title is not shrunk');
           expect(valueRect.width, closeTo(tester.getSize(value).width, 0.01), reason: 'value is not shrunk');
           expect(valueRect.top >= titleRect.bottom - 0.5, expectBelow);
+          for (final rowTitle in [t.bitcoin, t.settings_screen.fiat, t.theme, t.settings_screen.number_format]) {
+            final title = find.text(rowTitle);
+            await tester.ensureVisible(title);
+            await tester.pumpAndSettle();
+            final row = find.ancestor(of: title, matching: find.byType(SingleButton));
+            final value = find.descendant(of: row, matching: find.text(tester.widget<SingleButton>(row).subtitle!));
+            final titleRect = painted(tester, title);
+            final valueRect = painted(tester, value);
+            expect(titleRect.width, closeTo(tester.getSize(title).width, 0.01), reason: rowTitle);
+            expect(valueRect.width, closeTo(tester.getSize(value).width, 0.01), reason: rowTitle);
+            final below = valueRect.top >= titleRect.bottom - 0.1;
+            expect(below || valueRect.left - titleRect.right >= 7.99, isTrue, reason: rowTitle);
+          }
           // 대체 글꼴이 닿아야 실제 폭으로 잰 것이다. 닿지 않으면 한자는 모두 같은 빈 칸, 태국 성조 부호는 한 칸으로 그려진다
           final titleStyle = (tester.renderObject<RenderParagraph>(title).text as TextSpan).style!;
           if (language == AppLanguage.ja) {

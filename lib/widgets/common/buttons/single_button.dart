@@ -153,10 +153,14 @@ class SingleButton extends StatelessWidget {
     final titleWidth = widthOf(title, titleStyle ?? CoconutTypography.body2_14_Bold);
     final subtitleWidth = widthOf(subtitle!, _resolvedSubtitleStyle(context));
     final arrowWidth = IconTheme.of(context).size ?? 24;
-    return titleWidth + subtitleWidth + arrowWidth <= maxWidth + 0.01;
+    return titleWidth + 8 + subtitleWidth + arrowWidth <= maxWidth + 0.01;
   }
 
   Widget _buildRow(BuildContext context, bool isVerticalSubtitle) {
+    final titleText = Text(
+      title,
+      style: titleStyle ?? CoconutTypography.body2_14_Bold.setColor(context.coconutColors.primaryText),
+    );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -168,13 +172,10 @@ class SingleButton extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      title,
-                      style: titleStyle ?? CoconutTypography.body2_14_Bold.setColor(context.coconutColors.primaryText),
-                    ),
-                  ),
+                  if (isVerticalSubtitle && verticalSubtitleWhenNarrow)
+                    titleText
+                  else
+                    FittedBox(fit: BoxFit.scaleDown, child: titleText),
                   if (showNotificationDot)
                     Positioned(
                       top: -1,

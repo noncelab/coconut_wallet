@@ -340,8 +340,6 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                           return _buildAnimatedButton(
                             title: t.settings_screen.language,
                             subtitle: _getCurrentLanguageDisplayName(language),
-                            // 언어 이름이 길면(예: Bahasa Indonesia) 작은 화면·큰 글자에서 한 줄에 다 들어가지 않는다. 그때만 값을 아래 줄로
-                            verticalSubtitleWhenNarrow: true,
                             onPressed: () async {
                               AppSettingsScreen.open(context, AppSettingsTarget.language);
                             },
@@ -497,12 +495,11 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
     required VoidCallback onPressed,
     String? subtitle,
     bool isVerticalSubtitle = false,
-    bool verticalSubtitleWhenNarrow = false,
   }) {
     return SingleButton(
       enableShrinkAnim: true,
       isVerticalSubtitle: isVerticalSubtitle,
-      verticalSubtitleWhenNarrow: verticalSubtitleWhenNarrow,
+      verticalSubtitleWhenNarrow: subtitle != null && !isVerticalSubtitle,
       animationEndValue: 0.97,
       title: title,
       subtitle: subtitle,
