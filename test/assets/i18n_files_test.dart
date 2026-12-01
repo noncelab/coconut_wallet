@@ -15,7 +15,10 @@ Set<String> _keyPaths(AppLanguage language) {
     if (match == null) continue;
     final indent = match.group(1)!.length;
     parents.removeWhere((parent) => parent.$1 >= indent);
-    parents.add((indent, match.group(2)!));
+    final key = match.group(2)!;
+    // 한국어에는 없는 단수형은 같은 slang 복수 키의 언어별 선택지다. 공통 기본형(other)은 계속 검사한다.
+    if (parents.isNotEmpty && parents.last.$2.endsWith('(param=count)') && key == 'one') continue;
+    parents.add((indent, key));
     paths.add(parents.map((parent) => parent.$2).join('.'));
   }
   return paths;
@@ -34,8 +37,8 @@ void main() {
     expect(copy.featureHelp, contains('später'));
   });
 
-  // slang은 빠진 키를 기준 언어(ko)로 보여 준다. 새로 넣은 언어는 한국어가 섞여 나오지 않도록 ko와 키가 같아야 한다
-  for (final language in [AppLanguage.th, AppLanguage.id]) {
+  // slang은 빠진 키를 기준 언어(ko)로 보여 준다.
+  for (final language in AppLanguage.values) {
     test('${language.code} has exactly the keys of ko', () {
       final ko = _keyPaths(AppLanguage.ko);
       final keys = _keyPaths(language);

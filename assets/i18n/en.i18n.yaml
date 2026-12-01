@@ -1200,6 +1200,14 @@ settings_screen:
   export_all_labels_description: "Notes recorded in Coconut Wallet can be applied\nthe same way on other devices.\n\nDo you want to proceed with the export?"
   export_labels_failed: "Memo Export Failed"
   utxo_tier_theme: "Coin Color"
+  locales:
+    korean: "한국어"
+    english: "English"
+    japanese: "日本語"
+    spanish: "Español"
+    german: "Deutsch"
+    thai: "ไทย"
+    indonesian: "Bahasa Indonesia"
   electrum_server:
     title: "Electrum Server Settings"
     server_address: "Server Address"

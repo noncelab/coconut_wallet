@@ -160,6 +160,7 @@ can_use_after_add_wallet: "ウォレットを追加してから使用できま�
 utility:
   p2p_calculator:
     calculator: "計算機"
+    one_btc: "1 BTC"
     upbit_price: "Upbit 基準 時価"
     binance_price: "Binance 基準 時価"
     bitflyer_price: "Bitflyer 基準 時価"
@@ -1196,6 +1197,14 @@ settings_screen:
   export_all_labels_description: "Coconut Walletで記録したメモは、\n他のデバイスでも同じように\n適用できます。\n\nエクスポートを続行しますか？"
   export_labels_failed: "メモのエクスポートに失敗しました"
   utxo_tier_theme: "コインの色"
+  locales:
+    korean: "한국어"
+    english: "English"
+    japanese: "日本語"
+    spanish: "Español"
+    german: "Deutsch"
+    thai: "ไทย"
+    indonesian: "Bahasa Indonesia"
   electrum_server:
     title: "Electrum Server設定"
     server_address: "サーバーアドレス"
