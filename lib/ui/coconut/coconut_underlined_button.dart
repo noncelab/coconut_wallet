@@ -40,8 +40,8 @@ class _CoconutUnderlinedButtonState extends State<CoconutUnderlinedButton> {
     final label = Text(
       widget.text,
       textAlign: TextAlign.center,
-      maxLines: widget.ellipsize ? 1 : null,
-      softWrap: widget.ellipsize ? false : null,
+      maxLines: 1,
+      softWrap: false,
       overflow: widget.ellipsize ? TextOverflow.ellipsis : null,
       style: widget.textStyle.setColor(color),
     );
@@ -69,7 +69,10 @@ class _CoconutUnderlinedButtonState extends State<CoconutUnderlinedButton> {
           child: IntrinsicWidth(
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: [label, Container(width: _getTextWidth(context) + 4, height: widget.lineWidth, color: color)],
+              children: [
+                if (widget.ellipsize) label else FittedBox(fit: BoxFit.scaleDown, child: label),
+                Container(width: _getTextWidth(context) + 4, height: widget.lineWidth, color: color),
+              ],
             ),
           ),
         ),
