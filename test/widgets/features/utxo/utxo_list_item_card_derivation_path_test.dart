@@ -88,11 +88,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('다중 서명 지갑의 긴 경로도 한 줄로 그대로 보인다', (tester) async {
+  testWidgets('다중 서명 지갑의 긴 경로도 자르지 않고 다 보인다', (tester) async {
     await pump(tester, _utxo("m/48'/1'/0'/2'/0/1234"));
 
     expect(derivationPathText(tester), "m/48'/1'/0'/2'/0/1234");
-    expect(tester.widget<Text>(find.byKey(_derivationPathKey)).maxLines, 1);
+    final text = tester.widget<Text>(find.byKey(_derivationPathKey));
+    expect(text.maxLines, isNull);
+    expect(text.overflow, isNull);
     expect(tester.takeException(), isNull);
   });
 }

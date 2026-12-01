@@ -155,8 +155,6 @@ class UtxoListItemCard extends StatelessWidget {
               utxo.derivationPath,
               key: const ValueKey('utxo_list_item_card_derivation_path'),
               style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
             Column(
               children: [
