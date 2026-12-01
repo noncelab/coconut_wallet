@@ -151,3 +151,5 @@ String resolvePersistedLanguageCode() {
   }
   return getSystemLanguageCode();
 }
+
+String tutorialUrlFor(AppLocale locale) => '$TUTORIAL_URL/${locale == AppLocale.ko ? 'ko' : 'en'}/';
