@@ -1,29 +1,50 @@
 name: Notify Mattermost
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches:
       - develop
       - main
 
+permissions:
+  pull-requests: read
+
 jobs:
   notify:
-    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
 
     steps:
       - name: Notify Mattermost
         env:
           MM_WEBHOOK: ${{ secrets.MM_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          BASE: ${{ github.event.pull_request.base.ref }}
-          MERGED_BY: ${{ github.event.pull_request.merged_by.login }}
-          NUM: ${{ github.event.pull_request.number }}
-          TITLE: ${{ github.event.pull_request.title }}
-          URL: ${{ github.event.pull_request.html_url }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          COMPARE_URL: ${{ github.event.compare }}
         run: |
-          text=$(printf '✅ **PR Merged**\n\n📦 Repository: %s\n🌿 Branch: %s\n👤 Merged by: %s\n\n**#%s %s**\n%s' \
-            "$REPO" "$BASE" "$MERGED_BY" "$NUM" "$TITLE" "$URL")
+          set -euo pipefail
+
+          # 이 push의 마지막 커밋이 어떤 PR의 머지 커밋인지 찾는다
+          pr=$(gh api "repos/$REPO/pulls?state=closed&base=$BRANCH&sort=updated&direction=desc&per_page=30" \
+            | jq -c --arg sha "$SHA" \
+              '[.[] | select(.merged_at != null and .merge_commit_sha == $sha)][0] // empty')
+
+          if [ -n "$pr" ]; then
+            # PR 머지
+            num=$(jq -r '.number' <<<"$pr")
+            title=$(jq -r '.title' <<<"$pr")
+            url=$(jq -r '.html_url' <<<"$pr")
+            text=$(printf ':merged: **PR Merged**\n\n📦 Repository: %s\n🌿 Branch: %s\n👤 Merged by: %s\n\n**[#%s](%s) %s**' \
+              "$REPO" "$BRANCH" "$ACTOR" "$num" "$url" "$title")
+          else
+            # PR 없이 직접 push한 커밋
+            title=${COMMIT_MSG%%$'\n'*}
+            text=$(printf ':heavy_plus_sign: **Direct Commit**\n\n📦 Repository: %s\n🌿 Branch: %s\n👤 Pushed by: %s\n\n**[%s](%s) %s**' \
+              "$REPO" "$BRANCH" "$ACTOR" "${SHA:0:7}" "$COMPARE_URL" "$title")
+          fi
+
           jq -n --arg text "$text" '{text: $text}' \
             | curl -sSf -X POST "$MM_WEBHOOK" -H 'Content-Type: application/json' -d @-
