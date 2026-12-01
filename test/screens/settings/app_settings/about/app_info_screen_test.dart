@@ -14,10 +14,10 @@ void main() {
 
   for (final (locale, termsUrl, privacyUrl) in [
     (AppLocale.ko, 'https://www.coconut.onl/tos', 'https://www.coconut.onl/privacy'),
-    (AppLocale.en, 'https://www.coconut.onl/tos', 'https://www.coconut.onl/privacy'),
-    (AppLocale.ja, 'https://www.coconut.onl/tos', 'https://www.coconut.onl/privacy'),
-    (AppLocale.es, 'https://www.coconut.onl/tos', 'https://www.coconut.onl/privacy'),
-    (AppLocale.de, 'https://www.coconut.onl/tos', 'https://www.coconut.onl/privacy'),
+    (AppLocale.en, 'https://www.coconut.onl/en/tos', 'https://www.coconut.onl/en/privacy'),
+    (AppLocale.ja, 'https://www.coconut.onl/en/tos', 'https://www.coconut.onl/en/privacy'),
+    (AppLocale.es, 'https://www.coconut.onl/en/tos', 'https://www.coconut.onl/en/privacy'),
+    (AppLocale.de, 'https://www.coconut.onl/en/tos', 'https://www.coconut.onl/en/privacy'),
     (AppLocale.th, 'https://www.coconut.onl/en/tos', 'https://www.coconut.onl/en/privacy'),
   ]) {
     testWidgets('${locale.languageCode}: terms and privacy buttons open the locale-specific URLs externally', (

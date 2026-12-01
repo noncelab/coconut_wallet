@@ -198,15 +198,20 @@ void main() {
       });
     });
 
-    test('약관·개인정보 주소: 태국어만 영어 페이지, 다른 언어는 기본 주소다', () {
+    // 기본 주소는 요청 언어와 상관없이 한국어다. 한국어가 아닌 언어는 영어 페이지를 연다
+    test('약관·개인정보 주소: 한국어만 기본 주소, 다른 언어는 영어 페이지다', () {
       for (final locale in AppLocale.values) {
-        final isThai = locale == AppLocale.th;
+        final isEnglishPage = locale != AppLocale.ko;
         expect(
           termsOfServiceUrlFor(locale),
-          isThai ? TERMS_OF_SERVICE_URL_EN : TERMS_OF_SERVICE_URL,
+          isEnglishPage ? TERMS_OF_SERVICE_URL_EN : TERMS_OF_SERVICE_URL,
           reason: '$locale',
         );
-        expect(privacyPolicyUrlFor(locale), isThai ? PRIVACY_POLICY_URL_EN : PRIVACY_POLICY_URL, reason: '$locale');
+        expect(
+          privacyPolicyUrlFor(locale),
+          isEnglishPage ? PRIVACY_POLICY_URL_EN : PRIVACY_POLICY_URL,
+          reason: '$locale',
+        );
       }
       expect(TERMS_OF_SERVICE_URL_EN, 'https://www.coconut.onl/en/tos');
       expect(PRIVACY_POLICY_URL_EN, 'https://www.coconut.onl/en/privacy');

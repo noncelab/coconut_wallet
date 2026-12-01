@@ -131,12 +131,13 @@ AppLocale resolveAppLocale(String languageCode) {
   };
 }
 
-/// 이용약관 주소. 태국어 페이지가 없어 태국어일 때만 영어 페이지를 엽니다. 다른 언어는 기본 주소 그대로입니다.
+/// 약관·개인정보 페이지는 한국어(기본 주소)와 영어(/en)만 있습니다. 기본 주소는 요청 언어와 상관없이 한국어라,
+/// 한국어가 아닌 언어는 영어 페이지를 엽니다.
 String termsOfServiceUrlFor(AppLocale locale) =>
-    locale == AppLocale.th ? TERMS_OF_SERVICE_URL_EN : TERMS_OF_SERVICE_URL;
+    locale == AppLocale.ko ? TERMS_OF_SERVICE_URL : TERMS_OF_SERVICE_URL_EN;
 
-/// 개인정보 처리방침 주소. 태국어일 때만 영어 페이지를 엽니다.
-String privacyPolicyUrlFor(AppLocale locale) => locale == AppLocale.th ? PRIVACY_POLICY_URL_EN : PRIVACY_POLICY_URL;
+/// 개인정보 처리방침 주소. 한국어가 아닌 언어는 영어 페이지를 엽니다.
+String privacyPolicyUrlFor(AppLocale locale) => locale == AppLocale.ko ? PRIVACY_POLICY_URL : PRIVACY_POLICY_URL_EN;
 
 /// SharedPrefs에서 저장된 언어 코드를 읽어 반환합니다.
 /// 저장된 값이 없으면 시스템 언어를 반환합니다.
