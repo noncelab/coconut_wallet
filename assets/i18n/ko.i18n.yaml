@@ -523,7 +523,7 @@ utxo_order_enums:
   amt_asc: "작은 금액순"
   time_desc: "최신순"
   time_asc: "오래된 순"
-  address_index_asc: "UTXO순"
+  address_index_asc: "주소 순번순"
 
 # lib/screens/common
 pin_check_screen:

@@ -117,7 +117,7 @@ void main() {
   Finder orderButton(String text) =>
       find.descendant(of: find.byType(UtxoListDropdownButton), matching: find.text(text));
 
-  testWidgets('정렬 메뉴에서 UTXO순을 고르면 입금·잔돈 구분 없이 주소 순번이 작은 순서로 정렬되고 선택이 저장된다', (tester) async {
+  testWidgets('정렬 메뉴에서 주소 순번순을 고르면 입금·잔돈 구분 없이 주소 순번이 작은 순서로 정렬되고 선택이 저장된다', (tester) async {
     final preferences = await pump(tester, [
       _utxo(9, 10000),
       _utxo(2, 20000, isChange: true),
@@ -147,7 +147,7 @@ void main() {
       "m/84'/1'/0'/0/5",
     ]);
     expect(preferences.order, UtxoOrder.byAddressIndexAsc);
-    expect(orderButton('UTXO순'), findsOneWidget);
+    expect(orderButton('주소 순번순'), findsOneWidget);
     expect(find.byType(CoconutPulldownMenu), findsNothing);
     expect(tester.takeException(), isNull);
   });

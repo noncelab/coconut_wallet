@@ -524,7 +524,7 @@ utxo_order_enums:
   amt_asc: "Bajo"
   time_desc: "Nuevo"
   time_asc: "Antiguo"
-  address_index_asc: "Índice de dirección"
+  address_index_asc: "Índice"
 
 #lib/screens/common
 pin_check_screen:
