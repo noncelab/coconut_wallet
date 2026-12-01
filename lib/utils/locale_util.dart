@@ -8,8 +8,9 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 
 /// 시스템 언어를 감지하여 앱 내부 언어 코드로 반환합니다.
-String getSystemLanguageCode() {
-  final Locale systemLocale = PlatformDispatcher.instance.locale;
+/// [locale]은 테스트에서 기기 언어를 고정할 때만 넘깁니다. 없으면 기기 언어를 씁니다.
+String getSystemLanguageCode([Locale? locale]) {
+  final Locale systemLocale = locale ?? PlatformDispatcher.instance.locale;
   final String systemLanguageCode = systemLocale.languageCode.toLowerCase();
 
   return AppLanguage.fromCode(systemLanguageCode).code;
@@ -90,7 +91,7 @@ const Map<FiatCode, List<String>> _localFiatRegions = {
 
 /// 기본 통화를 locale로 정합니다. 지역(countryCode)을 먼저 보고, 지역이 없으면 언어로 정합니다.
 /// 지역: KR→KRW, JP→JPY, 유로 사용 지역→EUR, 지원하는 그 지역의 통화(TH→THB 등), 그 밖→USD
-/// 언어: ko→KRW, ja→JPY, de→EUR, th→THB, 그 밖→USD
+/// 언어: ko→KRW, ja→JPY, de→EUR, th→THB, id→IDR, 그 밖→USD
 FiatCode defaultFiatForLocale(Locale locale) {
   final region = locale.countryCode?.toUpperCase() ?? '';
   if (region.isEmpty) {
@@ -99,6 +100,7 @@ FiatCode defaultFiatForLocale(Locale locale) {
       AppLanguage.ja => FiatCode.JPY,
       AppLanguage.de => FiatCode.EUR,
       AppLanguage.th => FiatCode.THB,
+      AppLanguage.id => FiatCode.IDR,
       AppLanguage.en || AppLanguage.es => FiatCode.USD,
     };
   }
@@ -128,6 +130,7 @@ AppLocale resolveAppLocale(String languageCode) {
     AppLanguage.es => AppLocale.es,
     AppLanguage.de => AppLocale.de,
     AppLanguage.th => AppLocale.th,
+    AppLanguage.id => AppLocale.id,
   };
 }
 

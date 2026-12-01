@@ -50,6 +50,10 @@ class SingleButton extends StatelessWidget {
   final EdgeInsets? customPadding;
   final bool enableShrinkAnim;
   final bool isVerticalSubtitle;
+
+  /// 제목·값·화살표가 줄이지 않고 한 줄에 들어가지 않을 때만 값을 제목 아래로 내린다. 들어가면 [isVerticalSubtitle]이 false일 때와 같다.
+  /// 왼쪽·오른쪽 요소가 없는 줄에서만 쓴다.
+  final bool verticalSubtitleWhenNarrow;
   final double animationEndValue;
   final bool showNotificationDot;
 
@@ -70,9 +74,10 @@ class SingleButton extends StatelessWidget {
     this.customPadding,
     this.enableShrinkAnim = false,
     this.isVerticalSubtitle = false,
+    this.verticalSubtitleWhenNarrow = false,
     this.animationEndValue = 0.95,
     this.showNotificationDot = false,
-  });
+  }) : assert(!verticalSubtitleWhenNarrow || (leftElement == null && rightElement == null));
 
   @override
   Widget build(BuildContext context) {
@@ -121,6 +126,37 @@ class SingleButton extends StatelessWidget {
   }
 
   Widget _buildButtonContent(BuildContext context) {
+    if (!verticalSubtitleWhenNarrow || isVerticalSubtitle || subtitle == null) {
+      return _buildRow(context, isVerticalSubtitle);
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) => _buildRow(context, !_fitsInOneLine(context, constraints.maxWidth)),
+    );
+  }
+
+  /// 제목·값·화살표를 Text·Icon이 그리는 크기 그대로 재서 [maxWidth] 안에 들어가는지 본다.
+  bool _fitsInOneLine(BuildContext context, double maxWidth) {
+    double widthOf(String text, TextStyle style) {
+      var effective = DefaultTextStyle.of(context).style.merge(style);
+      if (MediaQuery.boldTextOf(context)) effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: effective),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    final titleWidth = widthOf(title, titleStyle ?? CoconutTypography.body2_14_Bold);
+    final subtitleWidth = widthOf(subtitle!, _resolvedSubtitleStyle(context));
+    final arrowWidth = IconTheme.of(context).size ?? 24;
+    return titleWidth + subtitleWidth + arrowWidth <= maxWidth + 0.01;
+  }
+
+  Widget _buildRow(BuildContext context, bool isVerticalSubtitle) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [

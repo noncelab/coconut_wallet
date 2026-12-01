@@ -146,6 +146,7 @@ void main() {
       AppLocale.es: ['formato numérico', 'miles', 'decimales'],
       AppLocale.de: ['Zahlenformat', 'Tausendertrennzeichen', 'Dezimaltrennzeichen'],
       AppLocale.th: ['รูปแบบตัวเลข', 'หลักพัน', 'จุดทศนิยม'],
+      AppLocale.id: ['format angka', 'ribuan', 'desimal'],
     };
     for (final locale in AppLocale.values) {
       LocaleSettings.setLocaleSync(locale);
@@ -162,21 +163,28 @@ void main() {
     }
   });
 
-  test('Thai currency aliases lead to the currency setting in Thai', () {
-    LocaleSettings.setLocaleSync(AppLocale.th);
-    addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
-    for (final query in ['บาท', 'เงินบาท', 'THB', 'thb']) {
-      expect(registry.search(query).first.matchedItem.id, 'app_settings.fiat', reason: query);
-    }
-  });
-
-  test('ไทย leads to the language setting in every locale', () {
-    addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
-    for (final locale in AppLocale.values) {
+  for (final (locale, queries) in [
+    (AppLocale.th, ['บาท', 'เงินบาท', 'THB', 'thb']),
+    (AppLocale.id, ['rupiah', 'Rupiah', 'IDR', 'idr', 'mata uang']),
+  ]) {
+    test('${locale.languageCode} currency aliases lead to the currency setting', () {
       LocaleSettings.setLocaleSync(locale);
-      expect(registry.search('ไทย').first.matchedItem.id, 'app_settings.language', reason: locale.languageCode);
-    }
-  });
+      addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+      for (final query in queries) {
+        expect(registry.search(query).first.matchedItem.id, 'app_settings.fiat', reason: query);
+      }
+    });
+  }
+
+  for (final name in ['ไทย', 'Bahasa Indonesia']) {
+    test('$name leads to the language setting in every locale', () {
+      addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+      for (final locale in AppLocale.values) {
+        LocaleSettings.setLocaleSync(locale);
+        expect(registry.search(name).first.matchedItem.id, 'app_settings.language', reason: locale.languageCode);
+      }
+    });
+  }
 
   // develop(58dc46b80)의 검색 대상: THB의 부분 문자열이 기존 언어에서 통화 설정을 끼워 넣지 않아야 한다.
   const expectedMatches = {

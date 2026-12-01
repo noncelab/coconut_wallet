@@ -19,6 +19,7 @@ void main() {
     (AppLocale.es, 'https://www.coconut.onl/en/tos', 'https://www.coconut.onl/en/privacy'),
     (AppLocale.de, 'https://www.coconut.onl/en/tos', 'https://www.coconut.onl/en/privacy'),
     (AppLocale.th, 'https://www.coconut.onl/en/tos', 'https://www.coconut.onl/en/privacy'),
+    (AppLocale.id, 'https://www.coconut.onl/en/tos', 'https://www.coconut.onl/en/privacy'),
   ]) {
     testWidgets('${locale.languageCode}: terms and privacy buttons open the locale-specific URLs externally', (
       tester,

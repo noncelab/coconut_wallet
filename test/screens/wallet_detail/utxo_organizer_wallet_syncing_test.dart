@@ -1,10 +1,14 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutSegmentedControl;
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
+import 'package:coconut_wallet/enums/number_format_preset.dart';
 import 'package:coconut_wallet/enums/utxo_enums.dart';
 import 'package:coconut_wallet/enums/utxo_merge_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
@@ -28,6 +32,7 @@ import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/send/utxo_selection_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/utxo_organizer_screen.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_option_picker.dart';
 import 'package:coconut_wallet/screens/wallet_detail/utxo_split_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
@@ -39,11 +44,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:provider/provider.dart';
 
+import '../../fixtures/cjk_test_font.dart';
+import '../../fixtures/thai_test_font.dart';
 import '../../mock/utxo_mock.dart';
 import '../../mock/wallet_sync_node_provider_mock.dart';
 import '../../repository/realm/test_realm_manager.dart';
 
 const _captureDir = String.fromEnvironment('UTXO_ORGANIZER_SYNC_CAPTURE_DIR');
+
+/// 정리 화면 탭 그림을 남길 곳(실제 글꼴 탭 테스트 전용, 비면 안 남김)
+const _tabCaptureDir = String.fromEnvironment('UTXO_ORGANIZER_TAB_CAPTURE_DIR');
 const _utxoCount = 12;
 
 class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
@@ -183,9 +193,9 @@ void main() {
     }
   }
 
-  Future<void> openOrganizer(WidgetTester tester) async {
+  Future<void> openOrganizer(WidgetTester tester, {Size size = const Size(393, 852), double textScale = 1}) async {
     tester.view.devicePixelRatio = 2;
-    tester.view.physicalSize = const Size(393 * 2, 852 * 2);
+    tester.view.physicalSize = size * 2;
     addTearDown(tester.view.reset);
     final wallet = SinglesigWalletItem(id: 1, name: 'QA', colorIndex: 0, iconIndex: 0, descriptor: vault.descriptor);
     final utxos = UtxoRepository(manager);
@@ -210,7 +220,17 @@ void main() {
           key: boundaryKey,
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
-            theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+            theme: withThaiFontFallback(
+              buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+              before: const [cjkTestFontFamily],
+            ),
+            builder:
+                textScale == 1
+                    ? null
+                    : (context, child) => MediaQuery(
+                      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+                      child: child!,
+                    ),
             home: const LoaderOverlay(child: UtxoOrganizerScreen(id: 1)),
           ),
         ),
@@ -299,28 +319,66 @@ void main() {
     });
   }
 
-  // 직접 입력한 금액 기준은 금액·BTC·'이하/미만'을 코드가 이어 붙인다. 태국어에서는 사이가 한 칸씩이고 끝에 공백이 남지 않는다
-  for (final isLessThan in [false, true]) {
-    testWidgets('합치기(태국어): 직접 입력한 금액 기준(${isLessThan ? '미만' : '이하'}) 글에 공백이 겹치지 않는다', (tester) async {
-      LocaleSettings.setLocaleSync(AppLocale.th);
-      addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
-      await openOrganizer(tester);
-      final labels = t.merge_utxos_screen.amount_range_bottomsheet;
-      mergeViewModel(tester)
-        ..confirmMergeMethodSelection(UtxoMergeMethod.smallAmounts)
-        ..confirmAmountRangeSelection(range: UtxoAmountRange.custom, customAmountText: '0.005', isLessThan: isLessThan)
-        ..setCurrentStep(UtxoMergeStep.selectAmountRange);
-      // 새 단계의 선택 칸은 1.5초 기다렸다가 0.6초 동안 올라온다. 다 올라올 때까지 시간을 흘린다
-      for (var i = 0; i < 3; i++) {
-        await settle(tester);
-      }
+  // 직접 입력한 금액 기준은 금액·BTC·'이하/미만'을 코드가 이어 붙인다. 태국어·인도네시아어에서는 사이가 한 칸씩이고 끝에 공백이 남지 않는다
+  for (final locale in [AppLocale.th, AppLocale.id]) {
+    for (final isLessThan in [false, true]) {
+      testWidgets('합치기(${locale.languageCode}): 직접 입력한 금액 기준(${isLessThan ? '미만' : '이하'}) 글에 공백이 겹치지 않는다', (
+        tester,
+      ) async {
+        LocaleSettings.setLocaleSync(locale);
+        addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+        await openOrganizer(tester);
+        final labels = t.merge_utxos_screen.amount_range_bottomsheet;
+        mergeViewModel(tester)
+          ..confirmMergeMethodSelection(UtxoMergeMethod.smallAmounts)
+          ..confirmAmountRangeSelection(
+            range: UtxoAmountRange.custom,
+            customAmountText: '0.005',
+            isLessThan: isLessThan,
+          )
+          ..setCurrentStep(UtxoMergeStep.selectAmountRange);
+        // 새 단계의 선택 칸은 1.5초 기다렸다가 0.6초 동안 올라온다. 다 올라올 때까지 시간을 흘린다
+        for (var i = 0; i < 3; i++) {
+          await settle(tester);
+        }
 
-      expect(
-        find.text(isLessThan ? '${labels.less_than} 0.005${t.btc}' : '0.005${t.btc} ${labels.or_less}'),
-        findsWidgets,
-      );
-      expect(tester.takeException(), isNull);
-    });
+        expect(
+          find.text(isLessThan ? '${labels.less_than} 0.005${t.btc}' : '0.005${t.btc} ${labels.or_less}'),
+          findsWidgets,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  // 기본 금액 기준 글은 번역 문장 속 원문 숫자(0.01 등)를 숫자 형식에 맞게 바꿔 끼운다. 번역에 원문 숫자가 그대로 있어야 바뀐다
+  for (final preset in [NumberFormatPreset.dotDecimal, NumberFormatPreset.commaDecimal]) {
+    for (final (range, amount) in [
+      (UtxoAmountRange.below001, '0.01'),
+      (UtxoAmountRange.below0001, '0.001'),
+      (UtxoAmountRange.below00001, '0.0001'),
+    ]) {
+      testWidgets('합치기(id, ${preset.name}): 기본 금액 기준 $amount 글이 숫자 형식을 따른다', (tester) async {
+        LocaleSettings.setLocaleSync(AppLocale.id);
+        NumberFormatConfig.instance.applyPreset(preset);
+        addTearDown(() {
+          LocaleSettings.setLocaleSync(AppLocale.ko);
+          NumberFormatConfig.instance.applyPreset(NumberFormatPreset.dotDecimal);
+        });
+        await openOrganizer(tester);
+        mergeViewModel(tester)
+          ..confirmMergeMethodSelection(UtxoMergeMethod.smallAmounts)
+          ..confirmAmountRangeSelection(range: range, customAmountText: null, isLessThan: false)
+          ..setCurrentStep(UtxoMergeStep.selectAmountRange);
+        for (var i = 0; i < 3; i++) {
+          await settle(tester);
+        }
+
+        final shown = preset == NumberFormatPreset.dotDecimal ? amount : amount.replaceAll('.', ',');
+        expect(find.text('$shown BTC atau kurang'), findsWidgets);
+        expect(tester.takeException(), isNull);
+      });
+    }
   }
 
   testWidgets('합치기: 다른 지갑이 업데이트 중이어도 이 지갑은 막지 않는다', (tester) async {
@@ -493,5 +551,170 @@ void main() {
     expect(viewModel.selectedUtxoList, isEmpty);
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  // 정리 화면 위 탭(합치기·나누기)은 폭이 정해진 칸(180)에 들어간다. 라벨이 길면 낱말 가운데서 줄이 바뀐다
+  // (id "Gabungkan" → "Gabungka/n"). 실제 앱 글꼴로 모든 언어의 두 라벨이 고른 상태(굵게)·안 고른 상태 모두 한 줄인지 본다
+  group('organizer tabs with the app fonts', () {
+    setUpAll(() async {
+      for (final (family, weights) in [
+        ('Pretendard', ['Regular', 'Bold']),
+        ('SpaceGrotesk', ['Regular', 'Bold']),
+      ]) {
+        final loader = FontLoader(family);
+        for (final weight in weights) {
+          loader.addFont(
+            Future.value(ByteData.sublistView(File('assets/fonts/$family-$weight.ttf').readAsBytesSync())),
+          );
+        }
+        await loader.load();
+      }
+      await loadThaiTestFont();
+      await loadCjkTestFont();
+    });
+
+    /// 화면 전체(3배)와 탭 칸의 위치를 남긴다. 탭 부분은 나중에 잘라 본다
+    Future<void> captureTabs(WidgetTester tester, String name) async {
+      final rect = tester.getRect(find.byType(CoconutSegmentedControl));
+      await tester.runAsync(() async {
+        final boundary = boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: 3);
+        final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+        await Directory(_tabCaptureDir).create(recursive: true);
+        await File('$_tabCaptureDir/$name.png').writeAsBytes(png.buffer.asUint8List());
+        await File(
+          '$_tabCaptureDir/$name.json',
+        ).writeAsString(jsonEncode([rect.left, rect.top, rect.right, rect.bottom]));
+        image.dispose();
+      });
+    }
+
+    /// 라벨 줄 수. 탭 라벨은 자기 글꼴 스타일을 통째로 써서 테마의 태국 대체 글꼴이 닿지 않으므로 th는 태국 글꼴로 다시 잰다
+    int lines(WidgetTester tester, Finder label) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: label, matching: find.byType(RichText)).first,
+      );
+      if (LocaleSettings.currentLocale == AppLocale.th) return thaiLineCount(paragraph);
+      final text = paragraph.text.toPlainText();
+      return paragraph
+          .getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: text.length))
+          .map((box) => box.top.round())
+          .toSet()
+          .length;
+    }
+
+    // 합치기 기준 칸은 고른 기준 글을 한 줄로 두고 넘치면 옆으로 잘라 보인다(가로 스크롤). 이 칸 글은 글자 배율과 관계없이 1배로
+    // 그려지고 폭만 화면에 따라 바뀐다(320 → 250, 390 → 320). 고른 작은 금액 기준 글은 칸 안에 다 들어가야 하고, 태그·주소 기준
+    // 글은 영어가 들어가는 폭에서는 그 언어도 들어가야 한다(영어도 320 폭에서는 태그·주소 기준이 잘린다)
+    for (final locale in AppLocale.values) {
+      for (final (size, scale) in [(const Size(320, 568), 2.0), (const Size(390, 844), 1.0)]) {
+        testWidgets(
+          '${locale.languageCode} ${size.width.toInt()}-$scale: merge method texts fit where English fits',
+          (tester) async {
+            LocaleSettings.setLocaleSync(locale);
+            addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+            await openOrganizer(tester, size: size, textScale: scale);
+            final methods = t.merge_utxos_screen.merge_method_bottomsheet;
+            mergeViewModel(tester)
+              ..confirmMergeMethodSelection(UtxoMergeMethod.smallAmounts)
+              ..setCurrentStep(UtxoMergeStep.selectAmountRange);
+            for (var i = 0; i < 3; i++) {
+              await settle(tester);
+            }
+            final label = find.descendant(
+              of: find.byType(CoconutOptionPicker),
+              matching: find.text(methods.merge_small_amounts),
+            );
+            expect(label, findsOneWidget);
+            final width =
+                tester
+                    .renderObject<RenderBox>(
+                      find.ancestor(of: label, matching: find.byType(SingleChildScrollView)).first,
+                    )
+                    .size
+                    .width;
+            expect(tester.renderObject<RenderBox>(label).size.width, lessThanOrEqualTo(width + 0.5));
+
+            // 태그·주소 기준은 이 지갑에서 고를 수 없어, 같은 칸에 같은 스타일로 그렸을 때의 폭을 잰다
+            final context = tester.element(label);
+            final style = DefaultTextStyle.of(context).style.merge(tester.widget<Text>(label).style);
+            double measure(String text) {
+              final painter = TextPainter(
+                text: TextSpan(text: text, style: style),
+                textDirection: TextDirection.ltr,
+                textScaler: MediaQuery.textScalerOf(context),
+                maxLines: 1,
+              )..layout();
+              final result = painter.width;
+              painter.dispose();
+              return result;
+            }
+
+            final english = AppLocale.en.translations.merge_utxos_screen.merge_method_bottomsheet;
+            final tooWide = {
+              for (final (text, englishText) in [
+                (methods.merge_same_tag, english.merge_same_tag),
+                (methods.merge_same_address, english.merge_same_address),
+              ])
+                if (measure(englishText) <= width && measure(text) > width + 0.5) text: measure(text),
+            };
+            expect(tooWide, isEmpty, reason: 'picker width $width');
+            if (locale == AppLocale.th) expectThaiGlyphs(tester, label);
+            if (locale == AppLocale.ja) {
+              // 한자 대체 글꼴이 닿아야 실제 폭으로 잰 것이다(닿지 않으면 서로 다른 한자가 같은 빈 칸)
+              expect(await glyphsDiffer(tester, style, '少', '額'), isTrue, reason: 'kanji are drawn with the CJK font');
+            }
+            expect(tester.takeException(), isNull);
+            await tester.pump(const Duration(seconds: 5));
+            await tester.pump(const Duration(seconds: 5));
+          },
+          // 원래부터 잘리는 경우만 건너뛴다(FOLLOW-UPS 15): de·es는 두 폭 모두, ja는 390 폭의 주소 기준.
+          // th·ja는 그 글꼴(Thonburi·Hiragino Sans)이 이 컴퓨터에 없을 때도 건너뛴다(빈 칸으로 재게 된다)
+          skip:
+              const {AppLocale.de, AppLocale.es}.contains(locale) ||
+              (locale == AppLocale.ja && (size.width == 390 || !hasCjkTestFont)) ||
+              (locale == AppLocale.th && !hasThaiTestFont),
+        );
+      }
+    }
+
+    for (final locale in AppLocale.values) {
+      for (final (size, scale) in [
+        (const Size(320, 568), 1.0),
+        (const Size(390, 844), 1.0),
+        (const Size(320, 568), 2.0),
+        (const Size(390, 844), 2.0),
+      ]) {
+        final config = '${size.width.toInt()}-$scale';
+        testWidgets(
+          '${locale.languageCode} $config: organizer tab labels stay on one line',
+          (tester) async {
+            LocaleSettings.setLocaleSync(locale);
+            addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+            await openOrganizer(tester, size: size, textScale: scale);
+            final tabs = find.byType(CoconutSegmentedControl);
+            final merge = find.descendant(of: tabs, matching: find.text(t.utxo_organizer_screen.merge));
+            final split = find.descendant(of: tabs, matching: find.text(t.utxo_organizer_screen.split));
+
+            if (_tabCaptureDir.isNotEmpty) await captureTabs(tester, '${locale.languageCode}_$config');
+            for (final selected in ['merge', 'split']) {
+              if (selected == 'split') {
+                await tester.tap(split);
+                await settle(tester);
+              }
+              expect(lines(tester, merge), 1, reason: '${t.utxo_organizer_screen.merge} ($selected selected)');
+              expect(lines(tester, split), 1, reason: '${t.utxo_organizer_screen.split} ($selected selected)');
+            }
+            expect(tester.takeException(), isNull);
+            await tester.pump(const Duration(seconds: 5));
+            await tester.pump(const Duration(seconds: 5));
+            // de "Bündeln"·es "Combinar"는 글자 2배에서 원래부터 낱말 가운데서 줄이 바뀐다(FOLLOW-UPS 11). th는 태국 글꼴이 없을 때만 건너뛴다
+          },
+          skip:
+              (scale == 2.0 && const {AppLocale.de, AppLocale.es}.contains(locale)) ||
+              (locale == AppLocale.th && !hasThaiTestFont),
+        );
+      }
+    }
   });
 }

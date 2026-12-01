@@ -171,7 +171,7 @@ class PreferenceProvider extends ChangeNotifier {
     _ccosFeatureActivationStore = SharedPrefsCcosFeatureActivationStore(_sharedPrefs);
     _ccosFeatureEntitlementStore = SharedPrefsCcosFeatureEntitlementStore(_sharedPrefs);
 
-    _initializeLanguageFromSystem();
+    _initializeLanguageFromSystem(systemLocale);
     // 통화 설정 초기화. 앱 언어(_language)를 쓰므로 언어 초기화 뒤에 둔다.
     _selectedFiat = resolveInitialFiat(
       _sharedPrefs,
@@ -295,14 +295,15 @@ class PreferenceProvider extends ChangeNotifier {
   }
 
   /// OS 설정에 따라 언어 설정 초기화
-  void _initializeLanguageFromSystem() {
+  /// [systemLocale]은 테스트에서 기기 언어를 고정할 때만 넘어온다. 없으면 기기 언어를 쓴다.
+  void _initializeLanguageFromSystem(Locale? systemLocale) {
     _migrateLanguageCodeIfNeeded();
 
     bool changed = false;
     if (_sharedPrefs.isContainsKey(SharedPrefKeys.kLanguage)) {
       _language = _sharedPrefs.getString(SharedPrefKeys.kLanguage);
     } else {
-      _language = getSystemLanguageCode();
+      _language = getSystemLanguageCode(systemLocale);
       _sharedPrefs.setString(SharedPrefKeys.kLanguage, _language);
       changed = true;
     }

@@ -2031,6 +2031,7 @@ language_bottom_sheet:
   spanish: "Español"
   german: "Deutsch"
   thai: "ไทย"
+  indonesian: "Bahasa Indonesia"
 
 number_format_bottom_sheet:
   title: "Formato numérico"

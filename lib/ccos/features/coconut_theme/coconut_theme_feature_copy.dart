@@ -37,6 +37,8 @@ class CoconutThemeFeatureCopySource {
         return _ja;
       case AppLocale.th:
         return _th;
+      case AppLocale.id:
+        return _id;
     }
   }
 
@@ -116,5 +118,18 @@ class CoconutThemeFeatureCopySource {
         'Open Store คือพื้นที่สำหรับค้นพบ PoW ดี ๆ และใช้งานร่วมกัน ธีมนี้เป็น PoW แรกที่แสดงให้เห็นภาพของฟังก์ชันหลากหลายที่จะเพิ่มเข้ามาในอนาคต',
     featureHelp: 'ดูและใช้ฟังก์ชันนี้ได้ทั้งใน Open Store และในหน้าธีมที่ใช้งานจริง',
     tags: ['ธีมสว่าง'],
+  );
+
+  static const CoconutThemeFeatureCopy _id = CoconutThemeFeatureCopy(
+    title: 'Tema Coconut',
+    description: 'Tema terang baru untuk Coconut Wallet\ndengan warna hangat kelapa dan pantai',
+    author: 'Tim Coconut',
+    authorBio: 'Kami membuat dompet khusus Bitcoin yang lebih nyaman digunakan',
+    authorIntent:
+        'Kami ingin memberi contoh pertama bagaimana fitur baru dapat hadir secara alami di Coconut melalui Open Store.',
+    whyItBelongs:
+        'Di Open Store, kita bisa menemukan dan menggunakan PoW yang baik bersama-sama. Tema ini adalah PoW pertama yang menunjukkan bagaimana beragam fitur dapat hadir di Coconut.',
+    featureHelp: 'Anda bisa menemukan dan menggunakan tema ini di Open Store maupun langsung di layar tema.',
+    tags: ['Tema terang'],
   );
 }

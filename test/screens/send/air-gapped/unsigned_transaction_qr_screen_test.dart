@@ -13,13 +13,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
+  _Preferences(this.language);
+
   @override
-  String get language => 'th';
+  final String language;
 }
 
-/// [source] 지갑의 서명 요청 QR 화면을 태국어로 열고 위쪽 안내 글을 돌려준다.
-Future<String> _thaiGuide(WidgetTester tester, WalletImportSource source, {bool isMultisig = false}) async {
-  LocaleSettings.setLocaleSync(AppLocale.th);
+/// [source] 지갑의 서명 요청 QR 화면을 [locale](태국어·인도네시아어)로 열고 위쪽 안내 글을 돌려준다.
+Future<String> _guide(
+  WidgetTester tester,
+  AppLocale locale,
+  WalletImportSource source, {
+  bool isMultisig = false,
+}) async {
+  LocaleSettings.setLocaleSync(locale);
   addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
   tester.view
     ..physicalSize = const Size(390, 844)
@@ -35,7 +42,7 @@ Future<String> _thaiGuide(WidgetTester tester, WalletImportSource source, {bool 
     MultiProvider(
       providers: [
         Provider<SendInfoProvider>.value(value: sendInfo),
-        ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences()),
+        ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences(locale.languageCode)),
       ],
       child: MaterialApp(theme: buildCoconutThemeData(), home: const UnsignedTransactionQrScreen(walletName: 'Daily')),
     ),
@@ -61,49 +68,53 @@ void _expectCleanJoins(String guide) {
   }
 }
 
-// 안내 글은 코드가 번역 조각과 쉼표·공백을 이어 붙여 만든다. 태국어 조각이 그 자리에 맞는지 화면에 나온 글로 본다
+// 안내 글은 코드가 번역 조각과 쉼표·공백을 이어 붙여 만든다. 태국어·인도네시아어 조각이 그 자리에 맞는지 화면에 나온 글로 본다
 void main() {
-  for (final isMultisig in [false, true]) {
-    testWidgets('Thai vault guide (${isMultisig ? 'multisig' : 'single sig'}) is one sentence with single spaces', (
+  for (final locale in [AppLocale.th, AppLocale.id]) {
+    final language = locale.languageCode;
+    for (final isMultisig in [false, true]) {
+      testWidgets(
+        '$language vault guide (${isMultisig ? 'multisig' : 'single sig'}) is one sentence with single spaces',
+        (tester) async {
+          final guide = await _guide(tester, locale, WalletImportSource.coconutVault, isMultisig: isMultisig);
+          final tip = t.tooltip.unsigned_tx_qr;
+          final menu = isMultisig ? t.sign_multisig : t.sign;
+
+          expect(
+            guide,
+            "${tip.open_vault}, ${tip.select_wallet(name: 'Daily')}, ${tip.select_menu(menu: "'$menu'")}, "
+            '${tip.scan_qr_below}',
+          );
+          _expectCleanJoins(guide);
+        },
+      );
+    }
+
+    testWidgets('$language hardware wallet guides have no doubled spaces and say "select" before the menu name', (
       tester,
     ) async {
-      final guide = await _thaiGuide(tester, WalletImportSource.coconutVault, isMultisig: isMultisig);
-      final tip = t.tooltip.unsigned_tx_qr;
-      final menu = isMultisig ? t.sign_multisig : t.sign;
+      for (final source in [
+        WalletImportSource.seedSigner,
+        WalletImportSource.keystone,
+        WalletImportSource.passport,
+        WalletImportSource.jade,
+        WalletImportSource.coldCard,
+        WalletImportSource.krux,
+      ]) {
+        final guide = await _guide(tester, locale, source);
+        _expectCleanJoins(guide);
 
-      expect(
-        guide,
-        "${tip.open_vault}, ${tip.select_wallet(name: 'Daily')}, ${tip.select_menu(menu: "'$menu'")}, "
-        '${tip.scan_qr_below}',
-      );
-      _expectCleanJoins(guide);
+        final guides = t.unsigned_tx_qr_screen;
+        final selectThenMenu = switch (source) {
+          WalletImportSource.seedSigner => '${guides.guide_seedsigner.step1_end} ${guides.guide_seedsigner.step1_em}',
+          WalletImportSource.keystone => '${guides.guide_keystone.step1_end} ${guides.guide_keystone.step1_em}',
+          WalletImportSource.passport => '${guides.guide_passport.step1_end} ${guides.guide_passport.step1_em}',
+          WalletImportSource.jade => '${guides.guide_jade.step1_end} ${guides.guide_jade.step1_em}',
+          WalletImportSource.krux => '${guides.guide_krux.select} ${guides.guide_krux.step1_em}',
+          _ => guides.guide_coldcard.step1_em,
+        };
+        expect(guide, contains(selectThenMenu), reason: source.name);
+      }
     });
   }
-
-  testWidgets('Thai hardware wallet guides have no doubled spaces and say "select" before the menu name', (
-    tester,
-  ) async {
-    for (final source in [
-      WalletImportSource.seedSigner,
-      WalletImportSource.keystone,
-      WalletImportSource.passport,
-      WalletImportSource.jade,
-      WalletImportSource.coldCard,
-      WalletImportSource.krux,
-    ]) {
-      final guide = await _thaiGuide(tester, source);
-      _expectCleanJoins(guide);
-
-      final guides = t.unsigned_tx_qr_screen;
-      final selectThenMenu = switch (source) {
-        WalletImportSource.seedSigner => '${guides.guide_seedsigner.step1_end} ${guides.guide_seedsigner.step1_em}',
-        WalletImportSource.keystone => '${guides.guide_keystone.step1_end} ${guides.guide_keystone.step1_em}',
-        WalletImportSource.passport => '${guides.guide_passport.step1_end} ${guides.guide_passport.step1_em}',
-        WalletImportSource.jade => '${guides.guide_jade.step1_end} ${guides.guide_jade.step1_em}',
-        WalletImportSource.krux => '${guides.guide_krux.select} ${guides.guide_krux.step1_em}',
-        _ => guides.guide_coldcard.step1_em,
-      };
-      expect(guide, contains(selectThenMenu), reason: source.name);
-    }
-  });
 }

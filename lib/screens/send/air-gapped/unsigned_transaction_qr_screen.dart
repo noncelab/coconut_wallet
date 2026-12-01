@@ -260,9 +260,9 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
                 style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
               ),
               TextSpan(
-                // 앞 쉼표의 공백에 이 공백이 겹쳐 en·es·de는 두 칸으로 나온다(지금 모양 그대로 둔다). 태국어는 한 칸만 둔다
+                // 앞 쉼표의 공백에 이 공백이 겹쳐 en·es·de는 두 칸으로 나온다(지금 모양 그대로 둔다). 태국어·인도네시아어는 한 칸만 둔다
                 text:
-                    '${language == AppLanguage.th ? '' : ' '}'
+                    '${language == AppLanguage.th || language == AppLanguage.id ? '' : ' '}'
                     '${t.tooltip.unsigned_tx_qr.select_wallet(name: widget.walletName)}',
                 style: CoconutTypography.body2_14_Bold
                     .setColor(context.coconutColors.primaryText)

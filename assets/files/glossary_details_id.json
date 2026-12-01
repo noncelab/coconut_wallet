@@ -1,0 +1,360 @@
+{
+  "Air gap": {
+    "en": "Air Gap",
+    "content": "Air gap adalah kondisi ketika komputer atau perangkat sama sekali tidak terhubung ke internet maupun jaringan lainnya.\n\nPada dompet Bitcoin, kunci privat dapat dibuat dan transaksi dapat ditandatangani di lingkungan air gap untuk meningkatkan keamanan. Cara ini mengurangi risiko peretasan atau serangan jarak jauh.",
+    "synonym": [
+      "Lingkungan offline"
+    ],
+    "related": [
+      "Dompet perangkat keras",
+      "Cold wallet",
+      "Keamanan"
+    ]
+  },
+  "Alamat legacy": {
+    "en": "Legacy Address",
+    "content": "Alamat legacy adalah format awal alamat Bitcoin yang diawali angka 1. Format tertua ini sudah digunakan sebelum SegWit diperkenalkan.\n\nKini alamat SegWit dan Native SegWit lebih banyak digunakan, tetapi alamat legacy tetap didukung untuk menjaga kompatibilitas dan kemudahan akses.",
+    "synonym": [
+      "Alamat P2PKH"
+    ],
+    "related": [
+      "Air gap",
+      "Keamanan",
+      "Kunci privat"
+    ]
+  },
+  "Biaya transaksi": {
+    "en": "Transaction Fee",
+    "content": "Mengirim surat memerlukan prangko. Begitu juga dengan transaksi Bitcoin, yang memerlukan biaya.\n\nSurat tanpa prangko tidak akan sampai ke tujuannya. Demikian pula, transaksi Bitcoin tanpa biaya atau dengan biaya terlalu rendah mungkin tidak diproses.\n\nSemakin besar ukuran transaksi dan semakin sibuk jaringan, semakin tinggi biayanya.",
+    "synonym": [
+      "Biaya jaringan"
+    ],
+    "related": [
+      "Tarif biaya",
+      "sat/vB"
+    ]
+  },
+  "BIP": {
+    "en": "Bitcoin Improvement Proposals",
+    "content": "BIP adalah singkatan dari Bitcoin Improvement Proposals, yaitu usulan untuk memperbaiki Bitcoin. Sebagian diterima sebagai standar, sebagian ditolak.\n\nUsulan seperti ini membuat Bitcoin terus berkembang. Kata-kata seed phrase, dompet HD, dan SegWit semuanya bermula dari gagasan yang diajukan melalui BIP!",
+    "synonym": [
+      "Usulan perbaikan Bitcoin"
+    ],
+    "related": [
+      "Desentralisasi",
+      "Sumber terbuka"
+    ]
+  },
+  "BSMS": {
+    "en": "Bitcoin Secure Multisig Setup",
+    "content": "BSMS adalah standar prosedur untuk membuat, membagikan, dan memulihkan konfigurasi dompet multisig.\n\nMenyiapkan dompet multisig memerlukan pertukaran kunci publik beberapa peserta. Setelah itu, berbagai metadata juga harus tetap sinkron. BSMS membantu mengelola proses ini secara aman dan seragam.\n\nBSMS membuat penyiapan dompet multisig lebih efisien dan aman, serta memudahkan kerja sama antarpengguna atau antarperangkat.",
+    "synonym": [
+      "Bitcoin Secure Multisig Setup"
+    ],
+    "related": [
+      "Multisig",
+      "BIP-129"
+    ]
+  },
+  "Byte virtual": {
+    "en": "Virtual Byte",
+    "content": "Biaya transaksi Bitcoin bergantung pada ukurannya. Ukuran ini dinyatakan dalam byte. Semakin besar jumlah byte, semakin besar biaya yang harus dibayar.\n\nUkuran transaksi dipengaruhi oleh jumlah UTXO dan alamat penerima. Tanda tangan biasanya mengambil porsi terbesar.\n\nSebelum SegWit, biaya dihitung menurut ukuran transaksi dalam byte. Dengan SegWit, data tanda tangan mendapat potongan sebesar 75% dalam perhitungan ukuran.",
+    "synonym": [
+      "vbyte"
+    ],
+    "related": [
+      "SegWit",
+      "UTXO",
+      "Tanda tangan"
+    ]
+  },
+  "CPFP": {
+    "en": "Child-Pays-For-Parent",
+    "content": "CPFP adalah singkatan dari Child-Pays-For-Parent. Cara ini menggunakan transaksi baru untuk mempercepat pemrosesan transaksi yang belum masuk blok karena biayanya rendah.\n\nTransaksi induk adalah transaksi yang memuat bitcoin yang Anda terima. Jika biayanya terlalu rendah, transaksi itu mungkin masih menunggu untuk dimasukkan ke blok.\n\nAnda dapat membelanjakan output (UTXO) dari transaksi induk untuk membuat transaksi pengiriman baru, yaitu transaksi anak, dengan biaya tinggi. Penambang menilai induk dan anak sebagai satu kesatuan. Jika biaya gabungannya cukup tinggi, keduanya dapat diproses bersama.\n\nCara ini berguna jika Anda tidak mengendalikan transaksi semula, misalnya saat orang lain mengirim bitcoin kepada Anda dengan biaya terlalu rendah. Anda bisa membantu mempercepat transaksi tersebut sendiri.",
+    "synonym": [
+      "Child Pays For Parent",
+      "Anak membayar biaya induk",
+      "Percepatan transaksi"
+    ],
+    "related": [
+      "Biaya transaksi",
+      "UTXO",
+      "mempool",
+      "RBF"
+    ]
+  },
+  "Dompet hanya pantau": {
+    "en": "Watch-Only Wallet",
+    "content": "Dompet hanya pantau, seperti Coconut Wallet, dapat menampilkan saldo bitcoin dan riwayat transaksi tanpa memerlukan seed phrase Anda.\n\nKarena tidak menyimpan seed phrase atau kunci privat, dompet hanya pantau dapat digunakan dengan aman pada perangkat yang terhubung ke internet.\n\nUntuk mengirim bitcoin, transaksi harus ditandatangani menggunakan seed phrase dari dompet asal yang mengekspor dompet hanya pantau itu.",
+    "synonym": [
+      "Watch-only wallet"
+    ],
+    "related": [
+      "Kunci publik diperluas",
+      "Deskriptor"
+    ]
+  },
+  "Dompet HD": {
+    "en": "HD Wallet",
+    "content": "Dompet HD adalah struktur dompet Bitcoin yang memungkinkan banyak alamat diturunkan dari satu seed phrase.\n\nMenghindari penggunaan ulang alamat membantu menjaga keamanan Bitcoin. Sebelum standar dompet HD ada, alamat harus dibuat dari sekumpulan kunci privat yang dihasilkan secara acak. Menjaga satu kunci privat saja sudah sulit, apalagi banyak kunci sekaligus.\n\nKini dompet HD menjadi standar. Dengan satu seed phrase, Anda dapat menggunakan alamat dalam jumlah yang praktis tak terbatas.",
+    "synonym": [
+      "Dompet deterministik hierarkis",
+      "Hierarchical Deterministic Wallet"
+    ],
+    "related": [
+      "BIP-32",
+      "BIP-44",
+      "Dompet acak"
+    ]
+  },
+  "Dompet perangkat keras / cold wallet": {
+    "en": "Hardware Wallet / Cold Wallet",
+    "content": "Dompet perangkat keras adalah perangkat fisik untuk menyimpan kunci privat bitcoin dan aset kripto lain dengan aman tanpa terhubung ke internet.\n\nDompet yang menyimpan kunci privat secara offline juga disebut cold wallet. Menggunakannya dalam lingkungan air gap meningkatkan perlindungan terhadap serangan online.",
+    "synonym": [
+      "Cold storage"
+    ],
+    "related": [
+      "Air gap",
+      "Keamanan",
+      "Kunci privat"
+    ]
+  },
+  "Dompet perangkat lunak / hot wallet": {
+    "en": "Software Wallet / Hot Wallet",
+    "content": "Dompet perangkat lunak dipasang di ponsel atau komputer. Dengan koneksi internet, Anda dapat mengirim bitcoin kapan saja.\n\nDompet yang terhubung ke internet ini juga disebut hot wallet. Dompet ini praktis digunakan, tetapi lebih mudah terpapar ancaman keamanan.",
+    "synonym": [
+      "Hot wallet"
+    ],
+    "related": [
+      "Air gap",
+      "Keamanan",
+      "Kunci privat"
+    ]
+  },
+  "Faucet": {
+    "en": "Faucet",
+    "content": "Faucet adalah layanan yang membagikan bitcoin testnet secara gratis. Pengembang dan pengguna memerlukan koin testnet untuk melakukan pengujian. Melalui faucet, mereka bisa memperoleh sejumlah kecil koin dengan mudah.\n\nLayanan ini tersedia dalam bentuk situs web atau aplikasi. Masukkan alamat dompet untuk menerima sejumlah koin uji.\n\nDalam bahasa Inggris, pengucapan faucet mendekati [fo-sit]. Dalam tulisan Korea, Anda juga bisa menemukan bentuk yang dibaca ‘pau-set’ karena mengikuti ejaan bahasa Inggrisnya.",
+    "synonym": [
+      "Fo-sit",
+      "Pau-set",
+      "Bitcoin Distribution Service"
+    ],
+    "related": [
+      "Testnet",
+      "Bitcoin testnet",
+      "tBTC",
+      "Alat pengembang"
+    ]
+  },
+  "ID dompet": {
+    "en": "Master Fingerprint",
+    "content": "ID dompet adalah pengenal dompet yang juga disebut sidik jari master.\n\nSatu seed phrase dapat menghasilkan banyak sekali pasangan kunci privat dan kunci publik. Di akarnya terdapat kunci privat master dan pasangannya, kunci publik master (Master Public Key). Sidik jari master berasal dari kunci publik master ini.",
+    "synonym": [
+      "MFP"
+    ],
+    "related": [
+      "Dompet HD",
+      "BIP-32"
+    ]
+  },
+  "Jalur derivasi": {
+    "en": "Derivation Path",
+    "content": "Dompet HD dapat menghasilkan alamat dalam jumlah yang praktis tak terbatas. Seperti dalam silsilah keluarga, ada hubungan induk, anak, dan saudara di antara alamat tersebut.\n\nMisalnya, m/0/0/1 menunjukkan anak kedua (1) dari anak pertama (0) dari anak pertama (0) dari akar (m). Anda dapat menentukan jalur sendiri untuk menurunkan alamat.\n\nJika lupa jalurnya, Anda bisa kehilangan akses ke bitcoin. Karena itu, dibuat standar untuk jalur yang digunakan. Hampir semua dompet saat ini mengikuti standar tersebut.",
+    "synonym": [
+      "Derived Path"
+    ],
+    "related": [
+      "BIP-32",
+      "BIP-44",
+      "BIP-49",
+      "BIP-84",
+      "Dompet HD"
+    ]
+  },
+  "Konfirmasi": {
+    "en": "Confirmations",
+    "content": "Transaksi mendapat konfirmasi ketika telah diverifikasi oleh jaringan dan dimasukkan ke dalam blok. Setiap blok baru yang ditambahkan setelah blok itu menambah jumlah konfirmasi.\n\nSemakin banyak konfirmasinya, semakin pasti transaksi itu dan semakin sulit mengubahnya. Transaksi dengan 6 konfirmasi atau lebih umumnya dianggap aman.",
+    "synonym": [
+      "Finalitas transaksi",
+      "Finality"
+    ],
+    "related": [
+      "6 konfirmasi",
+      "Penambangan",
+      "Mining"
+    ]
+  },
+  "Kunci publik diperluas": {
+    "en": "Extended Public Key",
+    "content": "Alamat Bitcoin dibuat dari kunci publik.\n\nKunci publik diperluas adalah kunci publik induk yang dapat menghasilkan banyak alamat.\n\nUntuk alamat berawalan bc1, kunci publik diperluas bisa berawalan zpub.\n\nKunci ini memungkinkan penggunaan dompet hanya pantau, yang membantu menjaga privasi dan keamanan. Jika kunci ini terungkap, semua alamat yang diturunkan darinya dapat dikaitkan satu sama lain. Berhati-hatilah agar kunci ini tidak tersebar.",
+    "synonym": [
+      "xpub"
+    ],
+    "related": [
+      "Dompet HD",
+      "BIP-32",
+      "BIP-44",
+      "BIP-49",
+      "BIP-84"
+    ]
+  },
+  "Multisig": {
+    "en": "Multi-Signature",
+    "content": "Multisig adalah cara yang memerlukan tanda tangan dari beberapa kunci privat untuk satu transaksi Bitcoin.\n\nMisalnya, pada dompet dengan 3 kunci yang mensyaratkan 2 tanda tangan, transaksi baru dapat diselesaikan dengan 2 dari 3 kunci itu. Cara ini membantu memperkuat keamanan dan mengatur kewenangan.",
+    "synonym": [
+      "Tanda tangan jamak",
+      "Multisig"
+    ],
+    "related": [
+      "Multisig n-dari-m",
+      "Keamanan",
+      "Dompet",
+      "Transaksi"
+    ]
+  },
+  "Passphrase": {
+    "en": "Passphrase",
+    "content": "Passphrase adalah kata sandi tambahan yang Anda tentukan sendiri untuk memperkuat keamanan seed phrase.\n\nDengan seed phrase yang sama, passphrase yang berbeda menghasilkan dompet yang sama sekali berbeda.\n\nAnda harus menyimpan passphrase terpisah dari seed phrase. Jika lupa, tidak ada yang bisa memulihkannya untuk Anda. Beri perhatian khusus saat membuat cadangannya.",
+    "synonym": [
+      "Frasa sandi"
+    ],
+    "related": [
+      "Seed phrase",
+      "BIP-39"
+    ]
+  },
+  "PSBT": {
+    "en": "Partially Signed Bitcoin Transaction",
+    "content": "PSBT adalah format file standar untuk mengirim transaksi Bitcoin sebelum semua tanda tangannya lengkap.\n\nFormat ini digunakan saat penandatanganan berlangsung dalam beberapa tahap, terutama pada multisig atau antarperangkat air-gapped. File PSBT memuat informasi yang diperlukan, termasuk input, output, dan data UTXO transaksi.\n\nAnda dapat mengirim PSBT ke perangkat atau peserta yang berwenang menandatangani. Setelah semua tanda tangan terkumpul, transaksi yang sudah lengkap dapat disiarkan.",
+    "synonym": [
+      "Transaksi Bitcoin yang ditandatangani sebagian"
+    ],
+    "related": [
+      "Multisig",
+      "Transaksi",
+      "Air gap",
+      "BIP-174"
+    ]
+  },
+  "RBF": {
+    "en": "Replace-By-Fee",
+    "content": "RBF adalah singkatan dari Replace-By-Fee. Fitur ini memungkinkan transaksi Bitcoin yang sudah disiarkan ke jaringan diganti dengan transaksi yang biayanya lebih tinggi.\n\nSelama transaksi belum masuk ke blok, Anda dapat menaikkan prioritasnya dengan membuat transaksi pengganti yang menggunakan input yang sama. Jika penyiaran tertunda karena biayanya terlalu rendah, cara ini dapat mempercepat pemrosesan.",
+    "synonym": [
+      "Penggantian biaya",
+      "Replace by Fee",
+      "Pengiriman ulang transaksi"
+    ],
+    "related": [
+      "Biaya transaksi",
+      "Mempool Bitcoin",
+      "BIP-125",
+      "CPFP"
+    ]
+  },
+  "Regtest": {
+    "en": "Regtest",
+    "content": "Regtest adalah mode pengujian yang memungkinkan pengembang menyiapkan dan menguji jaringan Bitcoin sendiri. Pengembang bebas membuat dan menguji blok sehingga pengembangan menjadi lebih cepat dan fleksibel.\n\nBerbeda dengan testnet, regtest dapat menyimulasikan jaringan Bitcoin secara mandiri tanpa koneksi ke jaringan luar. Alamat SegWit di regtest diawali bcrt1.",
+    "synonym": [
+      "Bitcoin Regression Test Mode"
+    ],
+    "related": [
+      "Testnet",
+      "Mode pengembang",
+      "Faucet",
+      "bcrt1"
+    ]
+  },
+  "Seed phrase": {
+    "en": "Mnemonic words/phrase",
+    "content": "Seed phrase adalah serangkaian kata berurutan yang dapat menghasilkan banyak sekali kunci privat.\n\nPanjangnya bisa 12, 15, 18, 21, atau 24 kata. Anda mungkin memerlukannya saat memindahkan dompet ke perangkat baru. Perlakukan seed phrase layaknya kunci privat Anda sendiri.\n\nAnda harus menyimpannya dengan aman. Jangan pernah membagikannya kepada orang lain atau mengunggahnya ke internet.",
+    "synonym": [
+      "Frasa rahasia",
+      "Frasa pemulihan",
+      "Frasa pemulihan dompet",
+      "Frasa seed",
+      "Recovery words",
+      "Restoration phrase",
+      "Secret words",
+      "Seed phrase"
+    ],
+    "related": [
+      "BIP-39"
+    ]
+  },
+  "SegWit": {
+    "en": "Native Segwit",
+    "content": "Jika alamat Bitcoin Anda berawalan bc1, Anda menggunakan SegWit.\n\nNama SegWit berasal dari Segregated Witness, yaitu pemisahan data tanda tangan dari bagian lain transaksi.\n\nTanda tangan memakan banyak ruang dalam transaksi. Memisahkannya membuat biaya transaksi lebih rendah.",
+    "synonym": [
+      "Native SegWit"
+    ],
+    "related": [
+      "BIP-141",
+      "BIP-142",
+      "BIP-143",
+      "BIP-144",
+      "BIP-145",
+      "BIP-147",
+      "BIP-173",
+      "BIP-84",
+      "Solusi malleabilitas transaksi",
+      "Tanda tangan"
+    ]
+  },
+  "Tanda tangan": {
+    "en": "Signature",
+    "content": "Tanda tangan adalah cara pengirim bitcoin membuktikan bahwa ia memegang kunci privat.\n\nJika seseorang membuka pintu dengan sidik jarinya, sidik jari itu miliknya. Demikian pula, hanya pemegang kunci privat yang dapat menandatangani transaksi untuk membelanjakan bitcoin tertentu.",
+    "synonym": [
+      "Tanda tangan digital",
+      "Tanda tangan elektronik",
+      "Digital Signature"
+    ],
+    "related": [
+      "ECDSA",
+      "Algoritme kurva eliptik",
+      "Tanda tangan Schnorr",
+      "Verifikasi tanda tangan"
+    ]
+  },
+  "Testnet": {
+    "en": "Testnet",
+    "content": "Testnet adalah jaringan uji untuk pengembang dan pengguna Bitcoin. Jaringan ini terpisah dari jaringan Bitcoin utama (mainnet), dan koin di dalamnya tidak memiliki nilai uang. Karena itu, lebih aman memperbaiki kesalahan atau mencoba fitur baru di testnet sebelum menggunakan mainnet.\n\nPengalaman dan data dari testnet dapat membantu meningkatkan stabilitas dan keamanan mainnet. Alamat SegWit di testnet diawali tb1.",
+    "synonym": [
+      "Jaringan uji Bitcoin",
+      "Bitcoin Test Network"
+    ],
+    "related": [
+      "Jaringan utama",
+      "mainnet",
+      "Regtest",
+      "Faucet",
+      "tb1"
+    ]
+  },
+  "Transaksi": {
+    "en": "Transaction",
+    "content": "Bayangkan transaksi sebagai catatan perpindahan dana.\n\nSaat Anda mengirim atau menerima uang melalui layanan perbankan online, ada catatan dana masuk dan keluar. Di Bitcoin, setiap perpindahan dana dilakukan melalui transaksi.\n\nTransaksi memuat informasi seperti nilai UTXO yang dibelanjakan pengirim, alamat penerima, dan tanda tangan yang terkait dengan alamat pengirim.",
+    "synonym": [
+      "Tx"
+    ],
+    "related": [
+      "Input",
+      "Output",
+      "UTXO"
+    ]
+  },
+  "UTXO": {
+    "en": "Unspent Transaction Outputs",
+    "content": "UTXO adalah bitcoin yang sudah Anda terima dan belum dibelanjakan.\n\nUTXO mirip dengan uang tunai. Misalnya, di dompet Anda ada selembar uang 50.000 won dan selembar uang 10.000 won. Setiap lembar dapat dianggap sebagai satu UTXO tersendiri.\n\nUntuk membeli ayam seharga 20.000 won dengan bitcoin, Anda bisa membelanjakan UTXO senilai 50.000 won dan menerima UTXO baru senilai 30.000 won sebagai kembalian.\n\nSaldo yang Anda lihat di dompet adalah jumlah seluruh UTXO Anda.",
+    "synonym": [
+      "Saldo yang belum dibelanjakan"
+    ],
+    "related": [
+      "Input",
+      "Output",
+      "STXO",
+      "Alamat penerimaan",
+      "Alamat eksternal",
+      "Alamat kembalian"
+    ]
+  }
+}

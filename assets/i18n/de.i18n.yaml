@@ -1140,6 +1140,7 @@ settings_screen:
     spanish: "Español"
     german: "Deutsch"
     thai: "ไทย"
+    indonesian: "Bahasa Indonesia"
   electrum_server:
     title: "Electrum-Server-Einstellungen"
     server_address: "Serveradresse"
@@ -1971,6 +1972,7 @@ language_bottom_sheet:
   spanish: "Español"
   german: "Deutsch"
   thai: "ไทย"
+  indonesian: "Bahasa Indonesia"
 
 number_format_bottom_sheet:
   title: "Zahlenformat"

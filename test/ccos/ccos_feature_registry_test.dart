@@ -70,6 +70,9 @@ void main() {
         if (locale == AppLocale.th) {
           expect(listing.title, 'ธีม Coconut');
         }
+        if (locale == AppLocale.id) {
+          expect(listing.title, 'Tema Coconut');
+        }
       });
     }
   });

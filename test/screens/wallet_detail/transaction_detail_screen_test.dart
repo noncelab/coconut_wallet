@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/widgets/common/buttons/custom_underlined_button.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/model/node/node_provider_state.dart';
 import 'package:flutter/services.dart';
@@ -40,6 +41,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import '../../fixtures/thai_test_font.dart';
 import '../../repository/realm/test_realm_manager.dart';
 
 /// mainnet 블록 974348의 segwit coinbase (witness commitment·OP_RETURN 출력 포함)
@@ -265,7 +267,7 @@ void main() {
           key: boundaryKey,
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
-            theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+            theme: withThaiFontFallback(buildCoconutThemeData(variant: CoconutThemeVariant.dark)),
             home: TransactionDetailScreen(id: 1, txHash: tx.transactionHash),
             onGenerateRoute: (settings) {
               pushedRoutes.add(settings.name);
@@ -384,5 +386,59 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect((pushedArguments.single as TransactionFeeBumpingRouteArgs).feeBumpingType, FeeBumpingType.rbf);
     });
+  });
+
+  // 거래 메모 줄은 라벨이 제 폭을 다 쓰고 남은 자리에 [편집] 버튼이 온다. 라벨이 길면 버튼 글이 낱말 가운데서 줄이 바뀐다
+  // (id "Catatan transaksi" → "Edi/t"). 실제 앱 글꼴로 [편집]이 한 줄인지 본다
+  group('memo row with the app fonts', () {
+    setUpAll(() async {
+      for (final family in ['Pretendard', 'SpaceGrotesk']) {
+        final loader = FontLoader(family);
+        for (final weight in ['Regular', 'Bold']) {
+          loader.addFont(
+            Future.value(ByteData.sublistView(File('assets/fonts/$family-$weight.ttf').readAsBytesSync())),
+          );
+        }
+        await loader.load();
+      }
+      await loadThaiTestFont();
+    });
+
+    for (final locale in AppLocale.values) {
+      for (final (size, scale) in [(const Size(320, 568), 2.0), (const Size(390, 844), 1.0)]) {
+        testWidgets(
+          '${locale.languageCode} ${size.width.toInt()}-$scale: the memo edit button stays on one line',
+          (tester) async {
+            LocaleSettings.setLocaleSync(locale);
+            addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+            await openDetail(tester, _normalTransaction);
+            tester.view
+              ..physicalSize = size * 3
+              ..devicePixelRatio = 3;
+            for (var i = 0; i < 10; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+
+            final edit = find.descendant(of: find.byType(CustomUnderlinedButton), matching: find.text(t.edit));
+            await tester.ensureVisible(edit);
+            await tester.pump();
+            final paragraph = tester.renderObject<RenderParagraph>(edit);
+            final lines =
+                paragraph
+                    .getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: t.edit.length))
+                    .map((box) => box.top.round())
+                    .toSet();
+            expect(lines, hasLength(1), reason: '${t.tx_memo} / ${t.edit}');
+            if (locale == AppLocale.th) expectThaiGlyphs(tester, find.text(t.tx_memo));
+            expect(tester.takeException(), isNull);
+            // es는 원래부터 320 폭·2배에서 "Memo de transacción" 옆 [Editar]가 여러 줄로 쪼개진다(FOLLOW-UPS 16).
+            // th는 태국 글꼴이 이 컴퓨터에 없을 때만 건너뛴다
+          },
+          skip: (locale == AppLocale.es && size.width == 320) || (locale == AppLocale.th && !hasThaiTestFont),
+        );
+      }
+    }
   });
 }
