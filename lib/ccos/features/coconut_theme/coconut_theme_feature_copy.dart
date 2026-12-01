@@ -70,15 +70,15 @@ class CoconutThemeFeatureCopySource {
   static const CoconutThemeFeatureCopy _de = CoconutThemeFeatureCopy(
     title: 'Coconut-Theme',
     description:
-        'Ein helles neues Theme fuer Coconut Wallet mit warmen Farben, inspiriert von Kokosnussfleisch und Strand.',
+        'Ein helles neues Theme für Coconut Wallet mit warmen Farben, inspiriert von Kokosnussfleisch und Strand.',
     author: 'Coconut Team',
     authorBio: 'Bessere Wallet-Erlebnisse',
     authorIntent:
-        'Wir wollten das erste Beispiel schaffen, das zeigt, wie neue Funktionen ueber den Open Store natuerlich zu Coconut hinzukommen koennen.',
+        'Wir wollten das erste Beispiel schaffen, das zeigt, wie neue Funktionen über den Open Store natürlich zu Coconut hinzukommen können.',
     whyItBelongs:
-        'Der Open Store ist ein Ort, an dem gute PoW entdeckt und gemeinsam genutzt werden. Dieses Theme ist das erste PoW und zeigt, wie weitere Funktionen in Coconut wachsen koennen.',
+        'Der Open Store ist ein Ort, an dem gute PoW entdeckt und gemeinsam genutzt werden. Dieses Theme ist das erste PoW und zeigt, wie weitere Funktionen in Coconut wachsen können.',
     featureHelp:
-        'Diese Funktion laesst sich nicht nur im Open Store finden, sondern spaeter auch direkt im Theme-Bildschirm wiedersehen und nutzen.',
+        'Diese Funktion lässt sich nicht nur im Open Store finden, sondern später auch direkt im Theme-Bildschirm wiedersehen und nutzen.',
     tags: ['Helles Theme'],
   );
 

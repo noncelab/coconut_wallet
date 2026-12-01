@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:coconut_wallet/ccos/features/coconut_theme/coconut_theme_feature_copy.dart';
+import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/constants/app_language.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,6 +22,18 @@ Set<String> _keyPaths(AppLanguage language) {
 }
 
 void main() {
+  test('German theme introduction uses German spelling', () {
+    LocaleSettings.setLocaleSync(AppLocale.de);
+    addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+    final copy = CoconutThemeFeatureCopySource.current;
+    expect(copy.description, contains('für'));
+    expect(copy.authorIntent, contains('über den Open Store natürlich'));
+    expect(copy.authorIntent, contains('können'));
+    expect(copy.whyItBelongs, contains('können'));
+    expect(copy.featureHelp, contains('lässt'));
+    expect(copy.featureHelp, contains('später'));
+  });
+
   // slang은 빠진 키를 기준 언어(ko)로 보여 준다. 새로 넣은 언어는 한국어가 섞여 나오지 않도록 ko와 키가 같아야 한다
   for (final language in [AppLanguage.th, AppLanguage.id]) {
     test('${language.code} has exactly the keys of ko', () {
