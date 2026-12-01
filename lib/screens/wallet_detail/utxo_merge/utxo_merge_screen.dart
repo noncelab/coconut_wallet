@@ -1072,9 +1072,9 @@ class _UtxoMergeScreenState extends State<UtxoMergeScreen> with SingleTickerProv
         return _localizedAmountRangeText(t.merge_utxos_screen.amount_range_bottomsheet.below_00001, '0.0001');
       case UtxoAmountRange.custom:
         if (_viewModel.customAmountRangeText != null && _viewModel.customAmountRangeText!.isNotEmpty) {
-          // BTC 뒤 공백에 '이하' 앞 공백이 겹쳐 두 칸으로 나온다(다른 언어는 지금 모양 그대로 둔다). 태국어·인도네시아어는 한 칸만 둔다
-          final gap = const {AppLocale.th, AppLocale.id}.contains(LocaleSettings.currentLocale) ? '' : ' ';
-          return '${_viewModel.isCustomAmountLessThan ? '${t.merge_utxos_screen.amount_range_bottomsheet.less_than} ' : ''}${_viewModel.customAmountRangeText!.toBtcDisplayString()}${t.btc}$gap${_viewModel.isCustomAmountLessThan ? '' : ' ${t.merge_utxos_screen.amount_range_bottomsheet.or_less}'}';
+          final amount = '${_viewModel.customAmountRangeText!.toBtcDisplayString()}${t.btc}';
+          final labels = t.merge_utxos_screen.amount_range_bottomsheet;
+          return _viewModel.isCustomAmountLessThan ? '${labels.less_than} $amount' : '$amount ${labels.or_less}';
         }
         return t.merge_utxos_screen.amount_range_bottomsheet.custom;
     }

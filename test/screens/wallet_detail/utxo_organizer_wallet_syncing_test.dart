@@ -319,8 +319,8 @@ void main() {
     });
   }
 
-  // 직접 입력한 금액 기준은 금액·BTC·'이하/미만'을 코드가 이어 붙인다. 태국어·인도네시아어에서는 사이가 한 칸씩이고 끝에 공백이 남지 않는다
-  for (final locale in [AppLocale.th, AppLocale.id]) {
+  // 직접 입력한 금액 기준은 금액·BTC·'이하/미만'을 코드가 이어 붙인다. 모든 언어에서 사이가 한 칸씩이고 끝에 공백이 남지 않는다
+  for (final locale in AppLocale.values) {
     for (final isLessThan in [false, true]) {
       testWidgets('합치기(${locale.languageCode}): 직접 입력한 금액 기준(${isLessThan ? '미만' : '이하'}) 글에 공백이 겹치지 않는다', (
         tester,

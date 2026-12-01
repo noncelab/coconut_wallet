@@ -19,7 +19,7 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
   final String language;
 }
 
-/// [source] 지갑의 서명 요청 QR 화면을 [locale](태국어·인도네시아어)로 열고 위쪽 안내 글을 돌려준다.
+/// [source] 지갑의 서명 요청 QR 화면을 [locale]로 열고 위쪽 안내 글을 돌려준다.
 Future<String> _guide(
   WidgetTester tester,
   AppLocale locale,
@@ -68,9 +68,9 @@ void _expectCleanJoins(String guide) {
   }
 }
 
-// 안내 글은 코드가 번역 조각과 쉼표·공백을 이어 붙여 만든다. 태국어·인도네시아어 조각이 그 자리에 맞는지 화면에 나온 글로 본다
+// 번역 조각을 합친 실제 안내에서 어순과 공백을 확인한다.
 void main() {
-  for (final locale in [AppLocale.th, AppLocale.id]) {
+  for (final locale in AppLocale.values) {
     final language = locale.languageCode;
     for (final isMultisig in [false, true]) {
       testWidgets(
@@ -80,19 +80,20 @@ void main() {
           final tip = t.tooltip.unsigned_tx_qr;
           final menu = isMultisig ? t.sign_multisig : t.sign;
 
+          final menuText = tip.select_menu(menu: "'$menu'");
           expect(
             guide,
-            "${tip.open_vault}, ${tip.select_wallet(name: 'Daily')}, ${tip.select_menu(menu: "'$menu'")}, "
-            '${tip.scan_qr_below}',
+            locale == AppLocale.ko || locale == AppLocale.ja
+                ? "${tip.open_vault} ${tip.select_wallet(name: 'Daily').trimRight()} ${menuText.trimRight()} ${tip.scan_qr_below}"
+                : "${tip.open_vault}, ${tip.select_wallet(name: 'Daily')}, ${tip.select_menu(menu: "'$menu'")}, "
+                    '${tip.scan_qr_below}',
           );
           _expectCleanJoins(guide);
         },
       );
     }
 
-    testWidgets('$language hardware wallet guides have no doubled spaces and say "select" before the menu name', (
-      tester,
-    ) async {
+    testWidgets('$language hardware wallet guides use a single space between instructions', (tester) async {
       for (final source in [
         WalletImportSource.seedSigner,
         WalletImportSource.keystone,
@@ -105,12 +106,17 @@ void main() {
         _expectCleanJoins(guide);
 
         final guides = t.unsigned_tx_qr_screen;
+        String selection(String action, String menu) =>
+            locale == AppLocale.ko || locale == AppLocale.ja ? '$menu $action' : '$action $menu';
         final selectThenMenu = switch (source) {
-          WalletImportSource.seedSigner => '${guides.guide_seedsigner.step1_end} ${guides.guide_seedsigner.step1_em}',
-          WalletImportSource.keystone => '${guides.guide_keystone.step1_end} ${guides.guide_keystone.step1_em}',
-          WalletImportSource.passport => '${guides.guide_passport.step1_end} ${guides.guide_passport.step1_em}',
-          WalletImportSource.jade => '${guides.guide_jade.step1_end} ${guides.guide_jade.step1_em}',
-          WalletImportSource.krux => '${guides.guide_krux.select} ${guides.guide_krux.step1_em}',
+          WalletImportSource.seedSigner => selection(
+            guides.guide_seedsigner.step1_end,
+            guides.guide_seedsigner.step1_em,
+          ),
+          WalletImportSource.keystone => selection(guides.guide_keystone.step1_end, guides.guide_keystone.step1_em),
+          WalletImportSource.passport => selection(guides.guide_passport.step1_end, guides.guide_passport.step1_em),
+          WalletImportSource.jade => selection(guides.guide_jade.step1_end, guides.guide_jade.step1_em),
+          WalletImportSource.krux => selection(guides.guide_krux.select, guides.guide_krux.step1_em),
           _ => guides.guide_coldcard.step1_em,
         };
         expect(guide, contains(selectThenMenu), reason: source.name);
