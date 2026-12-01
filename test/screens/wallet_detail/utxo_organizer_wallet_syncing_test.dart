@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:coconut_design_system/coconut_design_system.dart' show CoconutSegmentedControl;
@@ -605,77 +604,57 @@ void main() {
           .length;
     }
 
-    // 합치기 기준 칸은 고른 기준 글을 한 줄로 두고 넘치면 옆으로 잘라 보인다(가로 스크롤). 이 칸 글은 글자 배율과 관계없이 1배로
-    // 그려지고 폭만 화면에 따라 바뀐다(320 → 250, 390 → 320). 고른 작은 금액 기준 글은 칸 안에 다 들어가야 하고, 태그·주소 기준
-    // 글은 영어가 들어가는 폭에서는 그 언어도 들어가야 한다(영어도 320 폭에서는 태그·주소 기준이 잘린다)
     for (final locale in AppLocale.values) {
       for (final (size, scale) in [(const Size(320, 568), 2.0), (const Size(390, 844), 1.0)]) {
         testWidgets(
-          '${locale.languageCode} ${size.width.toInt()}-$scale: merge method texts fit where English fits',
+          '${locale.languageCode} ${size.width.toInt()}-$scale: all selected merge methods are visible',
           (tester) async {
             LocaleSettings.setLocaleSync(locale);
             addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
             await openOrganizer(tester, size: size, textScale: scale);
             final methods = t.merge_utxos_screen.merge_method_bottomsheet;
-            mergeViewModel(tester)
-              ..confirmMergeMethodSelection(UtxoMergeMethod.smallAmounts)
-              ..setCurrentStep(UtxoMergeStep.selectAmountRange);
-            for (var i = 0; i < 3; i++) {
-              await settle(tester);
-            }
-            final label = find.descendant(
-              of: find.byType(CoconutOptionPicker),
-              matching: find.text(methods.merge_small_amounts),
-            );
-            expect(label, findsOneWidget);
-            final width =
-                tester
-                    .renderObject<RenderBox>(
-                      find.ancestor(of: label, matching: find.byType(SingleChildScrollView)).first,
-                    )
-                    .size
-                    .width;
-            expect(tester.renderObject<RenderBox>(label).size.width, lessThanOrEqualTo(width + 0.5));
-
-            // 태그·주소 기준은 이 지갑에서 고를 수 없어, 같은 칸에 같은 스타일로 그렸을 때의 폭을 잰다
-            final context = tester.element(label);
-            final style = DefaultTextStyle.of(context).style.merge(tester.widget<Text>(label).style);
-            double measure(String text) {
-              final painter = TextPainter(
-                text: TextSpan(text: text, style: style),
-                textDirection: TextDirection.ltr,
-                textScaler: MediaQuery.textScalerOf(context),
-                maxLines: 1,
-              )..layout();
-              final result = painter.width;
-              painter.dispose();
-              return result;
-            }
-
-            final english = AppLocale.en.translations.merge_utxos_screen.merge_method_bottomsheet;
-            final tooWide = {
-              for (final (text, englishText) in [
-                (methods.merge_same_tag, english.merge_same_tag),
-                (methods.merge_same_address, english.merge_same_address),
-              ])
-                if (measure(englishText) <= width && measure(text) > width + 0.5) text: measure(text),
-            };
-            expect(tooWide, isEmpty, reason: 'picker width $width');
-            if (locale == AppLocale.th) expectThaiGlyphs(tester, label);
-            if (locale == AppLocale.ja) {
-              // 한자 대체 글꼴이 닿아야 실제 폭으로 잰 것이다(닿지 않으면 서로 다른 한자가 같은 빈 칸)
-              expect(await glyphsDiffer(tester, style, '少', '額'), isTrue, reason: 'kanji are drawn with the CJK font');
+            for (final (method, text) in [
+              (UtxoMergeMethod.smallAmounts, methods.merge_small_amounts),
+              (UtxoMergeMethod.sameTag, methods.merge_same_tag),
+              (UtxoMergeMethod.sameAddress, methods.merge_same_address),
+            ]) {
+              final vm = mergeViewModel(tester);
+              vm.setCurrentStep(UtxoMergeStep.selectMergeMethod);
+              await tester.pump();
+              vm
+                ..confirmMergeMethodSelection(method)
+                ..confirmAmountRangeSelection(
+                  range: UtxoAmountRange.below0001,
+                  customAmountText: null,
+                  isLessThan: false,
+                )
+                ..setCurrentStep(UtxoMergeStep.selectAmountRange);
+              for (var i = 0; i < 3; i++) {
+                await settle(tester);
+              }
+              final label = find.descendant(
+                of: find.byType(CoconutOptionPicker),
+                matching: find.text(text, findRichText: true),
+              );
+              final available = tester.getRect(find.ancestor(of: label, matching: find.byType(Expanded)).first);
+              final paragraph = tester.renderObject<RenderParagraph>(label);
+              final boxes = paragraph.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: text.length));
+              expect(boxes, isNotEmpty);
+              expect(paragraph.didExceedMaxLines, isFalse);
+              for (final box in boxes) {
+                final painted = MatrixUtils.transformRect(paragraph.getTransformTo(null), box.toRect());
+                expect(painted.left, greaterThanOrEqualTo(available.left - 0.5), reason: text);
+                expect(painted.right, lessThanOrEqualTo(available.right + 0.5), reason: text);
+              }
+              if (locale == AppLocale.th && method == UtxoMergeMethod.smallAmounts) expectThaiGlyphs(tester, label);
+              if (locale == AppLocale.ja) {
+                final style = (paragraph.text as TextSpan).style!;
+                expect(await glyphsDiffer(tester, style, '少', '額'), isTrue);
+              }
             }
             expect(tester.takeException(), isNull);
-            await tester.pump(const Duration(seconds: 5));
-            await tester.pump(const Duration(seconds: 5));
           },
-          // 원래부터 잘리는 경우만 건너뛴다(FOLLOW-UPS 15): de·es는 두 폭 모두, ja는 390 폭의 주소 기준.
-          // th·ja는 그 글꼴(Thonburi·Hiragino Sans)이 이 컴퓨터에 없을 때도 건너뛴다(빈 칸으로 재게 된다)
-          skip:
-              const {AppLocale.de, AppLocale.es}.contains(locale) ||
-              (locale == AppLocale.ja && (size.width == 390 || !hasCjkTestFont)) ||
-              (locale == AppLocale.th && !hasThaiTestFont),
+          skip: (locale == AppLocale.ja && !hasCjkTestFont) || (locale == AppLocale.th && !hasThaiTestFont),
         );
       }
     }
@@ -710,11 +689,8 @@ void main() {
             expect(tester.takeException(), isNull);
             await tester.pump(const Duration(seconds: 5));
             await tester.pump(const Duration(seconds: 5));
-            // de "Bündeln"·es "Combinar"는 글자 2배에서 원래부터 낱말 가운데서 줄이 바뀐다(FOLLOW-UPS 11). th는 태국 글꼴이 없을 때만 건너뛴다
           },
-          skip:
-              (scale == 2.0 && const {AppLocale.de, AppLocale.es}.contains(locale)) ||
-              (locale == AppLocale.th && !hasThaiTestFont),
+          skip: (locale == AppLocale.ja && !hasCjkTestFont) || (locale == AppLocale.th && !hasThaiTestFont),
         );
       }
     }
