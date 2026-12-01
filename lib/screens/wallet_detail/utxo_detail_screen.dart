@@ -41,6 +41,7 @@ import 'package:coconut_wallet/widgets/features/transaction/card/transaction_inp
 import 'package:coconut_wallet/widgets/features/transaction/card/underline_button_item_card.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:coconut_wallet/widgets/common/info/highlighted_info_area.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:shimmer/shimmer.dart';
@@ -547,6 +548,15 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
   }
 
   Future<void> _toggleUtxoLock({required bool lock, bool showToast = true}) async {
+    if (!lock && context.read<PayjoinSessionManager>().reservedUtxoIds(widget.id).contains(widget.utxo.utxoId)) {
+      CoconutToast.showToast(
+        context: context,
+        isVisibleIcon: true,
+        iconPath: CommonStateIconPath.circleInfo,
+        text: t.payjoin.utxo.reserved_unlock_blocked,
+      );
+      return;
+    }
     final result = await _viewModel.toggleUtxoLockStatus();
     if (mounted && !result && showToast) {
       CoconutToast.showToast(
@@ -619,7 +629,24 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
       underlineButtonLabel:
           isLocked ? t.utxo_detail_screen.utxo_unlocked_button : t.utxo_detail_screen.utxo_locked_button,
       onTapUnderlineButton: () => _toggleUtxoLock(lock: !isLocked, showToast: !isSuspiciousDustUtxo),
-      child: UtxoLockStatusChip(isLocked: isLocked, isSuspiciousDustUtxo: isSuspiciousDustUtxo),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          UtxoLockStatusChip(isLocked: isLocked, isSuspiciousDustUtxo: isSuspiciousDustUtxo),
+          if (context.select<PayjoinSessionManager, bool>(
+            (m) => m.reservedUtxoIds(widget.id).contains(widget.utxo.utxoId),
+          )) ...[
+            CoconutLayout.spacing_100w,
+            CoconutChip(
+              key: const ValueKey('utxo-detail-payjoin-reserved'),
+              color: context.coconutColors.primaryText,
+              hasOpacity: true,
+              label: t.payjoin.utxo.reserved,
+              labelColor: context.coconutColors.primaryText,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

@@ -46,6 +46,12 @@ class SendTransactionFlowCard extends StatefulWidget {
   // 트랜잭션 출력 순서대로 정렬된 전체 목록. mode==navigable && received/receiving 시 내 출력 우선 표시에 사용.
   final List<FlowOutputTapTarget>? orderedOutputs;
 
+  final Set<int> myInputIndexes;
+
+  // 페이조인으로 보내기 전: 받는 사람 코인 자리를 점선으로, 수수료·잔돈은 이만큼까지 바뀔 수 있다
+  final bool showsCounterpartyInput;
+  final int counterpartyFeeCap;
+
   const SendTransactionFlowCard({
     super.key,
     required this.inputAmounts,
@@ -62,6 +68,9 @@ class SendTransactionFlowCard extends StatefulWidget {
     this.onOutputTap,
     this.transactionStatus,
     this.orderedOutputs,
+    this.myInputIndexes = const {},
+    this.showsCounterpartyInput = false,
+    this.counterpartyFeeCap = 0,
   });
 
   @override
@@ -97,7 +106,35 @@ class _SendTransactionFlowCardState extends State<SendTransactionFlowCard> with 
     _flowController ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 2300))..repeat();
 
     final inputNodes = _buildInputNodes(context);
-    final outputNodes = _buildOutputNodes(context);
+    var outputNodes = _buildOutputNodes(context);
+    if (widget.showsCounterpartyInput && inputNodes.isNotEmpty) {
+      inputNodes.add(
+        _FlowNode(
+          type: _FlowNodeType.input,
+          title: t.payjoin.send.flow_receiver_coin,
+          amount: null,
+          amountLabel: '',
+          isPending: true,
+        ),
+      );
+      final cap = widget.counterpartyFeeCap;
+      if (cap > 0) {
+        outputNodes = [
+          for (final node in outputNodes)
+            switch (node.type) {
+              _FlowNodeType.fee when node.amount != null => node.withAmount(
+                node.amount! + cap,
+                (text) => '≤ $text',
+              ),
+              _FlowNodeType.change when node.amount != null => node.withAmount(
+                max(0, node.amount! - cap),
+                (text) => '≥ $text',
+              ),
+              _ => node,
+            },
+        ];
+      }
+    }
 
     if (inputNodes.isEmpty || outputNodes.isEmpty) {
       return const SizedBox.shrink();
@@ -145,6 +182,10 @@ class _SendTransactionFlowCardState extends State<SendTransactionFlowCard> with 
                         painter: _FlowConnectionPainter(
                           inputAnchors: _inputAnchors,
                           outputAnchors: _outputAnchors,
+                          pendingInputIndexes: {
+                            for (final (index, node) in inputNodes.indexed)
+                              if (node.isPending) index,
+                          },
                           flowProgress: _flowController!.value,
                           lineColor: context.coconutColors.txFlowLine,
                           primaryFlowColor: context.coconutColors.sendingColor,
@@ -315,19 +356,36 @@ class _SendTransactionFlowCardState extends State<SendTransactionFlowCard> with 
           type: _FlowNodeType.input,
           title: _localizedInputTitle(context, index),
           amount: widget.inputAmounts[index],
+          isMyInput: widget.myInputIndexes.contains(index),
         ),
       );
     }
 
     return [
-      _FlowNode(type: _FlowNodeType.input, title: _localizedInputTitle(context, 0), amount: widget.inputAmounts[0]),
-      _FlowNode(type: _FlowNodeType.input, title: _localizedInputTitle(context, 1), amount: widget.inputAmounts[1]),
-      _FlowNode(type: _FlowNodeType.input, title: _localizedInputTitle(context, 2), amount: widget.inputAmounts[2]),
+      _FlowNode(
+        type: _FlowNodeType.input,
+        title: _localizedInputTitle(context, 0),
+        amount: widget.inputAmounts[0],
+        isMyInput: widget.myInputIndexes.contains(0),
+      ),
+      _FlowNode(
+        type: _FlowNodeType.input,
+        title: _localizedInputTitle(context, 1),
+        amount: widget.inputAmounts[1],
+        isMyInput: widget.myInputIndexes.contains(1),
+      ),
+      _FlowNode(
+        type: _FlowNodeType.input,
+        title: _localizedInputTitle(context, 2),
+        amount: widget.inputAmounts[2],
+        isMyInput: widget.myInputIndexes.contains(2),
+      ),
       const _FlowNode(type: _FlowNodeType.ellipsis, title: '...', amount: null),
       _FlowNode(
         type: _FlowNodeType.input,
         title: _localizedInputTitle(context, widget.inputAmounts.length - 1),
         amount: widget.inputAmounts.last,
+        isMyInput: widget.myInputIndexes.contains(widget.inputAmounts.length - 1),
       ),
     ];
   }
@@ -567,10 +625,12 @@ class _FlowConnectionPainter extends CustomPainter {
   final Color lineColor;
   final Color primaryFlowColor;
   final Color secondaryFlowColor;
+  final Set<int> pendingInputIndexes;
 
   const _FlowConnectionPainter({
     required this.inputAnchors,
     required this.outputAnchors,
+    this.pendingInputIndexes = const {},
     required this.flowProgress,
     required this.lineColor,
     required this.primaryFlowColor,
@@ -661,8 +721,17 @@ class _FlowConnectionPainter extends CustomPainter {
       }
     }
 
-    for (final point in inputAnchors) {
-      drawFlowPath(buildLeftPath(point), glowPaint);
+    for (final (index, point) in inputAnchors.indexed) {
+      final path = buildLeftPath(point);
+      if (!pendingInputIndexes.contains(index)) {
+        drawFlowPath(path, glowPaint);
+        continue;
+      }
+      for (final metric in path.computeMetrics()) {
+        for (double d = 0; d < metric.length; d += 7) {
+          canvas.drawPath(metric.extractPath(d, min(d + 4, metric.length)), paint);
+        }
+      }
     }
 
     const pinchHalf = 0.8;
@@ -785,14 +854,19 @@ class _FlowNodeTileState extends State<_FlowNodeTile> {
     final isEllipsis = node.type == _FlowNodeType.ellipsis;
     final isChange = node.type == _FlowNodeType.change;
     final isTappable = node.tapTarget != null && widget.onOutputTap != null;
-    final amountText =
-        node.amount == null
+    final baseAmountText =
+        node.amountLabel != null
+            ? node.amountLabel!
+            : node.amount == null
             ? '-'
             : widget.currentUnit == BitcoinUnit.btc
             ? '${BalanceFormatUtil.formatSatoshiToReadableBitcoin(node.amount!)} BTC'
             : widget.currentUnit.displayBitcoinAmount(node.amount, withUnit: true, defaultWhenNull: '-');
+    final amountText =
+        node.amountFormat != null && node.amount != null ? node.amountFormat!(baseAmountText) : baseAmountText;
 
-    var titleColor = _resolveTextColor(node, isChange, isEllipsis);
+    var titleColor =
+        node.isPending ? context.coconutColors.secondaryText : _resolveTextColor(node, isChange, isEllipsis);
     var amountColor = _resolveAmountColor(node, isChange, isEllipsis, titleColor);
     if (isTappable && _isPressed) {
       titleColor = _darkenColor(titleColor);
@@ -831,6 +905,26 @@ class _FlowNodeTileState extends State<_FlowNodeTile> {
                         ),
                       ],
                     )
+                    : node.isMyInput
+                    ? Wrap(
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Text(node.title, style: titleStyle, softWrap: false),
+                        ),
+                        CoconutChip(
+                          color: context.coconutColors.primaryText,
+                          hasOpacity: true,
+                          label: t.send_confirm_screen.flow_my_input_tag,
+                          labelSize: 10,
+                          labelColor: context.coconutColors.primaryText,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          minWidth: 0,
+                        ),
+                      ],
+                    )
                     : FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
@@ -845,7 +939,7 @@ class _FlowNodeTileState extends State<_FlowNodeTile> {
                       ),
                     ),
           ),
-          if (!isEllipsis) ...[
+          if (!isEllipsis && amountText.isNotEmpty) ...[
             const SizedBox(height: 4),
             MediaQuery(
               data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.0)),
@@ -890,6 +984,17 @@ class _FlowNode {
 
   final String? outputAddress;
 
+  final bool isMyInput;
+
+  // 금액 대신 보일 글자
+  final String? amountLabel;
+
+  // 금액 앞뒤를 꾸민다 (최대, 최소)
+  final String Function(String text)? amountFormat;
+
+  // 아직 정해지지 않은 자리
+  final bool isPending;
+
   const _FlowNode({
     required this.type,
     required this.title,
@@ -897,5 +1002,20 @@ class _FlowNode {
     this.tapTarget,
     this.isMyOutput,
     this.outputAddress,
+    this.isMyInput = false,
+    this.amountLabel,
+    this.amountFormat,
+    this.isPending = false,
   });
+
+  _FlowNode withAmount(int amount, String Function(String text) format) => _FlowNode(
+    type: type,
+    title: title,
+    amount: amount,
+    tapTarget: tapTarget,
+    isMyOutput: isMyOutput,
+    outputAddress: outputAddress,
+    isMyInput: isMyInput,
+    amountFormat: format,
+  );
 }

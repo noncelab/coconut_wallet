@@ -157,7 +157,31 @@ class BroadcastingViewModel extends ChangeNotifier {
   }
 
   /// The receiver's BIP 21 URI when this send tries a payjoin first.
-  String? get payjoinUri => feeBumpingType == null && !isFromSignedDraft ? _sendInfoProvider.payjoinUri : null;
+  String? get payjoinUri => _isPayjoinTurnedOff ? null : _offeredPayjoinUri;
+
+  String? get _offeredPayjoinUri => feeBumpingType == null && !isFromSignedDraft ? _sendInfoProvider.payjoinUri : null;
+
+  bool _isPayjoinTurnedOff = false;
+
+  bool get offersPayjoin => _offeredPayjoinUri != null;
+
+  /// 받는 사람 입력 하나(P2WPKH 68 vB)만큼, 보내는 쪽이 더 낼 수 있는 수수료 상한
+  int get payjoinFeeCap {
+    if (payjoinUri == null || _changeOutputAmounts.isEmpty) return 0;
+    return (68 * (feeRate ?? 1)).ceil();
+  }
+
+  /// 서명 기기로 한 번 더 서명하는 지갑, 지갑을 아직 모르면 false
+  bool get payjoinSignsTwice {
+    final walletId = _walletId ?? _sendInfoProvider.walletId;
+    if (walletId == null) return false;
+    return _walletProvider.getWalletById(walletId).hotWalletMetadata == null;
+  }
+
+  void setPayjoinOn(bool on) {
+    _isPayjoinTurnedOff = !on;
+    notifyListeners();
+  }
 
   /// The signed, finalized Original: the transaction a payjoin replaces, and
   /// the one to send if it does not happen. Coconut Vault returns its

@@ -2210,7 +2210,22 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                             : t.send_screen.address_placeholder,
                     isError: isAddressError,
                   );
-                  return field;
+                  if (_viewModel.payjoinUsableFor(index) != true) return field;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      field,
+                      CoconutLayout.spacing_200h,
+                      Padding(
+                        key: const ValueKey('send-payjoin-label'),
+                        padding: const EdgeInsets.only(left: 4),
+                        child: Text(
+                          t.payjoin.label,
+                          style: CoconutTypography.body3_12.setColor(context.coconutColors.secondaryTextStrong),
+                        ),
+                      ),
+                    ],
+                  );
                 },
               ),
               // CoconutLayout.spacing_100h,

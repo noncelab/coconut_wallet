@@ -36,7 +36,8 @@ import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart' show finalize
 import 'package:coconut_wallet/services/payjoin/payjoin_send_attempt.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart' show PayjoinCheckedProposal;
 import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
-import 'package:coconut_wallet/widgets/features/send/payjoin_send_dialog.dart';
+import 'package:coconut_wallet/widgets/features/send/payjoin_send_progress_view.dart';
+import 'package:coconut_wallet/widgets/features/send/payjoin_send_row.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:coconut_wallet/utils/transaction_intent_validator.dart';
@@ -104,14 +105,23 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
   /// ask for one.
   bool? _sentAsPayjoin;
 
+  /// 받는 사람을 기다리는 중인 페이조인 시도, 화면 전체에 진행 상황을 보여 준다
+  PayjoinSendAttempt? _payjoinAttempt;
+
   int? get _displayAmount => _viewModel.amount ?? widget.initialAmount;
 
   int? get _displayTotalAmount => _viewModel.totalAmount ?? widget.initialTotalAmount;
 
   String get confirmText => _currentUnit.displayBitcoinAmount(_displayAmount);
 
-  String get totalCostText =>
-      _currentUnit.displayBitcoinAmount(_displayTotalAmount, defaultWhenNull: t.calculation_failed);
+  String get totalCostText {
+    final cap = _viewModel.payjoinFeeCap;
+    final total = _displayTotalAmount;
+    if (cap == 0 || total == null) {
+      return _currentUnit.displayBitcoinAmount(total, defaultWhenNull: t.calculation_failed);
+    }
+    return t.payjoin.send.up_to(amount: _currentUnit.displayBitcoinAmount(total + cap));
+  }
 
   String get unitText => _currentUnit.symbol;
 
@@ -487,6 +497,15 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
                   ),
                 ),
                 if (_isOverlayLoading) const Positioned.fill(child: CoconutLoadingOverlay(applyFullScreen: true)),
+                if (_payjoinAttempt case final attempt?)
+                  Positioned.fill(
+                    child: PayjoinSendProgressView(
+                      stage: attempt.stage,
+                      deadline: attempt.deadline,
+                      signsAgain: viewModel.payjoinSignsTwice,
+                      onSendWithoutPayjoin: attempt.abandon,
+                    ),
+                  ),
               ],
             );
           },
@@ -599,16 +618,11 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     final sessions = context.read<PayjoinSessionRepository>();
     final attempt = PayjoinSendAttempt(repository: sessions);
     var dialogOpen = true;
-    final dialog = showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => PayjoinSendDialog(stage: attempt.stage, onSendWithoutPayjoin: attempt.abandon),
-    );
+    setState(() => _payjoinAttempt = attempt);
     Future<void> closeDialog() async {
       if (!dialogOpen) return;
       dialogOpen = false;
-      if (mounted) Navigator.of(context).pop();
-      await dialog;
+      if (mounted) setState(() => _payjoinAttempt = null);
     }
 
     Future<String?> signProposal(PayjoinCheckedProposal proposal) async {
@@ -843,7 +857,19 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
             ),
             CoconutLayout.spacing_300h,
             _BroadcastEntryTransition(visible: _showTransactionFlow, child: _buildTransactionFlowCard(viewModel)),
-            CoconutLayout.spacing_500h,
+            if (viewModel.offersPayjoin && _sentAsPayjoin == null) ...[
+              CoconutLayout.spacing_300h,
+              _BroadcastEntryTransition(
+                visible: _showOutputDetail,
+                child: PayjoinSendRow(
+                  isOn: viewModel.payjoinUri != null,
+                  signsTwice: viewModel.payjoinSignsTwice,
+                  onChanged: viewModel.setPayjoinOn,
+                ),
+              ),
+              CoconutLayout.spacing_300h,
+            ] else
+              CoconutLayout.spacing_500h,
             _BroadcastEntryTransition(visible: _showOutputDetail, child: _buildOutputDetailCardSection(viewModel)),
             if (isSendingToMyAddress) ...[
               const SizedBox(height: 20),
@@ -887,6 +913,8 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
       changeOutputAmounts: viewModel.changeOutputAmounts,
       fee: viewModel.fee,
       currentUnit: _currentUnit,
+      showsCounterpartyInput: viewModel.payjoinUri != null,
+      counterpartyFeeCap: viewModel.payjoinFeeCap,
     );
   }
 

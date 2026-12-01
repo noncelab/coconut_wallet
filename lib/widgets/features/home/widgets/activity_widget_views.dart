@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:coconut_design_system/coconut_design_system.dart' show CoconutTypography;
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutChip, CoconutTypography;
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
@@ -206,12 +206,34 @@ class _TransactionRow extends StatelessWidget {
       TransactionStatus.sent || TransactionStatus.self => t.status_sent,
       TransactionStatus.sending || TransactionStatus.selfsending => t.status_sending,
     };
-    final statusLabel = Text(
+    final statusText0 = Text(
       statusText,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: CoconutTypography.body3_12.copyWith(color: colors.primaryText, height: 1),
     );
+    final Widget statusLabel =
+        tx.isPayjoin
+            ? Row(
+              children: [
+                Flexible(child: statusText0),
+                const SizedBox(width: 4),
+                Transform.translate(
+                  offset: const Offset(0, -1),
+                  child: CoconutChip(
+                    key: const ValueKey('recent-transactions-payjoin'),
+                    color: colors.primaryText,
+                    hasOpacity: true,
+                    label: t.payjoin.tx.badge,
+                    labelSize: 10,
+                    labelColor: colors.primaryText,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    minWidth: 0,
+                  ),
+                ),
+              ],
+            )
+            : statusText0;
     final amountLabel = FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerRight,

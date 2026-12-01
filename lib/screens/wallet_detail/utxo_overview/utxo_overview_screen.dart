@@ -52,6 +52,7 @@ import 'package:coconut_wallet/widgets/features/wallet/icon/wallet_refresh_icon.
 import 'package:coconut_wallet/widgets/features/utxo/dropdown/utxo_filter_dropdown.dart';
 
 import 'package:flutter/cupertino.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -949,7 +950,17 @@ class _UtxoOverviewScreenState extends State<UtxoOverviewScreen> with SelfLogged
 
   Future<void> _updateSelectedUtxosLock({required bool lock}) async {
     if (viewModel.selectedUtxoIds.isEmpty) return;
-    final ids = viewModel.selectedUtxoIds.toList();
+    final reserved = lock ? const <String>{} : context.read<PayjoinSessionManager>().reservedUtxoIds(widget.id);
+    final ids = viewModel.selectedUtxoIds.where((id) => !reserved.contains(id)).toList();
+    if (ids.length < viewModel.selectedUtxoIds.length) {
+      CoconutToast.showToast(
+        context: context,
+        isVisibleIcon: true,
+        iconPath: CommonStateIconPath.circleInfo,
+        text: t.payjoin.utxo.reserved_unlock_blocked,
+      );
+      if (ids.isEmpty) return;
+    }
     final selectedCount = ids.length;
     try {
       final changedCount = await viewModel.setUtxoLockStatus(ids, lock);

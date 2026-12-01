@@ -76,6 +76,10 @@ class AnalyticsScreenNames {
   static const String walletInfoEditSheet = 'wallet-info-edit-sheet';
   static const String walletInfoDescriptorSheet = 'wallet-info-descriptor-sheet';
   static const String walletInfoTaprootSpendTypeSheet = 'wallet-info-taproot-spend-type-sheet';
+  static const String payjoinConsentSheet = 'payjoin-consent-sheet';
+  static const String payjoinServersSheet = 'payjoin-servers-sheet';
+  static const String payjoinAbout = 'payjoin-about';
+  static const String payjoinInfoSheet = 'payjoin-info-sheet';
   static const String walletResyncAuthSheet = 'wallet-resync-auth-sheet';
   static const String hotWalletAuthSheet = 'hot-wallet-auth-sheet';
   static const String hotWalletAppLockGuideSheet = 'hot-wallet-app-lock-guide-sheet';

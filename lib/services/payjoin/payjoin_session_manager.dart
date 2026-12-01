@@ -72,6 +72,12 @@ class PayjoinSessionManager extends ChangeNotifier {
 
   String pjUri(String sessionId) => _receiver.pjUri(sessionId);
 
+  /// 열린 받기 세션이 예약해 둔 내 코인
+  Set<String> reservedUtxoIds(int walletId) => {
+    for (final session in _sessions.openSessions(role: PayjoinRole.receive, walletId: walletId))
+      if (_sessions.readValue(session.id, PayjoinReceiveValues.reservedUtxoId) case final utxoId?) utxoId,
+  };
+
   /// Opens a receive session paying [address] and returns its id.
   Future<String> startReceive({required int walletId, required String address, int? amountSats}) async {
     final sessionId = const Uuid().v4();

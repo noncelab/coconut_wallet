@@ -8,8 +8,14 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../mock/wallet_mock.dart';
 
 void main() {
-  setUp(() => NetworkType.setNetworkType(NetworkType.regtest));
-  tearDown(() => NetworkType.setNetworkType(NetworkType.testnet));
+  setUp(() {
+    NetworkType.setNetworkType(NetworkType.regtest);
+    payjoinNetworkAllowedOverride = true;
+  });
+  tearDown(() {
+    NetworkType.setNetworkType(NetworkType.testnet);
+    payjoinNetworkAllowedOverride = null;
+  });
 
   const wpkh =
       "wpkh([D45AA182/84'/1'/0']vpub5YtEovN9MqeUZxWqdpUKngsiaLCPFY34KpWGQVk9Tjq8G5SYcRFj9s5aCKeAQYGunG7LrFkA5obtH8kPJiv92JtWHfRvnir6PDvhd4p93Pp/<0;1>/*)#rcn2hj6y";
@@ -52,5 +58,24 @@ void main() {
     expect(payjoinSignerOf(singleSig(source: WalletImportSource.keystone)), isNull);
     expect(payjoinSignerOf(singleSig(source: WalletImportSource.extendedPublicKey)), isNull);
     expect(payjoinSignerOf(WalletMock.createMultiSigWalletItem()), isNull);
+  });
+
+  test('off the main network no wallet takes part, and the reason says so', () {
+    payjoinNetworkAllowedOverride = false;
+    expect(payjoinSignerOf(singleSig(passphraseAtSigning: false)), isNull);
+    expect(payjoinUnavailableReason(singleSig()), PayjoinUnavailableReason.notMainnet);
+  });
+
+  test('each excluded wallet carries its reason', () {
+    expect(
+      payjoinUnavailableReason(singleSig(passphraseAtSigning: true)),
+      PayjoinUnavailableReason.passphraseWhenSigning,
+    );
+    expect(
+      payjoinUnavailableReason(singleSig(source: WalletImportSource.keystone)),
+      PayjoinUnavailableReason.unsupportedSigner,
+    );
+    expect(payjoinUnavailableReason(WalletMock.createMultiSigWalletItem()), PayjoinUnavailableReason.multisig);
+    expect(payjoinUnavailableReason(singleSig()), isNull);
   });
 }

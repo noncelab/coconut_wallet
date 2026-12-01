@@ -60,6 +60,9 @@ class PayjoinSendAttempt {
   final Duration pollInterval;
 
   final ValueNotifier<PayjoinSendStage> stage = ValueNotifier(PayjoinSendStage.contactingReceiver);
+
+  /// 이 시각이 지나면 원래 트랜잭션을 보낸다
+  final ValueNotifier<DateTime?> deadline = ValueNotifier(null);
   final Completer<void> _abandoned = Completer<void>();
 
   /// Stops waiting for the receiver; [run] then returns a fallback.
@@ -90,6 +93,7 @@ class PayjoinSendAttempt {
     }
 
     final deadline = DateTime.now().add(patience);
+    this.deadline.value = deadline;
     Object lastError = 'the receiver did not answer in time';
     while (!_abandoned.isCompleted && DateTime.now().isBefore(deadline)) {
       try {
@@ -115,5 +119,8 @@ class PayjoinSendAttempt {
     );
   }
 
-  void dispose() => stage.dispose();
+  void dispose() {
+    stage.dispose();
+    deadline.dispose();
+  }
 }

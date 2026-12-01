@@ -22,6 +22,7 @@ class InputAndShareOverlay extends StatefulWidget {
     this.shareButtonKey,
     this.scrollController,
     this.showBottomActions = true,
+    this.actionsEnabled = true,
     this.bottomButtonPadding = const EdgeInsets.only(left: 16, right: 16, bottom: 120, top: 40),
   });
 
@@ -31,6 +32,9 @@ class InputAndShareOverlay extends StatefulWidget {
   final GlobalKey? shareButtonKey;
   final ScrollController? scrollController;
   final bool showBottomActions;
+
+  /// false면 금액 입력과 공유하기를 흐리게 하고 누를 수 없게 한다
+  final bool actionsEnabled;
   final EdgeInsets bottomButtonPadding;
 
   @override
@@ -179,7 +183,12 @@ class _InputAndShareOverlayState extends State<InputAndShareOverlay> with Widget
                       top: 0,
                       child: Container(
                         padding: bottomButtonPadding,
-                        child: Column(
+                        child: IgnorePointer(
+                          ignoring: !widget.actionsEnabled,
+                          child: AnimatedOpacity(
+                            opacity: widget.actionsEnabled ? 1 : 0.3,
+                            duration: const Duration(milliseconds: 200),
+                            child: Column(
                           children: [
                             AnimatedOpacity(
                               opacity: _showEnterAmountButton ? 1 : 0,
@@ -236,6 +245,8 @@ class _InputAndShareOverlayState extends State<InputAndShareOverlay> with Widget
                               ),
                             ),
                           ],
+                        ),
+                          ),
                         ),
                       ),
                     ),

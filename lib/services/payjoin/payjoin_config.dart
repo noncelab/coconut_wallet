@@ -42,4 +42,7 @@ class PayjoinConfig {
 
   /// How often a foreground session asks the directory for news.
   static const Duration pollInterval = Duration(seconds: 5);
+
+  /// Payjoin off the main network only in development builds
+  static const bool enabledOffMainnet = bool.fromEnvironment('PAYJOIN_DEV');
 }

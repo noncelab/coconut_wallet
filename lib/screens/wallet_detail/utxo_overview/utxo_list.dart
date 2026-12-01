@@ -20,7 +20,9 @@ import 'package:coconut_wallet/providers/view_model/wallet_detail/utxo_overview_
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/utils/amimation_util.dart';
 import 'package:coconut_wallet/widgets/features/utxo/card/utxo_list_item_card.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 class UtxoList extends StatefulWidget {
   const UtxoList({
@@ -156,6 +158,9 @@ class _UtxoListState extends State<UtxoList> {
           key: Key(utxo.utxoId),
           currentUnit: widget.currentUnit,
           utxo: utxo,
+          isPayjoinReserved: context.select<PayjoinSessionManager, bool>(
+            (m) => m.reservedUtxoIds(widget.walletId).contains(utxo.utxoId),
+          ),
           isSelected: isSelected,
           isSelectionMode: isSelectionMode,
           onPressed: () {
@@ -236,6 +241,9 @@ class _UtxoListState extends State<UtxoList> {
             key: Key(utxo.utxoId),
             currentUnit: widget.currentUnit,
             utxo: utxo,
+            isPayjoinReserved: context.select<PayjoinSessionManager, bool>(
+              (m) => m.reservedUtxoIds(widget.walletId).contains(utxo.utxoId),
+            ),
             onPressed: () async {
               widget.onRemoveDropdown();
               await Navigator.pushNamed(

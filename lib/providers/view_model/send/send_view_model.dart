@@ -819,6 +819,16 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     _recipientList[recipientIndex].payjoinUri = bip21;
   }
 
+  /// 받는 주소가 페이조인을 지원할 때 이 지갑이 쓸 수 있는지, 지원하지 않으면 null
+  bool? payjoinUsableFor(int recipientIndex) {
+    if (recipientIndex < 0 || recipientIndex >= _recipientList.length) return null;
+    final recipient = _recipientList[recipientIndex];
+    final uri = recipient.payjoinUri;
+    if (uri == null || parseBip21Uri(uri).address != recipient.address) return null;
+    final wallet = _selectedWalletItem;
+    return _recipientList.length == 1 && wallet != null && payjoinSignerOf(wallet) != null;
+  }
+
   String? get _payjoinUriForSend {
     final wallet = _selectedWalletItem;
     return payjoinUriForSend(

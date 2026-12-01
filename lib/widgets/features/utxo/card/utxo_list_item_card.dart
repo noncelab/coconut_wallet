@@ -20,6 +20,7 @@ class UtxoListItemCard extends StatelessWidget {
   final BitcoinUnit currentUnit;
   final bool isSelected;
   final bool isSelectionMode;
+  final bool isPayjoinReserved;
 
   const UtxoListItemCard({
     super.key,
@@ -27,6 +28,7 @@ class UtxoListItemCard extends StatelessWidget {
     required this.onPressed,
     this.onLongPress,
     required this.currentUnit,
+    this.isPayjoinReserved = false,
     this.isSelected = false,
     this.isSelectionMode = false,
   });
@@ -114,6 +116,18 @@ class UtxoListItemCard extends StatelessWidget {
                       children: [
                         if (utxo.isPending) ...[
                           _buildPendingStatus(context, utxo.status),
+                          const SizedBox(width: 4),
+                        ] else if (isPayjoinReserved) ...[
+                          CoconutChip(
+                            key: const ValueKey('utxo-payjoin-reserved'),
+                            color: context.coconutColors.primaryText,
+                            hasOpacity: true,
+                            label: t.payjoin.utxo.reserved,
+                            labelSize: 10,
+                            labelColor: context.coconutColors.primaryText,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            minWidth: 0,
+                          ),
                           const SizedBox(width: 4),
                         ] else if (utxo.status == UtxoStatus.locked) ...[
                           SvgPicture.asset(

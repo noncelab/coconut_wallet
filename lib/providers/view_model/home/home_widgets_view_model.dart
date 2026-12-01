@@ -14,6 +14,8 @@ import 'package:coconut_wallet/services/home/home_widget_math.dart';
 import 'package:coconut_wallet/utils/fiat_util.dart';
 import 'package:coconut_wallet/utils/transaction_util.dart';
 import 'package:coconut_wallet/utils/utxo_tier_theme.dart';
+import 'package:coconut_wallet/providers/node_provider/transaction/transaction_record_service.dart'
+    show spendsCounterpartyInputs;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show Color;
 import 'package:tuple/tuple.dart';
@@ -251,6 +253,10 @@ class HomeWidgetsViewModel extends ChangeNotifier {
               type: tx.transactionType,
               status: TransactionUtil.getStatus(tx),
               txHash: tx.transactionHash,
+              isPayjoin: spendsCounterpartyInputs(
+                tx.inputAddressList.map((input) => input.address),
+                isOurs: (address) => _walletProvider.containsAddress(id, address),
+              ),
             ),
       ];
       bool pending(HomeRecentTransaction tx) =>

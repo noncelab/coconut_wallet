@@ -16,9 +16,9 @@ import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/payjoin/payjoin_vault_sign_screen.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart' show finalizeDeviceSignedPsbt;
-import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart'
-    show PayjoinReceiveNeedsSignature, payjoinUriWithAmount;
-import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart' show payjoinUriWithAmount;
+import 'package:coconut_wallet/providers/connectivity_provider.dart';
+import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_receive_view_model.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
 import 'package:coconut_wallet/widgets/features/payjoin/payjoin_receive_status.dart';
@@ -26,6 +26,7 @@ import 'package:coconut_wallet/widgets/features/qr/input_and_share_overlay.dart'
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/common/icon/coconut_logo_icon.dart';
 import 'package:coconut_wallet/screens/common/bip21_amount_bottom_sheet.dart';
+import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:coconut_wallet/widgets/features/qr/qrcode_info.dart';
@@ -68,23 +69,18 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
 
   String get qrData {
     if (_receiveAddress == null) return '';
-    final pjUri = _payjoinUri;
+    final pjUri = _payjoin?.pjUri;
     if (pjUri != null) return payjoinUriWithAmount(pjUri, _enteredReceiveAmountSats);
     if (_enteredReceiveAmountSats == null) return _receiveAddress!.address;
     return buildBip21UriFromWalletAddress(_receiveAddress!, amount: _enteredReceiveAmountSats);
   }
 
-  String? _payjoinSessionId;
-  String? _payjoinUri;
-  bool _payjoinStarting = false;
+  PayjoinReceiveViewModel? _payjoin;
 
-  PayjoinSigner? get _payjoinSigner => _selectedWalletItem == null ? null : payjoinSignerOf(_selectedWalletItem!);
-
-  /// Takes the proposal to Coconut Vault and back, then lets the session
-  /// post it. The sender is polling meanwhile, so this is the step the
-  /// payjoin waits on.
-  Future<void> _signWithVault(String sessionId, String psbtToSign) async {
-    final manager = context.read<PayjoinSessionManager>();
+  /// 보낸 사람의 거래를 서명 기기로 가져가 서명받고 세션에 넘긴다
+  Future<void> _signPayjoin(PayjoinReceiveViewModel payjoin) async {
+    final psbtToSign = payjoin.psbtToSign;
+    if (psbtToSign == null) return;
     final signed = await Navigator.push<String>(
       context,
       MaterialPageRoute(
@@ -97,128 +93,78 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
       ),
     );
     if (signed == null) return;
-    await manager.submitSignedProposal(sessionId, signed);
+    await payjoin.submitSigned(signed);
   }
 
-  void _resumePayjoinSession() {
-    final id = context.read<PayjoinSessionManager>().openReceiveSession(selectedWalletId, receiveAddress);
-    _payjoinSessionId = id;
-    _payjoinUri = id == null ? null : context.read<PayjoinSessionManager>().pjUri(id);
-  }
-
-  Future<void> _setPayjoin(bool on) async {
-    final manager = context.read<PayjoinSessionManager>();
-    if (!on) {
-      final id = _payjoinSessionId;
-      setState(() {
-        _payjoinSessionId = null;
-        _payjoinUri = null;
-      });
-      if (id != null) await manager.cancelReceive(id);
-      return;
-    }
-    setState(() => _payjoinStarting = true);
-    try {
-      final id = await manager.startReceive(walletId: selectedWalletId, address: receiveAddress);
+  /// 이미 받은 주소는 다시 보여 주지 않는다
+  void _moveToNextAddress(PayjoinReceiveViewModel payjoin) {
+    final next = context.read<WalletProvider>().getReceiveAddress(selectedWalletId);
+    if (next.address == receiveAddress) return;
+    final toast = switch (payjoin.phase) {
+      PayjoinReceivePhase.done => t.payjoin.receive.done,
+      PayjoinReceivePhase.fallback => t.payjoin.receive.fallback,
+      _ => null,
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      setState(() {
-        _payjoinSessionId = id;
-        _payjoinUri = manager.pjUri(id);
-      });
-    } catch (e) {
-      if (!mounted) return;
-      CoconutToast.showToast(context: context, isVisibleIcon: true, text: t.payjoin.receive_unavailable);
-    } finally {
-      if (mounted) setState(() => _payjoinStarting = false);
-    }
+      if (toast != null) {
+        CoconutToast.showToast(
+          context: context,
+          isVisibleIcon: true,
+          iconPath: CommonStateIconPath.circleInfo,
+          text: toast,
+        );
+      }
+      setState(() => _receiveAddress = next);
+      payjoin.attach(_selectedWalletItem!, next.address);
+    });
   }
 
-  bool _isWaitingForVault(PayjoinSessionManager manager) =>
-      _payjoinSigner == PayjoinSigner.coconutVault &&
-      _payjoinSessionId != null &&
-      manager.receiveProgress(_payjoinSessionId!) is PayjoinReceiveNeedsSignature;
-
-  Widget _buildPayjoinToggle() {
+  Widget _buildPayjoinHeader(PayjoinReceiveViewModel payjoin) {
     final colors = context.coconutColors;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 26),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CoconutLayout.spacing_400h,
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(t.payjoin.receive_title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText)),
-                    // While waiting for the vault the description is hidden, to
-                    // make room for the "Sign with vault" button above the
-                    // screen's bottom actions.
-                    Consumer<PayjoinSessionManager>(
-                      builder:
-                          (context, manager, _) =>
-                              _isWaitingForVault(manager)
-                                  ? const SizedBox.shrink()
-                                  : Text(
-                                    t.payjoin.receive_description,
-                                    style: CoconutTypography.body3_12.setColor(colors.secondaryTextStrong),
-                                  ),
-                    ),
-                  ],
-                ),
-              ),
-              CoconutLayout.spacing_200w,
-              CoconutSwitch(
-                key: const ValueKey('payjoin-receive-switch'),
-                scale: 0.7,
-                isOn: _payjoinSessionId != null || _payjoinStarting,
-                activeTrackColor: colors.switchActiveTrack,
-                activeThumbColor: colors.switchActiveThumb,
-                inactiveTrackColor: colors.switchInactiveTrack,
-                inactiveThumbColor: colors.switchInactiveThumb,
-                onChanged: (isOn) => _payjoinStarting ? null : _setPayjoin(isOn),
-              ),
-            ],
+          CoconutSegmentedControl(
+            key: const ValueKey('receive-qr-tab'),
+            selectedColor: colors.segmentedControlSelected,
+            segmentedControlContainerColor: colors.segmentedControlBackground,
+            selectedTextColor: colors.segmentedControlSelectedText,
+            unselectedTextColor: colors.segmentedControlUnselectedText,
+            isSelected: [for (final tab in ReceiveQrTab.values) tab == payjoin.tab],
+            onPressed: (index) => payjoin.selectTab(ReceiveQrTab.values[index]),
+            children: [Text(t.payjoin.receive.tab_standard), Text(t.payjoin.receive.tab_payjoin)],
           ),
-          if (_payjoinSessionId != null)
-            Consumer<PayjoinSessionManager>(
-              builder: (context, manager, _) {
-                final sessionId = _payjoinSessionId!;
-                final progress = manager.receiveProgress(sessionId);
-                final signsWithVault = _payjoinSigner == PayjoinSigner.coconutVault;
-                final status = payjoinReceiveStatusText(
-                  progress,
-                  hasError: manager.receiveError(sessionId) != null,
-                  signsWithVault: signsWithVault,
-                );
-                return Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        status,
-                        key: const ValueKey('payjoin-receive-status'),
-                        style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText),
-                      ),
-                      if (signsWithVault && progress is PayjoinReceiveNeedsSignature) ...[
-                        CoconutLayout.spacing_200h,
-                        CoconutButton(
-                          key: const ValueKey('payjoin-sign-with-vault'),
-                          text: t.payjoin.sign_with_vault,
-                          height: 44,
-                          onPressed: () => _signWithVault(sessionId, progress.psbtToSign),
-                          backgroundColor: colors.primaryText,
-                          foregroundColor: colors.background,
+          AnimatedSize(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child:
+                payjoin.showsPayjoin
+                    ? TweenAnimationBuilder<double>(
+                      key: const ValueKey('payjoin-status-enter'),
+                      tween: Tween(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      builder:
+                          (context, value, child) => Opacity(
+                            opacity: value,
+                            child: Transform.translate(offset: Offset(0, -8 * (1 - value)), child: child),
+                          ),
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: PayjoinReceiveStatusPanel(
+                          phase: payjoin.phase,
+                          signWaited: payjoin.signWaited,
+                          onSign: () => _signPayjoin(payjoin),
+                          onRetry: payjoin.retry,
                         ),
-                      ],
-                    ],
-                  ),
-                );
-              },
-            ),
+                      ),
+                    )
+                    : const SizedBox(width: double.infinity),
+          ),
         ],
       ),
     );
@@ -236,11 +182,27 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
     _selectedWalletItem = walletProvider.walletItemList.where((e) => e.id == widget.id).first;
     _receiveAddress = walletProvider.getReceiveAddress(_selectedWalletItem!.id);
     _walletCount = walletProvider.walletItemList.length;
-    _resumePayjoinSession();
+    _payjoin = PayjoinReceiveViewModel(
+      sessions: context.read<PayjoinSessionManager>(),
+      wallets: walletProvider,
+      connectivity: context.read<ConnectivityProvider>(),
+    );
+    _payjoin!.addListener(_onPayjoinChanged);
+    if (_receiveAddress != null) _payjoin!.attach(_selectedWalletItem!, receiveAddress);
+  }
+
+  bool _wasQrPending = false;
+
+  void _onPayjoinChanged() {
+    final pending = _payjoin?.isQrPending ?? false;
+    if (pending == _wasQrPending || !mounted) return;
+    setState(() => _wasQrPending = pending);
   }
 
   @override
   void dispose() {
+    _payjoin?.removeListener(_onPayjoinChanged);
+    _payjoin?.dispose();
     AppGuard.enablePrivacyScreen();
     super.dispose();
   }
@@ -282,6 +244,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
       body:
           _selectedWalletItem != null
               ? InputAndShareOverlay(
+                actionsEnabled: !(_payjoin?.isQrPending ?? false),
                 shareButtonKey: _shareButtonKey,
                 onEnterAmountTap: () async {
                   final preferenceProvider = context.read<PreferenceProvider>();
@@ -328,61 +291,86 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                 child: SafeArea(
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
-                    child: Column(
-                      children: [
-                        QrCodeInfo(
-                          qrCaptureKey: _qrCaptureKey,
-                          qrcodeTopWidget: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Expanded(
-                                  child: FittedBox(
-                                    alignment: Alignment.centerLeft,
-                                    fit: BoxFit.scaleDown,
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          t.address_list_screen.address_index(index: receiveAddressIndex),
-                                          style: CoconutTypography.body1_16.setColor(context.coconutColors.primaryText),
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([_payjoin!, context.read<WalletProvider>()]),
+                      builder: (context, _) {
+                        final payjoin = _payjoin!;
+                        _moveToNextAddress(payjoin);
+                        return Column(
+                          children: [
+                            if (payjoin.isAvailable) _buildPayjoinHeader(payjoin),
+                            QrCodeInfo(
+                              qrCaptureKey: _qrCaptureKey,
+                              qrcodeTopWidget: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Expanded(
+                                      child: FittedBox(
+                                        alignment: Alignment.centerLeft,
+                                        fit: BoxFit.scaleDown,
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              t.address_list_screen.address_index(index: receiveAddressIndex),
+                                              style: CoconutTypography.body1_16.setColor(
+                                                context.coconutColors.primaryText,
+                                              ),
+                                            ),
+                                            Text(
+                                              derivationPath,
+                                              style: CoconutTypography.body2_14.setColor(
+                                                context.coconutColors.secondaryText,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                        Text(
-                                          derivationPath,
-                                          style: CoconutTypography.body2_14.setColor(
-                                            context.coconutColors.secondaryText,
-                                          ),
+                                      ),
+                                    ),
+                                    ShrinkAnimationButton(
+                                      onPressed: _onAddressListButtonPressed,
+                                      defaultColor: context.coconutColors.surface,
+                                      pressedOverlayColor: context.coconutColors.surfacePressOverlay,
+                                      borderRadius: 8,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                        child: Text(
+                                          t.view_all_addresses,
+                                          style: CoconutTypography.body3_12.setColor(context.coconutColors.primaryText),
                                         ),
-                                      ],
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ),
-                                ShrinkAnimationButton(
-                                  onPressed: _onAddressListButtonPressed,
-                                  defaultColor: context.coconutColors.surface,
-                                  pressedOverlayColor: context.coconutColors.surfacePressOverlay,
-                                  borderRadius: 8,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                    child: Text(
-                                      t.view_all_addresses,
-                                      style: CoconutTypography.body3_12.setColor(context.coconutColors.primaryText),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ),
+                              qrData: qrData,
+                              // The pj URI is long; show the address and copy the whole URI.
+                              displayText: payjoin.pjUri == null ? null : receiveAddress,
+                              embedWidget: const CoconutLogoIcon(size: 16),
+                              isAddress: true,
+                              qrOverlay:
+                                  payjoin.isQrPending
+                                      ? Container(
+                                        key: const ValueKey('payjoin-qr-pending'),
+                                        color: context.coconutColors.background.withValues(alpha: 0.92),
+                                        alignment: Alignment.center,
+                                        child:
+                                            payjoin.phase == PayjoinReceivePhase.opening
+                                                ? const SizedBox(
+                                                  width: 24,
+                                                  height: 24,
+                                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                                )
+                                                : const SizedBox.shrink(),
+                                      )
+                                      : null,
                             ),
-                          ),
-                          qrData: qrData,
-                          // The pj URI is long; show the address and copy the whole URI.
-                          displayText: _payjoinUri == null ? null : receiveAddress,
-                          embedWidget: const CoconutLogoIcon(size: 16),
-                          isAddress: true,
-                        ),
-                        if (_payjoinSigner != null) _buildPayjoinToggle(),
-                      ],
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -414,7 +402,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
           final walletProvider = context.read<WalletProvider>();
           _selectedWalletItem = walletProvider.walletItemList.firstWhere((e) => e.id == id);
           _receiveAddress = walletProvider.getReceiveAddress(_selectedWalletItem!.id);
-          _resumePayjoinSession();
+          _payjoin?.attach(_selectedWalletItem!, receiveAddress);
           setState(() {});
           Navigator.pop(context);
         },

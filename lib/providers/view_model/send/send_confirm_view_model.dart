@@ -17,6 +17,7 @@ class SendConfirmViewModel extends ChangeNotifier {
   late final WalletProvider _walletProvider;
   final HotWalletSigningService _hotWalletSigningService;
   late WalletItemBase _walletListItemBase;
+
   Psbt? _unsignedPsbt;
   String? _serializedUnsignedPsbt;
   int? _preparedFee;

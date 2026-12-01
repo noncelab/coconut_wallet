@@ -20,6 +20,7 @@ import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart'
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/hardware_wallet/bitbox02_device.dart';
 import 'package:coconut_wallet/services/hardware_wallet/trezor_device.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
 import 'package:coconut_wallet/services/wallet_add_service.dart';
 import 'package:coconut_wallet/widgets/features/wallet/taproot/taproot_participant_card.dart';
 import 'package:collection/collection.dart';
@@ -287,6 +288,17 @@ class WalletInfoViewModel extends ChangeNotifier {
       }
     }
     return descriptor.lastIndexOf(')');
+  }
+
+  PayjoinUnavailableReason? get payjoinBlocker => payjoinUnavailableReason(_walletItemBase);
+
+  bool get payjoinReceiveNeedsSignature => _walletItemBase.hotWalletMetadata == null;
+
+  bool get isPayjoinReceiveOn => payjoinBlocker == null && _sharedPrefs.isPayjoinReceiveEnabled(_walletId);
+
+  Future<void> setPayjoinReceiveOn(bool on) async {
+    await _sharedPrefs.setPayjoinReceiveEnabled(_walletId, on);
+    _safeNotifyListeners();
   }
 
   /// 지갑별 목표 수량 (sats). null이면 미설정

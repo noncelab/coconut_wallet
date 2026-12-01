@@ -17,6 +17,9 @@ class QrCodeInfo extends StatefulWidget {
   final EdgeInsets qrPadding;
   final IQrViewDataHandler? qrViewDataHandler;
 
+  /// QR 위를 덮는 위젯, 준비 중 표시용
+  final Widget? qrOverlay;
+
   const QrCodeInfo({
     super.key,
     required this.qrData,
@@ -29,6 +32,7 @@ class QrCodeInfo extends StatefulWidget {
     this.qrInternalPadding,
     this.qrViewDataHandler,
     this.qrPadding = const EdgeInsets.all(12),
+    this.qrOverlay,
   });
 
   @override
@@ -44,13 +48,20 @@ class _QrCodeInfoState extends State<QrCodeInfo> {
         if (widget.qrcodeTopWidget != null) ...[widget.qrcodeTopWidget!, CoconutLayout.spacing_400h],
         RepaintBoundary(
           key: widget.qrCaptureKey,
-          child: AdaptiveQrImage(
-            key: ValueKey(widget.qrViewDataHandler == null ? 'static-${widget.qrData}' : 'animated-${widget.qrData}'),
-            qrData: widget.qrViewDataHandler == null ? widget.qrData : null,
-            qrViewDataHandler: widget.qrViewDataHandler,
-            embedWidget: widget.embedWidget,
-            qrInternalPadding: widget.qrInternalPadding,
-            qrPadding: widget.qrPadding,
+          child: Stack(
+            children: [
+              AdaptiveQrImage(
+                key: ValueKey(
+                  widget.qrViewDataHandler == null ? 'static-${widget.qrData}' : 'animated-${widget.qrData}',
+                ),
+                qrData: widget.qrViewDataHandler == null ? widget.qrData : null,
+                qrViewDataHandler: widget.qrViewDataHandler,
+                embedWidget: widget.embedWidget,
+                qrInternalPadding: widget.qrInternalPadding,
+                qrPadding: widget.qrPadding,
+              ),
+              if (widget.qrOverlay != null) Positioned.fill(child: widget.qrOverlay!),
+            ],
           ),
         ),
         const SizedBox(height: 32),
