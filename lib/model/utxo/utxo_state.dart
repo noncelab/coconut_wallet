@@ -44,6 +44,25 @@ class UtxoState extends Utxo {
   static void sortUtxo(List<UtxoState> utxos, UtxoOrder order) {
     int getLastIndex(String path) => int.parse(path.split('/').last);
 
+    // 입금·잔돈 구분 없이 주소 순번이 작은 것부터 (0번이 맨 위)
+    int compareByAddressIndex(UtxoState a, UtxoState b) {
+      // incoming/outgoing 우선 정렬
+      if (a.isPending && !b.isPending) return -1;
+      if (!a.isPending && b.isPending) return 1;
+
+      final indexCompare = a.addressIndex.compareTo(b.addressIndex);
+      if (indexCompare != 0) return indexCompare;
+
+      // 순번이 같으면 입금 주소가 잔돈 주소보다 먼저
+      if (a.isChange != b.isChange) return a.isChange ? 1 : -1;
+
+      // 같은 주소에 UTXO가 여러 개면 최신순, 그다음 큰 금액순
+      final timestampCompare = b.timestamp.compareTo(a.timestamp);
+      if (timestampCompare != 0) return timestampCompare;
+
+      return b.amount.compareTo(a.amount);
+    }
+
     int compareUtxos(UtxoState a, UtxoState b, bool isAscending, bool byAmount) {
       // incoming/outgoing 우선 정렬
       if (a.isPending && !b.isPending) return -1;
@@ -73,6 +92,8 @@ class UtxoState extends Utxo {
           return compareUtxos(a, b, false, false);
         case UtxoOrder.byTimestampAsc:
           return compareUtxos(a, b, true, false);
+        case UtxoOrder.byAddressIndexAsc:
+          return compareByAddressIndex(a, b);
       }
     });
   }

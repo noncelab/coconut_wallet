@@ -523,6 +523,7 @@ utxo_order_enums:
   amt_asc: "จำนวนน้อยก่อน"
   time_desc: "ใหม่สุดก่อน"
   time_asc: "เก่าสุดก่อน"
+  address_index_asc: "ตามดัชนีที่อยู่"
 
 # lib/screens/common
 pin_check_screen:

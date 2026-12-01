@@ -523,6 +523,7 @@ utxo_order_enums:
   amt_asc: "Low"
   time_desc: "New"
   time_asc: "Old"
+  address_index_asc: "Address index"
 
 # lib/screens/common
 pin_check_screen:

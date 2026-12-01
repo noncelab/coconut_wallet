@@ -522,6 +522,7 @@ utxo_order_enums:
   amt_asc: "低額"
   time_desc: "新しい"
   time_asc: "古い"
+  address_index_asc: "アドレス順"
 
 # lib/screens/common
 pin_check_screen:
