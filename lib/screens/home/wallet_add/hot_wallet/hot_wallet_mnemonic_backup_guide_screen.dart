@@ -19,6 +19,7 @@ import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.d
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/widgets/common/dialogs/hot_wallet_secret_unavailable_dialog.dart';
 import 'package:coconut_wallet/widgets/common/dialogs/dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -460,6 +461,8 @@ class _HotWalletMnemonicBackupGuideScreenState extends State<HotWalletMnemonicBa
         _finish();
       }
     } catch (error) {
+      if (!mounted) return;
+      if (await showHotWalletSecretUnavailableDialogIfNeeded(context, error, widget.walletId)) return;
       if (!mounted) return;
       await showInfoDialog(
         context,
