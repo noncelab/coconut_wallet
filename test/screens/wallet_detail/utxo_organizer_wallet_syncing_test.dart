@@ -352,32 +352,34 @@ void main() {
   }
 
   // 기본 금액 기준 글은 번역 문장 속 원문 숫자(0.01 등)를 숫자 형식에 맞게 바꿔 끼운다. 번역에 원문 숫자가 그대로 있어야 바뀐다
-  for (final preset in [NumberFormatPreset.dotDecimal, NumberFormatPreset.commaDecimal]) {
-    for (final (range, amount) in [
-      (UtxoAmountRange.below001, '0.01'),
-      (UtxoAmountRange.below0001, '0.001'),
-      (UtxoAmountRange.below00001, '0.0001'),
-    ]) {
-      testWidgets('합치기(id, ${preset.name}): 기본 금액 기준 $amount 글이 숫자 형식을 따른다', (tester) async {
-        LocaleSettings.setLocaleSync(AppLocale.id);
-        NumberFormatConfig.instance.applyPreset(preset);
-        addTearDown(() {
-          LocaleSettings.setLocaleSync(AppLocale.ko);
-          NumberFormatConfig.instance.applyPreset(NumberFormatPreset.dotDecimal);
-        });
-        await openOrganizer(tester);
-        mergeViewModel(tester)
-          ..confirmMergeMethodSelection(UtxoMergeMethod.smallAmounts)
-          ..confirmAmountRangeSelection(range: range, customAmountText: null, isLessThan: false)
-          ..setCurrentStep(UtxoMergeStep.selectAmountRange);
-        for (var i = 0; i < 3; i++) {
-          await settle(tester);
-        }
+  for (final (locale, suffix) in [(AppLocale.de, 'BTC oder weniger'), (AppLocale.id, 'BTC atau kurang')]) {
+    for (final preset in [NumberFormatPreset.dotDecimal, NumberFormatPreset.commaDecimal]) {
+      for (final (range, amount) in [
+        (UtxoAmountRange.below001, '0.01'),
+        (UtxoAmountRange.below0001, '0.001'),
+        (UtxoAmountRange.below00001, '0.0001'),
+      ]) {
+        testWidgets('합치기(${locale.languageCode}, ${preset.name}): 기본 금액 기준 $amount 글이 숫자 형식을 따른다', (tester) async {
+          LocaleSettings.setLocaleSync(locale);
+          NumberFormatConfig.instance.applyPreset(preset);
+          addTearDown(() {
+            LocaleSettings.setLocaleSync(AppLocale.ko);
+            NumberFormatConfig.instance.applyPreset(NumberFormatPreset.dotDecimal);
+          });
+          await openOrganizer(tester);
+          mergeViewModel(tester)
+            ..confirmMergeMethodSelection(UtxoMergeMethod.smallAmounts)
+            ..confirmAmountRangeSelection(range: range, customAmountText: null, isLessThan: false)
+            ..setCurrentStep(UtxoMergeStep.selectAmountRange);
+          for (var i = 0; i < 3; i++) {
+            await settle(tester);
+          }
 
-        final shown = preset == NumberFormatPreset.dotDecimal ? amount : amount.replaceAll('.', ',');
-        expect(find.text('$shown BTC atau kurang'), findsWidgets);
-        expect(tester.takeException(), isNull);
-      });
+          final shown = preset == NumberFormatPreset.dotDecimal ? amount : amount.replaceAll('.', ',');
+          expect(find.text('$shown $suffix'), findsWidgets);
+          expect(tester.takeException(), isNull);
+        });
+      }
     }
   }
 
