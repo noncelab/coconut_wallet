@@ -2033,7 +2033,7 @@ fiat_names(map):
   ZAR: "Rand sudafricano"
 
 language_bottom_sheet:
-  title: "Configuración de idioma"
+  title: "Elegir idioma"
   korean: "한국어"
   english: "English"
   japanese: "日本語"

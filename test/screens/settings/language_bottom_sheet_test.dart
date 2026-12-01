@@ -250,13 +250,8 @@ void main() {
               expect(await glyphsDiffer(tester, style, '言', '語'), isTrue, reason: 'kanji are drawn with the CJK font');
             }
             expect(tester.takeException(), isNull);
-            // de·es 제목은 원래부터 320 폭·2배에서 잘린다(FOLLOW-UPS 17). th·ja는 그 글꼴(Thonburi·Hiragino Sans)이 이 컴퓨터에
-            // 없으면 빈 칸으로 재게 되므로 건너뛴다
           },
-          skip:
-              (const {AppLocale.de, AppLocale.es}.contains(locale) && size.width == 320) ||
-              (locale == AppLocale.th && !hasThaiTestFont) ||
-              (locale == AppLocale.ja && !hasCjkTestFont),
+          skip: (locale == AppLocale.th && !hasThaiTestFont) || (locale == AppLocale.ja && !hasCjkTestFont),
         );
       }
     }
