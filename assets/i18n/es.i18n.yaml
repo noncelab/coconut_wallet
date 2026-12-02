@@ -2160,7 +2160,7 @@ payjoin:
     servers: "Servidores"
     about: "Sobre Payjoin"
     more: "Ver más"
-    send_what: "Quien recibe añade una de sus monedas y construís el pago juntos, así que desde fuera cuesta saber quién pagó cuánto."
+    send_what: "Quien recibe puede añadir una de sus monedas y construís el pago juntos, así que desde fuera es menos fiable saber quién pagó cuánto."
     send_coin: "Puedes ver la moneda que añade quien recibe. Si no responde en 2 minutos, se envía sin Payjoin."
     send_fee: "Tú pagas la comisión extra por la transacción más grande."
   unavailable:
@@ -2169,7 +2169,7 @@ payjoin:
     inheritance: "No disponible en carteras de herencia"
     signer: "Este dispositivo aún no es compatible"
   consent:
-    what: "Al recibir, una moneda de esta cartera se suma a la transacción y es difícil saber desde fuera quién pagó cuánto."
+    what: "Al recibir, una moneda de esta cartera puede sumarse a la transacción, así que desde fuera es menos fiable saber quién pagó cuánto."
     coin: "Quien envía puede ver esa moneda, y se une con el pago en una sola. Bloquea en UTXO las monedas que no quieras usar."
     fee: "Quien envía paga la comisión extra de la transacción más grande."
     server: "Los servidores Payjoin guardan los mensajes un momento. No ven la transacción ni tu IP."
@@ -2180,8 +2180,6 @@ payjoin:
     title: "Servidores Payjoin"
     description: "Cada recepción deja sus mensajes en uno de ellos y pasa por otro de un operador distinto. Los servidores no ven la transacción ni tu IP."
   receive:
-    tab_standard: "Estándar"
-    tab_payjoin: "Payjoin"
     opening: "Conectando con un servidor Payjoin"
     waiting: "Payjoin activado"
     waiting_hint: "Mantén esta pantalla abierta hasta recibir el pago"
@@ -2213,9 +2211,9 @@ payjoin:
     up_to(amount): "Hasta $amount"
   tx:
     badge: "Payjoin"
-    receive_explain: "Tu moneda se unió al pago, por eso la salida parece mayor."
+    receive_explain: "Tu moneda se añadió como entrada, por eso la salida parece mayor."
     send_explain: "Incluye la moneda de quien recibe."
-    fee_bump_unavailable: "No se puede subir la comisión de esta transacción."
+    fee_bump_unavailable: "Coconut Wallet no puede subir esta comisión, porque quien recibe también tendría que volver a firmar."
   utxo:
     reserved: "En Payjoin"
     reserved_lock_status: "Bloqueado · En Payjoin"
@@ -2227,7 +2225,7 @@ payjoin:
     s1_1: "Un pago de bitcoin **en el que quien recibe también añade una moneda suya**."
     s1_2: "En Bitcoin no existe el saldo de una cartera como tal. La cartera tiene trozos de monedas recibidos en sus direcciones, y su suma se muestra como saldo. Cada trozo se llama UTXO. Al enviar, eliges los UTXO que hagan falta y el resto vuelve como un UTXO nuevo."
     s1_3: "Pero cualquiera puede ver las transacciones, así que con unas cuantas suposiciones se puede deducir quién pagó cuánto a quién. La más básica es que **todas las monedas de una transacción son de quien envía**. Y con dos salidas, la menor suele tomarse como el pago y la mayor como el cambio."
-    s1_4: "Con Payjoin, en cambio, la moneda de quien recibe va mezclada, y desde fuera cuesta saber qué moneda es de quién. Los importes visibles tampoco coinciden con el pago real, así que **también cuesta saber cuánto se pagó.**"
+    s1_4: "Con Payjoin, en cambio, quien recibe también añade una de sus monedas como entrada, y desde fuera es menos fiable saber qué moneda es de quién. Los importes visibles tampoco coinciden con el pago real, así que **también cuesta más saber cuánto se pagó.**"
     diagram_normal: "Pago normal"
     diagram_payjoin: "Payjoin"
     diagram_sender_coin: "Moneda de quien envía"

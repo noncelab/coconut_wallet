@@ -164,54 +164,16 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
     });
   }
 
-  Widget _buildPayjoinHeader(PayjoinReceiveViewModel payjoin) {
-    final colors = context.coconutColors;
+  Widget _buildPayjoinStatus(PayjoinReceiveViewModel payjoin) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CoconutSegmentedControl(
-            key: const ValueKey('receive-qr-tab'),
-            selectedColor: colors.segmentedControlSelected,
-            segmentedControlContainerColor: colors.segmentedControlBackground,
-            selectedTextColor: colors.segmentedControlSelectedText,
-            unselectedTextColor: colors.segmentedControlUnselectedText,
-            isSelected: [for (final tab in ReceiveQrTab.values) tab == payjoin.tab],
-            onPressed: (index) => payjoin.selectTab(ReceiveQrTab.values[index]),
-            children: [Text(t.payjoin.receive.tab_standard), Text(t.payjoin.receive.tab_payjoin)],
-          ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child:
-                payjoin.showsPayjoin
-                    ? TweenAnimationBuilder<double>(
-                      key: const ValueKey('payjoin-status-enter'),
-                      tween: Tween(begin: 0, end: 1),
-                      duration: const Duration(milliseconds: 240),
-                      curve: Curves.easeOutCubic,
-                      builder:
-                          (context, value, child) => Opacity(
-                            opacity: value,
-                            child: Transform.translate(offset: Offset(0, -8 * (1 - value)), child: child),
-                          ),
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: PayjoinReceiveStatusPanel(
-                          phase: payjoin.phase,
-                          signWaited: payjoin.signWaited,
-                          signing: payjoin.isSigning,
-                          onSign: () => _signPayjoin(payjoin),
-                          onRetry: payjoin.retry,
-                          onStop: payjoin.stop,
-                        ),
-                      ),
-                    )
-                    : const SizedBox(width: double.infinity),
-          ),
-        ],
+      child: PayjoinReceiveStatusPanel(
+        phase: payjoin.phase,
+        signWaited: payjoin.signWaited,
+        signing: payjoin.isSigning,
+        onSign: () => _signPayjoin(payjoin),
+        onRetry: payjoin.retry,
+        onStop: payjoin.stop,
       ),
     );
   }
@@ -346,7 +308,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                 },
                 child: SafeArea(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 20),
                     child: ListenableBuilder(
                       listenable: Listenable.merge([_payjoin!, context.read<WalletProvider>()]),
                       builder: (context, _) {
@@ -354,7 +316,8 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                         _moveToNextAddress(payjoin);
                         return Column(
                           children: [
-                            if (payjoin.isAvailable) _buildPayjoinHeader(payjoin),
+                            SizedBox(height: payjoin.isAvailable ? 4 : 20),
+                            if (payjoin.isAvailable) _buildPayjoinStatus(payjoin),
                             QrCodeInfo(
                               qrCaptureKey: _qrCaptureKey,
                               qrcodeTopWidget: Padding(

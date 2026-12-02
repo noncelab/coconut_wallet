@@ -2159,7 +2159,7 @@ payjoin:
     servers: "Servers"
     about: "About Payjoin"
     more: "Learn more"
-    send_what: "The receiver adds one of their coins and you build the payment together, so outsiders can't easily tell who paid how much."
+    send_what: "The receiver may add one of their coins so you build the payment together, and outsiders can't tell who paid how much as reliably."
     send_coin: "You can see the coin the receiver adds. If they don't respond within 2 minutes, it's sent without Payjoin."
     send_fee: "You pay the extra fee for the larger transaction."
   unavailable:
@@ -2168,7 +2168,7 @@ payjoin:
     inheritance: "Not available for inheritance wallets"
     signer: "This signing device isn't supported yet"
   consent:
-    what: "When you receive, one coin from this wallet joins the transaction, so outsiders can't easily tell who paid how much."
+    what: "When you receive, one coin from this wallet may join the transaction, so outsiders can't tell who paid how much as reliably."
     coin: "The sender can see that coin, and it merges with the payment into one. Lock coins you don't want to use on the UTXO screen."
     fee: "The sender pays the extra fee for the larger transaction."
     server: "Payjoin servers hold messages briefly. They can't see the transaction or your IP."
@@ -2179,8 +2179,6 @@ payjoin:
     title: "Payjoin servers"
     description: "Each receive leaves its messages with one of these and goes through another run by a different operator. Servers can't see the transaction or your IP."
   receive:
-    tab_standard: "Standard"
-    tab_payjoin: "Payjoin"
     opening: "Connecting to a Payjoin server"
     waiting: "Payjoin on"
     waiting_hint: "Keep this screen open until the payment arrives"
@@ -2212,9 +2210,9 @@ payjoin:
     up_to(amount): "Up to $amount"
   tx:
     badge: "Payjoin"
-    receive_explain: "Your coin merged with the payment, so the output looks larger."
+    receive_explain: "Your coin was added as an input, so the output looks larger."
     send_explain: "This includes the receiver's coin."
-    fee_bump_unavailable: "The fee on this transaction can't be bumped."
+    fee_bump_unavailable: "Coconut Wallet can't bump this fee, since the receiver would also have to sign again."
   utxo:
     reserved: "In Payjoin"
     reserved_lock_status: "Locked · In Payjoin"
@@ -2226,7 +2224,7 @@ payjoin:
     s1_1: "A payment **the receiver helps build by adding one of their own coins**."
     s1_2: "Bitcoin has no such thing as a wallet balance. A wallet holds pieces of coins received at its addresses, and their sum is shown as the balance. Each piece is called a UTXO. To send, you pick as many UTXOs as needed and get the rest back as a new UTXO."
     s1_3: "But anyone can see transactions, so a few guesses can reveal who sent how much to whom. The most basic guess is that **all coins in a transaction belong to the sender**. With two outputs, the smaller one is usually taken as the payment and the larger as change."
-    s1_4: "With Payjoin, the receiver's coin is mixed in, so outsiders can't easily tell which coin belongs to whom. The visible amounts differ from the real payment too, so **it's hard to tell how much was sent.**"
+    s1_4: "With Payjoin, the receiver adds one of their own coins as an input, so outsiders can't tell which coin belongs to whom as reliably. The visible amounts differ from the real payment too, so **it's harder to tell how much was sent.**"
     diagram_normal: "Normal payment"
     diagram_payjoin: "Payjoin"
     diagram_sender_coin: "Sender's coin"

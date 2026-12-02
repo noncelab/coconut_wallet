@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
 
@@ -15,8 +14,6 @@ import 'package:coconut_wallet/services/payjoin/payjoin_wallet_adapter.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_signing_service.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/foundation.dart';
-
-enum ReceiveQrTab { standard, payjoin }
 
 /// 받기 화면 페이조인 탭에 보이는 상태
 enum PayjoinReceivePhase {
@@ -57,7 +54,6 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
 
   WalletItemBase? _wallet;
   String? _address;
-  ReceiveQrTab _tab = ReceiveQrTab.standard;
   String? _sessionId;
   String? _pjUri;
   bool _opening = false;
@@ -74,13 +70,12 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
   bool get isAvailable =>
       _wallet != null && payjoinUnavailableReason(_wallet!) == null && _prefs.isPayjoinReceiveEnabled(_wallet!.id);
 
-  ReceiveQrTab get tab => isAvailable ? _tab : ReceiveQrTab.standard;
-
-  bool get showsPayjoin => tab == ReceiveQrTab.payjoin;
+  /// 페이조인으로 받기를 켠 지갑은 주소와 페이조인 정보를 QR 하나에 담는다
+  bool get showsPayjoin => isAvailable;
 
   bool get signsWithPassphrase => _wallet != null && payjoinSignerOf(_wallet!) == PayjoinSigner.hotWalletWithPassphrase;
 
-  /// 페이조인 탭에서 QR에 쓸 URI, 준비 전이면 null
+  /// QR에 쓸 BIP321 URI, 준비 전이면 null
   String? get pjUri => showsPayjoin && phase != PayjoinReceivePhase.failed ? _pjUri : null;
 
   bool get isQrPending => showsPayjoin && _pjUri == null && phase == PayjoinReceivePhase.opening;
@@ -130,20 +125,8 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
     await _leaveSession();
     _wallet = wallet;
     _address = address;
-    _tab = isAvailable ? ReceiveQrTab.payjoin : ReceiveQrTab.standard;
     _notify();
     await _ensureSession();
-  }
-
-  Future<void> selectTab(ReceiveQrTab tab) async {
-    if (_tab == tab) return;
-    _tab = tab;
-    _notify();
-    if (tab == ReceiveQrTab.payjoin) {
-      await _ensureSession();
-    } else {
-      await _leaveSession();
-    }
   }
 
   Future<void> retry() async {

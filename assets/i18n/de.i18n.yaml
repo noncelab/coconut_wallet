@@ -2165,7 +2165,7 @@ payjoin:
     servers: "Server"
     about: "Über Payjoin"
     more: "Mehr erfahren"
-    send_what: "Der Empfänger fügt eine eigene Münze hinzu und ihr baut die Zahlung gemeinsam, sodass Außenstehende kaum erkennen, wer wie viel gezahlt hat."
+    send_what: "Der Empfänger kann eine eigene Münze hinzufügen und ihr baut die Zahlung gemeinsam. So lässt sich von außen weniger sicher erkennen, wer wie viel gezahlt hat."
     send_coin: "Du siehst die Münze, die der Empfänger hinzufügt. Antwortet er nicht innerhalb von 2 Minuten, wird ohne Payjoin gesendet."
     send_fee: "Du zahlst die zusätzliche Gebühr für die größere Transaktion."
   unavailable:
@@ -2174,7 +2174,7 @@ payjoin:
     inheritance: "Für Erbschafts-Wallets nicht verfügbar"
     signer: "Dieses Signiergerät wird noch nicht unterstützt"
   consent:
-    what: "Beim Empfangen fließt eine Münze dieser Wallet in die Transaktion ein. So ist von außen schwer zu erkennen, wer wie viel gezahlt hat."
+    what: "Beim Empfangen kann eine Münze dieser Wallet in die Transaktion einfließen. So lässt sich von außen weniger sicher erkennen, wer wie viel gezahlt hat."
     coin: "Der Sender sieht diese Münze, und sie wird mit der Zahlung zu einer zusammengeführt. Sperre Münzen, die du nicht nutzen willst, im UTXO-Bereich."
     fee: "Die zusätzliche Gebühr für die größere Transaktion zahlt der Sender."
     server: "Payjoin-Server halten Nachrichten kurz bereit. Sie sehen weder die Transaktion noch deine IP."
@@ -2185,8 +2185,6 @@ payjoin:
     title: "Payjoin-Server"
     description: "Jeder Empfang legt Nachrichten bei einem dieser Server ab und läuft über einen anderen eines anderen Betreibers. Die Server sehen weder die Transaktion noch deine IP."
   receive:
-    tab_standard: "Standard"
-    tab_payjoin: "Payjoin"
     opening: "Verbinde mit einem Payjoin-Server"
     waiting: "Payjoin an"
     waiting_hint: "Lass diesen Bildschirm offen, bis die Zahlung eingeht"
@@ -2218,9 +2216,9 @@ payjoin:
     up_to(amount): "Bis zu $amount"
   tx:
     badge: "Payjoin"
-    receive_explain: "Deine Münze wurde mit der Zahlung zusammengeführt, daher wirkt die Ausgabe größer."
+    receive_explain: "Deine Münze wurde als Eingabe hinzugefügt, daher wirkt die Ausgabe größer."
     send_explain: "Enthält die Münze des Empfängers."
-    fee_bump_unavailable: "Die Gebühr dieser Transaktion kann nicht erhöht werden."
+    fee_bump_unavailable: "Coconut Wallet kann diese Gebühr nicht erhöhen, weil auch der Empfänger erneut signieren müsste."
   utxo:
     reserved: "Im Payjoin"
     reserved_lock_status: "Gesperrt · Im Payjoin"
@@ -2232,7 +2230,7 @@ payjoin:
     s1_1: "Eine Bitcoin-Zahlung, **bei der auch der Empfänger eine eigene Münze beisteuert**."
     s1_2: "Bei Bitcoin gibt es kein Wallet-Guthaben als solches. Eine Wallet hat Münzstücke, die an ihren Adressen empfangen wurden, und ihre Summe wird als Guthaben angezeigt. Jedes dieser Stücke heißt UTXO. Beim Senden wählst du so viele UTXOs wie nötig und bekommst den Rest als neues UTXO zurück."
     s1_3: "Transaktionen sind aber für alle sichtbar, also lässt sich mit ein paar Annahmen ableiten, wer wem wie viel gezahlt hat. Die einfachste Annahme: **Alle Münzen einer Transaktion gehören dem Sender.** Und bei zwei Ausgaben gilt meist die kleinere als Zahlung, die größere als Wechselgeld."
-    s1_4: "Bei Payjoin ist aber die Münze des Empfängers dabei, sodass von außen schwer zu erkennen ist, welche Münze wem gehört. Auch die sichtbaren Beträge weichen von der echten Zahlung ab, also **ist auch schwer zu sagen, wie viel gezahlt wurde.**"
+    s1_4: "Bei Payjoin fügt aber auch der Empfänger eine eigene Münze als Eingabe hinzu, sodass sich von außen weniger sicher erkennen lässt, welche Münze wem gehört. Auch die sichtbaren Beträge weichen von der echten Zahlung ab, also **ist auch schwerer zu sagen, wie viel gezahlt wurde.**"
     diagram_normal: "Normale Zahlung"
     diagram_payjoin: "Payjoin"
     diagram_sender_coin: "Münze des Senders"
