@@ -37,12 +37,12 @@ jobs:
             num=$(jq -r '.number' <<<"$pr")
             title=$(jq -r '.title' <<<"$pr")
             url=$(jq -r '.html_url' <<<"$pr")
-            text=$(printf ':merged: **PR Merged**\n\n📦 Repository: %s\n🌿 Branch: %s\n👤 Merged by: %s\n\n**[#%s](%s) %s**' \
+            text=$(printf ':merged: **PR Merged**\n\n- Repository: %s\n- Branch: %s\n- Merged by: %s\n\n**[#%s](%s) %s**' \
               "$REPO" "$BRANCH" "$ACTOR" "$num" "$url" "$title")
           else
             # PR 없이 직접 push한 커밋
             title=${COMMIT_MSG%%$'\n'*}
-            text=$(printf ':heavy_plus_sign: **Direct Commit**\n\n📦 Repository: %s\n🌿 Branch: %s\n👤 Pushed by: %s\n\n**[%s](%s) %s**' \
+            text=$(printf ':heavy_plus_sign: **Direct Commit**\n\n- Repository: %s\n- Branch: %s\n- Pushed by: %s\n\n**[%s](%s) %s**' \
               "$REPO" "$BRANCH" "$ACTOR" "${SHA:0:7}" "$COMPARE_URL" "$title")
           fi
 
