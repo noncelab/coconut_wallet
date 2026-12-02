@@ -470,6 +470,97 @@ void main() {
     });
   });
 
+  // 인도네시아어도 태국어와 같은 규칙이다. 통화는 지역·시간대·저장값으로 정하고, 지역이 없을 때만 앱 언어 id로 루피아를 쓴다.
+  group('인도네시아어', () {
+    final newInstalls = [
+      (const Locale('id', 'ID'), 'id', 'WIB', FiatCode.IDR), // 인도네시아 지역, 자카르타 시간대
+      (const Locale('en', 'ID'), 'en', 'WIB', FiatCode.IDR), // 앱 언어와 관계없이 지역의 통화
+      (const Locale('id', 'KR'), 'id', 'WIB', FiatCode.KRW), // 인도네시아어여도 지역이 한국이면 원화
+      (const Locale('id', 'ID'), 'id', 'KST', FiatCode.KRW), // 한국 시간대가 먼저다
+      (const Locale('id', 'US'), 'id', 'UTC', FiatCode.USD),
+      (const Locale('id'), 'id', 'WIB', FiatCode.IDR), // 지역이 없으면 앱 언어 id로 루피아
+    ];
+    for (final (locale, appLanguage, timeZoneName, expected) in newInstalls) {
+      test('새 설치: $locale, 앱 언어 $appLanguage, 시간대 $timeZoneName → ${expected.code}', () async {
+        final prefs = await prefsWith({});
+
+        expect(await resolve(prefs, locale, appLanguage, timeZoneName: timeZoneName), expected);
+        expect(savedFiat(prefs), expected.code);
+      });
+    }
+
+    // 새 설치는 폰 언어를 앱 언어로 정해 저장하고, 다음 실행부터는 폰 언어가 바뀌어도 저장된 언어를 쓴다.
+    // Android가 인도네시아어를 옛 코드 in으로 줘도 id가 된다
+    for (final (language, region) in [('id', 'ID'), ('in', 'ID'), ('id', null)]) {
+      final phone = Locale(language, region);
+      test(
+        '새 설치: 폰 언어 ${[language, region].nonNulls.join('_')} → 앱 언어 id로 저장하고, 다음 실행에서 폰 언어가 en이어도 id를 유지한다',
+        () async {
+          final prefs = await prefsWith({});
+
+          final first = await createProvider(systemLocale: phone, timeZoneName: 'WIB');
+          expect(first.language, 'id');
+          expect(LocaleSettings.currentLocale, AppLocale.id);
+          expect(prefs.getString(SharedPrefKeys.kLanguage), 'id');
+
+          final next = await createProvider(systemLocale: const Locale('en', 'US'), timeZoneName: 'UTC');
+          expect(next.language, 'id');
+          expect(LocaleSettings.currentLocale, AppLocale.id);
+        },
+      );
+    }
+
+    test('저장된 언어 id로 시작하면 번역 locale도 인도네시아어다. 저장된 통화와 숫자 형식은 그대로 둔다', () async {
+      final prefs = await prefsWith({
+        SharedPrefKeys.kSelectedFiat: FiatCode.USD.code,
+        SharedPrefKeys.kLanguage: 'id',
+        SharedPrefKeys.kNumberFormatPreset: NumberFormatPreset.commaDecimal.name,
+      });
+
+      final provider = await createProvider(systemLocale: const Locale('id', 'ID'), timeZoneName: 'WIB');
+
+      expect(provider.language, 'id');
+      expect(LocaleSettings.currentLocale, AppLocale.id);
+      expect(provider.selectedFiat, FiatCode.USD);
+      expect(provider.numberFormatPreset, NumberFormatPreset.commaDecimal);
+      expect(savedFiat(prefs), FiatCode.USD.code);
+    });
+
+    test('이미 설치한 기기는 저장된 언어 en을 그대로 쓴다(인도네시아 지역이어도 자동으로 인도네시아어가 되지 않는다)', () async {
+      final prefs = await prefsWith({
+        SharedPrefKeys.kSelectedFiat: FiatCode.IDR.code,
+        SharedPrefKeys.kLanguage: 'en',
+        SharedPrefKeys.kNumberFormatPreset: NumberFormatPreset.dotDecimal.name,
+      });
+
+      final provider = await createProvider(systemLocale: const Locale('id', 'ID'), timeZoneName: 'WIB');
+
+      expect(provider.language, 'en');
+      expect(LocaleSettings.currentLocale, AppLocale.en);
+      expect(prefs.getString(SharedPrefKeys.kLanguage), 'en');
+    });
+
+    test('설정에서 인도네시아어로 바꾸면 언어만 바뀌고 통화와 숫자 형식은 그대로다', () async {
+      final prefs = await prefsWith({
+        SharedPrefKeys.kSelectedFiat: FiatCode.KRW.code,
+        SharedPrefKeys.kHasCheckedRegionDefaultFiat: true,
+        SharedPrefKeys.kLanguage: 'ko',
+        SharedPrefKeys.kNumberFormatPreset: NumberFormatPreset.commaDecimal.name,
+      });
+      final provider = await createProvider(systemLocale: const Locale('ko', 'KR'), timeZoneName: 'KST');
+
+      await provider.changeLanguage('id');
+
+      expect(provider.language, 'id');
+      expect(LocaleSettings.currentLocale, AppLocale.id);
+      expect(prefs.getString(SharedPrefKeys.kLanguage), 'id');
+      expect(provider.selectedFiat, FiatCode.KRW);
+      expect(savedFiat(prefs), FiatCode.KRW.code);
+      expect(provider.numberFormatPreset, NumberFormatPreset.commaDecimal);
+      expect(prefs.getString(SharedPrefKeys.kNumberFormatPreset), NumberFormatPreset.commaDecimal.name);
+    });
+  });
+
   group('생성자', () {
     test('앱 언어를 정한 뒤(예전 코드 kr → ko) 통화를 확인하므로 KRW를 유지한다', () async {
       final prefs = await prefsWith({

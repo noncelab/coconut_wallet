@@ -213,31 +213,42 @@ class _FiatRows extends StatelessWidget {
           if (width > available && available > 0) scale = scale < available / width ? scale : available / width;
         }
         final scaledStyle = numberStyle.copyWith(fontSize: (numberStyle.fontSize ?? 14) * scale);
-        Widget rowOf(HomeFiatRow row) => Row(
-          children: [
-            SizedBox(width: arrowSize, child: Center(child: _RateArrow(rate: row.rate, size: arrowSize))),
-            const SizedBox(width: arrowGap),
-            SizedBox(
-              width: codeWidth,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(row.fiat.code, maxLines: 1, style: codeStyle.copyWith(color: colors.primaryText)),
+        final dividerHeight = dividerKeyPrefix == null || rows.isEmpty ? 0 : rows.length - 1;
+        final rowHeight =
+            rows.isEmpty ? 0.0 : ((constraints.maxHeight - dividerHeight) / rows.length).clamp(0.0, double.infinity);
+        Widget rowOf(HomeFiatRow row) => ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: rowHeight),
+          child: Row(
+            children: [
+              SizedBox(
+                width: arrowSize,
+                child: Center(heightFactor: 1, child: _RateArrow(rate: row.rate, size: arrowSize)),
               ),
-            ),
-            const SizedBox(width: amountGap),
-            Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Text(
-                  row.amountText,
-                  maxLines: 1,
-                  style: scaledStyle.copyWith(color: homePriceColorOf(context, row.rate, neutral: colors.primaryText)),
+              const SizedBox(width: arrowGap),
+              SizedBox(
+                width: codeWidth,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(row.fiat.code, maxLines: 1, style: codeStyle.copyWith(color: colors.primaryText)),
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: amountGap),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    row.amountText,
+                    maxLines: 1,
+                    style: scaledStyle.copyWith(
+                      color: homePriceColorOf(context, row.rate, neutral: colors.primaryText),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
         if (dividerKeyPrefix == null) {
           return Column(

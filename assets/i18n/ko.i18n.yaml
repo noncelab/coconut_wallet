@@ -1204,6 +1204,7 @@ settings_screen:
     spanish: "Español"
     german: "Deutsch"
     thai: "ไทย"
+    indonesian: "Bahasa Indonesia"
   electrum_server:
     title: "일렉트럼 서버 설정"
     server_address: "서버 주소"
@@ -2038,6 +2039,7 @@ language_bottom_sheet:
   spanish: "Español"
   german: "Deutsch"
   thai: "ไทย"
+  indonesian: "Bahasa Indonesia"
 
 number_format_bottom_sheet:
   title: "숫자 형식"

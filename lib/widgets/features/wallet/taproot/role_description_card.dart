@@ -78,18 +78,20 @@ class RoleDescriptionTheme {
 
   const RoleDescriptionTheme({required this.themeColor, required this.backgroundColor, required this.highlightPattern});
 
-  static RoleDescriptionTheme get cosigner => RoleDescriptionTheme(
-    themeColor: CoconutColors.purple,
-    backgroundColor: CoconutColors.purple.withValues(alpha: 0.08),
-    highlightPattern: RegExp(
-      '${t.taproot.role_description_card.signer}|${t.taproot.role_description_card.co_signer}',
-      caseSensitive: false,
-    ),
-  );
+  static RoleDescriptionTheme get cosigner {
+    // 긴 이름부터 맞춘다. 공동 서명자 이름이 서명자 이름으로 시작하는 언어(id)에서 앞부분만 강조되지 않게
+    final roles = [t.taproot.role_description_card.signer, t.taproot.role_description_card.co_signer]
+      ..sort((a, b) => b.length.compareTo(a.length));
+    return RoleDescriptionTheme(
+      themeColor: CoconutColors.purple,
+      backgroundColor: CoconutColors.purple.withValues(alpha: 0.08),
+      highlightPattern: RegExp(roles.map(RegExp.escape).join('|'), caseSensitive: false),
+    );
+  }
 
   static RoleDescriptionTheme get heir => RoleDescriptionTheme(
     themeColor: CoconutColors.sky,
     backgroundColor: CoconutColors.sky.withValues(alpha: 0.08),
-    highlightPattern: RegExp(t.taproot.role_description_card.heir, caseSensitive: false),
+    highlightPattern: RegExp(RegExp.escape(t.taproot.role_description_card.heir), caseSensitive: false),
   );
 }
