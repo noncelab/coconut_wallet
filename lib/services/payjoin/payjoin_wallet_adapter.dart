@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
+import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/payjoin_session_repository.dart';
@@ -20,9 +21,10 @@ abstract final class PayjoinReceiveValues {
 
 /// Answers a receive session's questions from one wallet's own data.
 ///
-/// Only single-signature P2WPKH wallets take part. A hot wallet signs its
-/// input at once; a watch-only wallet returns no signature and leaves the
-/// session waiting for one from its signing device.
+/// Only single-signature P2WPKH wallets take part. A hot wallet that keeps
+/// its passphrase signs its input at once; a watch-only wallet, or a hot
+/// wallet that asks for its passphrase, returns no signature and leaves the
+/// session waiting for the user.
 class WalletPayjoinReceiver implements PayjoinReceiverWallet {
   WalletPayjoinReceiver({
     required this.walletId,
@@ -93,22 +95,10 @@ class WalletPayjoinReceiver implements PayjoinReceiverWallet {
   Future<String?> signProposal(String psbt) async {
     final walletItem = _wallets.getWalletById(walletId);
     final metadata = walletItem.hotWalletMetadata;
-    final wallet = walletItem.walletBase;
-    if (!walletItem.hasLocalKey || metadata == null || wallet is! SingleSignatureWallet) return null;
-    if (metadata.enterPassphraseWhenSigning) return null;
-    return _signer.signAndFinalize(
-      (
-        storageKey: metadata.secureStorageKey,
-        passphrase: null,
-        addressTypeName: wallet.addressType.name,
-        accountIndex: metadata.accountIndex,
-        expectedExtendedPublicKey: wallet.keyStore.extendedPublicKey.serialize(),
-        unsignedPsbt: psbt,
-      ),
-      allowFinalizedForeignInputs: true,
-      keepDerivations: false,
-      verifyForeignInputs: false,
-    );
+    if (metadata == null || metadata.enterPassphraseWhenSigning || walletItem.walletBase is! SingleSignatureWallet) {
+      return null;
+    }
+    return signReceiverProposal(walletItem, psbt, signer: _signer);
   }
 
   @override
@@ -134,6 +124,35 @@ class WalletPayjoinReceiver implements PayjoinReceiverWallet {
       await _wallets.toggleUtxoLockStatus(walletId, utxoId);
     }
   }
+}
+
+/// Signs and finalizes the receiver's inputs of a proposal with [walletItem]'s
+/// own key, the way a receive session expects them. [passphrase] is the one
+/// the user typed, for a wallet that keeps none.
+Future<String> signReceiverProposal(
+  WalletItemBase walletItem,
+  String psbt, {
+  Uint8List? passphrase,
+  HotWalletSigningService? signer,
+}) {
+  final metadata = walletItem.hotWalletMetadata;
+  final wallet = walletItem.walletBase;
+  if (metadata == null || wallet is! SingleSignatureWallet) {
+    throw StateError('Only a hot single-signature wallet signs a payjoin proposal');
+  }
+  return (signer ?? HotWalletSigningService()).signAndFinalize(
+    (
+      storageKey: metadata.secureStorageKey,
+      passphrase: passphrase,
+      addressTypeName: wallet.addressType.name,
+      accountIndex: metadata.accountIndex,
+      expectedExtendedPublicKey: wallet.keyStore.extendedPublicKey.serialize(),
+      unsignedPsbt: psbt,
+    ),
+    allowFinalizedForeignInputs: true,
+    keepDerivations: false,
+    verifyForeignInputs: false,
+  );
 }
 
 String _lengthPrefixed(Uint8List script) {

@@ -45,9 +45,15 @@ void main() {
             ),
   );
 
-  test('a hot wallet signs itself unless it asks for a passphrase', () {
+  test('a hot wallet signs itself, with a typed passphrase when it keeps none', () {
     expect(payjoinSignerOf(singleSig(passphraseAtSigning: false)), PayjoinSigner.hotWallet);
-    expect(payjoinSignerOf(singleSig(passphraseAtSigning: true)), isNull);
+    expect(payjoinSignerOf(singleSig(passphraseAtSigning: true)), PayjoinSigner.hotWalletWithPassphrase);
+  });
+
+  test('only a hot wallet that keeps its passphrase signs without the user', () {
+    expect(payjoinWaitsForUserSignature(singleSig(passphraseAtSigning: false)), isFalse);
+    expect(payjoinWaitsForUserSignature(singleSig(passphraseAtSigning: true)), isTrue);
+    expect(payjoinWaitsForUserSignature(singleSig()), isTrue);
   });
 
   test('a watch-only wallet from Coconut Vault signs with the vault', () {
@@ -67,10 +73,7 @@ void main() {
   });
 
   test('each excluded wallet carries its reason', () {
-    expect(
-      payjoinUnavailableReason(singleSig(passphraseAtSigning: true)),
-      PayjoinUnavailableReason.passphraseWhenSigning,
-    );
+    expect(payjoinUnavailableReason(singleSig(passphraseAtSigning: true)), isNull);
     expect(
       payjoinUnavailableReason(singleSig(source: WalletImportSource.keystone)),
       PayjoinUnavailableReason.unsupportedSigner,

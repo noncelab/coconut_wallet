@@ -21,14 +21,20 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
     super.key,
     required this.phase,
     required this.signWaited,
+    this.signing = false,
     required this.onSign,
     required this.onRetry,
+    required this.onStop,
   });
 
   final PayjoinReceivePhase phase;
   final Duration signWaited;
+
+  /// 서명을 넘기는 중
+  final bool signing;
   final VoidCallback onSign;
   final VoidCallback onRetry;
+  final VoidCallback onStop;
 
   @override
   Widget build(BuildContext context) {
@@ -39,8 +45,8 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
       PayjoinReceivePhase.waiting => (r.waiting, r.waiting_hint, PayjoinStatusMark.live(color: colors.receivingColor)),
       PayjoinReceivePhase.needsSignature => (
         r.needs_sign,
-        r.needs_sign_hint(time: _timeSlot),
-        PayjoinStatusMark.live(color: colors.warning),
+        signing ? r.signing_hint : r.needs_sign_hint(time: _timeSlot),
+        signing ? PayjoinStatusMark.loading(color: colors.warning) : PayjoinStatusMark.live(color: colors.warning),
       ),
       PayjoinReceivePhase.processing => (r.processing, null, PayjoinStatusMark.loading(color: colors.receivingColor)),
       PayjoinReceivePhase.done => (r.done, null, const PayjoinStatusMark.done()),
@@ -92,7 +98,7 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
                         children: [
                           SizedBox(
                             width: PayjoinStatusMark.box,
-                            height: _titleLineHeight,
+                            height: MediaQuery.textScalerOf(context).scale(_titleLineHeight),
                             child: OverflowBox(
                               minHeight: PayjoinStatusMark.box,
                               maxHeight: PayjoinStatusMark.box,
@@ -130,7 +136,18 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
                     pressedOverlay: colors.surfacePressOverlay,
                   ),
                 ],
-                if (phase == PayjoinReceivePhase.needsSignature) ...[
+                if (phase == PayjoinReceivePhase.processing) ...[
+                  CoconutLayout.spacing_200w,
+                  _smallButton(
+                    key: const ValueKey('payjoin-receive-stop'),
+                    text: r.stop,
+                    onPressed: onStop,
+                    background: colors.surfaceInset,
+                    foreground: colors.primaryText,
+                    pressedOverlay: colors.surfacePressOverlay,
+                  ),
+                ],
+                if (phase == PayjoinReceivePhase.needsSignature && !signing) ...[
                   CoconutLayout.spacing_200w,
                   _smallButton(
                     key: const ValueKey('payjoin-receive-sign'),

@@ -42,6 +42,7 @@ import 'package:coconut_wallet/widgets/features/transaction/card/underline_butto
 import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:coconut_wallet/widgets/common/info/highlighted_info_area.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_sheets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:shimmer/shimmer.dart';
@@ -549,12 +550,23 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
 
   Future<void> _toggleUtxoLock({required bool lock, bool showToast = true}) async {
     if (!lock && context.read<PayjoinSessionManager>().reservedUtxoIds(widget.id).contains(widget.utxo.utxoId)) {
-      CoconutToast.showToast(
-        context: context,
-        isVisibleIcon: true,
-        iconPath: CommonStateIconPath.circleInfo,
-        text: t.payjoin.utxo.reserved_unlock_blocked,
-      );
+      if (!await confirmStopPayjoin(context)) return;
+      if (!mounted) return;
+      await context.read<PayjoinSessionManager>().stopReceiveReserving(widget.id, widget.utxo.utxoId);
+      if (!mounted) return;
+      _viewModel.syncLockStatus();
+      if (_viewModel.utxoStatus == UtxoStatus.locked) {
+        await _toggleUtxoLock(lock: false, showToast: showToast);
+        return;
+      }
+      if (showToast) {
+        CoconutToast.showToast(
+          context: context,
+          isVisibleIcon: true,
+          iconPath: CommonStateIconPath.circleInfo,
+          text: t.utxo_detail_screen.utxo_unlocked_toast_msg,
+        );
+      }
       return;
     }
     final result = await _viewModel.toggleUtxoLockStatus();
@@ -629,23 +641,14 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
       underlineButtonLabel:
           isLocked ? t.utxo_detail_screen.utxo_unlocked_button : t.utxo_detail_screen.utxo_locked_button,
       onTapUnderlineButton: () => _toggleUtxoLock(lock: !isLocked, showToast: !isSuspiciousDustUtxo),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          UtxoLockStatusChip(isLocked: isLocked, isSuspiciousDustUtxo: isSuspiciousDustUtxo),
-          if (context.select<PayjoinSessionManager, bool>(
-            (m) => m.reservedUtxoIds(widget.id).contains(widget.utxo.utxoId),
-          )) ...[
-            CoconutLayout.spacing_100w,
-            CoconutChip(
-              key: const ValueKey('utxo-detail-payjoin-reserved'),
-              color: context.coconutColors.primaryText,
-              hasOpacity: true,
-              label: t.payjoin.utxo.reserved,
-              labelColor: context.coconutColors.primaryText,
+      child: Selector<PayjoinSessionManager, bool>(
+        selector: (_, m) => m.reservedUtxoIds(widget.id).contains(widget.utxo.utxoId),
+        builder:
+            (context, reserved, _) => UtxoLockStatusChip(
+              isLocked: isLocked,
+              isSuspiciousDustUtxo: isSuspiciousDustUtxo,
+              isPayjoinReserved: reserved,
             ),
-          ],
-        ],
       ),
     );
   }
@@ -654,7 +657,13 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
 class UtxoLockStatusChip extends StatefulWidget {
   final bool isLocked;
   final bool isSuspiciousDustUtxo;
-  const UtxoLockStatusChip({super.key, required this.isLocked, required this.isSuspiciousDustUtxo});
+  final bool isPayjoinReserved;
+  const UtxoLockStatusChip({
+    super.key,
+    required this.isLocked,
+    required this.isSuspiciousDustUtxo,
+    this.isPayjoinReserved = false,
+  });
 
   @override
   State<UtxoLockStatusChip> createState() => _UtxoLockStatusChip();
@@ -687,7 +696,12 @@ class _UtxoLockStatusChip extends State<UtxoLockStatusChip> {
                 ),
                 CoconutLayout.spacing_100w,
                 Text(
-                  widget.isLocked ? t.utxo_detail_screen.utxo_locked : t.utxo_detail_screen.utxo_unlocked,
+                  key: widget.isPayjoinReserved ? const ValueKey('utxo-detail-payjoin-reserved') : null,
+                  widget.isPayjoinReserved
+                      ? t.payjoin.utxo.reserved_lock_status
+                      : widget.isLocked
+                      ? t.utxo_detail_screen.utxo_locked
+                      : t.utxo_detail_screen.utxo_unlocked,
                   style: CoconutTypography.body3_12.copyWith(color: color, height: 1.2),
                 ),
               ],

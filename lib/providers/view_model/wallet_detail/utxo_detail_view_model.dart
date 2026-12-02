@@ -95,6 +95,14 @@ class UtxoDetailViewModel extends ChangeNotifier {
     return _utxo.status;
   }
 
+  /// 다른 곳에서 바뀐 잠금 상태를 다시 읽는다
+  void syncLockStatus() {
+    final latest = _walletProvider.getUtxoState(_walletId, _utxo.utxoId);
+    if (latest == null || latest.status == _utxo.status) return;
+    _utxo.status = latest.status;
+    notifyListeners();
+  }
+
   Future<bool> toggleUtxoLockStatus() async {
     try {
       await _walletProvider.toggleUtxoLockStatus(_walletId, _utxo.utxoId);

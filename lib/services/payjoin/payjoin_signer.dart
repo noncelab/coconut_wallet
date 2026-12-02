@@ -9,13 +9,17 @@ enum PayjoinSigner {
   /// The app, with the wallet's own key, without asking the user again.
   hotWallet,
 
+  /// The app, with the wallet's own key and a passphrase the user types for
+  /// each signature, since it is never stored. The counterparty waits for it.
+  hotWalletWithPassphrase,
+
   /// Coconut Vault, over QR. Each signature is a round trip the user makes,
   /// and the counterparty waits for it.
   coconutVault,
 }
 
 /// Why a wallet cannot take part in a payjoin.
-enum PayjoinUnavailableReason { notMainnet, multisig, inheritance, passphraseWhenSigning, unsupportedSigner }
+enum PayjoinUnavailableReason { notMainnet, multisig, inheritance, unsupportedSigner }
 
 @visibleForTesting
 bool? payjoinNetworkAllowedOverride;
@@ -29,10 +33,7 @@ PayjoinUnavailableReason? payjoinUnavailableReason(WalletItemBase wallet) {
   if (!isPayjoinNetworkAllowed) return PayjoinUnavailableReason.notMainnet;
   if (wallet.walletType == WalletType.multiSignature) return PayjoinUnavailableReason.multisig;
   if (wallet.walletType == WalletType.taproot) return PayjoinUnavailableReason.inheritance;
-  final metadata = wallet.hotWalletMetadata;
-  if (metadata != null) {
-    return metadata.enterPassphraseWhenSigning ? PayjoinUnavailableReason.passphraseWhenSigning : null;
-  }
+  if (wallet.hotWalletMetadata != null) return null;
   if (wallet.walletImportSource == WalletImportSource.coconutVault &&
       wallet.walletBase.addressType == AddressType.p2wpkh) {
     return null;
@@ -42,11 +43,20 @@ PayjoinUnavailableReason? payjoinUnavailableReason(WalletItemBase wallet) {
 
 /// How [wallet] signs its side of a payjoin, or null if it cannot take part.
 ///
-/// Payjoin here is limited to single-signature wallets. A hot wallet must
-/// sign without asking for a passphrase, since the counterparty's proposal
-/// arrives while the session runs. A watch-only wallet signs with Coconut
-/// Vault, which accepts payjoin PSBTs for single-signature P2WPKH wallets.
+/// Payjoin here is limited to single-signature wallets. A hot wallet that
+/// keeps its passphrase signs as soon as the counterparty's proposal arrives;
+/// one that asks for its passphrase waits for the user, as a watch-only
+/// wallet waits for Coconut Vault, which accepts payjoin PSBTs for
+/// single-signature P2WPKH wallets.
 PayjoinSigner? payjoinSignerOf(WalletItemBase wallet) {
   if (payjoinUnavailableReason(wallet) != null) return null;
-  return wallet.hotWalletMetadata != null ? PayjoinSigner.hotWallet : PayjoinSigner.coconutVault;
+  final metadata = wallet.hotWalletMetadata;
+  if (metadata == null) return PayjoinSigner.coconutVault;
+  return metadata.enterPassphraseWhenSigning ? PayjoinSigner.hotWalletWithPassphrase : PayjoinSigner.hotWallet;
+}
+
+/// Whether each payjoin signature of [wallet] waits for the user.
+bool payjoinWaitsForUserSignature(WalletItemBase wallet) {
+  final metadata = wallet.hotWalletMetadata;
+  return metadata == null || metadata.enterPassphraseWhenSigning;
 }

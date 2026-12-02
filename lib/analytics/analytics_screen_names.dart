@@ -80,6 +80,7 @@ class AnalyticsScreenNames {
   static const String payjoinServersSheet = 'payjoin-servers-sheet';
   static const String payjoinAbout = 'payjoin-about';
   static const String payjoinInfoSheet = 'payjoin-info-sheet';
+  static const String payjoinPassphraseSheet = 'payjoin-passphrase-sheet';
   static const String walletResyncAuthSheet = 'wallet-resync-auth-sheet';
   static const String hotWalletAuthSheet = 'hot-wallet-auth-sheet';
   static const String hotWalletAppLockGuideSheet = 'hot-wallet-app-lock-guide-sheet';

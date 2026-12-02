@@ -117,8 +117,8 @@ class _PayjoinSendProgressViewState extends State<PayjoinSendProgressView> {
     final active = index == current;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: SizedBox(
-        height: 24,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 24),
         child: Row(
           children: [
             done
@@ -127,10 +127,12 @@ class _PayjoinSendProgressViewState extends State<PayjoinSendProgressView> {
                 ? const PayjoinStatusMark.loading(diameter: 16)
                 : const PayjoinStatusMark.pending(diameter: 16),
             CoconutLayout.spacing_200w,
-            Text(
-              label,
-              style: (active ? CoconutTypography.body1_16_Bold : CoconutTypography.body1_16).setColor(
-                done || active ? colors.primaryText : colors.tertiaryText,
+            Flexible(
+              child: Text(
+                label,
+                style: (active ? CoconutTypography.body1_16_Bold : CoconutTypography.body1_16).setColor(
+                  done || active ? colors.primaryText : colors.tertiaryText,
+                ),
               ),
             ),
           ],

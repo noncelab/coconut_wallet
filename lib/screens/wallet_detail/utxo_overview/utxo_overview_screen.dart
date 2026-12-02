@@ -53,6 +53,7 @@ import 'package:coconut_wallet/widgets/features/utxo/dropdown/utxo_filter_dropdo
 
 import 'package:flutter/cupertino.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_sheets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -950,16 +951,17 @@ class _UtxoOverviewScreenState extends State<UtxoOverviewScreen> with SelfLogged
 
   Future<void> _updateSelectedUtxosLock({required bool lock}) async {
     if (viewModel.selectedUtxoIds.isEmpty) return;
-    final reserved = lock ? const <String>{} : context.read<PayjoinSessionManager>().reservedUtxoIds(widget.id);
-    final ids = viewModel.selectedUtxoIds.where((id) => !reserved.contains(id)).toList();
+    final sessions = context.read<PayjoinSessionManager>();
+    final reserved = lock ? const <String>{} : sessions.reservedUtxoIds(widget.id);
+    var ids = viewModel.selectedUtxoIds.where((id) => !reserved.contains(id)).toList();
     if (ids.length < viewModel.selectedUtxoIds.length) {
-      CoconutToast.showToast(
-        context: context,
-        isVisibleIcon: true,
-        iconPath: CommonStateIconPath.circleInfo,
-        text: t.payjoin.utxo.reserved_unlock_blocked,
-      );
-      if (ids.isEmpty) return;
+      if (await confirmStopPayjoin(context)) {
+        for (final utxoId in viewModel.selectedUtxoIds.where(reserved.contains).toList()) {
+          await sessions.stopReceiveReserving(widget.id, utxoId);
+        }
+        ids = viewModel.selectedUtxoIds.toList();
+      }
+      if (!mounted || ids.isEmpty) return;
     }
     final selectedCount = ids.length;
     try {

@@ -29,7 +29,7 @@ class PayjoinStatusMark extends StatelessWidget {
       _Kind.done => Container(
         width: diameter,
         height: diameter,
-        decoration: BoxDecoration(color: color ?? colors.success, shape: BoxShape.circle),
+        decoration: BoxDecoration(color: color ?? colors.primary, shape: BoxShape.circle),
         child: CustomPaint(painter: _CheckPainter(color: colors.background, strokeWidth: diameter * 0.15)),
       ),
       _Kind.loading => SizedBox(

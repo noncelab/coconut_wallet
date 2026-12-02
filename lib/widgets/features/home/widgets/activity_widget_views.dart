@@ -206,34 +206,35 @@ class _TransactionRow extends StatelessWidget {
       TransactionStatus.sent || TransactionStatus.self => t.status_sent,
       TransactionStatus.sending || TransactionStatus.selfsending => t.status_sending,
     };
-    final statusText0 = Text(
-      statusText,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: CoconutTypography.body3_12.copyWith(color: colors.primaryText, height: 1),
+    final statusStyle = CoconutTypography.body3_12.copyWith(color: colors.primaryText, height: 1);
+    final statusText0 = Text(statusText, maxLines: 1, softWrap: false, style: statusStyle);
+    final payjoinChip = Transform.translate(
+      offset: const Offset(0, -1),
+      child: CoconutChip(
+        key: const ValueKey('recent-transactions-payjoin'),
+        color: colors.surfaceInfoChip,
+        borderColor: colors.surfaceInfoChip,
+        label: t.payjoin.tx.badge,
+        labelSize: 10,
+        labelColor: colors.primaryText,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        minWidth: 0,
+      ),
     );
-    final Widget statusLabel =
-        tx.isPayjoin
-            ? Row(
-              children: [
-                Flexible(child: statusText0),
-                const SizedBox(width: 4),
-                Transform.translate(
-                  offset: const Offset(0, -1),
-                  child: CoconutChip(
-                    key: const ValueKey('recent-transactions-payjoin'),
-                    color: colors.primaryText,
-                    hasOpacity: true,
-                    label: t.payjoin.tx.badge,
-                    labelSize: 10,
-                    labelColor: colors.primaryText,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    minWidth: 0,
-                  ),
-                ),
-              ],
-            )
-            : statusText0;
+
+    /// 상태 글자는 자르지 않는다, 자리가 모자라면 페이조인 칩을 뺀다
+    Widget statusRow(Widget Function(Widget label) leading, Widget trailing, double maxWidth) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final textWidth = _textWidth(statusText, statusStyle, scaler);
+      final chipWidth = _textWidth(t.payjoin.tx.badge, CoconutTypography.caption_10, scaler) + 18;
+      final withChip = tx.isPayjoin && textWidth + 4 + chipWidth <= maxWidth * 0.6;
+      final label =
+          withChip
+              ? Row(mainAxisSize: MainAxisSize.min, children: [statusText0, const SizedBox(width: 4), payjoinChip])
+              : statusText0;
+      return Row(children: [leading(label), const SizedBox(width: 8), Expanded(child: trailing)]);
+    }
+
     final amountLabel = FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerRight,
@@ -274,12 +275,10 @@ class _TransactionRow extends StatelessWidget {
                       ? Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(flex: 2, child: statusLabel),
-                              const SizedBox(width: 8),
-                              Expanded(flex: 3, child: amountLabel),
-                            ],
+                          LayoutBuilder(
+                            builder:
+                                (context, constraints) =>
+                                    statusRow((label) => label, amountLabel, constraints.maxWidth),
                           ),
                           const SizedBox(height: 2),
                           Row(
@@ -299,19 +298,17 @@ class _TransactionRow extends StatelessWidget {
                           ),
                         ],
                       )
-                      : Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [statusLabel, const SizedBox(height: 2), timeLabel],
+                      : LayoutBuilder(
+                        builder:
+                            (context, constraints) => statusRow(
+                              (label) => Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [label, const SizedBox(height: 2), timeLabel],
+                              ),
+                              amountLabel,
+                              constraints.maxWidth,
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(flex: 3, child: amountLabel),
-                        ],
                       ),
             ),
           ],
@@ -831,4 +828,16 @@ class UtxoStatusView extends StatelessWidget {
       ),
     );
   }
+}
+
+double _textWidth(String text, TextStyle style, TextScaler scaler) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+    maxLines: 1,
+  )..layout();
+  final width = painter.width.ceilToDouble();
+  painter.dispose();
+  return width;
 }

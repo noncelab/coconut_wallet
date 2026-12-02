@@ -4,22 +4,41 @@ import 'package:coconut_design_system/coconut_design_system.dart';
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/screens/payjoin/payjoin_about_screen.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_config.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/widgets/common/about/about_article.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/widgets/common/dialogs/dialog.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 String payjoinUnavailableText(PayjoinUnavailableReason reason) => switch (reason) {
   PayjoinUnavailableReason.notMainnet => t.payjoin.unavailable.not_mainnet,
   PayjoinUnavailableReason.multisig => t.payjoin.unavailable.multisig,
   PayjoinUnavailableReason.inheritance => t.payjoin.unavailable.inheritance,
-  PayjoinUnavailableReason.passphraseWhenSigning => t.payjoin.unavailable.passphrase,
   PayjoinUnavailableReason.unsupportedSigner => t.payjoin.unavailable.signer,
 };
+
+/// 페이조인에 쓰고 있는 코인의 잠금을 풀려 할 때, 페이조인을 그만두면 true
+Future<bool> confirmStopPayjoin(BuildContext context) async {
+  var stop = false;
+  await showConfirmDialog(
+    context,
+    context.read<PreferenceProvider>().language,
+    t.payjoin.utxo.stop_title,
+    t.payjoin.utxo.stop_description,
+    rightButtonText: t.payjoin.utxo.stop_button,
+    onTapRight: () {
+      stop = true;
+      Navigator.pop(context);
+    },
+  );
+  return stop;
+}
 
 /// 페이조인으로 받기를 켜기 전 동의, 동의하면 true
 Future<bool> showPayjoinConsentSheet(BuildContext context, {required bool needsSignature}) async {

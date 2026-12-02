@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'dart:io';
@@ -9,12 +10,16 @@ import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/model/node/wallet_update_info.dart';
+import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
+import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/model/wallet/wallet_address.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/payjoin/payjoin_vault_sign_screen.dart';
+import 'package:coconut_wallet/screens/send/hot_wallet_passphrase_input_sheet.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart' show finalizeDeviceSignedPsbt;
 import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart' show payjoinUriWithAmount;
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
@@ -49,6 +54,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
   WalletAddress? _receiveAddress;
   int? _enteredReceiveAmountSats;
   late int _walletCount;
+  StreamSubscription<WalletUpdateInfo>? _walletStateSubscription;
   final GlobalKey _qrCaptureKey = GlobalKey();
   final GlobalKey _shareButtonKey = GlobalKey();
 
@@ -77,10 +83,15 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
 
   PayjoinReceiveViewModel? _payjoin;
 
-  /// 보낸 사람의 거래를 서명 기기로 가져가 서명받고 세션에 넘긴다
+  /// 보낸 사람의 거래에 서명받아 세션에 넘긴다
   Future<void> _signPayjoin(PayjoinReceiveViewModel payjoin) async {
     final psbtToSign = payjoin.psbtToSign;
     if (psbtToSign == null) return;
+    if (payjoin.isSigning) return;
+    if (payjoin.signsWithPassphrase) {
+      await _signPayjoinWithPassphrase(payjoin);
+      return;
+    }
     final signed = await Navigator.push<String>(
       context,
       MaterialPageRoute(
@@ -93,7 +104,40 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
       ),
     );
     if (signed == null) return;
-    await payjoin.submitSigned(signed);
+    await _runPayjoinSigning(payjoin, () => payjoin.submitSigned(signed));
+  }
+
+  Future<void> _runPayjoinSigning(PayjoinReceiveViewModel payjoin, Future<void> Function() sign) async {
+    try {
+      await payjoin.runSigning(sign);
+    } catch (e) {
+      Logger.error('Payjoin receive signing failed: $e');
+      if (!mounted) return;
+      CoconutToast.showToast(
+        context: context,
+        isVisibleIcon: true,
+        iconPath: CommonStateIconPath.triangleWarning,
+        text: t.send_confirm_screen.signing_failed_title,
+        level: CoconutToastLevel.warning,
+      );
+    }
+  }
+
+  Future<void> _signPayjoinWithPassphrase(PayjoinReceiveViewModel payjoin) async {
+    final passphrase = await promptHotWalletPassphrase(
+      context,
+      screenName: AnalyticsScreenNames.payjoinPassphraseSheet,
+      validate: payjoin.validatePassphrase,
+    );
+    if (passphrase == null) return;
+    try {
+      await _runPayjoinSigning(
+        payjoin,
+        () => AppGuard.runWithoutPrivacyScreen(() => payjoin.signWithPassphrase(passphrase)),
+      );
+    } finally {
+      passphrase.fillRange(0, passphrase.length, 0);
+    }
   }
 
   /// 이미 받은 주소는 다시 보여 주지 않는다
@@ -158,8 +202,10 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                         child: PayjoinReceiveStatusPanel(
                           phase: payjoin.phase,
                           signWaited: payjoin.signWaited,
+                          signing: payjoin.isSigning,
                           onSign: () => _signPayjoin(payjoin),
                           onRetry: payjoin.retry,
+                          onStop: payjoin.stop,
                         ),
                       ),
                     )
@@ -189,6 +235,15 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
     );
     _payjoin!.addListener(_onPayjoinChanged);
     if (_receiveAddress != null) _payjoin!.attach(_selectedWalletItem!, receiveAddress);
+    _watchWalletState();
+  }
+
+  /// 받은 거래가 동기화되면 다음 주소로 넘어가도록 다시 그린다
+  void _watchWalletState() {
+    _walletStateSubscription?.cancel();
+    _walletStateSubscription = context.read<NodeProvider>().getWalletStateStream(selectedWalletId).listen((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   bool _wasQrPending = false;
@@ -201,6 +256,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
 
   @override
   void dispose() {
+    _walletStateSubscription?.cancel();
     _payjoin?.removeListener(_onPayjoinChanged);
     _payjoin?.dispose();
     AppGuard.enablePrivacyScreen();
@@ -403,6 +459,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
           _selectedWalletItem = walletProvider.walletItemList.firstWhere((e) => e.id == id);
           _receiveAddress = walletProvider.getReceiveAddress(_selectedWalletItem!.id);
           _payjoin?.attach(_selectedWalletItem!, receiveAddress);
+          _watchWalletState();
           setState(() {});
           Navigator.pop(context);
         },

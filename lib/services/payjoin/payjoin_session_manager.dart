@@ -28,9 +28,11 @@ class PayjoinSessionManager extends ChangeNotifier {
     required PayjoinSessionRepository sessions,
     required WalletProvider wallets,
     required NodeProvider node,
+    DateTime Function()? now,
   }) : _sessions = sessions,
        _wallets = wallets,
-       _node = node {
+       _node = node,
+       _now = now ?? DateTime.now {
     _syncSubscription = node.syncStateStream.listen((state) {
       if (state == NodeSyncState.completed) _onSynced();
     });
@@ -40,6 +42,7 @@ class PayjoinSessionManager extends ChangeNotifier {
   final PayjoinSessionRepository _sessions;
   final WalletProvider _wallets;
   final NodeProvider _node;
+  final DateTime Function() _now;
   late final StreamSubscription<NodeSyncState> _syncSubscription;
   late final AppLifecycleListener _lifecycle;
   late final OhttpRelayPool _relays = OhttpRelayPool(PayjoinConfig.current.ohttpRelayUrls);
@@ -81,6 +84,8 @@ class PayjoinSessionManager extends ChangeNotifier {
   /// Opens a receive session paying [address] and returns its id.
   Future<String> startReceive({required int walletId, required String address, int? amountSats}) async {
     final sessionId = const Uuid().v4();
+    // A poll must not step the session before its first event is saved
+    _stepping.add(sessionId);
     _sessions.create(id: sessionId, walletId: walletId, role: PayjoinRole.receive);
     _sessions.writeValue(sessionId, _addressKey, address);
     try {
@@ -93,6 +98,8 @@ class PayjoinSessionManager extends ChangeNotifier {
     } catch (_) {
       _sessions.markClosed(sessionId);
       rethrow;
+    } finally {
+      _stepping.remove(sessionId);
     }
     _progress[sessionId] = const PayjoinReceiveWaiting();
     notifyListeners();
@@ -113,6 +120,39 @@ class PayjoinSessionManager extends ChangeNotifier {
       await adapter.releaseReservedInput();
       _progress[sessionId] = PayjoinReceiveClosed(fallbackBroadcast: fallback != null);
       notifyListeners();
+    }
+  }
+
+  /// Gives up the payjoin and takes the sender's Original, which still pays
+  /// this wallet. The session closes and its coin unlocks even when the
+  /// Original cannot be sent.
+  Future<void> stopReceive(String sessionId) async {
+    // A poll may be stepping this session right now
+    while (!_stepping.add(sessionId)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    try {
+      await _stopReceive(sessionId);
+    } finally {
+      _stepping.remove(sessionId);
+    }
+    notifyListeners();
+  }
+
+  Future<void> _stopReceive(String sessionId) async {
+    try {
+      await cancelReceive(sessionId);
+    } catch (e) {
+      Logger.error('Payjoin receive $sessionId stopped, but sending the Original failed: $e');
+    }
+  }
+
+  /// Stops the receive session that reserved [utxoId] of [walletId].
+  Future<void> stopReceiveReserving(int walletId, String utxoId) async {
+    for (final session in _sessions.openSessions(role: PayjoinRole.receive, walletId: walletId)) {
+      if (_sessions.readValue(session.id, PayjoinReceiveValues.reservedUtxoId) == utxoId) {
+        await stopReceive(session.id);
+      }
     }
   }
 
@@ -169,10 +209,15 @@ class PayjoinSessionManager extends ChangeNotifier {
     final adapter = _adapter(session);
     try {
       final progress = await _receiver.step(sessionId, adapter, signedProposal: signedProposal);
-      _progress[sessionId] = progress;
       _errors.remove(sessionId);
-      if (progress is PayjoinReceiveClosed && progress.payjoinTxid == null) {
-        await adapter.releaseReservedInput();
+      if (progress is PayjoinReceiveProposalSent && _isProposalUnanswered(sessionId)) {
+        Logger.log('Payjoin receive $sessionId: no transaction after the proposal, sending the Original');
+        await _stopReceive(sessionId);
+      } else {
+        _progress[sessionId] = progress;
+        if (progress is PayjoinReceiveClosed && progress.payjoinTxid == null) {
+          await adapter.releaseReservedInput();
+        }
       }
     } on NoOhttpRelayAvailableException catch (e) {
       // Relays come back; the next tick tries again.
@@ -215,6 +260,18 @@ class PayjoinSessionManager extends ChangeNotifier {
   );
 
   static const _addressKey = 'address';
+  static const _proposalSentAtKey = 'proposalSentAt';
+
+  /// Records when the proposal was first seen sent, and tells whether it has
+  /// gone unanswered for [PayjoinConfig.proposalTimeout] since.
+  bool _isProposalUnanswered(String sessionId) {
+    final sentAt = DateTime.tryParse(_sessions.readValue(sessionId, _proposalSentAtKey) ?? '');
+    if (sentAt == null) {
+      _sessions.writeValue(sessionId, _proposalSentAtKey, _now().toIso8601String());
+      return false;
+    }
+    return isPayjoinProposalUnanswered(sentAt: sentAt, now: _now());
+  }
 
   @override
   void dispose() {
@@ -224,3 +281,8 @@ class PayjoinSessionManager extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// Whether a proposal sent at [sentAt] has waited past
+/// [PayjoinConfig.proposalTimeout] at [now].
+bool isPayjoinProposalUnanswered({required DateTime sentAt, required DateTime now}) =>
+    now.difference(sentAt) >= PayjoinConfig.proposalTimeout;

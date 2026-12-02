@@ -292,7 +292,7 @@ class WalletInfoViewModel extends ChangeNotifier {
 
   PayjoinUnavailableReason? get payjoinBlocker => payjoinUnavailableReason(_walletItemBase);
 
-  bool get payjoinReceiveNeedsSignature => _walletItemBase.hotWalletMetadata == null;
+  bool get payjoinReceiveNeedsSignature => payjoinWaitsForUserSignature(_walletItemBase);
 
   bool get isPayjoinReceiveOn => payjoinBlocker == null && _sharedPrefs.isPayjoinReceiveEnabled(_walletId);
 

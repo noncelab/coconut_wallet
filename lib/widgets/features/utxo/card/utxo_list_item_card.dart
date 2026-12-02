@@ -120,16 +120,17 @@ class UtxoListItemCard extends StatelessWidget {
                         ] else if (isPayjoinReserved) ...[
                           CoconutChip(
                             key: const ValueKey('utxo-payjoin-reserved'),
-                            color: context.coconutColors.primaryText,
-                            hasOpacity: true,
+                            color: context.coconutColors.surfaceInfoChip,
+                            borderColor: context.coconutColors.surfaceInfoChip,
                             label: t.payjoin.utxo.reserved,
                             labelSize: 10,
                             labelColor: context.coconutColors.primaryText,
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             minWidth: 0,
                           ),
                           const SizedBox(width: 4),
-                        ] else if (utxo.status == UtxoStatus.locked) ...[
+                        ],
+                        if (!utxo.isPending && (isPayjoinReserved || utxo.status == UtxoStatus.locked)) ...[
                           SvgPicture.asset(
                             CommonSecurityIconPath.lock,
                             width: 16,

@@ -43,6 +43,10 @@ class PayjoinConfig {
   /// How often a foreground session asks the directory for news.
   static const Duration pollInterval = Duration(seconds: 5);
 
+  /// How long a receive session waits, after sending its proposal, for the
+  /// payjoin or the Original to show up before it sends the Original itself.
+  static const Duration proposalTimeout = Duration(minutes: 5);
+
   /// Payjoin off the main network only in development builds
   static const bool enabledOffMainnet = bool.fromEnvironment('PAYJOIN_DEV');
 }

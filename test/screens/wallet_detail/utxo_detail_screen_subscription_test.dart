@@ -25,6 +25,7 @@ import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/common/tag_apply_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/wallet_detail/utxo_detail_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -70,6 +71,11 @@ class _Prices extends Fake with ChangeNotifier implements PriceProvider {
 }
 
 class _Explorer extends Fake with ChangeNotifier implements BlockExplorerProvider {}
+
+class _PayjoinSessions extends Fake with ChangeNotifier implements PayjoinSessionManager {
+  @override
+  Set<String> reservedUtxoIds(int walletId) => const {};
+}
 
 class _Addresses extends Fake implements AddressRepository {
   @override
@@ -164,6 +170,7 @@ void main() {
           ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
           ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
           ChangeNotifierProvider<BlockExplorerProvider>(create: (_) => _Explorer()),
+          ChangeNotifierProvider<PayjoinSessionManager>(create: (_) => _PayjoinSessions()),
           ChangeNotifierProvider<NodeProvider>.value(value: node),
           ChangeNotifierProvider<UtxoTagProvider>.value(value: tags),
           Provider<AddressRepository>.value(value: _Addresses()),

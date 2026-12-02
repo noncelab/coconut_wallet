@@ -29,7 +29,9 @@ import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/send/broadcasting_complete_screen.dart';
+import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/app_guard.dart';
+import 'package:coconut_wallet/screens/send/hot_wallet_passphrase_input_sheet.dart';
 import 'package:coconut_wallet/repository/realm/payjoin_session_repository.dart';
 import 'package:coconut_wallet/screens/payjoin/payjoin_vault_sign_screen.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart' show finalizeDeviceSignedPsbt;
@@ -630,6 +632,10 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
         await closeDialog();
         return _signProposalWithVault(viewModel, proposal);
       }
+      if (viewModel.payjoinSigner == PayjoinSigner.hotWalletWithPassphrase) {
+        await closeDialog();
+        return _signProposalWithPassphrase(viewModel, proposal);
+      }
       return AppGuard.runWithoutPrivacyScreen(() => viewModel.signPayjoinProposal(proposal));
     }
 
@@ -641,6 +647,24 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     } finally {
       await closeDialog();
       attempt.dispose();
+    }
+  }
+
+  /// The second signature of a wallet that keeps no passphrase. Null when the
+  /// user closes the passphrase sheet.
+  Future<String?> _signProposalWithPassphrase(BroadcastingViewModel viewModel, PayjoinCheckedProposal proposal) async {
+    final passphrase = await promptHotWalletPassphrase(
+      context,
+      screenName: AnalyticsScreenNames.payjoinPassphraseSheet,
+      validate: viewModel.validateHotWalletPassphrase,
+    );
+    if (passphrase == null) return null;
+    try {
+      return await AppGuard.runWithoutPrivacyScreen(
+        () => viewModel.signPayjoinProposal(proposal, passphrase: passphrase),
+      );
+    } finally {
+      passphrase.fillRange(0, passphrase.length, 0);
     }
   }
 

@@ -29,18 +29,18 @@ class PayjoinAboutScreen extends StatelessWidget {
         children: [
           AboutSection(
             title: s.s1_title,
-            paragraphs: [s.s1_1, s.s1_2, s.s1_3],
-            diagramsAfter: const {2: _PayjoinCompareDiagram()},
+            paragraphs: [s.s1_1, s.s1_2, s.s1_3, s.s1_4],
+            diagramsAfter: const {3: _PayjoinCompareDiagram()},
           ),
           AboutSection(title: s.s2_title, paragraphs: [s.s2_1, s.s2_2, s.s2_3]),
-          AboutSection(title: s.s3_title, paragraphs: [s.s3_1, s.s3_2, s.s3_3]),
+          AboutSection(title: s.s3_title, paragraphs: [s.s3_1, s.s3_2]),
           AboutSection(title: s.s4_title, paragraphs: [s.s4_1, s.s4_2, s.s4_3]),
           AboutSection(
             title: s.s5_title,
             paragraphs: [s.s5_1, s.s5_2, s.s5_3],
             diagramsAfter: const {1: _PayjoinServerDiagram()},
           ),
-          AboutSection(title: s.s6_title, paragraphs: [s.s6_1, s.s6_2]),
+          AboutSection(title: s.s6_title, paragraphs: [s.s6_1]),
           AboutSection(title: s.s7_title, paragraphs: [s.s7_1]),
           AboutSection(title: s.s8_title, paragraphs: [s.s8_1, s.s8_2], last: true),
         ],
@@ -167,7 +167,6 @@ class _PayjoinServerDiagram extends StatelessWidget {
 
   Widget _node(BuildContext context, String title, {String? knows, String? notKnows}) {
     final colors = context.coconutColors;
-    final s = t.payjoin.about_screen;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: colors.borderStrong)),
@@ -178,14 +177,8 @@ class _PayjoinServerDiagram extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  '${s.diagram_knows} · $knows',
-                  style: CoconutTypography.body3_12.setColor(colors.primaryText),
-                ),
-                Text(
-                  '${s.diagram_not_knows} · $notKnows',
-                  style: CoconutTypography.body3_12.setColor(colors.tertiaryText),
-                ),
+                Text(knows, style: CoconutTypography.body3_12.setColor(colors.primaryText)),
+                Text(notKnows, style: CoconutTypography.body3_12.setColor(colors.tertiaryText)),
               ],
             ),
         ],

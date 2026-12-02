@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/constants/consensus_constants.dart';
@@ -171,11 +172,11 @@ class BroadcastingViewModel extends ChangeNotifier {
     return (68 * (feeRate ?? 1)).ceil();
   }
 
-  /// 서명 기기로 한 번 더 서명하는 지갑, 지갑을 아직 모르면 false
+  /// 사용자가 한 번 더 서명하는 지갑, 지갑을 아직 모르면 false
   bool get payjoinSignsTwice {
     final walletId = _walletId ?? _sendInfoProvider.walletId;
     if (walletId == null) return false;
-    return _walletProvider.getWalletById(walletId).hotWalletMetadata == null;
+    return payjoinWaitsForUserSignature(_walletProvider.getWalletById(walletId));
   }
 
   void setPayjoinOn(bool on) {
@@ -213,7 +214,8 @@ class BroadcastingViewModel extends ChangeNotifier {
   bool get isPayjoinProposalApplied => _isPayjoinProposalApplied;
 
   /// Signs our inputs of the receiver's payjoin proposal with the hot wallet.
-  Future<String> signPayjoinProposal(PayjoinCheckedProposal proposal) {
+  /// [passphrase] is the one the user typed, for a wallet that keeps none.
+  Future<String> signPayjoinProposal(PayjoinCheckedProposal proposal, {Uint8List? passphrase}) {
     final walletItem = _walletProvider.getWalletById(_walletId!);
     final metadata = walletItem.hotWalletMetadata;
     final wallet = walletItem.walletBase;
@@ -228,7 +230,7 @@ class BroadcastingViewModel extends ChangeNotifier {
     return HotWalletSigningService().signAndFinalize(
       (
         storageKey: metadata.secureStorageKey,
-        passphrase: null,
+        passphrase: passphrase,
         addressTypeName: wallet.addressType.name,
         accountIndex: metadata.accountIndex,
         expectedExtendedPublicKey: wallet.keyStore.extendedPublicKey.serialize(),
@@ -236,6 +238,20 @@ class BroadcastingViewModel extends ChangeNotifier {
       ),
       allowFinalizedForeignInputs: true,
       keepDerivations: false,
+    );
+  }
+
+  Future<bool> validateHotWalletPassphrase(Uint8List passphrase) {
+    final walletItem = _walletProvider.getWalletById(_walletId!);
+    final metadata = walletItem.hotWalletMetadata;
+    final wallet = walletItem.walletBase;
+    if (metadata == null || wallet is! SingleSignatureWallet) return Future.value(false);
+    return HotWalletSigningService().validatePassphrase(
+      storageKey: metadata.secureStorageKey,
+      passphrase: passphrase,
+      addressTypeName: wallet.addressType.name,
+      accountIndex: metadata.accountIndex,
+      expectedExtendedPublicKey: wallet.keyStore.extendedPublicKey.serialize(),
     );
   }
 
