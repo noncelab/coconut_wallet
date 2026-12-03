@@ -70,7 +70,7 @@ class ArkSendViewModel extends ChangeNotifier {
   int? get invoiceMinutesLeft {
     final expiresAt = _invoiceExpiresAt;
     if (expiresAt == null || problem != null) return null;
-    final left = expiresAt.difference(ArkPaymentRequest.clock());
+    final left = expiresAt.difference(ArkPaymentRequest.now());
     if (left > expiryWarningWindow) return null;
     return (left.inSeconds / 60).ceil();
   }
@@ -113,7 +113,7 @@ class ArkSendViewModel extends ChangeNotifier {
   void setInput(String input) {
     _input = input;
     _request = input.trim().isEmpty ? null : ArkPaymentRequest.parse(input, _network);
-    _enteredAmount = null;
+    _enteredAmount = _request?.amountSats;
     _fee = null;
     _feeFailed = false;
     _memo = null;

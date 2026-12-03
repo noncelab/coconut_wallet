@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/enums/transaction_enums.dart';
@@ -69,7 +70,10 @@ class TransactionDetailViewModel extends ChangeNotifier {
   bool get isWalletSyncing => _walletSyncWatcher.isSyncing;
 
   /// 입력을 모르는 기록(이전 거래 조회 실패)은 수수료·유형이 틀릴 수 있어 멤풀 보정 전까지 막음
-  bool isFeeBumpingBlocked(TransactionRecord tx) => isWalletSyncing || (tx.inputAddressList.isEmpty && !_isCoinbase);
+  bool isFeeBumpingBlocked(TransactionRecord tx) =>
+      isWalletSyncing ||
+      (tx.inputAddressList.isEmpty && !_isCoinbase) ||
+      (_isSendType && ArkBoardFundingTxids().contains(tx.transactionHash));
 
   @override
   void dispose() {

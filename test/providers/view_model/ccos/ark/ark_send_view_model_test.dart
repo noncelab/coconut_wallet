@@ -115,6 +115,18 @@ void main() {
     expect(backend.sent.single, (ArkPaymentRail.ark, _ark, 1000));
   });
 
+  test('a request that carries an amount fills it in, and a new request clears it', () {
+    viewModel.setInput('bitcoin:?ark=$_ark&amount=0.00002');
+    expect(viewModel.amountSats, 2000);
+    expect(viewModel.invoiceHasAmount, isFalse);
+
+    viewModel.setAmount(1500);
+    expect(viewModel.amountSats, 1500);
+
+    viewModel.setInput(_ark);
+    expect(viewModel.amountSats, isNull);
+  });
+
   group('memo', () {
     test('starts with the memo the request carries and resets with a new request', () {
       viewModel.setInput('bitcoin:?ark=$_ark&message=Lunch');

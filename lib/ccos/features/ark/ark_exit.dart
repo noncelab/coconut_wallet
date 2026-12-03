@@ -263,10 +263,10 @@ Future<ArkExitSession> nextArkExitState(ArkExitSteps steps, ArkExitSession sessi
         );
       if (await steps.exitFeeConfirmedSats() < session.fundingSats) return session;
       await steps.startExit(session.vtxoIds);
-      return _progress(steps, session.copyWith(phase: ArkExitPhase.exiting), expired);
+      return _progress(steps, session.copyWith(phase: ArkExitPhase.exiting));
     case ArkExitPhase.exiting:
     case ArkExitPhase.waiting:
-      return _progress(steps, session, expired);
+      return _progress(steps, session);
     case ArkExitPhase.claiming:
       return _claim(steps, session);
     case ArkExitPhase.done:
@@ -275,7 +275,7 @@ Future<ArkExitSession> nextArkExitState(ArkExitSteps steps, ArkExitSession sessi
   }
 }
 
-Future<ArkExitSession> _progress(ArkExitSteps steps, ArkExitSession session, bool expired) async {
+Future<ArkExitSession> _progress(ArkExitSteps steps, ArkExitSession session) async {
   final progress = await steps.progressExit(session.vtxoIds, session.feeRateSatPerVb);
   final txTotal = progress.txTotal > 0 ? progress.txTotal : session.txTotal;
   final txDone = progress.txTotal > 0 ? progress.txDone : (progress.onChain ? txTotal : session.txDone);
@@ -286,15 +286,8 @@ Future<ArkExitSession> _progress(ArkExitSteps steps, ArkExitSession session, boo
       counted.copyWith(phase: ArkExitPhase.failed, failure: ArkExitFailure.spent, finishedAt: DateTime.now()),
     );
   }
-  // 출금 거래가 확정되기 전에 만료되면 서버가 회수함
-  if (!progress.onChain) {
-    return expired
-        ? _settle(
-          steps,
-          counted.copyWith(phase: ArkExitPhase.failed, failure: ArkExitFailure.expired, finishedAt: DateTime.now()),
-        )
-        : counted;
-  }
+  // 만료가 지나도 서버가 회수하기 전이면 출금이 성공할 수 있어 bark가 진행 중이라고 하는 동안 이어 감. 회수되면 spent
+  if (!progress.onChain) return counted;
   if (progress.allClaimable) return _claim(steps, counted.copyWith(phase: ArkExitPhase.claiming));
   return counted.copyWith(phase: ArkExitPhase.waiting, claimableHeight: progress.claimableHeight);
 }

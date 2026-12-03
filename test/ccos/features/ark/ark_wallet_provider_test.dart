@@ -226,13 +226,13 @@ void main() {
     expect(secrets.stored, isEmpty);
   });
 
-  test('bark data without stored info is wiped at start', () async {
+  test('bark data without stored info is kept at start, since deleting it cannot be undone', () async {
     backend.wallets.add('fp-leftover');
     final provider = create();
 
     await provider.openAfterAppEntrance();
 
-    expect(backend.wallets, isEmpty);
+    expect(backend.wallets, ['fp-leftover']);
     expect(provider.state, ArkWalletState.none);
   });
 
@@ -634,8 +634,38 @@ void main() {
       expect(provider.remindersOff, isFalse);
     });
 
-    test('is cleared once nothing waits, inside the window and on wipe', () async {
-      backend.vtxoList = [fakeVtxo('a', expiry: 1100)];
+    test('inside the window it reminds again halfway to expiry, instead of going quiet', () async {
+      backend.vtxoList = [fakeVtxo('a', expiry: 1100), fakeVtxo('b', expiry: 2000)];
+      backend.tip = 1000;
+      final provider = create();
+      await provider.createNew();
+
+      final before = DateTime.now();
+      await provider.syncNow();
+
+      final expected = before.add(const Duration(minutes: 10) * 50);
+      expect(reminder.calls.last!.difference(expected).inSeconds.abs(), lessThan(5));
+    });
+
+    test('expired VTXOs and dust that cannot be renewed alone do not block the reminder', () async {
+      backend.vtxoList = [
+        fakeVtxo('expired', expiry: 990),
+        fakeVtxo('dust', sats: 120, expiry: 1010),
+        fakeVtxo('due', expiry: 1300),
+      ];
+      backend.tip = 1000;
+      final provider = create();
+      await provider.createNew();
+
+      final before = DateTime.now();
+      await provider.syncNow();
+
+      final expected = before.add(const Duration(minutes: 10) * (300 - ArkWalletProvider.renewWindowBlocks));
+      expect(reminder.calls.last!.difference(expected).inSeconds.abs(), lessThan(5));
+    });
+
+    test('is cleared once nothing waits and on wipe', () async {
+      backend.vtxoList = [fakeVtxo('a', expiry: 990)];
       final provider = create();
       await provider.createNew();
 

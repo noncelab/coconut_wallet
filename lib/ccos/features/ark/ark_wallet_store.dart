@@ -80,10 +80,39 @@ class ArkWalletStore {
     return info;
   }
 
-  Future<Uint8List> readMnemonic(ArkWalletInfo info) async {
-    final plaintext = await _secrets.unlockAfterAuthentication(info.secretStorageKey);
+  Future<Uint8List> readMnemonic(ArkWalletInfo info) => _readMnemonic(info.secretStorageKey);
+
+  Future<Uint8List> _readMnemonic(String storageKey) async {
+    final plaintext = await _secrets.unlockAfterAuthentication(storageKey);
     plaintext.passphrase.fillRange(0, plaintext.passphrase.length, 0);
     return plaintext.mnemonic;
+  }
+
+  /// 설정만 사라진 지갑을 남은 니모닉으로 다시 기록. 백업 확인 여부는 알 수 없어 다시 묻게 함
+  Future<ArkWalletInfo?> recover(
+    Iterable<String> fingerprints,
+    Future<String> Function(Uint8List mnemonic) fingerprintOf,
+  ) async {
+    for (final storageKey in await _secrets.getSecretStorageKeys()) {
+      final mnemonic = await _readMnemonic(storageKey);
+      final String fingerprint;
+      try {
+        fingerprint = await fingerprintOf(mnemonic);
+      } finally {
+        mnemonic.fillRange(0, mnemonic.length, 0);
+      }
+      if (!fingerprints.contains(fingerprint)) continue;
+      final info = ArkWalletInfo(
+        secretStorageKey: storageKey,
+        fingerprint: fingerprint,
+        source: ArkSeedSource.created,
+        backupVerified: false,
+        createdAt: DateTime.now(),
+      );
+      await _write(info);
+      return info;
+    }
+    return null;
   }
 
   Future<void> markBackupVerified() async {

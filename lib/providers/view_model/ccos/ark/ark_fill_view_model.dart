@@ -83,7 +83,7 @@ class ArkFillViewModel extends ChangeNotifier {
 
   static Future<double> _recommendedFeeRate() async {
     final fees = await FeeService().getRecommendedFees();
-    return fees?.halfHourFee ?? 1;
+    return fees?.halfHourFee ?? (throw StateError('No recommended fee rate'));
   }
 
   Future<void> _load() async {
@@ -96,7 +96,6 @@ class ArkFillViewModel extends ChangeNotifier {
       _feeRate = await _loadFeeRate();
     } catch (error) {
       Logger.error('ArkFillViewModel: fee rate unavailable: $error');
-      _feeRate = 1;
     }
     if (!_disposed) notifyListeners();
   }
@@ -130,7 +129,8 @@ class ArkFillViewModel extends ChangeNotifier {
     try {
       await ready;
       final funding = _funding ??= await _wallet.boardFunding();
-      onchainFee = source.quoteFee(funding.address, amount, _feeRate!, sweep: _isMax);
+      final feeRate = _feeRate ??= await _loadFeeRate();
+      onchainFee = source.quoteFee(funding.address, amount, feeRate, sweep: _isMax);
       if (onchainFee == null) {
         problem = ArkFillProblem.notEnough;
       } else {
@@ -164,6 +164,7 @@ class ArkFillViewModel extends ChangeNotifier {
     final signed = await source.sign(funding.address, amount, _feeRate!, sweep: _isMax, passphrase: passphrase);
     await _wallet.board(unsignedPsbtBase64: signed.unsignedPsbt, funding: funding);
     _funding = null;
+    await ArkBoardFundingTxids().add(signed.txid);
     if (!await source.broadcast(signed)) await _wallet.broadcastTx(signed.signedTxHex);
     await source.markSpent(signed);
     unawaited(_wallet.syncNow());

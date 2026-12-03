@@ -115,8 +115,8 @@ class ArkExportViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 인증을 마친 뒤 부름, 거래 ID
-  Future<String> export() {
+  /// 인증을 마친 뒤 부름, 거래 ID. 미뤄져 bark가 이어서 하면 null
+  Future<String?> export() {
     final amount = _amountSats;
     final address = _address;
     if (amount == null || address == null || !canExport) throw StateError('Nothing to export');

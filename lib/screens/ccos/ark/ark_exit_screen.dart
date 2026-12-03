@@ -295,7 +295,7 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
           ),
         );
       },
-      doneMessage: t.ark_wallet.exit_started,
+      doneMessage: (_) => t.ark_wallet.exit_started,
       failedMessage: t.ark_wallet.exit_start_failed,
       returnRoute: AnalyticsScreenNames.ccosArkWalletExit,
       onRunning: (running) {
@@ -483,17 +483,23 @@ class _ArkExitProgressView extends StatelessWidget {
               spacing: CoconutLayout.spacing_100w,
               child: Text(
                 unit.displayBitcoinAmount(session.receiveSats),
-                style: CoconutTypography.heading2_28_NumberBold.setColor(colors.primaryText),
+                style: CoconutTypography.heading2_28_NumberBold
+                    .setColor(colors.primaryText)
+                    .copyWith(decoration: failed ? TextDecoration.lineThrough : null, decorationThickness: 2),
               ),
             ),
             CoconutLayout.spacing_500h,
             if (failed)
               Text(
-                session.failure == ArkExitFailure.spent
+                wallet.exitKeptBalance
+                    ? t.ark_wallet.exit_phase_kept
+                    : session.failure == ArkExitFailure.spent
                     ? t.ark_wallet.exit_phase_spent
                     : t.ark_wallet.exit_phase_expired,
                 key: const Key('ark-exit-failed'),
-                style: CoconutTypography.body2_14_Bold.setColor(colors.danger),
+                style: CoconutTypography.body2_14_Bold.setColor(
+                  wallet.exitKeptBalance ? colors.primaryText : colors.danger,
+                ),
               )
             else
               for (final (index, (title, detail, tooltip)) in steps.indexed)

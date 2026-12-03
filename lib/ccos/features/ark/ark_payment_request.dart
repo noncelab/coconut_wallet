@@ -114,6 +114,8 @@ class ArkPaymentRequest {
   @visibleForTesting
   static DateTime Function() clock = DateTime.now;
 
+  static DateTime now() => clock();
+
   static bool isExpired(DateTime? expiresAt) => expiresAt != null && !clock().isBefore(expiresAt);
 
   static ArkPaymentRequest parse(String input, NetworkType network) {

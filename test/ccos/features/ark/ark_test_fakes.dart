@@ -225,11 +225,15 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
   Object? sendFeeError;
   Object? sendError;
   int syncCount = 0;
+  Completer<void>? syncGate;
   final List<(ArkPaymentRail, String, int)> sent = [];
   final List<int> invoiceAmounts = [];
 
   @override
-  Future<void> sync(String fingerprint) async => syncCount++;
+  Future<void> sync(String fingerprint) async {
+    syncCount++;
+    await syncGate?.future;
+  }
 
   @override
   Future<List<ArkMovement>> history(String fingerprint) async => movements;

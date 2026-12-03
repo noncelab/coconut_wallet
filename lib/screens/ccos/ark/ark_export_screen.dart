@@ -263,7 +263,13 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
     context,
     authenticate: authenticateArkMove,
     run: _viewModel.export,
-    doneMessage: t.ark_wallet.export_done,
+    doneMessage: (txid) {
+      final amount = context.read<ArkWalletProvider>().unit.displayBitcoinAmount(
+        _viewModel.amountSats ?? 0,
+        withUnit: true,
+      );
+      return txid == null ? t.ark_wallet.export_pending(amount: amount) : t.ark_wallet.export_done(amount: amount);
+    },
     failedMessage: t.ark_wallet.export_failed,
     onRunning: (running) {
       if (mounted) setState(() => _running = running);

@@ -191,7 +191,7 @@ class _ArkFillViewState extends State<_ArkFillView> {
           passphrase?.fillRange(0, passphrase!.length, 0);
         }
       },
-      doneMessage: t.ark_wallet.fill_done(time: confirmations),
+      doneMessage: (_) => t.ark_wallet.fill_done(time: confirmations),
       failedMessage: t.ark_wallet.fill_failed,
       onRunning: (running) {
         if (mounted) setState(() => _running = running);

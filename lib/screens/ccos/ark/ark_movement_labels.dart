@@ -49,6 +49,7 @@ HomeRecentTransaction arkMovementAsRecent(ArkMovement movement, {String? memo}) 
           ? (movement.isSend ? TransactionStatus.sending : TransactionStatus.receiving)
           : null,
   txHash: '${movement.id}',
+  failed: movement.isFailed,
 );
 
 /// 상태 아이콘, 라이트닝 거래는 가운데만 번개, 채우기는 +, 내보내기·출금은 −, 갱신은 내 지갑 안 이동. 원 채움 진하기는 상태끼리 같음

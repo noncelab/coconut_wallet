@@ -114,7 +114,7 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
               child: FiatPrice(
                 key: const Key('ark-movement-fiat'),
                 satoshiAmount: amount,
-                sign: movement.isSend ? '-' : '+',
+                sign: movement.isFailed ? '' : (movement.isSend ? '-' : '+'),
                 textColor: colors.secondaryText,
               ),
             ),

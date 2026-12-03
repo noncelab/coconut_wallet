@@ -128,4 +128,46 @@ void main() {
 
     expect(backend.broadcasted, ['rawtx']);
   });
+
+  test('filling remembers the funding transaction so it is not sped up by replacement', () async {
+    await viewModel.setAmount(10000);
+
+    await viewModel.fill();
+
+    expect(ArkBoardFundingTxids().contains('txid'), isTrue);
+  });
+
+  test('without a fee rate it does not guess one, and tries again on the next amount', () async {
+    var attempts = 0;
+    final failing = ArkFillViewModel(
+      wallet,
+      source,
+      feeRate: () async => ++attempts == 1 ? throw StateError('offline') : 2,
+      estimateDelay: Duration.zero,
+    );
+    addTearDown(failing.dispose);
+    await failing.ready;
+    expect(failing.feeRate, isNull);
+
+    await failing.setAmount(10000);
+    expect(failing.feeRate, 2);
+    expect(failing.canFill, isTrue);
+  });
+
+  test('a fee rate that cannot be read shows the fee problem instead of 1 sat/vB', () async {
+    final failing = ArkFillViewModel(
+      wallet,
+      source,
+      feeRate: () async => throw StateError('offline'),
+      estimateDelay: Duration.zero,
+    );
+    addTearDown(failing.dispose);
+    await failing.ready;
+
+    await failing.setAmount(10000);
+
+    expect(failing.feeRate, isNull);
+    expect(failing.problem, ArkFillProblem.estimateFailed);
+    expect(failing.canFill, isFalse);
+  });
 }

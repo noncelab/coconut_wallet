@@ -145,6 +145,7 @@ class SharedPrefKeys {
     kArkWalletUnit,
     kArkWalletExit,
     kArkWalletExitHistory,
+    kArkBoardFundingTxids,
   ];
 
   /// 코코넛 오픈 스토어 소개 카드 숨김 만료일
@@ -164,6 +165,9 @@ class SharedPrefKeys {
 
   /// 화면에서 치운 지난 서버 없이 출금들, 거래 상세에서 찾아 씀
   static const String kArkWalletExitHistory = 'ark_wallet_exit_history_v1';
+
+  /// 아크 채우기 거래 ID들. 핫월렛 거래 상세에서 RBF를 막는 데 씀
+  static const String kArkBoardFundingTxids = 'ark_board_funding_txids_v1';
 
   /// CCOS feature runtime
   static const String kCcosActivatedFeatureIds = 'CCOS_ACTIVATED_FEATURE_IDS';

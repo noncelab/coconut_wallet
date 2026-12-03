@@ -144,19 +144,20 @@ class _ArkMoveAmountBoxState extends State<ArkMoveAmountBox> {
 }
 
 /// 인증 → 실행. 성공하면 토스트를 띄우고 [returnRoute]까지 닫고, 실패하면 경고 토스트. [onRunning]은 실행 중 표시용
-Future<void> runArkMove(
+Future<void> runArkMove<T>(
   BuildContext context, {
   required Future<bool> Function(BuildContext context) authenticate,
-  required Future<void> Function() run,
-  required String doneMessage,
+  required Future<T> Function() run,
+  required String Function(T result) doneMessage,
   required String failedMessage,
   required void Function(bool running) onRunning,
   String returnRoute = AnalyticsScreenNames.ccosArkWalletHome,
 }) async {
   if (!await authenticate(context) || !context.mounted) return;
   onRunning(true);
+  final T result;
   try {
-    await run();
+    result = await run();
   } catch (error) {
     Logger.error('runArkMove: failed: $error');
     if (!context.mounted) return;
@@ -172,7 +173,7 @@ Future<void> runArkMove(
   }
   if (!context.mounted) return;
   // 토스트는 앱 전체 오버레이에 떠서 아크 지갑 홈으로 돌아가도 남음
-  CoconutToast.showToast(context: context, text: doneMessage, isVisibleIcon: true);
+  CoconutToast.showToast(context: context, text: doneMessage(result), isVisibleIcon: true);
   Navigator.of(context).popUntil((route) => route.settings.name == returnRoute || route.isFirst);
 }
 

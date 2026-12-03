@@ -101,13 +101,18 @@ class ArkWalletService implements ArkWalletBackend {
     return _lock(fingerprint).synchronized(() async {
       final datadir = await _datadir(fingerprint);
       if (await datadir.exists()) await _deleteLocked(fingerprint);
-      final runRecovery = restore && await canReachServer();
-      await _open(fingerprint, mnemonic, create: true, runRecovery: runRecovery);
-      if (!restore) return;
-      final status = _openWallets[_key(fingerprint)]!.recoveryStatus();
-      Logger.log('ArkWalletService: seed recovery of $fingerprint: ${status.runtimeType}');
-      if (status is! bark.CompletedRecoveryStatus) await File(_recoveryPendingPath(datadir)).create();
+      if (!restore) return _open(fingerprint, mnemonic, create: true, runRecovery: false);
+      await _createRestored(fingerprint, mnemonic, runRecovery: await canReachServer());
     });
+  }
+
+  Future<void> _createRestored(String fingerprint, Uint8List mnemonic, {required bool runRecovery}) async {
+    await _open(fingerprint, mnemonic, create: true, runRecovery: runRecovery);
+    final status = _openWallets[_key(fingerprint)]!.recoveryStatus();
+    Logger.log('ArkWalletService: seed recovery of $fingerprint: ${status.runtimeType}');
+    if (status is! bark.CompletedRecoveryStatus) {
+      await File(_recoveryPendingPath(await _datadir(fingerprint))).create();
+    }
   }
 
   @override
@@ -115,7 +120,25 @@ class ArkWalletService implements ArkWalletBackend {
     return _lock(fingerprint).synchronized(() async {
       if (isOpen(fingerprint)) return;
       await _open(fingerprint, mnemonic, create: false, runRecovery: false);
+      await _retryRecovery(fingerprint, mnemonic);
     });
+  }
+
+  /// bark는 지갑을 만들 때만 복구함. 서버 없이 복원해 복구를 못 했고 아직 쓴 적 없으면, 서버에 닿을 때 다시 만들어 복구
+  Future<void> _retryRecovery(String fingerprint, Uint8List mnemonic) async {
+    if (!await File(_recoveryPendingPath(await _datadir(fingerprint))).exists()) return;
+    final wallet = _openWallets[_key(fingerprint)]!;
+    if ((await wallet.vtxos()).isNotEmpty || (await wallet.history()).isNotEmpty) return;
+    if (!await canReachServer()) return;
+    Logger.log('ArkWalletService: retrying seed recovery of $fingerprint');
+    await _deleteLocked(fingerprint);
+    try {
+      await _createRestored(fingerprint, mnemonic, runRecovery: true);
+    } catch (error) {
+      Logger.error('ArkWalletService: seed recovery retry failed: $error');
+      await _deleteLocked(fingerprint);
+      await _createRestored(fingerprint, mnemonic, runRecovery: false);
+    }
   }
 
   @override

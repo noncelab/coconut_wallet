@@ -58,6 +58,15 @@ ArkExitSession _session({ArkExitPhase phase = ArkExitPhase.funding}) => ArkExitS
   destinationPath: "m/84'/1'/0'/0/7",
 );
 
+const _spent = ArkExitProgress(
+  spent: true,
+  onChain: false,
+  allClaimable: false,
+  claimableHeight: null,
+  txDone: 0,
+  txTotal: 0,
+);
+
 void main() {
   late _Steps steps;
   setUp(() => steps = _Steps());
@@ -154,16 +163,25 @@ void main() {
 
   test('a failed exit pays only the fee funding it did not get back', () async {
     steps.returned = 2500;
+    steps.progress = _spent;
     final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
 
     expect(session.paidFeeSats, 200 + 500);
   });
 
-  test('expiring before the exit is on chain fails and still returns the fee', () async {
+  test('past expiry the exit keeps going and keeps its fee while bark still has it in progress', () async {
+    final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
+
+    expect(session.phase, ArkExitPhase.exiting);
+    expect(session.feeReturned, isFalse);
+  });
+
+  test('once the server sweeps it, the exit fails and returns the fee', () async {
+    steps.progress = _spent;
     final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
 
     expect(session.phase, ArkExitPhase.failed);
-    expect(session.failure, ArkExitFailure.expired);
+    expect(session.failure, ArkExitFailure.spent);
     expect(session.feeReturned, isTrue);
   });
 

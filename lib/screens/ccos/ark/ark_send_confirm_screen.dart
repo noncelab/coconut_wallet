@@ -77,9 +77,7 @@ class _ArkSendConfirmScreenState extends State<ArkSendConfirmScreen> {
     final fee = viewModel.fee ?? 0;
     String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
     final movementId = _result?.movementId;
-    final status = context.select<ArkWalletProvider, ArkMovementStatus?>(
-      (wallet) => wallet.movements.where((movement) => movement.id == movementId).firstOrNull?.status,
-    );
+    final status = context.select<ArkWalletProvider, ArkMovementStatus?>((wallet) => wallet.statusOf(movementId));
     final outcome = _sending ? ArkSendOutcome.pending : _settled(_result?.outcome, status);
     final failed = outcome == ArkSendOutcome.failed;
     final (title, description) = switch (outcome) {
@@ -192,10 +190,11 @@ class _ArkSendConfirmScreenState extends State<ArkSendConfirmScreen> {
                     ),
                     if (viewModel.lightningMemo case final lightningMemo?)
                       ArkInfoRow(label: t.ark_wallet.lightning_memo, value: lightningMemo),
-                    ArkInfoRow(
-                      label: t.ark_wallet.arrives,
-                      value: isArk ? t.ark_wallet.arrives_now : t.ark_wallet.arrives_seconds,
-                    ),
+                    if (outcome == null || outcome == ArkSendOutcome.pending)
+                      ArkInfoRow(
+                        label: t.ark_wallet.arrives,
+                        value: isArk ? t.ark_wallet.arrives_now : t.ark_wallet.arrives_seconds,
+                      ),
                     ArkInfoRow(label: t.fee, value: sats(fee), isNumber: true),
                     ArkInfoRow(label: t.ark_wallet.total, value: sats(amount + fee), isNumber: true),
                     if (viewModel.memo.trim().isNotEmpty)

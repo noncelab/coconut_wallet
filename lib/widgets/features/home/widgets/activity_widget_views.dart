@@ -258,7 +258,12 @@ class _TransactionRow extends StatelessWidget {
       alignment: Alignment.centerRight,
       child: Text(
         '$sign${amountText(tx.amount.abs())}',
-        style: CoconutTypography.body2_14_NumberBold.copyWith(color: colors.primaryText, height: 1),
+        style: CoconutTypography.body2_14_NumberBold.copyWith(
+          color: colors.primaryText,
+          height: 1,
+          decoration: tx.failed ? TextDecoration.lineThrough : null,
+          decorationThickness: 2,
+        ),
       ),
     );
     final time = formatHomeDateTime(tx.time, now);

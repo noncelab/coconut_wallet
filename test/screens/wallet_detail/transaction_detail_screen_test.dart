@@ -40,6 +40,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
+import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../repository/realm/test_realm_manager.dart';
 
 /// mainnet 블록 974348의 segwit coinbase (witness commitment·OP_RETURN 출력 포함)
@@ -190,7 +194,9 @@ void main() {
     }
   });
   tearDownAll(() => NetworkType.setNetworkType(NetworkType.regtest));
-  setUp(() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    SharedPrefsRepository().setSharedPreferencesForTest(await SharedPreferences.getInstance());
     manager = TestRealmManager();
     node = _Node();
     pushedRoutes = [];
@@ -383,6 +389,25 @@ void main() {
       await tester.tap(find.text(t.quick_send));
       await tester.pump(const Duration(milliseconds: 300));
       expect((pushedArguments.single as TransactionFeeBumpingRouteArgs).feeBumpingType, FeeBumpingType.rbf);
+    });
+
+    testWidgets('아크 지갑 채우기 거래는 빨리 보내기를 막는다', (tester) async {
+      node.setSyncing(1, false);
+      await openDetail(tester, _normalTransaction, blockHeight: 0);
+      final transactions =
+          tester.element(find.byType(TransactionDetailScreen)).read<TransactionProvider>() as _Transactions;
+      transactions.replaceRecord(correctedSentRecord());
+      await tester.pump(const Duration(milliseconds: 300));
+      await capture(tester, 'quick_send_open');
+
+      await ArkBoardFundingTxids().add(_tx.transactionHash);
+      transactions.replaceRecord(correctedSentRecord());
+      await tester.pump(const Duration(milliseconds: 300));
+      await capture(tester, 'quick_send_ark_fill_blocked');
+
+      await tester.tap(find.text(t.quick_send));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(pushedRoutes, isEmpty);
     });
   });
 }

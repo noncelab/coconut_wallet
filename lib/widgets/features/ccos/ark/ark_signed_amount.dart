@@ -19,10 +19,12 @@ class ArkSignedAmount extends StatelessWidget {
     final colors = context.coconutColors;
     final amountStyle = CoconutTypography.heading2_28_NumberBold
         .setColor(colors.primaryText)
-        .copyWith(decoration: struck ? TextDecoration.lineThrough : null);
+        .copyWith(decoration: struck ? TextDecoration.lineThrough : null, decorationThickness: 2);
     final unitStyle = CoconutTypography.heading4_18_Number.setColor(colors.primaryText);
     final sign =
-        sats < 0
+        struck
+            ? ''
+            : sats < 0
             ? '-'
             : sats > 0
             ? '+'
