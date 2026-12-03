@@ -102,21 +102,25 @@ class _PayjoinSendProgressViewState extends State<PayjoinSendProgressView> {
                         alignment: Alignment.centerLeft,
                         child:
                             _closable(stage)
-                                ? IconButton(
-                                  key: const ValueKey('payjoin-send-close'),
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-                                  style: IconButton.styleFrom(alignment: Alignment.centerLeft),
-                                  onPressed: widget.onClose,
-                                  icon: SvgPicture.asset(
-                                    CommonActionIconPath.close,
-                                    width: 24,
-                                    colorFilter: ColorFilter.mode(colors.primaryText, BlendMode.srcIn),
+                                ? Transform.translate(
+                                  offset: const Offset(-8, 0),
+                                  child: IconButton(
+                                    key: const ValueKey('payjoin-send-close'),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                                    style: IconButton.styleFrom(alignment: Alignment.centerLeft),
+                                    onPressed: widget.onClose,
+                                    icon: SvgPicture.asset(
+                                      CommonActionIconPath.close,
+                                      width: 24,
+                                      colorFilter: ColorFilter.mode(colors.primaryText, BlendMode.srcIn),
+                                    ),
                                   ),
                                 )
                                 : null,
                       ),
                     ),
+                    CoconutLayout.spacing_400h,
                     Text(s.progress_title, style: CoconutTypography.heading4_18_Bold.setColor(colors.primaryText)),
                     CoconutLayout.spacing_200h,
                     Text(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:coconut_wallet/repository/realm/payjoin_session_repository.dart';
@@ -161,6 +162,17 @@ void main() {
       expect(repository.find(id)!.isClosed, isTrue);
     });
 
+    test('closing during a long server request closes at once', () async {
+      sender.hold = Completer<void>();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      attempt.close();
+
+      final outcome = await running.timeout(const Duration(milliseconds: 200));
+      expect(outcome, isA<PayjoinSendClosed>());
+      sender.hold!.complete();
+    });
+
     test("still takes the receiver's late proposal", () async {
       sender.proposal = true;
       expect(await running, isA<PayjoinSendProposal>());
@@ -173,6 +185,7 @@ class _SilentSender implements PayjoinSender {
   bool cancelled = false;
   bool proposal = false;
   bool refuses = false;
+  Completer<void>? hold;
 
   @override
   void begin({
@@ -185,6 +198,7 @@ class _SilentSender implements PayjoinSender {
   @override
   Future<PayjoinSendProgress> step(String sessionId) async {
     steps++;
+    await hold?.future;
     if (refuses) return const PayjoinSendFallback('refused');
     if (proposal) return const PayjoinCheckedProposal.forTesting('psbt');
     return const PayjoinSendWaiting();
