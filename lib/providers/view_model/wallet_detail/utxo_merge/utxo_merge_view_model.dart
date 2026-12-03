@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
 import 'package:coconut_wallet/constants/dust_constants.dart';
 import 'package:coconut_wallet/enums/utxo_merge_enums.dart';
 import 'package:coconut_wallet/core/transaction/transaction_builder.dart';
@@ -57,6 +58,17 @@ class UtxoMergeViewModel extends ChangeNotifier with FeeRateMixin {
   final WalletProvider _walletProvider;
   final VoidCallback _onWalletSynced;
   late final WalletSyncWatcher _walletSyncWatcher;
+
+  /// 테스트에서 추천 수수료 조회를 바꿔 끼울 때 쓴다. 없으면 기본 조회를 쓴다.
+  final Future<RecommendedFee?> Function()? _recommendedFeesLoader;
+
+  @override
+  Future<RecommendedFee?> loadRecommendedFees() =>
+      _recommendedFeesLoader != null ? _recommendedFeesLoader() : super.loadRecommendedFees();
+
+  /// 미리 선택해 열린 경우, 수수료를 받기 전에는 합치기 거래를 준비할 수 없었으므로 수수료가 채워지면 다시 준비한다.
+  bool _prepareWhenFeeRateArrives = false;
+
   late final WalletItemBase _wallet;
   late final int _dustThreshold;
   late String _selectedReceiveAddress;
@@ -69,8 +81,9 @@ class UtxoMergeViewModel extends ChangeNotifier with FeeRateMixin {
     this._sendInfoProvider,
     this._walletProvider,
     NodeProvider nodeProvider,
-    this._onWalletSynced,
-  ) {
+    this._onWalletSynced, {
+    Future<RecommendedFee?> Function()? recommendedFeesLoader,
+  }) : _recommendedFeesLoader = recommendedFeesLoader {
     _walletSyncWatcher = WalletSyncWatcher(nodeProvider, _onWalletSyncChanged)..watch(walletId);
     _wallet = _walletProvider.getWalletById(walletId);
     _dustThreshold = _wallet.walletType.addressType.dustThreshold;
@@ -291,6 +304,7 @@ class UtxoMergeViewModel extends ChangeNotifier with FeeRateMixin {
     confirmAmountRangeSelection(range: UtxoAmountRange.below0001, customAmountText: null, isLessThan: false);
     _editedSelectedUtxoIds = usableIds;
     _currentStep = UtxoMergeStep.selectReceiveAddress;
+    _prepareWhenFeeRateArrives = true;
     notifyListeners();
     return true;
   }
@@ -506,11 +520,17 @@ class UtxoMergeViewModel extends ChangeNotifier with FeeRateMixin {
   }
 
   Future<bool> refreshRecommendedFees() async {
-    return fetchRecommendedFees(
+    final succeeded = await fetchRecommendedFees(
       currentFeeRateText: feeRateInput,
       onDefaultFeeRateSet:
           (text) => feeRateController.text = text.replaceAll('.', NumberFormatConfig.instance.decimalSeparator),
     );
+    // 수수료를 받아 기본값이 채워졌고 합치기 거래가 아직 준비되지 않았다면 이제 준비한다(미리 선택해 연 경우).
+    if (succeeded && _prepareWhenFeeRateArrives && !_isDisposed && canPrepareMergeTransaction) {
+      _prepareWhenFeeRateArrives = false;
+      unawaited(prepareMergeTransaction());
+    }
+    return succeeded;
   }
 
   int candidateUtxoCountForAmountRange(UtxoAmountRange range) {
