@@ -2222,6 +2222,8 @@ payjoin:
     fallback_reason: "The receiver didn't respond, so it was sent normally"
     flow_receiver_coin: "Receiver's coin"
     up_to(amount): "Up to $amount"
+    interrupted: "Payjoin send stopped"
+    interrupted_hint: "The receiver can still send the first signed transaction"
   tx:
     badge: "Payjoin"
     receive_explain: "Your coin was added as an input, so the output looks larger."

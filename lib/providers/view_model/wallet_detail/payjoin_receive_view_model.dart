@@ -1,16 +1,14 @@
 import 'dart:async';
 
-import 'package:coconut_lib/coconut_lib.dart';
-
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
+import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_receive_signing.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
-import 'package:coconut_wallet/services/payjoin/payjoin_wallet_adapter.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_signing_service.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/foundation.dart';
@@ -30,7 +28,7 @@ enum PayjoinReceivePhase {
 }
 
 /// 받기 화면의 페이조인 세션, 화면에 있는 동안만 연다
-class PayjoinReceiveViewModel extends ChangeNotifier {
+class PayjoinReceiveViewModel extends ChangeNotifier with PayjoinReceiveSigning {
   PayjoinReceiveViewModel({
     required PayjoinSessionManager sessions,
     required WalletProvider wallets,
@@ -57,7 +55,6 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
   String? _sessionId;
   String? _pjUri;
   bool _opening = false;
-  bool _signing = false;
   bool _failed = false;
   DateTime? _signRequestedAt;
   DateTime? _errorSince;
@@ -73,7 +70,14 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
   /// 페이조인으로 받기를 켠 지갑은 주소와 페이조인 정보를 QR 하나에 담는다
   bool get showsPayjoin => isAvailable;
 
-  bool get signsWithPassphrase => _wallet != null && payjoinSignerOf(_wallet!) == PayjoinSigner.hotWalletWithPassphrase;
+  @override
+  WalletItemBase? get signingWallet => _wallet;
+
+  @override
+  HotWalletSigningService get signingService => _signer;
+
+  @override
+  void notifySigningChanged() => _notify();
 
   /// QR에 쓸 BIP321 URI, 준비 전이면 null
   String? get pjUri => showsPayjoin && phase != PayjoinReceivePhase.failed ? _pjUri : null;
@@ -82,6 +86,7 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
 
   PayjoinReceiveProgress? get _progress => _sessionId == null ? null : _sessions.receiveProgress(_sessionId!);
 
+  @override
   String? get psbtToSign => switch (_progress) {
     PayjoinReceiveNeedsSignature(:final psbtToSign) => psbtToSign,
     _ => null,
@@ -142,23 +147,7 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
     await _ensureSession();
   }
 
-  /// 서명을 넘기는 동안 서명 버튼을 다시 누를 수 없다
-  bool get isSigning => _signing;
-
-  /// [sign]이 끝날 때까지 서명 중으로 표시한다, 이미 서명 중이면 false
-  Future<bool> runSigning(Future<void> Function() sign) async {
-    if (_signing) return false;
-    _signing = true;
-    _notify();
-    try {
-      await sign();
-      return true;
-    } finally {
-      _signing = false;
-      _notify();
-    }
-  }
-
+  @override
   Future<void> submitSigned(String signedPsbt) async {
     final id = _sessionId;
     if (id == null) return;
@@ -170,28 +159,6 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
     final id = _sessionId;
     if (id == null) return;
     await _sessions.stopReceive(id);
-  }
-
-  Future<bool> validatePassphrase(Uint8List passphrase) {
-    final metadata = _wallet?.hotWalletMetadata;
-    final wallet = _wallet?.walletBase;
-    if (metadata == null || wallet is! SingleSignatureWallet) return Future.value(false);
-    return _signer.validatePassphrase(
-      storageKey: metadata.secureStorageKey,
-      passphrase: passphrase,
-      addressTypeName: wallet.addressType.name,
-      accountIndex: metadata.accountIndex,
-      expectedExtendedPublicKey: wallet.keyStore.extendedPublicKey.serialize(),
-    );
-  }
-
-  /// 입력받은 패스프레이즈로 보낸 사람의 거래에 서명해 세션에 넘긴다
-  Future<void> signWithPassphrase(Uint8List passphrase) async {
-    final wallet = _wallet;
-    final psbt = psbtToSign;
-    if (wallet == null || psbt == null) return;
-    final signed = await signReceiverProposal(wallet, psbt, passphrase: passphrase, signer: _signer);
-    await submitSigned(signed);
   }
 
   Future<void> _ensureSession() async {

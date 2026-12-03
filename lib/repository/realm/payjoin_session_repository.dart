@@ -35,6 +35,17 @@ class PayjoinSessionRepository extends BaseRepository implements PayjoinEventSto
     return realm.query<RealmPayjoinSession>('${filters.join(' AND ')} SORT(createdAt ASC)', args).toList();
   }
 
+  /// [walletId]의 [since] 뒤에 만든 닫힌 세션, 최근 것부터
+  List<RealmPayjoinSession> closedSessions({
+    required PayjoinRole role,
+    required int walletId,
+    required DateTime since,
+  }) =>
+      realm.query<RealmPayjoinSession>(
+        r'isClosed == true AND role == $0 AND walletId == $1 AND createdAt > $2 SORT(createdAt DESC)',
+        [role.name, walletId, since],
+      ).toList();
+
   @override
   List<String> loadEvents(String sessionId) => List.of(_require(sessionId).events);
 

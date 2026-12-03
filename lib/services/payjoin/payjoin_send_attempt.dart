@@ -54,12 +54,17 @@ class PayjoinSendFallsBack extends PayjoinSendOutcome {
 
 /// Session value keys the wallet keeps beside a send session.
 abstract final class PayjoinSendValues {
-  /// The signed Original, hex, so a session found open after a restart can
-  /// still be settled by broadcasting it.
+  /// The signed Original, hex.
   static const originalTx = 'originalTx';
 
   /// The txid the wallet broadcast to settle the session.
   static const broadcastTxid = 'broadcastTxid';
+
+  /// 앱이 꺼져 보내지 않고 닫은 때
+  static const interruptedAt = 'interruptedAt';
+
+  /// 사용자가 중단 안내를 확인한 때
+  static const noticeDismissedAt = 'noticeDismissedAt';
 }
 
 /// One foreground payjoin attempt by a sender that is watching the screen.

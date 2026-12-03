@@ -1,3 +1,8 @@
+import 'package:coconut_wallet/screens/payjoin/payjoin_receive_sign_flow.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_status_mark.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_receive_status.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
+import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_wallet_status_view_model.dart';
 import 'package:coconut_wallet/widgets/features/wallet/card/wallet_security_banner.dart';
 import 'dart:math' as math;
 
@@ -93,6 +98,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
 
   late final WalletCardDetailViewModel _viewModel;
   late final AnalyticsService _analyticsService;
+  late final PayjoinWalletStatusViewModel _payjoinStatus;
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _recentTransactionsKey = GlobalKey();
   late final AnimationController _recentHighlightController;
@@ -116,6 +122,11 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
       preferenceProvider: context.read<PreferenceProvider>(),
       priceProvider: context.read<PriceProvider>(),
       appearanceProvider: context.readWalletAppearance(),
+    );
+    _payjoinStatus = PayjoinWalletStatusViewModel(
+      walletId: _viewModel.focusedWallet.id,
+      sessions: context.read<PayjoinSessionManager>(),
+      wallets: context.read<WalletProvider>(),
     );
     _pagePosition.value = _viewModel.focusedIndex.toDouble();
     _scrollController.addListener(_updateCollapseProgress);
@@ -192,6 +203,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
     _pagePosition.dispose();
     _carouselMoving.dispose();
     _viewModel.dispose();
+    _payjoinStatus.dispose();
     super.dispose();
   }
 
@@ -346,6 +358,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
                   onFocusChanged: (wallet) {
                     vibrateExtraLight();
                     viewModel.focusWallet(wallet.id);
+                    _payjoinStatus.focus(wallet.id);
                     widget.onFocusChanged?.call(wallet.id);
                   },
                   onScrollActivityChanged: (moving) => _carouselMoving.value = moving,
@@ -394,6 +407,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
                           ),
                         ),
                       ),
+                      ListenableBuilder(listenable: _payjoinStatus, builder: (context, _) => _buildPayjoinStatus()),
                       const SizedBox(height: 20),
                       Column(
                         key: _recentTransactionsKey,
@@ -797,6 +811,41 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildPayjoinStatus() {
+    final status = _payjoinStatus;
+    final receivePhase = status.receivePhase;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (receivePhase != null) ...[
+          const SizedBox(height: 20),
+          PayjoinReceiveStatusPanel(
+            phase: receivePhase,
+            signWaited: status.signWaited,
+            signing: status.isSigning,
+            onSign: () => signPayjoinReceive(context, status),
+            onRetry: _openReceive,
+            onStop: status.stopReceive,
+          ),
+        ],
+        if (status.hasInterruptedSend) ...[
+          const SizedBox(height: 20),
+          PayjoinStatusPanel(
+            key: const ValueKey('payjoin-send-interrupted'),
+            leading: PayjoinStatusMark.icon(Icons.info_outline_rounded, color: context.coconutColors.warning),
+            title: t.payjoin.send.interrupted,
+            hint: t.payjoin.send.interrupted_hint,
+            action: PayjoinStatusPanelAction(
+              key: const ValueKey('payjoin-send-interrupted-confirm'),
+              text: t.confirm,
+              onPressed: status.dismissInterruptedSend,
+            ),
+          ),
+        ],
+      ],
     );
   }
 

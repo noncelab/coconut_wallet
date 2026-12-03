@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
+import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
@@ -22,7 +23,7 @@ import 'package:uuid/uuid.dart';
 /// in the foreground: receive sessions poll the directory every few seconds
 /// and pick up where their event log left off after a restart. A send session
 /// still open when the app starts lost the screen that was driving it; it is
-/// settled by broadcasting its Original, which the receiver also accepts.
+/// closed without sending, and the receiver may still send its Original.
 class PayjoinSessionManager extends ChangeNotifier {
   PayjoinSessionManager({
     required PayjoinSessionRepository sessions,
@@ -67,6 +68,31 @@ class PayjoinSessionManager extends ChangeNotifier {
 
   /// 보낸 사람의 거래가 와서 서명을 기다리기 시작한 때
   DateTime? signatureRequestedAt(String sessionId) => _signatureRequestedAt[sessionId];
+
+  /// 보낸 사람의 거래가 와서 서명이나 전송을 기다리는 [walletId]의 받기 세션
+  String? receiveInProgress(int walletId) {
+    for (final session in _sessions.openSessions(role: PayjoinRole.receive, walletId: walletId)) {
+      final progress = _progress[session.id];
+      if (progress is PayjoinReceiveNeedsSignature || progress is PayjoinReceiveProposalSent) return session.id;
+    }
+    return null;
+  }
+
+  /// 받는 사람이 아직 보낼 수 있는 [walletId]의 중단된 보내기 세션
+  String? interruptedSend(int walletId) => interruptedPayjoinSend(
+    _sessions,
+    walletId,
+    now: _now(),
+    spendableUtxoIds: {
+      for (final status in [UtxoStatus.unspent, UtxoStatus.locked])
+        for (final utxo in _wallets.getUtxoListByStatus(walletId, status)) utxo.utxoId,
+    },
+  );
+
+  void dismissInterruptedSend(String sessionId) {
+    _sessions.writeValue(sessionId, PayjoinSendValues.noticeDismissedAt, _now().toIso8601String());
+    notifyListeners();
+  }
 
   /// The open receive session for [address], so the receive screen reuses
   /// it instead of opening another.
@@ -187,7 +213,7 @@ class PayjoinSessionManager extends ChangeNotifier {
   void _onSynced() {
     if (!_synced) {
       _synced = true;
-      unawaited(_settleOrphanedSends());
+      closeOrphanedPayjoinSends(_sessions, PayjoinSender(store: _sessions, relays: _relays), now: _now());
     }
     _startPolling();
   }
@@ -255,24 +281,6 @@ class PayjoinSessionManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _settleOrphanedSends() async {
-    for (final session in _sessions.openSessions(role: PayjoinRole.send)) {
-      final sessionId = session.id;
-      if (_sessions.readValue(sessionId, PayjoinSendValues.broadcastTxid) == null) {
-        final originalHex = _sessions.readValue(sessionId, PayjoinSendValues.originalTx);
-        if (originalHex != null) {
-          final result = await _node.broadcast(Transaction.parse(originalHex));
-          // Already broadcast or spent by the payjoin: either way it is settled.
-          Logger.log(
-            'Payjoin send $sessionId settled with its Original: ${result.isSuccess ? result.value : result.error}',
-          );
-        }
-      }
-      PayjoinSender(store: _sessions, relays: _relays).cancel(sessionId);
-      _sessions.markClosed(sessionId);
-    }
-  }
-
   WalletPayjoinReceiver _adapter(RealmPayjoinSession session) => WalletPayjoinReceiver(
     walletId: session.walletId,
     sessionId: session.id,
@@ -311,3 +319,44 @@ bool isPayjoinProposalUnanswered({required DateTime sentAt, required DateTime no
 
 /// 보낸 사람의 거래가 오기 전인 받기 세션
 bool isPayjoinReceiveWaiting(PayjoinReceiveProgress? progress) => progress == null || progress is PayjoinReceiveWaiting;
+
+/// 앱이 꺼져 남은 보내기 세션은 보내지 않고 닫는다. 받는 사람은 처음 서명한 거래를 보낼 수 있다
+void closeOrphanedPayjoinSends(PayjoinSessionRepository sessions, PayjoinSender sender, {required DateTime now}) {
+  for (final session in sessions.openSessions(role: PayjoinRole.send)) {
+    sender.cancel(session.id);
+    sessions.writeValue(session.id, PayjoinSendValues.interruptedAt, now.toIso8601String());
+    sessions.markClosed(session.id);
+    Logger.log('Payjoin send ${session.id} closed after restart without sending');
+  }
+}
+
+/// 받는 사람이 아직 보낼 수 있는 [walletId]의 중단된 보내기 세션
+///
+/// 처음 서명한 거래의 입력이 모두 [spendableUtxoIds]에 남아 있을 때만 해당한다
+String? interruptedPayjoinSend(
+  PayjoinSessionRepository sessions,
+  int walletId, {
+  required DateTime now,
+  required Set<String> spendableUtxoIds,
+}) {
+  for (final session in sessions.closedSessions(
+    role: PayjoinRole.send,
+    walletId: walletId,
+    since: now.subtract(PayjoinConfig.sessionExpiry),
+  )) {
+    if (sessions.readValue(session.id, PayjoinSendValues.interruptedAt) == null) continue;
+    if (sessions.readValue(session.id, PayjoinSendValues.noticeDismissedAt) != null) continue;
+    final originalHex = sessions.readValue(session.id, PayjoinSendValues.originalTx);
+    if (originalHex == null) continue;
+    final Transaction original;
+    try {
+      original = Transaction.parse(originalHex);
+    } catch (_) {
+      continue;
+    }
+    if (original.inputs.every((input) => spendableUtxoIds.contains('${input.transactionHash}${input.index}'))) {
+      return session.id;
+    }
+  }
+  return null;
+}

@@ -12,7 +12,7 @@ String formatPayjoinWait(Duration d) {
   return '$minutes:${seconds.toString().padLeft(2, '0')}';
 }
 
-const _timeSlot = '\u0000';
+const payjoinTimeSlot = '\u0000';
 const _titleLineHeight = 14 * 1.4;
 
 /// 받기 화면 페이조인 탭의 상태 줄
@@ -45,7 +45,7 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
       PayjoinReceivePhase.waiting => (r.waiting, r.waiting_hint, PayjoinStatusMark.live(color: colors.receivingColor)),
       PayjoinReceivePhase.needsSignature => (
         r.needs_sign,
-        signing ? r.signing_hint : r.needs_sign_hint(time: _timeSlot),
+        signing ? r.signing_hint : r.needs_sign_hint(time: payjoinTimeSlot),
         signing ? PayjoinStatusMark.loading(color: colors.warning) : PayjoinStatusMark.live(color: colors.warning),
       ),
       PayjoinReceivePhase.processing => (r.processing, null, PayjoinStatusMark.loading(color: colors.receivingColor)),
@@ -76,92 +76,130 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
         PayjoinStatusMark.icon(Icons.info_outline_rounded, color: colors.secondaryText),
       ),
     };
-    return Container(
+    final action = switch (phase) {
+      PayjoinReceivePhase.failed => PayjoinStatusPanelAction(
+        key: const ValueKey('payjoin-receive-retry'),
+        text: r.retry,
+        onPressed: onRetry,
+      ),
+      PayjoinReceivePhase.processing => PayjoinStatusPanelAction(
+        key: const ValueKey('payjoin-receive-stop'),
+        text: r.stop,
+        onPressed: onStop,
+      ),
+      PayjoinReceivePhase.needsSignature when !signing => PayjoinStatusPanelAction(
+        key: const ValueKey('payjoin-receive-sign'),
+        text: r.sign,
+        onPressed: onSign,
+        primary: true,
+      ),
+      _ => null,
+    };
+    return PayjoinStatusPanel(
       key: const ValueKey('payjoin-receive-status'),
+      leading: leading,
+      title: title,
+      hint: hint,
+      hintTime: phase == PayjoinReceivePhase.needsSignature ? formatPayjoinWait(signWaited) : null,
+      action: action,
+    );
+  }
+}
+
+class PayjoinStatusPanelAction {
+  const PayjoinStatusPanelAction({
+    required this.key,
+    required this.text,
+    required this.onPressed,
+    this.primary = false,
+  });
+
+  final Key key;
+  final String text;
+  final VoidCallback onPressed;
+  final bool primary;
+}
+
+/// 페이조인 진행 상태 한 줄, 받기 화면과 지갑 상세에서 같이 쓴다
+class PayjoinStatusPanel extends StatelessWidget {
+  const PayjoinStatusPanel({
+    super.key,
+    required this.leading,
+    required this.title,
+    this.hint,
+    this.hintTime,
+    this.action,
+  });
+
+  final Widget leading;
+  final String title;
+
+  /// [hintTime]이 들어갈 자리는 [payjoinTimeSlot]으로 표시한다
+  final String? hint;
+  final String? hintTime;
+  final PayjoinStatusPanelAction? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.coconutColors;
+    final hint = this.hint;
+    final action = this.action;
+    return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(12)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 40),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: PayjoinStatusMark.box,
-                            height: MediaQuery.textScalerOf(context).scale(_titleLineHeight),
-                            child: OverflowBox(
-                              minHeight: PayjoinStatusMark.box,
-                              maxHeight: PayjoinStatusMark.box,
-                              child: leading,
-                            ),
-                          ),
-                          CoconutLayout.spacing_200w,
-                          Expanded(
-                            child: Text(title, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
-                          ),
-                        ],
-                      ),
-                      if (hint != null)
-                        Padding(
-                          padding: const EdgeInsets.only(left: PayjoinStatusMark.box + 8),
-                          child: _HintText(
-                            hint,
-                            time: phase == PayjoinReceivePhase.needsSignature ? formatPayjoinWait(signWaited) : null,
-                            style: CoconutTypography.body3_12
-                                .setColor(colors.secondaryTextStrong)
-                                .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-                          ),
+                      SizedBox(
+                        width: PayjoinStatusMark.box,
+                        height: MediaQuery.textScalerOf(context).scale(_titleLineHeight),
+                        child: OverflowBox(
+                          minHeight: PayjoinStatusMark.box,
+                          maxHeight: PayjoinStatusMark.box,
+                          child: leading,
                         ),
+                      ),
+                      CoconutLayout.spacing_200w,
+                      Expanded(child: Text(title, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText))),
                     ],
                   ),
-                ),
-                if (phase == PayjoinReceivePhase.failed) ...[
-                  CoconutLayout.spacing_200w,
-                  _smallButton(
-                    key: const ValueKey('payjoin-receive-retry'),
-                    text: r.retry,
-                    onPressed: onRetry,
-                    background: colors.surfaceInset,
-                    foreground: colors.primaryText,
-                    pressedOverlay: colors.surfacePressOverlay,
-                  ),
+                  if (hint != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: PayjoinStatusMark.box + 8),
+                      child: _HintText(
+                        hint,
+                        time: hintTime,
+                        style: CoconutTypography.body3_12
+                            .setColor(colors.secondaryTextStrong)
+                            .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                      ),
+                    ),
                 ],
-                if (phase == PayjoinReceivePhase.processing) ...[
-                  CoconutLayout.spacing_200w,
-                  _smallButton(
-                    key: const ValueKey('payjoin-receive-stop'),
-                    text: r.stop,
-                    onPressed: onStop,
-                    background: colors.surfaceInset,
-                    foreground: colors.primaryText,
-                    pressedOverlay: colors.surfacePressOverlay,
-                  ),
-                ],
-                if (phase == PayjoinReceivePhase.needsSignature && !signing) ...[
-                  CoconutLayout.spacing_200w,
-                  _smallButton(
-                    key: const ValueKey('payjoin-receive-sign'),
-                    text: r.sign,
-                    onPressed: onSign,
-                    background: colors.primaryText,
-                    foreground: colors.background,
-                    pressedOverlay: colors.surfacePressOverlay,
-                  ),
-                ],
-              ],
+              ),
             ),
-          ),
-        ],
+            if (action != null) ...[
+              CoconutLayout.spacing_200w,
+              _smallButton(
+                key: action.key,
+                text: action.text,
+                onPressed: action.onPressed,
+                background: action.primary ? colors.primaryText : colors.surfaceInset,
+                foreground: action.primary ? colors.background : colors.primaryText,
+                pressedOverlay: colors.surfacePressOverlay,
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -199,7 +237,7 @@ class _HintText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final time = this.time;
-    final slot = text.indexOf(_timeSlot);
+    final slot = text.indexOf(payjoinTimeSlot);
     if (time == null || slot < 0) return Text(text, style: style);
     final painter = TextPainter(
       text: TextSpan(text: time.replaceAll(RegExp(r'[0-9]'), '0'), style: style),

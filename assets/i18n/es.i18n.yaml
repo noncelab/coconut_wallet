@@ -2223,6 +2223,8 @@ payjoin:
     fallback_reason: "Quien recibe no respondió y se envió de forma normal"
     flow_receiver_coin: "Moneda de quien recibe"
     up_to(amount): "Hasta $amount"
+    interrupted: "Envío con Payjoin interrumpido"
+    interrupted_hint: "Quien recibe aún puede enviar la primera transacción firmada"
   tx:
     badge: "Payjoin"
     receive_explain: "Tu moneda se añadió como entrada, por eso la salida parece mayor."

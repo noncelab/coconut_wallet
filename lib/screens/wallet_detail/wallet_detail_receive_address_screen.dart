@@ -12,15 +12,12 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/node/wallet_update_info.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
-import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/model/wallet/wallet_address.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
-import 'package:coconut_wallet/screens/payjoin/payjoin_vault_sign_screen.dart';
-import 'package:coconut_wallet/screens/send/hot_wallet_passphrase_input_sheet.dart';
-import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart' show finalizeDeviceSignedPsbt;
+import 'package:coconut_wallet/screens/payjoin/payjoin_receive_sign_flow.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart' show payjoinUriWithAmount;
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_receive_view_model.dart';
@@ -83,63 +80,6 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
 
   PayjoinReceiveViewModel? _payjoin;
 
-  /// 보낸 사람의 거래에 서명받아 세션에 넘긴다
-  Future<void> _signPayjoin(PayjoinReceiveViewModel payjoin) async {
-    final psbtToSign = payjoin.psbtToSign;
-    if (psbtToSign == null) return;
-    if (payjoin.isSigning) return;
-    if (payjoin.signsWithPassphrase) {
-      await _signPayjoinWithPassphrase(payjoin);
-      return;
-    }
-    final signed = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder:
-            (_) => PayjoinVaultSignScreen(
-              psbtBase64: psbtToSign,
-              instruction: t.payjoin.vault_sign_receive(name: _selectedWalletItem!.name),
-              accept: (answer) => finalizeDeviceSignedPsbt(answer, shownPsbtBase64: psbtToSign),
-            ),
-      ),
-    );
-    if (signed == null) return;
-    await _runPayjoinSigning(payjoin, () => payjoin.submitSigned(signed));
-  }
-
-  Future<void> _runPayjoinSigning(PayjoinReceiveViewModel payjoin, Future<void> Function() sign) async {
-    try {
-      await payjoin.runSigning(sign);
-    } catch (e) {
-      Logger.error('Payjoin receive signing failed: $e');
-      if (!mounted) return;
-      CoconutToast.showToast(
-        context: context,
-        isVisibleIcon: true,
-        iconPath: CommonStateIconPath.triangleWarning,
-        text: t.send_confirm_screen.signing_failed_title,
-        level: CoconutToastLevel.warning,
-      );
-    }
-  }
-
-  Future<void> _signPayjoinWithPassphrase(PayjoinReceiveViewModel payjoin) async {
-    final passphrase = await promptHotWalletPassphrase(
-      context,
-      screenName: AnalyticsScreenNames.payjoinPassphraseSheet,
-      validate: payjoin.validatePassphrase,
-    );
-    if (passphrase == null) return;
-    try {
-      await _runPayjoinSigning(
-        payjoin,
-        () => AppGuard.runWithoutPrivacyScreen(() => payjoin.signWithPassphrase(passphrase)),
-      );
-    } finally {
-      passphrase.fillRange(0, passphrase.length, 0);
-    }
-  }
-
   /// 이미 받은 주소는 다시 보여 주지 않는다
   void _moveToNextAddress(PayjoinReceiveViewModel payjoin) {
     final next = context.read<WalletProvider>().getReceiveAddress(selectedWalletId);
@@ -171,7 +111,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
         phase: payjoin.phase,
         signWaited: payjoin.signWaited,
         signing: payjoin.isSigning,
-        onSign: () => _signPayjoin(payjoin),
+        onSign: () => signPayjoinReceive(context, payjoin),
         onRetry: payjoin.retry,
         onStop: payjoin.stop,
       ),

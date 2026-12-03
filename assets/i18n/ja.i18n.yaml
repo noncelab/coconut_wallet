@@ -2220,6 +2220,8 @@ payjoin:
     fallback_reason: "受け取る人が応答しなかったため通常の送金で送りました"
     flow_receiver_coin: "受取人のコイン"
     up_to(amount): "最大 $amount"
+    interrupted: "Payjoinの送金が中断されました"
+    interrupted_hint: "受け取る人は最初に署名した取引を送れます"
   tx:
     badge: "Payjoin"
     receive_explain: "自分のコインが入力に加わったため、出力が大きく見えます。"

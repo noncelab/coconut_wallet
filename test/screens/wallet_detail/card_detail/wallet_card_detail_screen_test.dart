@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/screens/wallet_detail/card_detail/wallet_detail_card_carousel.dart';
 import 'dart:async';
 import 'package:shimmer/shimmer.dart';
@@ -204,6 +205,7 @@ void main() {
           ChangeNotifierProvider<AuthProvider>.value(value: _Auth()),
           ChangeNotifierProvider<WalletAppearanceProvider>.value(value: appearances),
           Provider<AnalyticsService>.value(value: analytics),
+          ChangeNotifierProvider<PayjoinSessionManager>.value(value: _PayjoinSessions()),
         ],
         child: MaterialApp(
           theme: buildCoconutThemeData(variant: variant),
@@ -877,4 +879,15 @@ void main() {
     await tester.pump();
     expect(outline(), findsWidgets);
   });
+}
+
+class _PayjoinSessions extends ChangeNotifier implements PayjoinSessionManager {
+  @override
+  String? receiveInProgress(int walletId) => null;
+
+  @override
+  String? interruptedSend(int walletId) => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
