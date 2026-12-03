@@ -44,6 +44,17 @@ void main() {
   });
 
   group('트랜잭션 기본 CRUD 테스트', () {
+    test('같은 새 트랜잭션을 두 번 동시에 저장해도 하나만 남는다', () async {
+      final tx = TransactionMock.createMockTransactionRecord();
+
+      await Future.wait([
+        transactionRepository.addAllTransactions(testWalletItem.id, [tx]),
+        transactionRepository.addAllTransactions(testWalletItem.id, [tx]),
+      ]);
+
+      expect(transactionRepository.getTransactionRecordList(testWalletItem.id).length, 1);
+    });
+
     test('새 트랜잭션을 추가하고 조회할 수 있어야 함', () async {
       // 테스트용 트랜잭션 생성
       final testTransaction = TransactionMock.createMockTransactionRecord();
