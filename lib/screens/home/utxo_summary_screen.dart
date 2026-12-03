@@ -541,7 +541,7 @@ class _CostCard extends StatelessWidget {
                   flex: 5,
                   child: Text(
                     strings.cost_table_left,
-                    style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText),
+                    style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
                   ),
                 ),
                 CoconutLayout.spacing_200w,
@@ -550,7 +550,7 @@ class _CostCard extends StatelessWidget {
                   child: Text(
                     strings.cost_table_right,
                     textAlign: TextAlign.end,
-                    style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText),
+                    style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
                   ),
                 ),
               ],
@@ -692,7 +692,7 @@ class _CostRow extends StatelessWidget {
                   t.utxo_summary_screen.count_amount(count: bucket.count, amount: textOf(bucket.amount)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: CoconutTypography.caption_10_Number.copyWith(color: colors.tertiaryText),
+                  style: CoconutTypography.body3_12_Number.copyWith(color: colors.tertiaryText),
                 ),
               ],
             ),
@@ -712,7 +712,7 @@ class _CostRow extends StatelessWidget {
                 ),
                 Text(
                   ratio == null ? '—' : '${ratio.toStringAsFixed(3)}%',
-                  style: CoconutTypography.caption_10_Number.copyWith(color: colors.tertiaryText),
+                  style: CoconutTypography.body3_12_Number.copyWith(color: colors.tertiaryText),
                 ),
               ],
             ),
@@ -768,7 +768,7 @@ class _LossBlock extends StatelessWidget {
               style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
             ),
           ],
-          Text(strings.loss_basis, style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText)),
+          Text(strings.loss_basis, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
         ],
       ),
     );
@@ -960,7 +960,11 @@ class _Privacy extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(Icons.info_outline, size: 14, color: colors.tertiaryText),
+        // 문구 첫 줄 높이(12px × 1.4)에 아이콘을 세로 중앙 정렬한다. 줄바꿈이 돼도 첫 줄 기준을 유지한다.
+        SizedBox(
+          height: 12 * 1.4,
+          child: Center(child: Icon(Icons.info_outline, size: 14, color: colors.tertiaryText)),
+        ),
         CoconutLayout.spacing_100w,
         Expanded(
           child: Text(
@@ -1017,20 +1021,11 @@ class _MergeCard extends StatelessWidget {
         if (utxo.amount < UtxoSummaryAssumptions.smallUtxoSats) utxo,
     ]);
     final canTap = target.canMerge && target.feeSats != null;
-    final label = switch (signer) {
-      UtxoMergeSigner.app => canTap ? strings.merge_button(count: target.count) : strings.merge_button_fee_wait,
-      UtxoMergeSigner.vault => strings.sign_vault_review,
-      UtxoMergeSigner.device => strings.sign_device_review,
-      UtxoMergeSigner.external => strings.sign_external_review,
-      UtxoMergeSigner.unavailable => '',
-    };
-    final hint = switch (signer) {
-      UtxoMergeSigner.app => strings.merge_hint,
-      UtxoMergeSigner.vault => strings.sign_vault_desc,
-      UtxoMergeSigner.device => strings.sign_device_desc,
-      UtxoMergeSigner.external => strings.sign_external_desc,
-      UtxoMergeSigner.unavailable => '',
-    };
+    // 서명 방식과 관계없이 버튼 문구는 같다(서명 방식 안내 문구는 두지 않는다).
+    final label =
+        signer == UtxoMergeSigner.unavailable
+            ? ''
+            : (canTap ? strings.merge_button(count: target.count) : strings.merge_button_fee_wait);
     return _Card(
       cardKey: Key('utxo-summary-merge-card-${wallet.id}'),
       child: Column(
@@ -1120,12 +1115,6 @@ class _MergeCard extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-              CoconutLayout.spacing_100h,
-              Text(
-                hint,
-                textAlign: TextAlign.center,
-                style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText),
               ),
             ],
           ],
