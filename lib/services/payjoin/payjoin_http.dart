@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:coconut_wallet/services/payjoin/payjoin_config.dart';
+
 class PayjoinHttpException implements Exception {
   const PayjoinHttpException(this.url, this.statusCode);
 
@@ -19,7 +21,7 @@ Future<Uint8List> postPayjoinRequest(
   String url,
   Uint8List body,
   String contentType, {
-  Duration timeout = const Duration(seconds: 30),
+  Duration timeout = PayjoinConfig.requestTimeout,
 }) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {

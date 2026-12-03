@@ -43,6 +43,13 @@ class PayjoinConfig {
   /// How often a foreground session asks the directory for news.
   static const Duration pollInterval = Duration(seconds: 5);
 
+  /// How long a request waits for its reply. A directory holds a poll open
+  /// until a message arrives or its hold time ends, 30 seconds by default on
+  /// payjoin-mailroom, so this has to outlast that hold with room for the
+  /// relay hop. A shorter timeout turns every quiet poll into an error and
+  /// takes a working relay out of rotation.
+  static const Duration requestTimeout = Duration(seconds: 60);
+
   /// How long a receive session waits, after sending its proposal, for the
   /// payjoin or the Original to show up before it sends the Original itself.
   static const Duration proposalTimeout = Duration(minutes: 15);
