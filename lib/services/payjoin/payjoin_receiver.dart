@@ -7,6 +7,7 @@ import 'package:coconut_wallet/services/payjoin/payjoin_http.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart' show PayjoinSessionExpired;
 import 'package:coconut_wallet/services/payjoin/payjoin_session_persister.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:payjoin/http.dart' show fetchOhttpKeys;
 import 'package:payjoin/payjoin.dart' as pj;
 
@@ -289,7 +290,7 @@ class PayjoinReceiver {
       case pj.WantsInputsReceiveSession(:final inner):
         final candidates = wallet.candidateInputs();
         if (candidates.isEmpty) throw const PayjoinNoInputToContribute();
-        final selected = inner.tryPreservingPrivacy(candidateInputs: candidates.map(_inputPair).toList());
+        final selected = inner.tryPreservingPrivacy(candidateInputs: candidates.map(payjoinInputPair).toList());
         final outpoint = selected.outpoint();
         inner.contributeInputs(replacementInputs: [selected]).commitInputs().save(persister: persister);
         await wallet.reserveInput(outpoint.txid, outpoint.vout);
@@ -466,15 +467,12 @@ RelayRequest<pj.ClientResponse> _relayRequest(pj.RequestResponse Function() buil
   );
 }
 
-pj.InputPair _inputPair(PayjoinCandidateInput input) => pj.InputPair(
-  txin: pj.TxIn(
-    previousOutput: pj.OutPoint(txid: input.txid, vout: input.vout),
-    scriptSig: Uint8List(0),
-    sequence: 0xfffffffd,
-    witness: const [],
-  ),
-  psbtin: pj.PsbtInput(witnessUtxo: pj.TxOut(valueSat: input.amountSats, scriptPubkey: input.scriptPubKey)),
-  expectedWeight: null,
+/// [input] as payjoin takes it. Throws [pj.InputPairException] for a coin
+/// that is not P2WPKH, the only kind a payjoin wallet here holds.
+@visibleForTesting
+pj.InputPair payjoinInputPair(PayjoinCandidateInput input) => pj.InputPair.newP2wpkh(
+  txout: pj.TxOut(valueSat: input.amountSats, scriptPubkey: input.scriptPubKey),
+  outpoint: pj.OutPoint(txid: input.txid, vout: input.vout),
 );
 
 class _Finder implements pj.TransactionFinder {
