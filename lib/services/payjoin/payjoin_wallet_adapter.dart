@@ -57,7 +57,7 @@ class WalletPayjoinReceiver implements PayjoinReceiverWallet {
   }
 
   @override
-  bool markInputSeen(String txid, int vout) => _sessions.markInputSeen('$txid:$vout');
+  bool markInputSeen(String txid, int vout) => _sessions.markInputSeen('$txid:$vout', sessionId: sessionId);
 
   @override
   List<PayjoinCandidateInput> candidateInputs() => [

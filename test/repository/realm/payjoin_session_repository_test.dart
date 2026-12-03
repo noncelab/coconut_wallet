@@ -59,9 +59,22 @@ void main() {
     expect(repository.readValue('r1', 'missing'), isNull);
   });
 
-  test('an outpoint counts as seen from its second offer on', () {
-    expect(repository.markInputSeen('aa:0'), isFalse);
-    expect(repository.markInputSeen('aa:0'), isTrue);
-    expect(repository.markInputSeen('aa:1'), isFalse);
+  test('an outpoint counts as seen once another session was offered it', () {
+    newReceiver('r1');
+    newReceiver('r2');
+    expect(repository.markInputSeen('aa:0', sessionId: 'r1'), isFalse);
+    expect(repository.markInputSeen('aa:0', sessionId: 'r2'), isTrue);
+    expect(repository.markInputSeen('aa:1', sessionId: 'r2'), isFalse);
+  });
+
+  test('a session that repeats its check after a restart gets its first answer', () {
+    newReceiver('r1');
+    newReceiver('r2');
+    repository.markInputSeen('aa:0', sessionId: 'r1');
+    repository.markInputSeen('aa:0', sessionId: 'r2');
+
+    final reopened = PayjoinSessionRepository(realmManager);
+    expect(reopened.markInputSeen('aa:0', sessionId: 'r1'), isFalse);
+    expect(reopened.markInputSeen('aa:0', sessionId: 'r2'), isTrue);
   });
 }

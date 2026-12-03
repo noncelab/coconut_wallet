@@ -31,7 +31,9 @@ abstract class PayjoinReceiverWallet {
 
   bool isOwnedScript(Uint8List scriptPubKey);
 
-  /// Records the outpoint and returns whether it had been recorded before.
+  /// Records the outpoint and returns whether another session's sender had
+  /// offered it before. Asked again by the same session, it gives the same
+  /// answer, since a session resumed after a restart repeats the check.
   bool markInputSeen(String txid, int vout);
 
   List<PayjoinCandidateInput> candidateInputs();

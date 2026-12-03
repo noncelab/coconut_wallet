@@ -6,6 +6,8 @@ import 'package:coconut_wallet/services/payjoin/payjoin_session_persister.dart';
 
 enum PayjoinRole { send, receive }
 
+const _inputSeenPrefix = 'inputSeen:';
+
 /// Payjoin sessions stored in Realm.
 ///
 /// Writes are synchronous so an event is committed before payjoin hands the
@@ -71,12 +73,25 @@ class PayjoinSessionRepository extends BaseRepository implements PayjoinEventSto
     realm.write(() => session.valuesJson = jsonEncode(values));
   }
 
-  /// Records [outpoint] as offered by a sender; true if it had been offered
-  /// before.
-  bool markInputSeen(String outpoint) {
-    if (realm.find<RealmPayjoinSeenInput>(outpoint) != null) return true;
-    realm.write(() => realm.add(RealmPayjoinSeenInput(outpoint)));
-    return false;
+  /// Records [outpoint] as offered by [sessionId]'s sender; true if another
+  /// session had been offered it before.
+  ///
+  /// The answer is kept with the session. A session that stopped before
+  /// saving its check asks again on resume, and must get the same answer
+  /// rather than find its own record and reject its own sender.
+  bool markInputSeen(String outpoint, {required String sessionId}) {
+    final session = _require(sessionId);
+    final values = _values(session);
+    final key = '$_inputSeenPrefix$outpoint';
+    final answered = values[key];
+    if (answered != null) return answered == 'true';
+    final seenBefore = realm.find<RealmPayjoinSeenInput>(outpoint) != null;
+    values[key] = '$seenBefore';
+    realm.write(() {
+      if (!seenBefore) realm.add(RealmPayjoinSeenInput(outpoint));
+      session.valuesJson = jsonEncode(values);
+    });
+    return seenBefore;
   }
 
   RealmPayjoinSession _require(String sessionId) {
