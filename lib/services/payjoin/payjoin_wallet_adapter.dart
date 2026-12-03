@@ -102,10 +102,17 @@ class WalletPayjoinReceiver implements PayjoinReceiverWallet {
   }
 
   @override
-  Future<Uint8List?> fetchTransaction(String txid) async {
-    final result = await _node.getTransaction(txid);
-    if (result.isFailure || result.value.isEmpty) return null;
-    return Uint8List.fromList(hex.decode(result.value));
+  Future<List<(String, Uint8List)>> transactionsPayingTo(String address) async {
+    final startedAt = _sessions.find(sessionId)?.createdAt;
+    final found = <(String, Uint8List)>[];
+    for (final record in _wallets.getTransactionRecordList(walletId)) {
+      if (startedAt != null && record.createdAt.isBefore(startedAt)) continue;
+      if (!record.outputAddressList.any((output) => output.address == address)) continue;
+      final result = await _node.getTransaction(record.transactionHash);
+      if (result.isFailure || result.value.isEmpty) continue;
+      found.add((record.transactionHash, Uint8List.fromList(hex.decode(result.value))));
+    }
+    return found;
   }
 
   @override

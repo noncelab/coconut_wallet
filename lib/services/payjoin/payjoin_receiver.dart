@@ -1,7 +1,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:coconut_lib/coconut_lib.dart' show Psbt, Transaction;
+import 'package:coconut_lib/coconut_lib.dart' show Psbt;
 import 'package:coconut_wallet/services/payjoin/ohttp_relay_pool.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_http.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart';
@@ -53,8 +53,10 @@ abstract class PayjoinReceiverWallet {
   /// until [PayjoinReceiver.step] is called with the signed PSBT.
   Future<String?> signProposal(String psbt);
 
-  /// The raw transaction with [txid] if the network has it.
-  Future<Uint8List?> fetchTransaction(String txid);
+  /// Transactions in the wallet's own history that pay [address], as txid
+  /// and raw bytes, limited to those the wallet first saw after the session
+  /// started.
+  Future<List<(String, Uint8List)>> transactionsPayingTo(String address);
 
   Future<void> broadcast(Uint8List rawTx);
 }
@@ -196,20 +198,20 @@ class PayjoinReceiver {
     // replyable error is itself a state, handled on the next pass.
     for (var guard = 0; guard < 32; guard++) {
       final pj.ReceiveSession state;
-      final String directory;
+      final pj.PjUri uri;
       try {
         final replay = pj.replayReceiverEventLog(persister: persister);
         state = replay.state();
         // The directory is part of the session's URI, so a session resumed
         // after a restart stays on it even if the configured list changed.
-        directory = replay.sessionHistory().pjUri().pjEndpoint();
+        uri = replay.sessionHistory().pjUri();
       } on pj.ReceiverReplayException catch (e) {
         persister.close();
         if (e.isExpired()) return const PayjoinReceiveClosed();
         rethrow;
       }
       try {
-        final next = await _advance(state, directory, persister, wallet, signedProposal);
+        final next = await _advance(state, uri, persister, wallet, signedProposal);
         if (next != null) return next;
       } on PayjoinSessionExpired {
         _cancel(state, persister);
@@ -240,11 +242,12 @@ class PayjoinReceiver {
   /// Returns the next progress to report, or null to keep advancing.
   Future<PayjoinReceiveProgress?> _advance(
     pj.ReceiveSession state,
-    String directory,
+    pj.PjUri uri,
     StoredReceiverSessionPersister persister,
     PayjoinReceiverWallet wallet,
     String? signedProposal,
   ) async {
+    final directory = uri.pjEndpoint();
     switch (state) {
       case pj.InitializedReceiveSession(:final inner):
         final (body, ctx) = await postViaRelay<pj.ClientResponse>(
@@ -336,7 +339,7 @@ class PayjoinReceiver {
         return null;
 
       case pj.MonitorReceiveSession(:final inner):
-        return _monitor(inner, persister, wallet);
+        return _monitor(inner, uri.address(), persister, wallet);
 
       case pj.ReceiverPendingFallbackReceiveSession(:final inner):
         // The sender's Original is a valid transaction to us. Broadcasting it
@@ -356,27 +359,23 @@ class PayjoinReceiver {
 
   Future<PayjoinReceiveProgress?> _monitor(
     pj.Monitor monitor,
+    String address,
     StoredReceiverSessionPersister persister,
     PayjoinReceiverWallet wallet,
   ) async {
-    // payjoin's finder callback is synchronous, so fetch what it will ask for
-    // first: the payjoin's txid, then the Original's.
-    final proposalTxid = _proposalTxid(persister);
-    final fallback = fallbackTx(persister.sessionId);
-    final found = <String, Uint8List>{};
-    for (final txid in [proposalTxid, if (fallback != null) _txid(fallback)]) {
-      if (txid == null) continue;
-      final tx = await wallet.fetchTransaction(txid);
-      if (tx != null) found[txid] = tx;
-    }
-    monitor.checkForTransaction(findTransaction: _Finder(found)).save(persister: persister);
-    final state = pj.replayReceiverEventLog(persister: persister).state();
-    if (state is pj.ClosedReceiveSession) {
+    // The payjoin and the Original both pay this session's address, so
+    // whichever one settles shows up in the wallet's own history. Asking a
+    // server for either txid before then would tell it which transaction
+    // this wallet expects.
+    for (final (txid, rawTx) in await wallet.transactionsPayingTo(address)) {
+      final resolution = monitor.classifyTx(tx: rawTx);
+      if (resolution == null) continue;
+      final isPayjoin = resolution.resolvedBy() == pj.ResolvedBy.payjoin;
+      monitor.closeSession(resolution: resolution).save(persister: persister);
       persister.close();
-      final payjoinFound = proposalTxid != null && found.containsKey(proposalTxid);
-      return PayjoinReceiveClosed(payjoinTxid: payjoinFound ? proposalTxid : null);
+      return PayjoinReceiveClosed(payjoinTxid: isPayjoin ? txid : null);
     }
-    return PayjoinReceiveProposalSent(proposalTxid);
+    return PayjoinReceiveProposalSent(_proposalTxid(persister));
   }
 
   String? _proposalTxid(StoredReceiverSessionPersister persister) =>
@@ -440,10 +439,6 @@ String payjoinUriWithAmount(String pjUri, int? amountSats) {
 
 const _proposalTxidKey = 'proposalTxid';
 
-String _txid(Uint8List rawTx) => Transaction.parse(_hex(rawTx)).transactionHash;
-
-String _hex(Uint8List bytes) => bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-
 class PayjoinNoInputToContribute implements Exception {
   const PayjoinNoInputToContribute();
 
@@ -474,12 +469,3 @@ pj.InputPair payjoinInputPair(PayjoinCandidateInput input) => pj.InputPair.newP2
   txout: pj.TxOut(valueSat: input.amountSats, scriptPubkey: input.scriptPubKey),
   outpoint: pj.OutPoint(txid: input.txid, vout: input.vout),
 );
-
-class _Finder implements pj.TransactionFinder {
-  _Finder(this._found);
-
-  final Map<String, Uint8List> _found;
-
-  @override
-  Uint8List? callback(String txid) => _found[txid];
-}

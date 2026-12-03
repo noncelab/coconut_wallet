@@ -1,23 +1,32 @@
 import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/model/wallet/hot_wallet_metadata.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
+import 'package:coconut_wallet/model/wallet/transaction_address.dart';
+import 'package:coconut_wallet/model/wallet/transaction_record.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
+import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
 import 'package:coconut_wallet/repository/realm/payjoin_session_repository.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_wallet_adapter.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_signing_service.dart';
+import 'package:coconut_wallet/utils/result.dart';
 import 'package:convert/convert.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Wallets extends Fake implements WalletProvider {
-  _Wallets(this.addresses, [this.wallet]);
+  _Wallets(this.addresses, [this.wallet, this.history = const []]);
 
   final Set<String> addresses;
   final WalletItemBase? wallet;
+  final List<TransactionRecord> history;
+
+  @override
+  List<TransactionRecord> getTransactionRecordList(int walletId) => history;
 
   @override
   bool containsAddress(int walletId, String address, {bool? isChange}) => addresses.contains(address);
@@ -85,6 +94,45 @@ void main() {
     expect(adapter.isOwnedScript(scriptOf(theirs)), isFalse);
   });
 
+  test('looks up only transactions to the address that the wallet saw after the session started', () async {
+    final startedAt = DateTime(2026, 12, 1);
+    TransactionRecord record(String txid, String to, DateTime seen) => TransactionRecord(
+      txid,
+      seen,
+      0,
+      TransactionType.received,
+      null,
+      1000,
+      0,
+      const [],
+      [TransactionAddress(to, 1000)],
+      0,
+      seen,
+    );
+    final node = _Node();
+    final adapter = WalletPayjoinReceiver(
+      walletId: 1,
+      sessionId: 's',
+      wallets: _Wallets(
+        {ours},
+        null,
+        [
+          record('before', ours, startedAt.subtract(const Duration(minutes: 1))),
+          record('elsewhere', theirs, startedAt.add(const Duration(minutes: 1))),
+          record('settled', ours, startedAt.add(const Duration(minutes: 1))),
+        ],
+      ),
+      node: node,
+      sessions: _Sessions(startedAt),
+    );
+
+    final found = await adapter.transactionsPayingTo(ours);
+
+    expect(found.map((tx) => tx.$1), ['settled']);
+    expect(found.single.$2, [0x02, 0x00]);
+    expect(node.fetched, ['settled']);
+  });
+
   WalletPayjoinReceiver receiverOf(SinglesigWalletItem wallet, _Signer signer) => WalletPayjoinReceiver(
     walletId: 1,
     sessionId: 's',
@@ -121,6 +169,22 @@ void main() {
   });
 }
 
-class _Node extends Fake implements NodeProvider {}
+class _Node extends Fake implements NodeProvider {
+  final fetched = <String>[];
 
-class _Sessions extends Fake implements PayjoinSessionRepository {}
+  @override
+  Future<Result<String>> getTransaction(String txHash) async {
+    fetched.add(txHash);
+    return Result.success('0200');
+  }
+}
+
+class _Sessions extends Fake implements PayjoinSessionRepository {
+  _Sessions([this.startedAt]);
+
+  final DateTime? startedAt;
+
+  @override
+  RealmPayjoinSession? find(String id) =>
+      startedAt == null ? null : RealmPayjoinSession(id, 1, PayjoinRole.receive.name, startedAt!);
+}
