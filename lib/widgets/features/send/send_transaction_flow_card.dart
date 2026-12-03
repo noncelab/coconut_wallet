@@ -122,10 +122,7 @@ class _SendTransactionFlowCardState extends State<SendTransactionFlowCard> with 
         outputNodes = [
           for (final node in outputNodes)
             switch (node.type) {
-              _FlowNodeType.fee when node.amount != null => node.withAmount(
-                node.amount! + cap,
-                (text) => '≤ $text',
-              ),
+              _FlowNodeType.fee when node.amount != null => node.withAmount(node.amount! + cap, (text) => '≤ $text'),
               _FlowNodeType.change when node.amount != null => node.withAmount(
                 max(0, node.amount! - cap),
                 (text) => '≥ $text',
@@ -906,24 +903,27 @@ class _FlowNodeTileState extends State<_FlowNodeTile> {
                       ],
                     )
                     : node.isMyInput
-                    ? Wrap(
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: Text(node.title, style: titleStyle, softWrap: false),
-                        ),
-                        CoconutChip(
-                          color: context.coconutColors.surfaceInfoChip,
-                          borderColor: context.coconutColors.surfaceInfoChip,
-                          label: t.send_confirm_screen.flow_my_input_tag,
-                          labelSize: 10,
-                          labelColor: context.coconutColors.primaryText,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          minWidth: 0,
-                        ),
-                      ],
+                    ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Text(node.title, style: titleStyle, softWrap: false),
+                          ),
+                          CoconutChip(
+                            color: context.coconutColors.surfaceInfoChip,
+                            borderColor: context.coconutColors.surfaceInfoChip,
+                            label: t.send_confirm_screen.flow_my_input_tag,
+                            labelSize: 10,
+                            labelColor: context.coconutColors.primaryText,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minWidth: 0,
+                          ),
+                        ],
+                      ),
                     )
                     : FittedBox(
                       fit: BoxFit.scaleDown,
