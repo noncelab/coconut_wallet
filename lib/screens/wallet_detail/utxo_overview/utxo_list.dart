@@ -154,48 +154,58 @@ class _UtxoListState extends State<UtxoList> {
       position: offsetAnimation,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16.0),
-        child: UtxoListItemCard(
-          key: Key(utxo.utxoId),
-          currentUnit: widget.currentUnit,
-          utxo: utxo,
-          isPayjoinReserved: context.select<PayjoinSessionManager, bool>(
-            (m) => m.reservedUtxoIds(widget.walletId).contains(utxo.utxoId),
-          ),
-          isSelected: isSelected,
-          isSelectionMode: isSelectionMode,
-          onPressed: () {
-            if (isSelectionMode) {
-              if (utxo.status == UtxoStatus.outgoing || utxo.status == UtxoStatus.incoming) {
-                CoconutToast.showToast(context: context, text: t.utxo_list_screen.pending_utxo, isVisibleIcon: true);
+        child: Selector<PayjoinSessionManager, bool>(
+          selector: (_, m) => m.reservedUtxoIds(widget.walletId).contains(utxo.utxoId),
+          builder:
+              (context, reserved, _) => UtxoListItemCard(
+                key: Key(utxo.utxoId),
+                currentUnit: widget.currentUnit,
+                utxo: utxo,
+                isPayjoinReserved: reserved,
+                isSelected: isSelected,
+                isSelectionMode: isSelectionMode,
+                onPressed: () {
+                  if (isSelectionMode) {
+                    if (utxo.status == UtxoStatus.outgoing || utxo.status == UtxoStatus.incoming) {
+                      CoconutToast.showToast(
+                        context: context,
+                        text: t.utxo_list_screen.pending_utxo,
+                        isVisibleIcon: true,
+                      );
 
-                return;
-              }
-              setState(() {
-                if (_selectedUtxoIds.contains(utxo.utxoId)) {
-                  _selectedUtxoIds.remove(utxo.utxoId);
-                  _removeSelectUtxo(utxo);
-                } else {
-                  _selectedUtxoIds.add(utxo.utxoId);
-                  _addSelectUtxo(utxo);
-                }
-              });
-            } else {
-              _openDetailPage(utxo);
-            }
-          },
-          // 요소 중 하나를 Long Press 하면 선택 모드로 진입
-          onLongPress: () {
-            if (isSelectionMode) return;
-            if (utxo.status == UtxoStatus.outgoing || utxo.status == UtxoStatus.incoming) {
-              CoconutToast.showToast(context: context, text: t.utxo_list_screen.pending_utxo, isVisibleIcon: true);
-              return;
-            }
-            setState(() {
-              _selectedUtxoIds.add(utxo.utxoId);
-              _addSelectUtxo(utxo);
-            });
-            widget.onSettingLockChanged?.call(true);
-          },
+                      return;
+                    }
+                    setState(() {
+                      if (_selectedUtxoIds.contains(utxo.utxoId)) {
+                        _selectedUtxoIds.remove(utxo.utxoId);
+                        _removeSelectUtxo(utxo);
+                      } else {
+                        _selectedUtxoIds.add(utxo.utxoId);
+                        _addSelectUtxo(utxo);
+                      }
+                    });
+                  } else {
+                    _openDetailPage(utxo);
+                  }
+                },
+                // 요소 중 하나를 Long Press 하면 선택 모드로 진입
+                onLongPress: () {
+                  if (isSelectionMode) return;
+                  if (utxo.status == UtxoStatus.outgoing || utxo.status == UtxoStatus.incoming) {
+                    CoconutToast.showToast(
+                      context: context,
+                      text: t.utxo_list_screen.pending_utxo,
+                      isVisibleIcon: true,
+                    );
+                    return;
+                  }
+                  setState(() {
+                    _selectedUtxoIds.add(utxo.utxoId);
+                    _addSelectUtxo(utxo);
+                  });
+                  widget.onSettingLockChanged?.call(true);
+                },
+              ),
         ),
       ),
     );
@@ -237,21 +247,23 @@ class _UtxoListState extends State<UtxoList> {
         position: AnimationUtil.buildSlideOutAnimation(animation),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16.0),
-          child: UtxoListItemCard(
-            key: Key(utxo.utxoId),
-            currentUnit: widget.currentUnit,
-            utxo: utxo,
-            isPayjoinReserved: context.select<PayjoinSessionManager, bool>(
-              (m) => m.reservedUtxoIds(widget.walletId).contains(utxo.utxoId),
-            ),
-            onPressed: () async {
-              widget.onRemoveDropdown();
-              await Navigator.pushNamed(
-                context,
-                AppRouteNames.utxoDetail,
-                arguments: UtxoDetailRouteArgs(utxo: utxo, id: widget.walletId),
-              );
-            },
+          child: Selector<PayjoinSessionManager, bool>(
+            selector: (_, m) => m.reservedUtxoIds(widget.walletId).contains(utxo.utxoId),
+            builder:
+                (context, reserved, _) => UtxoListItemCard(
+                  key: Key(utxo.utxoId),
+                  currentUnit: widget.currentUnit,
+                  utxo: utxo,
+                  isPayjoinReserved: reserved,
+                  onPressed: () async {
+                    widget.onRemoveDropdown();
+                    await Navigator.pushNamed(
+                      context,
+                      AppRouteNames.utxoDetail,
+                      arguments: UtxoDetailRouteArgs(utxo: utxo, id: widget.walletId),
+                    );
+                  },
+                ),
           ),
         ),
       ),
