@@ -24,6 +24,7 @@ import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
 import 'package:coconut_wallet/services/wallet_add_service.dart';
 import 'package:coconut_wallet/widgets/features/wallet/taproot/taproot_participant_card.dart';
 import 'package:collection/collection.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -47,8 +48,16 @@ class WalletInfoViewModel extends ChangeNotifier {
   late WalletUpdateInfo _prevWalletUpdateInfo;
 
   final WalletType _walletType;
+  final PayjoinSessionManager? _payjoinSessions;
 
-  WalletInfoViewModel(this._walletId, this._authProvider, this._walletProvider, this._nodeProvider, this._walletType) {
+  WalletInfoViewModel(
+    this._walletId,
+    this._authProvider,
+    this._walletProvider,
+    this._nodeProvider,
+    this._walletType, {
+    PayjoinSessionManager? payjoinSessions,
+  }) : _payjoinSessions = payjoinSessions {
     _loadWalletData();
     _walletProvider.addListener(_onWalletProviderChanged);
   }
@@ -299,6 +308,7 @@ class WalletInfoViewModel extends ChangeNotifier {
   Future<void> setPayjoinReceiveOn(bool on) async {
     await _sharedPrefs.setPayjoinReceiveEnabled(_walletId, on);
     _safeNotifyListeners();
+    if (!on) unawaited(_payjoinSessions?.closeWaitingReceives(_walletId));
   }
 
   /// 지갑별 목표 수량 (sats). null이면 미설정

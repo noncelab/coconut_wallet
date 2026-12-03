@@ -64,6 +64,7 @@ import 'package:coconut_wallet/screens/wallet_detail/wallet_info/multisig_setup_
 import 'package:coconut_wallet/screens/wallet_detail/wallet_info/taproot_setup_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/wallet_info/taproot_spend_type_bottom_sheet.dart';
 import 'package:coconut_wallet/utils/mfp_format.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:coconut_wallet/widgets/features/payjoin/payjoin_sheets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -303,6 +304,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
             Provider.of<WalletProvider>(context, listen: false),
             Provider.of<NodeProvider>(context, listen: false),
             widget.walletType,
+            payjoinSessions: Provider.of<PayjoinSessionManager>(context, listen: false),
           ),
       child: Consumer<WalletInfoViewModel>(
         builder: (innerContext, viewModel, child) {

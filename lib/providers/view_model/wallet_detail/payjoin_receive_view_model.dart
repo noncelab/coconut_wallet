@@ -122,7 +122,7 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
   /// 지갑이나 주소가 바뀌면 이전 세션을 정리하고 다시 연다
   Future<void> attach(WalletItemBase wallet, String address) async {
     if (_wallet?.id == wallet.id && _address == address) return;
-    await _leaveSession();
+    _leaveSession();
     _wallet = wallet;
     _address = address;
     _notify();
@@ -226,18 +226,13 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
     }
   }
 
-  /// 아직 보낸 사람의 거래가 오지 않았으면 닫고, 왔으면 끝날 때까지 둔다
-  Future<void> _leaveSession() async {
-    final id = _sessionId;
-    final progress = _progress;
+  /// 화면만 떠나고 세션은 앱이 이어서 진행한다
+  void _leaveSession() {
     _sessionId = null;
     _pjUri = null;
     _failed = false;
     _signRequestedAt = null;
     _errorSince = null;
-    if (id != null && (progress == null || progress is PayjoinReceiveWaiting)) {
-      await _sessions.cancelReceive(id);
-    }
   }
 
   void _onSessionsChanged() {
@@ -249,7 +244,7 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
     }
     final needsSign = _progress is PayjoinReceiveNeedsSignature;
     if (needsSign && _signRequestedAt == null) {
-      _signRequestedAt = DateTime.now();
+      _signRequestedAt = _sessions.signatureRequestedAt(_sessionId!) ?? DateTime.now();
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _notify());
     } else if (!needsSign && _ticker != null) {
       _ticker?.cancel();
@@ -267,16 +262,13 @@ class PayjoinReceiveViewModel extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// 화면을 떠날 때
-  Future<void> close() => _leaveSession();
-
   @override
   void dispose() {
     _disposed = true;
     _ticker?.cancel();
     _sessions.removeListener(_onSessionsChanged);
     _connectivity.removeListener(_onConnectivityChanged);
-    unawaited(_leaveSession());
+    _leaveSession();
     super.dispose();
   }
 }

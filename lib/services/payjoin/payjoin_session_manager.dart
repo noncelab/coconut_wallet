@@ -49,6 +49,7 @@ class PayjoinSessionManager extends ChangeNotifier {
 
   final Map<String, PayjoinReceiveProgress> _progress = {};
   final Map<String, Object> _errors = {};
+  final Map<String, DateTime> _signatureRequestedAt = {};
   final Set<String> _stepping = {};
   Timer? _timer;
   bool _synced = false;
@@ -63,6 +64,9 @@ class PayjoinSessionManager extends ChangeNotifier {
   PayjoinReceiveProgress? receiveProgress(String sessionId) => _progress[sessionId];
 
   Object? receiveError(String sessionId) => _errors[sessionId];
+
+  /// 보낸 사람의 거래가 와서 서명을 기다리기 시작한 때
+  DateTime? signatureRequestedAt(String sessionId) => _signatureRequestedAt[sessionId];
 
   /// The open receive session for [address], so the receive screen reuses
   /// it instead of opening another.
@@ -147,6 +151,13 @@ class PayjoinSessionManager extends ChangeNotifier {
     }
   }
 
+  /// 보낸 사람의 거래가 아직 오지 않은 [walletId]의 받기 세션을 닫는다
+  Future<void> closeWaitingReceives(int walletId) async {
+    for (final session in _sessions.openSessions(role: PayjoinRole.receive, walletId: walletId)) {
+      if (isPayjoinReceiveWaiting(_progress[session.id])) await stopReceive(session.id);
+    }
+  }
+
   /// Stops the receive session that reserved [utxoId] of [walletId].
   Future<void> stopReceiveReserving(int walletId, String utxoId) async {
     for (final session in _sessions.openSessions(role: PayjoinRole.receive, walletId: walletId)) {
@@ -198,7 +209,13 @@ class PayjoinSessionManager extends ChangeNotifier {
       _stopPolling();
       return;
     }
+    final walletIds = {for (final wallet in _wallets.walletItemList) wallet.id};
     for (final session in open) {
+      if (!walletIds.contains(session.walletId)) {
+        _sessions.markClosed(session.id);
+        _progress.remove(session.id);
+        continue;
+      }
       if (!_stepping.add(session.id)) continue;
       unawaited(_stepReceive(session).whenComplete(() => _stepping.remove(session.id)));
     }
@@ -215,6 +232,11 @@ class PayjoinSessionManager extends ChangeNotifier {
         await _stopReceive(sessionId);
       } else {
         _progress[sessionId] = progress;
+        if (progress is PayjoinReceiveNeedsSignature) {
+          _signatureRequestedAt.putIfAbsent(sessionId, _now);
+        } else {
+          _signatureRequestedAt.remove(sessionId);
+        }
         if (progress is PayjoinReceiveClosed && progress.payjoinTxid == null) {
           await adapter.releaseReservedInput();
         }
@@ -286,3 +308,6 @@ class PayjoinSessionManager extends ChangeNotifier {
 /// [PayjoinConfig.proposalTimeout] at [now].
 bool isPayjoinProposalUnanswered({required DateTime sentAt, required DateTime now}) =>
     now.difference(sentAt) >= PayjoinConfig.proposalTimeout;
+
+/// 보낸 사람의 거래가 오기 전인 받기 세션
+bool isPayjoinReceiveWaiting(PayjoinReceiveProgress? progress) => progress == null || progress is PayjoinReceiveWaiting;
