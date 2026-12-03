@@ -19,6 +19,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/send_info_provider.dart';
 import 'package:coconut_wallet/providers/view_model/send/air-gapped/unsigned_transaction_qr_view_model.dart';
+import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/features/qr/adaptive_qr_image.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/view_data_handler/bc_ur_qr_view_handler.dart';
@@ -43,6 +44,7 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
   late final String _psbtBase64;
   late final bool _isMultisig;
   late final WalletImportSource _walletImportSource;
+  late final bool _isPayjoin;
 
   @override
   void initState() {
@@ -51,6 +53,7 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
     _psbtBase64 = _sendInfoProvider.txWaitingForSign!;
     _isMultisig = _sendInfoProvider.isMultisig!;
     _walletImportSource = _sendInfoProvider.walletImportSource!;
+    _isPayjoin = _sendInfoProvider.payjoinUri != null && _sendInfoProvider.feeBumpingType == null;
     _viewModel = UnsignedTransactionQrViewModel()..initializeBbqr(_psbtBase64, _walletImportSource);
   }
 
@@ -85,9 +88,20 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Padding(
-                                  padding: const EdgeInsets.only(top: 8, bottom: 40, left: 16, right: 16),
+                                  padding: EdgeInsets.only(top: 8, bottom: _isPayjoin ? 24 : 40, left: 16, right: 16),
                                   child: _buildToolTip(),
                                 ),
+                                if (_isPayjoin)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 16, left: 24, right: 24),
+                                    child: Text(
+                                      LocaleSettings.currentLocale == AppLocale.ko
+                                          ? TextUtils.preventLineBreakInsideWords(t.payjoin.first_sign_note)
+                                          : t.payjoin.first_sign_note,
+                                      textAlign: TextAlign.center,
+                                      style: CoconutTypography.body3_12.setColor(context.coconutColors.secondaryTextStrong),
+                                    ),
+                                  ),
                                 AdaptiveQrImage(
                                   key:
                                       viewModel.isBbqrType && viewModel.hasBbqrParts

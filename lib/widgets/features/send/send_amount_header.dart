@@ -83,7 +83,7 @@ class SendAmountHeader extends StatelessWidget {
           opacity: detailsOpacity,
           child: Text(
             t.send_confirm_screen.total_required_amount(
-              n: '${unit.isPrefixSymbol ? unit.symbol : ''} $totalCostAmountText ${unit.isPrefixSymbol ? '' : unit.symbol}',
+              n: unit.isPrefixSymbol ? '${unit.symbol} $totalCostAmountText' : '$totalCostAmountText ${unit.symbol}',
             ),
             style: CoconutTypography.body3_12_Number.setColor(context.coconutColors.secondaryText),
             textScaler: const TextScaler.linear(1.0),

@@ -41,7 +41,7 @@ class PayjoinAboutScreen extends StatelessWidget {
             diagramsAfter: const {1: _PayjoinServerDiagram()},
           ),
           AboutSection(title: s.s6_title, paragraphs: [s.s6_1]),
-          AboutSection(title: s.s7_title, paragraphs: [s.s7_1]),
+          AboutSection(title: s.s7_title, paragraphs: [s.s7_1, s.s7_2]),
           AboutSection(title: s.s8_title, paragraphs: [s.s8_1, s.s8_2], last: true),
         ],
       ),

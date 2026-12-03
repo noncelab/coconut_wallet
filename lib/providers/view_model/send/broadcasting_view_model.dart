@@ -42,6 +42,15 @@ class InvalidTransactionException implements Exception {
   String toString() => 'InvalidSignedTransactionException: $message';
 }
 
+enum PayjoinFallbackReason { skipped, receiverSentOriginal }
+
+enum PayjoinAttemptResult { joined, sendOriginal, closed }
+
+/// The sender left the second signature without sending anything.
+class PayjoinSenderLeft implements Exception {
+  const PayjoinSenderLeft();
+}
+
 class BroadcastingViewModel extends ChangeNotifier {
   /// 전송 실패 사유를 사용자 안내 문구로 변환 (모르는 사유는 원문 그대로)
   static String broadcastFailureMessage(Object error) {
@@ -213,6 +222,11 @@ class BroadcastingViewModel extends ChangeNotifier {
   bool _isPayjoinProposalApplied = false;
   bool get isPayjoinProposalApplied => _isPayjoinProposalApplied;
 
+  PayjoinFallbackReason? _payjoinFallbackReason;
+  PayjoinFallbackReason? get payjoinFallbackReason => _payjoinFallbackReason;
+
+  ({Transaction tx, List<int> ownOutputIndexes, int? totalAmount, int? fee})? _original;
+
   /// Signs our inputs of the receiver's payjoin proposal with the hot wallet.
   /// [passphrase] is the one the user typed, for a wallet that keeps none.
   Future<String> signPayjoinProposal(PayjoinCheckedProposal proposal, {Uint8List? passphrase}) {
@@ -273,6 +287,12 @@ class BroadcastingViewModel extends ChangeNotifier {
 
     final ourInputs = original.inputs.fold<int>(0, (sum, input) => sum + input.witnessUtxo!.amount);
     final ourOutputs = proposal.outputs.where(isOurs).fold<int>(0, (sum, output) => sum + output.amount);
+    _original = (
+      tx: _signedTx!,
+      ownOutputIndexes: List.of(_outputIndexesToMyAddress),
+      totalAmount: _totalAmount,
+      fee: _fee,
+    );
     _signedTx = proposal;
     _outputIndexesToMyAddress
       ..clear()
@@ -385,6 +405,15 @@ class BroadcastingViewModel extends ChangeNotifier {
       result = await _confirmUnansweredBroadcast(connectionWaitLimit, onLateSuccess: finalize);
       _isBroadcastResultUnknown = result.isFailure && _isUnknownOutcome(result.error);
     }
+    if (result.isFailure && !_isUnknownOutcome(result.error) && await _isOriginalOnNode()) {
+      Logger.log('Payjoin rejected (${result.error.message}), the Original is already on the node');
+      _restoreOriginal();
+      result = Result.success(_signedTx!.transactionHash);
+    } else if (result.isFailure &&
+        _payjoinFallbackReason == PayjoinFallbackReason.receiverSentOriginal &&
+        await _isSignedTxOnNode()) {
+      result = Result.success(_signedTx!.transactionHash);
+    }
     if (result.isFailure) {
       _isBroadcastDispatched = false;
       if (!_isDisposed) notifyListeners();
@@ -424,6 +453,27 @@ class BroadcastingViewModel extends ChangeNotifier {
   static bool _isUnknownOutcome(AppError error) =>
       error.code == ErrorCodes.nodeIsolateError.code || error.code == ErrorCodes.nodeUnknown.code;
 
+  Future<bool> _isSignedTxOnNode() async => (await _nodeProvider.getTransaction(_signedTx!.transactionHash)).isSuccess;
+
+  Future<bool> _isOriginalOnNode() async {
+    final original = _original;
+    if (!_isPayjoinProposalApplied || original == null) return false;
+    return (await _nodeProvider.getTransaction(original.tx.transactionHash)).isSuccess;
+  }
+
+  void _restoreOriginal() {
+    final original = _original!;
+    _signedTx = original.tx;
+    _outputIndexesToMyAddress
+      ..clear()
+      ..addAll(original.ownOutputIndexes);
+    _totalAmount = original.totalAmount;
+    _fee = original.fee;
+    _isPayjoinProposalApplied = false;
+    _payjoinFallbackReason = PayjoinFallbackReason.receiverSentOriginal;
+    notifyListeners();
+  }
+
   /// 노드에 들어갔는지 조회하고, 없으면 같은 거래를 한 번 더 보냄 (같은 txid라 중복 전송 없음)
   Future<Result<String>> _confirmUnansweredBroadcast(Duration limit, {required Future<void> Function() onLateSuccess}) {
     final txid = _signedTx!.transactionHash;
@@ -457,7 +507,7 @@ class BroadcastingViewModel extends ChangeNotifier {
   /// proposal, signed by [signProposal], replaced the Original as the
   /// transaction to send. On a fallback, an error, or a [signProposal] that
   /// returns null, the Original stays, and the receiver accepts it as well.
-  Future<bool> attemptPayjoin(
+  Future<PayjoinAttemptResult> attemptPayjoin(
     PayjoinSessionRepository sessions,
     PayjoinSendAttempt attempt, {
     required Future<String?> Function(PayjoinCheckedProposal proposal) signProposal,
@@ -470,23 +520,39 @@ class BroadcastingViewModel extends ChangeNotifier {
         signedOriginalPsbt: signedOriginalPsbt!,
         originalTxHex: _signedTx!.serialize(),
         feeRateSatPerVb: feeRate ?? 1,
+        isOriginalOnNode: _isSignedTxOnNode,
       );
       switch (outcome) {
         case PayjoinSendProposal(:final proposal):
           final signed = await signProposal(proposal);
           if (signed == null) {
             Logger.log('Payjoin proposal not signed, sending the Original');
-            return false;
+            _payjoinFallbackReason = PayjoinFallbackReason.skipped;
+            return PayjoinAttemptResult.sendOriginal;
           }
           applyPayjoinProposal(signed, proposal);
-          return true;
+          return PayjoinAttemptResult.joined;
         case PayjoinSendFallsBack(:final reason):
           Logger.log('Payjoin not used: $reason');
-          return false;
+          _payjoinFallbackReason = PayjoinFallbackReason.skipped;
+          return PayjoinAttemptResult.sendOriginal;
+        case PayjoinSendOriginalSent():
+          Logger.log('Payjoin refused; the receiver sent the Original');
+          _payjoinFallbackReason = PayjoinFallbackReason.receiverSentOriginal;
+          return PayjoinAttemptResult.sendOriginal;
+        case PayjoinSendClosed():
+          Logger.log('Payjoin attempt closed without sending');
+          return PayjoinAttemptResult.closed;
       }
+    } on PayjoinSenderLeft {
+      Logger.log('Payjoin second signature left without sending');
+      final sessionId = outcome?.sessionId;
+      if (sessionId != null) sessions.markClosed(sessionId);
+      return PayjoinAttemptResult.closed;
     } catch (e) {
       Logger.error('Payjoin attempt failed, sending the Original: $e');
-      return false;
+      _payjoinFallbackReason = PayjoinFallbackReason.skipped;
+      return PayjoinAttemptResult.sendOriginal;
     } finally {
       final sessionId = outcome?.sessionId;
       if (sessionId != null) settlePayjoinSessionOnAccept(sessions, sessionId);

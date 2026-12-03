@@ -11,8 +11,12 @@ class PayjoinStatusMark extends StatelessWidget {
   const PayjoinStatusMark.loading({Color? color, double diameter = 20})
     : this._(_Kind.loading, color: color, diameter: diameter);
   const PayjoinStatusMark.pending({double diameter = 20}) : this._(_Kind.pending, diameter: diameter);
+  const PayjoinStatusMark.failed({double diameter = 20}) : this._(_Kind.failed, diameter: diameter);
   const PayjoinStatusMark.live({required Color color}) : this._(_Kind.live, color: color);
   const PayjoinStatusMark.icon(IconData icon, {required Color color}) : this._(_Kind.icon, color: color, icon: icon);
+
+  @visibleForTesting
+  bool get isFailed => _kind == _Kind.failed;
 
   static const double box = 24;
 
@@ -40,6 +44,12 @@ class PayjoinStatusMark extends StatelessWidget {
           strokeAlign: CircularProgressIndicator.strokeAlignInside,
           color: color ?? colors.primaryText,
         ),
+      ),
+      _Kind.failed => Container(
+        width: diameter,
+        height: diameter,
+        decoration: BoxDecoration(color: colors.danger, shape: BoxShape.circle),
+        child: CustomPaint(painter: _CrossPainter(color: colors.background, strokeWidth: diameter * 0.15)),
       ),
       _Kind.pending => Container(
         width: diameter,
@@ -83,4 +93,28 @@ class _CheckPainter extends CustomPainter {
   bool shouldRepaint(_CheckPainter old) => old.color != color || old.strokeWidth != strokeWidth;
 }
 
-enum _Kind { done, loading, pending, live, icon }
+class _CrossPainter extends CustomPainter {
+  const _CrossPainter({required this.color, required this.strokeWidth});
+
+  final Color color;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final paint =
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth
+          ..strokeCap = StrokeCap.round;
+    canvas
+      ..drawLine(Offset(w * 0.34, w * 0.34), Offset(w * 0.66, w * 0.66), paint)
+      ..drawLine(Offset(w * 0.66, w * 0.34), Offset(w * 0.34, w * 0.66), paint);
+  }
+
+  @override
+  bool shouldRepaint(_CrossPainter old) => old.color != color || old.strokeWidth != strokeWidth;
+}
+
+enum _Kind { done, loading, pending, failed, live, icon }

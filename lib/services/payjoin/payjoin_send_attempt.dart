@@ -7,7 +7,20 @@ import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
-enum PayjoinSendStage { contactingReceiver, waitingForReceiver, receiverAddedInput }
+enum PayjoinSendStage {
+  contactingReceiver,
+  waitingForReceiver,
+  receiverAddedInput,
+
+  /// 기다린 시간 안에 받는 사람이 응답하지 않았지만 계속 기다린다
+  receiverSilent,
+
+  /// 페이조인 서버에 닿지 못해 사용자의 선택을 기다린다
+  serverUnreachable,
+
+  /// 이 세션으로는 페이조인을 이어 갈 수 없어 사용자가 보내기를 누르길 기다린다
+  cannotJoin,
+}
 
 sealed class PayjoinSendOutcome {
   const PayjoinSendOutcome(this.sessionId);
@@ -20,6 +33,16 @@ class PayjoinSendProposal extends PayjoinSendOutcome {
   const PayjoinSendProposal(String super.sessionId, this.proposal);
 
   final PayjoinCheckedProposal proposal;
+}
+
+/// The sender closed the attempt; nothing is broadcast and the session is closed.
+class PayjoinSendClosed extends PayjoinSendOutcome {
+  const PayjoinSendClosed(super.sessionId);
+}
+
+/// The receiver broadcast the Original while the sender was deciding.
+class PayjoinSendOriginalSent extends PayjoinSendOutcome {
+  const PayjoinSendOriginalSent(super.sessionId);
 }
 
 /// No payjoin this time; the wallet broadcasts the Original.
@@ -41,9 +64,9 @@ abstract final class PayjoinSendValues {
 
 /// One foreground payjoin attempt by a sender that is watching the screen.
 ///
-/// The app cannot poll in the background, so the attempt gives up after
-/// [patience] and the wallet sends the Original, which the receiver expects
-/// as the fallback anyway.
+/// Past [patience] the attempt keeps waiting for the receiver and only says
+/// so; when no server can be reached it stops and lets the sender retry.
+/// It never sends the Original on its own.
 class PayjoinSendAttempt {
   PayjoinSendAttempt({
     required PayjoinSessionRepository repository,
@@ -64,10 +87,42 @@ class PayjoinSendAttempt {
   /// 이 시각이 지나면 원래 트랜잭션을 보낸다
   final ValueNotifier<DateTime?> deadline = ValueNotifier(null);
   final Completer<void> _abandoned = Completer<void>();
+  final Completer<void> _closed = Completer<void>();
+  Completer<_Choice>? _choice;
 
   /// Stops waiting for the receiver; [run] then returns a fallback.
   void abandon() {
     if (!_abandoned.isCompleted) _abandoned.complete();
+    _choose(_Choice.send);
+  }
+
+  /// Tries the payjoin server again after [run] stopped on it.
+  void retry() => _choose(_Choice.retry);
+
+  /// Leaves without sending.
+  void close() {
+    if (_choice == null) {
+      if (!_closed.isCompleted) _closed.complete();
+      return;
+    }
+    _choose(_Choice.close);
+  }
+
+  void _choose(_Choice choice) {
+    _choice?.complete(choice);
+    _choice = null;
+  }
+
+  Future<_Choice> _ask(PayjoinSendStage reason) {
+    if (_abandoned.isCompleted) return Future.value(_Choice.send);
+    deadline.value = null;
+    stage.value = reason;
+    return (_choice = Completer<_Choice>()).future;
+  }
+
+  void _closeSession(String sessionId) {
+    _sender.cancel(sessionId);
+    _repository.markClosed(sessionId);
   }
 
   Future<PayjoinSendOutcome> run({
@@ -76,41 +131,82 @@ class PayjoinSendAttempt {
     required String signedOriginalPsbt,
     required String originalTxHex,
     required double feeRateSatPerVb,
+    Future<bool> Function()? isOriginalOnNode,
   }) async {
     final sessionId = const Uuid().v4();
     _repository.create(id: sessionId, walletId: walletId, role: PayjoinRole.send);
     _repository.writeValue(sessionId, PayjoinSendValues.originalTx, originalTxHex);
-    try {
-      _sender.begin(
-        sessionId: sessionId,
-        bip21: bip21,
-        originalPsbt: signedOriginalPsbt,
-        feeRateSatPerVb: feeRateSatPerVb,
-      );
-    } catch (e) {
-      _repository.markClosed(sessionId);
-      return PayjoinSendFallsBack(sessionId, e);
+    while (true) {
+      try {
+        _sender.begin(
+          sessionId: sessionId,
+          bip21: bip21,
+          originalPsbt: signedOriginalPsbt,
+          feeRateSatPerVb: feeRateSatPerVb,
+        );
+        break;
+      } catch (e) {
+        switch (await _ask(PayjoinSendStage.serverUnreachable)) {
+          case _Choice.retry:
+            stage.value = PayjoinSendStage.contactingReceiver;
+          case _Choice.close:
+            _repository.markClosed(sessionId);
+            return PayjoinSendClosed(sessionId);
+          case _Choice.send:
+            _repository.markClosed(sessionId);
+            return PayjoinSendFallsBack(sessionId, e);
+        }
+      }
     }
 
-    final deadline = DateTime.now().add(patience);
-    this.deadline.value = deadline;
     Object lastError = 'the receiver did not answer in time';
-    while (!_abandoned.isCompleted && DateTime.now().isBefore(deadline)) {
-      try {
-        switch (await _sender.step(sessionId)) {
-          case PayjoinCheckedProposal proposal:
-            stage.value = PayjoinSendStage.receiverAddedInput;
-            return PayjoinSendProposal(sessionId, proposal);
-          case PayjoinSendFallback(:final reason):
-            return PayjoinSendFallsBack(sessionId, reason);
-          case PayjoinSendWaiting():
-            stage.value = PayjoinSendStage.waitingForReceiver;
+    var reachedReceiver = false;
+    while (true) {
+      final deadline = DateTime.now().add(patience);
+      this.deadline.value = deadline;
+      while (!_abandoned.isCompleted && !_closed.isCompleted) {
+        if (!DateTime.now().isBefore(deadline)) {
+          if (!reachedReceiver) break;
+          if (stage.value != PayjoinSendStage.receiverSilent) {
+            this.deadline.value = null;
+            stage.value = PayjoinSendStage.receiverSilent;
+          }
         }
-      } on NoOhttpRelayAvailableException catch (e) {
-        // Relays can be down for a moment; keep trying until patience runs out.
-        lastError = e;
+        try {
+          final step = await _sender.step(sessionId);
+          if (_closed.isCompleted) break;
+          switch (step) {
+            case PayjoinCheckedProposal proposal:
+              stage.value = PayjoinSendStage.receiverAddedInput;
+              return PayjoinSendProposal(sessionId, proposal);
+            case PayjoinSendFallback(:final reason):
+              return _afterRefusal(sessionId, reason, isOriginalOnNode);
+            case PayjoinSendWaiting():
+              reachedReceiver = true;
+              if (stage.value != PayjoinSendStage.receiverSilent) stage.value = PayjoinSendStage.waitingForReceiver;
+          }
+        } on NoOhttpRelayAvailableException catch (e) {
+          // Relays can be down for a moment; keep trying until patience runs out.
+          lastError = e;
+        }
+        await Future.any([Future<void>.delayed(pollInterval), _abandoned.future, _closed.future]);
       }
-      await Future.any([Future<void>.delayed(pollInterval), _abandoned.future]);
+      if (_closed.isCompleted) {
+        _closeSession(sessionId);
+        return PayjoinSendClosed(sessionId);
+      }
+      if (_abandoned.isCompleted) break;
+      switch (await _ask(PayjoinSendStage.serverUnreachable)) {
+        case _Choice.retry:
+          stage.value = PayjoinSendStage.contactingReceiver;
+          continue;
+        case _Choice.close:
+          _closeSession(sessionId);
+          return PayjoinSendClosed(sessionId);
+        case _Choice.send:
+          break;
+      }
+      break;
     }
     _sender.cancel(sessionId);
     return PayjoinSendFallsBack(
@@ -119,8 +215,43 @@ class PayjoinSendAttempt {
     );
   }
 
+  /// The receiver has the Original and may broadcast it, so this waits for
+  /// the sender's choice while watching the node for it.
+  Future<PayjoinSendOutcome> _afterRefusal(
+    String sessionId,
+    Object reason,
+    Future<bool> Function()? isOriginalOnNode,
+  ) async {
+    final choice = _ask(PayjoinSendStage.cannotJoin);
+    var chosen = false;
+    unawaited(choice.then((_) => chosen = true));
+    while (!chosen) {
+      if (isOriginalOnNode != null && await _safely(isOriginalOnNode)) {
+        _choose(_Choice.close);
+        _closeSession(sessionId);
+        return PayjoinSendOriginalSent(sessionId);
+      }
+      await Future.any([Future<void>.delayed(pollInterval), choice]);
+    }
+    if (await choice == _Choice.close) {
+      _closeSession(sessionId);
+      return PayjoinSendClosed(sessionId);
+    }
+    return PayjoinSendFallsBack(sessionId, reason);
+  }
+
+  static Future<bool> _safely(Future<bool> Function() check) async {
+    try {
+      return await check();
+    } catch (_) {
+      return false;
+    }
+  }
+
   void dispose() {
     stage.dispose();
     deadline.dispose();
   }
 }
+
+enum _Choice { send, retry, close }

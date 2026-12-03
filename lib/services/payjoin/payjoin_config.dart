@@ -45,7 +45,7 @@ class PayjoinConfig {
 
   /// How long a receive session waits, after sending its proposal, for the
   /// payjoin or the Original to show up before it sends the Original itself.
-  static const Duration proposalTimeout = Duration(minutes: 5);
+  static const Duration proposalTimeout = Duration(minutes: 15);
 
   /// Payjoin off the main network only in development builds
   static const bool enabledOffMainnet = bool.fromEnvironment('PAYJOIN_DEV');

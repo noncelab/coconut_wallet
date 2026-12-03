@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
@@ -38,6 +39,7 @@ import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart' show finalize
 import 'package:coconut_wallet/services/payjoin/payjoin_send_attempt.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart' show PayjoinCheckedProposal;
 import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_send_without_popup.dart';
 import 'package:coconut_wallet/widgets/features/send/payjoin_send_progress_view.dart';
 import 'package:coconut_wallet/widgets/features/send/payjoin_send_row.dart';
 import 'package:coconut_wallet/utils/logger.dart';
@@ -188,6 +190,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
 
       if (result.isSuccess) {
         if (!mounted) return;
+        if (_sentAsPayjoin == true && !_viewModel.isPayjoinProposalApplied) _sentAsPayjoin = false;
         _broadcastAnimationOutcome = _BroadcastAnimationOutcome.succeeded;
         await lottieAnimation;
         if (!mounted) return;
@@ -237,19 +240,29 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
                 false => t.payjoin.sent_without_payjoin,
                 null => null,
               },
+              description:
+                  _sentAsPayjoin == false
+                      ? switch (_viewModel.payjoinFallbackReason) {
+                        PayjoinFallbackReason.receiverSentOriginal => t.payjoin.fallback_receiver_sent,
+                        PayjoinFallbackReason.skipped || null => null,
+                      }
+                      : null,
             ),
         transitionsBuilder:
             (_, animation, secondaryAnimation, child) =>
                 FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
       ),
-      switch (_viewModel.sendEntryPoint) {
-        SendEntryPoint.walletDetail => (route) => route.settings.name == AppRouteNames.walletDetail || route.isFirst,
-        SendEntryPoint.transactionDetail =>
-          (route) => route.settings.name == AppRouteNames.transactionDetail || route.isFirst,
-        SendEntryPoint.home || null => (route) => route.isFirst,
-      },
+      _sendStartRoute,
     );
   }
+
+  /// 보내기를 시작한 화면
+  RoutePredicate get _sendStartRoute => switch (_viewModel.sendEntryPoint) {
+    SendEntryPoint.walletDetail => (route) => route.settings.name == AppRouteNames.walletDetail || route.isFirst,
+    SendEntryPoint.transactionDetail =>
+      (route) => route.settings.name == AppRouteNames.transactionDetail || route.isFirst,
+    SendEntryPoint.home || null => (route) => route.isFirst,
+  };
 
   Future<void> _prepareBroadcastAnimation() async {
     setState(() {
@@ -506,6 +519,8 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
                       deadline: attempt.deadline,
                       signsAgain: viewModel.payjoinSignsTwice,
                       onSendWithoutPayjoin: attempt.abandon,
+                      onRetry: attempt.retry,
+                      onClose: () => _confirmClosePayjoinAttempt(attempt),
                     ),
                   ),
               ],
@@ -592,8 +607,14 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
               );
       if (!mounted || inheritedTagIds == null) return;
       if (viewModel.payjoinUri != null && _sentAsPayjoin == null) {
-        _sentAsPayjoin = await _attemptPayjoin(viewModel);
+        final attempted = await _attemptPayjoin(viewModel);
         if (!mounted) return;
+        if (attempted == PayjoinAttemptResult.closed) {
+          _viewModel.clearSendInfo();
+          Navigator.popUntil(context, _sendStartRoute);
+          return;
+        }
+        _sentAsPayjoin = attempted == PayjoinAttemptResult.joined;
       }
       await _broadcast(inheritedTagIds: inheritedTagIds);
     } catch (e) {
@@ -616,7 +637,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
 
   /// Offers the receiver a payjoin before sending, with a dialog that shows
   /// the receiver's progress and lets the sender go ahead without waiting.
-  Future<bool> _attemptPayjoin(BroadcastingViewModel viewModel) async {
+  Future<PayjoinAttemptResult> _attemptPayjoin(BroadcastingViewModel viewModel) async {
     final sessions = context.read<PayjoinSessionRepository>();
     final attempt = PayjoinSendAttempt(repository: sessions);
     var dialogOpen = true;
@@ -640,25 +661,59 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     }
 
     try {
-      final sentAsPayjoin = await viewModel.attemptPayjoin(sessions, attempt, signProposal: signProposal);
+      final result = await viewModel.attemptPayjoin(sessions, attempt, signProposal: signProposal);
       // Let the sender see that the receiver joined before the send starts.
-      if (sentAsPayjoin && dialogOpen) await Future.delayed(const Duration(milliseconds: 900));
-      return sentAsPayjoin;
+      if (result == PayjoinAttemptResult.joined && dialogOpen) {
+        await Future.delayed(const Duration(milliseconds: 900));
+      }
+      return result;
     } finally {
       await closeDialog();
       attempt.dispose();
     }
   }
 
+  Future<void> _confirmClosePayjoinAttempt(PayjoinSendAttempt attempt) async {
+    final receiverHasOriginal = attempt.stage.value != PayjoinSendStage.serverUnreachable;
+    final close = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => CoconutPopup(
+            languageCode: dialogContext.read<PreferenceProvider>().language,
+            title: t.payjoin.close_unsent.title,
+            description:
+                receiverHasOriginal ? t.payjoin.close_unsent.receiver_may_send : t.payjoin.close_unsent.not_delivered,
+            leftButtonText: t.cancel,
+            onTapLeft: () => Navigator.pop(dialogContext, false),
+            rightButtonText: t.payjoin.close_unsent.close,
+            onTapRight: () => Navigator.pop(dialogContext, true),
+          ),
+    );
+    if (close == true) attempt.close();
+  }
+
   /// The second signature of a wallet that keeps no passphrase. Null when the
   /// user closes the passphrase sheet.
   Future<String?> _signProposalWithPassphrase(BroadcastingViewModel viewModel, PayjoinCheckedProposal proposal) async {
-    final passphrase = await promptHotWalletPassphrase(
-      context,
-      screenName: AnalyticsScreenNames.payjoinPassphraseSheet,
-      validate: viewModel.validateHotWalletPassphrase,
-    );
-    if (passphrase == null) return null;
+    Uint8List? passphrase;
+    while (passphrase == null) {
+      if (!mounted) return null;
+      passphrase = await promptHotWalletPassphrase(
+        context,
+        screenName: AnalyticsScreenNames.payjoinPassphraseSheet,
+        validate: viewModel.validateHotWalletPassphrase,
+      );
+      if (passphrase != null) break;
+      if (!mounted) return null;
+      switch (await askStopSigning(context)) {
+        case StopSigningChoice.send:
+          return null;
+        case StopSigningChoice.leave:
+          throw const PayjoinSenderLeft();
+        case null:
+          continue;
+      }
+    }
     try {
       return await AppGuard.runWithoutPrivacyScreen(
         () => viewModel.signPayjoinProposal(proposal, passphrase: passphrase),
@@ -670,19 +725,25 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
 
   /// The second trip to Coconut Vault: the receiver's proposal out, our
   /// signatures back. Null when the user leaves without signing.
-  Future<String?> _signProposalWithVault(BroadcastingViewModel viewModel, PayjoinCheckedProposal proposal) {
+  Future<String?> _signProposalWithVault(BroadcastingViewModel viewModel, PayjoinCheckedProposal proposal) async {
     final psbtToSign = viewModel.payjoinProposalForVault(proposal);
-    return Navigator.push<String>(
+    final result = await Navigator.push<Object?>(
       context,
-      MaterialPageRoute(
+      MaterialPageRoute<Object?>(
         builder:
             (_) => PayjoinVaultSignScreen(
               psbtBase64: psbtToSign,
               instruction: t.payjoin.vault_sign_send(name: viewModel.walletName),
               accept: (answer) => finalizeDeviceSignedPsbt(answer, shownPsbtBase64: psbtToSign),
+              confirmLeave: (context) async {
+                final choice = await askStopSigning(context);
+                return choice == null ? null : (result: choice);
+              },
             ),
       ),
     );
+    if (result == StopSigningChoice.leave) throw const PayjoinSenderLeft();
+    return result is String ? result : null;
   }
 
   @override

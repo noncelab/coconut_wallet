@@ -37,11 +37,20 @@ import 'package:ur/ur.dart';
 /// and throws if the answer is not the one asked for; the screen then keeps
 /// scanning. Pops with null when the user leaves.
 class PayjoinVaultSignScreen extends StatefulWidget {
-  const PayjoinVaultSignScreen({super.key, required this.psbtBase64, required this.instruction, required this.accept});
+  const PayjoinVaultSignScreen({
+    super.key,
+    required this.psbtBase64,
+    required this.instruction,
+    required this.accept,
+    this.confirmLeave,
+  });
 
   final String psbtBase64;
   final String instruction;
   final String Function(String signedPsbtBase64) accept;
+
+  /// 떠나기 전에 묻고, 이 화면이 닫히며 돌려줄 값을 준다. null이면 머문다
+  final Future<({Object? result})?> Function(BuildContext context)? confirmLeave;
 
   @override
   State<PayjoinVaultSignScreen> createState() => _PayjoinVaultSignScreenState();
@@ -55,21 +64,35 @@ class _PayjoinVaultSignScreenState extends State<PayjoinVaultSignScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.coconutColors.background,
-      appBar: CoconutAppBar.build(
-        title: _scanning ? t.payjoin.vault_waiting : t.payjoin.vault_sign_title,
-        context: context,
-        onBackPressed: () {
-          if (_scanning) {
-            setState(() => _scanning = false);
-          } else {
-            Navigator.pop(context);
-          }
-        },
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
+      },
+      child: Scaffold(
+        backgroundColor: context.coconutColors.background,
+        appBar: CoconutAppBar.build(
+          title: _scanning ? t.payjoin.vault_waiting : t.payjoin.vault_sign_title,
+          context: context,
+          onBackPressed: _onBack,
+        ),
+        body: SafeArea(child: _scanning ? _buildScanner() : _buildQr()),
       ),
-      body: SafeArea(child: _scanning ? _buildScanner() : _buildQr()),
     );
+  }
+
+  Future<void> _onBack() async {
+    if (_scanning) {
+      setState(() => _scanning = false);
+      return;
+    }
+    final confirmLeave = widget.confirmLeave;
+    if (confirmLeave == null) {
+      Navigator.pop(context);
+      return;
+    }
+    final leaving = await confirmLeave(context);
+    if (leaving != null && mounted) Navigator.pop(context, leaving.result);
   }
 
   Widget _buildQr() {

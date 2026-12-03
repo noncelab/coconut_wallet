@@ -26,9 +26,13 @@ import 'package:coconut_wallet/services/payjoin/payjoin_send_attempt.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:convert/convert.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../mock/transaction_mock.dart';
+import '../../../services/payjoin/payjoin_proposal_fixture.dart';
 import '../../../mock/utxo_mock.dart';
 import '../../../repository/realm/test_realm_manager.dart';
 
@@ -92,9 +96,12 @@ class _NodeProvider extends Fake implements NodeProvider {
     return fails ? Result.failure(ErrorCodes.broadcastError) : Result.success(signedTx.transactionHash);
   }
 
+  final List<String> lookedUp = [];
+
   @override
   Future<Result<String>> getTransaction(String txHash) async {
     lookups++;
+    lookedUp.add(txHash);
     await lookingUp?.future;
     return transactionFound ? Result.success('raw') : Result.failure(ErrorCodes.nodeUnknown);
   }
@@ -113,6 +120,7 @@ class _Attempt extends Fake implements PayjoinSendAttempt {
     required String signedOriginalPsbt,
     required String originalTxHex,
     required double feeRateSatPerVb,
+    Future<bool> Function()? isOriginalOnNode,
   }) async => outcome ?? (throw StateError('the directory is unreachable'));
 }
 
@@ -568,7 +576,8 @@ void main() {
         signProposal: (_) => throw StateError('there is no proposal to sign'),
       );
 
-      expect(sentAsPayjoin, isFalse);
+      expect(sentAsPayjoin, PayjoinAttemptResult.sendOriginal);
+      expect(viewModel.payjoinFallbackReason, PayjoinFallbackReason.skipped);
       expect(viewModel.signedTx!.transactionHash, original);
       expect(isOpen(), isTrue);
       expect((await viewModel.broadcast(inheritedTagIds: const []))!.isSuccess, isTrue);
@@ -587,8 +596,134 @@ void main() {
         signProposal: (_) => throw StateError('there is no proposal to sign'),
       );
 
-      expect(sentAsPayjoin, isFalse);
+      expect(sentAsPayjoin, PayjoinAttemptResult.sendOriginal);
       expect(viewModel.signedTx!.transactionHash, original);
+    });
+
+    test('closing the attempt sends nothing', () async {
+      await initialize();
+      sendInfo.setPayjoinUri('bitcoin:tb1qreceiver?pj=https://example.com/pj');
+
+      final result = await viewModel.attemptPayjoin(
+        sessions,
+        _Attempt(const PayjoinSendClosed(sessionId)),
+        signProposal: (_) => throw StateError('there is no proposal to sign'),
+      );
+
+      expect(result, PayjoinAttemptResult.closed);
+      expect(viewModel.isBroadcastDispatched, isFalse);
+    });
+
+    test('leaving the second signature sends nothing and closes the session', () async {
+      await initialize();
+      sendInfo.setPayjoinUri('bitcoin:tb1qreceiver?pj=https://example.com/pj');
+
+      final result = await viewModel.attemptPayjoin(
+        sessions,
+        _Attempt(PayjoinSendProposal(sessionId, const PayjoinCheckedProposal.forTesting('psbt'))),
+        signProposal: (_) => throw const PayjoinSenderLeft(),
+      );
+
+      expect(result, PayjoinAttemptResult.closed);
+      expect(isOpen(), isFalse);
+      expect(viewModel.isBroadcastDispatched, isFalse);
+    });
+
+    test('the Original the receiver already sent is reported as sent without payjoin', () async {
+      await initialize();
+      sendInfo.setPayjoinUri('bitcoin:tb1qreceiver?pj=https://example.com/pj');
+
+      final result = await viewModel.attemptPayjoin(
+        sessions,
+        _Attempt(const PayjoinSendOriginalSent(sessionId)),
+        signProposal: (_) => throw StateError('there is no proposal to sign'),
+      );
+
+      expect(result, PayjoinAttemptResult.sendOriginal);
+      expect(viewModel.payjoinFallbackReason, PayjoinFallbackReason.receiverSentOriginal);
+    });
+
+    Future<({String hash, int? total, int? fee})> applyProposal() async {
+      final receiver = SingleSignatureVault.fromEntropy(Uint8List.fromList(List.filled(16, 1)));
+      addTearDown(receiver.keyStore.wipeSeed);
+      final change = vault.getAddress(1, isChange: true);
+      wallets.ownedAddresses.add(change);
+      final transaction = Transaction.withInputsAndOutputs(
+        [TransactionInput.forPayment(_inputHash, 0, sequence: 0xfffffffd)],
+        [
+          TransactionOutput.forPayment(400000, receiver.getAddress(0)),
+          TransactionOutput.forPayment(
+            599000,
+            change,
+            derivationPath: "${vault.derivationPath}/1/1",
+            isChangeOutput: true,
+          ),
+        ],
+        AddressType.p2wpkh,
+      );
+      transaction.utxoList.add(Utxo(_inputHash, 0, 1000000, "${vault.derivationPath}/0/0"));
+      await initializeTransaction(transaction);
+      final original = viewModel.signedTx!;
+      final total = viewModel.totalAmount;
+      final fee = viewModel.fee;
+
+      final proposal = receiverProposal(
+        original,
+        Uint8List.fromList(hex.decode(original.serialize())),
+        receiver: receiver,
+        receiverWallet: SingleSignatureWallet.fromDescriptor(receiver.descriptor),
+        senderSpends: TransactionOutput.forPayment(1000000, vault.getAddress(0)),
+      );
+      final ownWallet = SingleSignatureWallet.fromDescriptor(vault.descriptor);
+      final shown = addOwnDerivations(
+        proposal,
+        wallet: ownWallet,
+        derivationPathOf:
+            (address) => switch (address) {
+              _ when address == vault.getAddress(0) => '${vault.derivationPath}/0/0',
+              _ when address == change => '${vault.derivationPath}/1/1',
+              _ => null,
+            },
+      );
+      final signed = finalizeDeviceSignedPsbt(
+        vault.addSignatureToPsbt(shown, allowFinalizedForeignInputs: true),
+        shownPsbtBase64: shown,
+      );
+      viewModel.applyPayjoinProposal(signed, PayjoinCheckedProposal.forTesting(proposal));
+      expect(viewModel.isPayjoinProposalApplied, isTrue);
+      return (hash: original.transactionHash, total: total, fee: fee);
+    }
+
+    test('a rejected payjoin whose Original the receiver already sent is reported as sent without payjoin', () async {
+      final (hash: original, :total, :fee) = await applyProposal();
+      viewModel.settlePayjoinSessionOnAccept(sessions, sessionId);
+      node.broadcastErrors.add(ErrorCodes.broadcastError);
+      node.transactionFound = true;
+
+      final result = await viewModel.broadcast(inheritedTagIds: const []);
+
+      expect(result!.isSuccess, isTrue);
+      expect(node.lookedUp, [original]);
+      expect(viewModel.signedTx!.transactionHash, original);
+      expect(viewModel.isPayjoinProposalApplied, isFalse);
+      expect(viewModel.payjoinFallbackReason, PayjoinFallbackReason.receiverSentOriginal);
+      expect(viewModel.totalAmount, total);
+      expect(viewModel.fee, fee);
+      expect(sessions.readValue(sessionId, PayjoinSendValues.broadcastTxid), original);
+    });
+
+    test('a rejected payjoin with no Original on the node stays a failure', () async {
+      final (hash: original, total: _, fee: _) = await applyProposal();
+      final payjoin = viewModel.signedTx!.transactionHash;
+      node.broadcastErrors.add(ErrorCodes.broadcastError);
+
+      final result = await viewModel.broadcast(inheritedTagIds: const []);
+
+      expect(result!.isFailure, isTrue);
+      expect(node.lookedUp, [original]);
+      expect(viewModel.signedTx!.transactionHash, payjoin);
+      expect(viewModel.isPayjoinProposalApplied, isTrue);
+      expect(viewModel.payjoinFallbackReason, isNull);
     });
 
     test('closes when an unanswered broadcast turns out to have reached the node', () async {

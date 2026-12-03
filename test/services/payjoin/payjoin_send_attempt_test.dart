@@ -44,17 +44,155 @@ void main() {
     );
     addTearDown(attempt.dispose);
 
-    final outcome = await attempt.run(
+    final running = attempt.run(
       walletId: 1,
       bip21: bip21,
       signedOriginalPsbt: kTestOriginalPsbt,
       originalTxHex: '00',
       feeRateSatPerVb: 2,
     );
+    await pumpEventQueue();
+    expect(attempt.stage.value, PayjoinSendStage.serverUnreachable);
+    attempt.abandon();
+    final outcome = await running;
 
     expect(outcome, isA<PayjoinSendFallsBack>());
     expect((outcome as PayjoinSendFallsBack).reason, isA<NoIndependentRelayException>());
     expect(posted, isEmpty);
     expect(repository.find(outcome.sessionId!)!.isClosed, isTrue);
   });
+
+  group('when the receiver refuses the Original', () {
+    late _SilentSender sender;
+    late PayjoinSendAttempt attempt;
+    late Future<PayjoinSendOutcome> running;
+    var onNode = false;
+
+    setUp(() async {
+      onNode = false;
+      sender = _SilentSender()..refuses = true;
+      attempt = PayjoinSendAttempt(
+        repository: repository,
+        sender: sender,
+        patience: const Duration(milliseconds: 30),
+        pollInterval: const Duration(milliseconds: 5),
+      );
+      running = attempt.run(
+        walletId: 1,
+        bip21: 'bitcoin:x',
+        signedOriginalPsbt: kTestOriginalPsbt,
+        originalTxHex: '00',
+        feeRateSatPerVb: 2,
+        isOriginalOnNode: () async => onNode,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+
+    tearDown(() => attempt.dispose());
+
+    test('waits for the sender and marks the refusal', () async {
+      expect(attempt.stage.value, PayjoinSendStage.cannotJoin);
+      attempt.abandon();
+      expect(await running, isA<PayjoinSendFallsBack>());
+    });
+
+    test('ends as sent once the receiver broadcasts the Original', () async {
+      onNode = true;
+      final outcome = await running;
+      expect(outcome, isA<PayjoinSendOriginalSent>());
+      expect(repository.find(outcome.sessionId!)!.isClosed, isTrue);
+    });
+
+    test('closes without sending when the sender closes', () async {
+      attempt.close();
+      final outcome = await running;
+      expect(outcome, isA<PayjoinSendClosed>());
+      expect(sender.cancelled, isTrue);
+      expect(repository.find(outcome.sessionId!)!.isClosed, isTrue);
+    });
+  });
+
+  group('when the receiver does not answer in time', () {
+    late _SilentSender sender;
+    late PayjoinSendAttempt attempt;
+    late Future<PayjoinSendOutcome> running;
+
+    setUp(() async {
+      sender = _SilentSender();
+      attempt = PayjoinSendAttempt(
+        repository: repository,
+        sender: sender,
+        patience: const Duration(milliseconds: 30),
+        pollInterval: const Duration(milliseconds: 5),
+      );
+      running = attempt.run(
+        walletId: 1,
+        bip21: 'bitcoin:x',
+        signedOriginalPsbt: kTestOriginalPsbt,
+        originalTxHex: '00',
+        feeRateSatPerVb: 2,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    });
+
+    tearDown(() => attempt.dispose());
+
+    test('keeps waiting without sending the Original', () async {
+      expect(attempt.stage.value, PayjoinSendStage.receiverSilent);
+      expect(attempt.deadline.value, isNull);
+      final steps = sender.steps;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(sender.steps, greaterThan(steps));
+      expect(sender.cancelled, isFalse);
+
+      attempt.abandon();
+      expect(await running, isA<PayjoinSendFallsBack>());
+      expect(sender.cancelled, isTrue);
+    });
+
+    test('closing while waiting sends nothing and closes the session', () async {
+      final id = repository.openSessions(role: PayjoinRole.send).single.id;
+
+      attempt.close();
+
+      final outcome = await running;
+      expect(outcome, isA<PayjoinSendClosed>());
+      expect(sender.cancelled, isTrue);
+      expect(repository.find(id)!.isClosed, isTrue);
+    });
+
+    test("still takes the receiver's late proposal", () async {
+      sender.proposal = true;
+      expect(await running, isA<PayjoinSendProposal>());
+    });
+  });
+}
+
+class _SilentSender implements PayjoinSender {
+  int steps = 0;
+  bool cancelled = false;
+  bool proposal = false;
+  bool refuses = false;
+
+  @override
+  void begin({
+    required String sessionId,
+    required String bip21,
+    required String originalPsbt,
+    required double feeRateSatPerVb,
+  }) {}
+
+  @override
+  Future<PayjoinSendProgress> step(String sessionId) async {
+    steps++;
+    if (refuses) return const PayjoinSendFallback('refused');
+    if (proposal) return const PayjoinCheckedProposal.forTesting('psbt');
+    return const PayjoinSendWaiting();
+  }
+
+  @override
+  void cancel(String sessionId) => cancelled = true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
