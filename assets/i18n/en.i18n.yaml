@@ -2223,7 +2223,11 @@ payjoin:
     flow_receiver_coin: "Receiver's coin"
     up_to(amount): "Up to $amount"
     interrupted: "Payjoin send stopped"
-    interrupted_hint: "The receiver can still send the first signed transaction"
+    interrupted_hint: "The receiver may send it"
+    send_now: "Send now"
+    send_now_title: "Send now?"
+    send_now_description: "Sends your payment without Payjoin"
+    send_now_failed: "Couldn't send. Please try again."
   tx:
     badge: "Payjoin"
     receive_explain: "Your coin was added as an input, so the output looks larger."

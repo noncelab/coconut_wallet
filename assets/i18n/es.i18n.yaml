@@ -2224,7 +2224,11 @@ payjoin:
     flow_receiver_coin: "Moneda de quien recibe"
     up_to(amount): "Hasta $amount"
     interrupted: "Envío con Payjoin interrumpido"
-    interrupted_hint: "Quien recibe aún puede enviar la primera transacción firmada"
+    interrupted_hint: "Quien recibe puede enviarla"
+    send_now: "Enviar ahora"
+    send_now_title: "¿Enviar ahora?"
+    send_now_description: "Envía tu pago sin Payjoin"
+    send_now_failed: "No se pudo enviar. Inténtalo de nuevo."
   tx:
     badge: "Payjoin"
     receive_explain: "Tu moneda se añadió como entrada, por eso la salida parece mayor."

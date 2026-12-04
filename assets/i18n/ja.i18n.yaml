@@ -2221,7 +2221,11 @@ payjoin:
     flow_receiver_coin: "受取人のコイン"
     up_to(amount): "最大 $amount"
     interrupted: "Payjoinの送金が中断されました"
-    interrupted_hint: "受け取る人は最初に署名した取引を送れます"
+    interrupted_hint: "受け取る人が送ることもあります"
+    send_now: "今すぐ送る"
+    send_now_title: "今すぐ送りますか？"
+    send_now_description: "Payjoinなしで送金します"
+    send_now_failed: "送れませんでした。もう一度お試しください。"
   tx:
     badge: "Payjoin"
     receive_explain: "自分のコインが入力に加わったため、出力が大きく見えます。"

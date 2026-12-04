@@ -92,6 +92,17 @@ class PayjoinSessionManager extends ChangeNotifier {
     },
   );
 
+  /// 중단된 보내기 세션 [sessionId]의 처음 서명한 거래
+  Transaction? interruptedOriginal(String sessionId) {
+    final hex = _sessions.readValue(sessionId, PayjoinSendValues.originalTx);
+    if (hex == null) return null;
+    try {
+      return Transaction.parse(hex);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The open receive session for [address], so the receive screen reuses
   /// it instead of opening another.
   String? openReceiveSession(int walletId, String address) {

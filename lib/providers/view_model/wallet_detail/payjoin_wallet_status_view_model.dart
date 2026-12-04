@@ -6,6 +6,7 @@ import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_receiv
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_config.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_original_broadcaster.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_signing_service.dart';
 import 'package:flutter/foundation.dart';
@@ -17,8 +18,10 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier with PayjoinReceiveSig
     required PayjoinSessionManager sessions,
     required WalletProvider wallets,
     Listenable? walletUpdates,
+    PayjoinOriginalBroadcaster? originalBroadcaster,
     HotWalletSigningService? signer,
   }) : _walletId = walletId,
+       _originalBroadcaster = originalBroadcaster,
        _sessions = sessions,
        _wallets = wallets,
        _walletUpdates = walletUpdates,
@@ -36,9 +39,11 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier with PayjoinReceiveSig
   /// 동기화로 코인이 바뀔 때
   final Listenable? _walletUpdates;
   final HotWalletSigningService _signer;
+  final PayjoinOriginalBroadcaster? _originalBroadcaster;
 
   String? _receiveSessionId;
   String? _interruptedSendId;
+  bool _sendingOriginal = false;
   Timer? _ticker;
   bool _disposed = false;
 
@@ -97,6 +102,25 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier with PayjoinReceiveSig
   }
 
   bool get hasInterruptedSend => _interruptedSendId != null;
+
+  bool get isSendingOriginal => _sendingOriginal;
+
+  /// 중단된 보내기의 처음 서명한 거래를 지금 보낸다, 보내지 못하면 false
+  Future<bool> sendInterruptedOriginal() async {
+    final id = _interruptedSendId;
+    final broadcaster = _originalBroadcaster;
+    if (id == null || broadcaster == null || _sendingOriginal) return false;
+    final original = _sessions.interruptedOriginal(id);
+    if (original == null) return false;
+    _sendingOriginal = true;
+    _notify();
+    try {
+      return await broadcaster.send(original);
+    } finally {
+      _sendingOriginal = false;
+      _refresh();
+    }
+  }
 
   Future<void> stopReceive() async {
     final id = _receiveSessionId;

@@ -2229,7 +2229,11 @@ payjoin:
     flow_receiver_coin: "Münze des Empfängers"
     up_to(amount): "Bis zu $amount"
     interrupted: "Payjoin-Senden abgebrochen"
-    interrupted_hint: "Der Empfänger kann die zuerst signierte Transaktion noch senden"
+    interrupted_hint: "Empfänger kann sie auch senden"
+    send_now: "Jetzt senden"
+    send_now_title: "Jetzt senden?"
+    send_now_description: "Sendet Ihre Zahlung ohne Payjoin"
+    send_now_failed: "Senden fehlgeschlagen. Bitte erneut versuchen."
   tx:
     badge: "Payjoin"
     receive_explain: "Deine Münze wurde als Eingabe hinzugefügt, daher wirkt die Ausgabe größer."

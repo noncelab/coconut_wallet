@@ -2,6 +2,8 @@ import 'package:coconut_wallet/screens/payjoin/payjoin_receive_sign_flow.dart';
 import 'package:coconut_wallet/widgets/features/payjoin/payjoin_status_mark.dart';
 import 'package:coconut_wallet/widgets/features/payjoin/payjoin_receive_status.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_original_broadcaster.dart';
+import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_wallet_status_view_model.dart';
 import 'package:coconut_wallet/widgets/features/wallet/card/wallet_security_banner.dart';
 import 'dart:math' as math;
@@ -128,6 +130,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
       sessions: context.read<PayjoinSessionManager>(),
       wallets: context.read<WalletProvider>(),
       walletUpdates: Listenable.merge([context.read<NodeProvider>(), context.read<NodeProvider>().currentBlockNotifier]),
+      originalBroadcaster: _originalBroadcaster(),
     );
     _pagePosition.value = _viewModel.focusedIndex.toDouble();
     _scrollController.addListener(_updateCollapseProgress);
@@ -847,13 +850,56 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
               ? null
               : PayjoinStatusPanel(
                 key: const ValueKey('payjoin-send-interrupted'),
-                leading: PayjoinStatusMark.icon(Icons.info_outline_rounded, color: context.coconutColors.warning),
+                leading:
+                    status.isSendingOriginal
+                        ? PayjoinStatusMark.loading(color: context.coconutColors.warning)
+                        : PayjoinStatusMark.icon(Icons.info_outline_rounded, color: context.coconutColors.warning),
                 title: t.payjoin.send.interrupted,
                 hint: t.payjoin.send.interrupted_hint,
+                action:
+                    status.isSendingOriginal
+                        ? null
+                        : PayjoinStatusPanelAction(
+                          key: const ValueKey('payjoin-send-now'),
+                          text: t.payjoin.send.send_now,
+                          onPressed: _confirmSendInterruptedOriginal,
+                        ),
               ),
         ),
       ],
     );
+  }
+
+  PayjoinOriginalBroadcaster _originalBroadcaster() => PayjoinOriginalBroadcaster(
+    broadcast: (tx) => context.read<NodeProvider>().broadcast(tx),
+    isOnNode: (txHash) async => (await context.read<NodeProvider>().getTransaction(txHash)).isSuccess,
+    markInputsOutgoing: (tx) => context.read<UtxoRepository>().markUnspentInputsAsOutgoing(_walletId, tx),
+  );
+
+  Future<void> _confirmSendInterruptedOriginal() async {
+    final send = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => CoconutPopup(
+            languageCode: dialogContext.read<PreferenceProvider>().language,
+            title: t.payjoin.send.send_now_title,
+            description: t.payjoin.send.send_now_description,
+            leftButtonText: t.cancel,
+            onTapLeft: () => Navigator.pop(dialogContext, false),
+            rightButtonText: t.send,
+            onTapRight: () => Navigator.pop(dialogContext, true),
+          ),
+    );
+    if (send != true || !mounted) return;
+    final sent = await _payjoinStatus.sendInterruptedOriginal();
+    if (!sent && mounted) {
+      CoconutToast.showToast(
+        context: context,
+        text: t.payjoin.send.send_now_failed,
+        isVisibleIcon: true,
+        level: CoconutToastLevel.warning,
+      );
+    }
   }
 
   /// 나타날 때는 자리를 편 뒤 보이고, 사라질 때는 흐려진 뒤 자리를 접는다

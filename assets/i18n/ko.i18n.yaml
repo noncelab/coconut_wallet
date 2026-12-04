@@ -2229,7 +2229,11 @@ payjoin:
     flow_receiver_coin: "받는 사람 코인"
     up_to(amount): "최대 $amount"
     interrupted: "페이조인 보내기가 중단됐어요"
-    interrupted_hint: "받는 사람이 처음 서명한 거래를 보낼 수 있어요"
+    interrupted_hint: "받는 사람이 보낼 수도 있어요"
+    send_now: "지금 보내기"
+    send_now_title: "지금 보낼까요?"
+    send_now_description: "페이조인 없이 보내요"
+    send_now_failed: "보내지 못했어요. 다시 시도해 주세요."
   tx:
     badge: "페이조인"
     receive_explain: "내 코인이 입력으로 들어가서 출력이 더 커 보여요."

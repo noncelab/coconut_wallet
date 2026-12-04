@@ -4,6 +4,7 @@ import 'package:coconut_design_system/coconut_design_system.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_send_attempt.dart';
+import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/features/payjoin/payjoin_receive_status.dart' show formatPayjoinWait;
 import 'package:coconut_wallet/widgets/features/payjoin/payjoin_status_mark.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -70,8 +71,14 @@ class _PayjoinSendProgressViewState extends State<PayjoinSendProgressView> {
         key: const ValueKey('payjoin-send-progress'),
         color: colors.background,
         child: SafeArea(
+          bottom: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              0,
+              20,
+              MediaQuery.paddingOf(context).bottom + FixedBottomButton.fixedBottomButtonDefaultBottomPadding,
+            ),
             child: ValueListenableBuilder<PayjoinSendStage>(
               valueListenable: widget.stage,
               builder: (context, stage, _) {
@@ -159,26 +166,24 @@ class _PayjoinSendProgressViewState extends State<PayjoinSendProgressView> {
                         if (stage == PayjoinSendStage.serverUnreachable) ...[
                           Expanded(
                             flex: 2,
-                            child: CoconutButton(
+                            child: InlineActionButton(
                               key: const ValueKey('payjoin-send-retry'),
                               text: t.payjoin.receive.retry,
-                              height: 52,
                               onPressed: widget.onRetry,
                               backgroundColor: colors.surface,
-                              foregroundColor: colors.primaryText,
+                              textColor: colors.primaryText,
                             ),
                           ),
                           CoconutLayout.spacing_200w,
                         ],
                         Expanded(
                           flex: 3,
-                          child: CoconutButton(
+                          child: InlineActionButton(
                             key: const ValueKey('payjoin-send-without'),
                             text: t.payjoin.send_without_payjoin,
-                            height: 52,
                             onPressed: added ? () {} : widget.onSendWithoutPayjoin,
                             backgroundColor: colors.surface,
-                            foregroundColor: added ? colors.secondaryText : colors.primaryText,
+                            textColor: added ? colors.secondaryText : colors.primaryText,
                           ),
                         ),
                       ],
