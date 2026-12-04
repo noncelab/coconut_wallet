@@ -37,6 +37,7 @@ import 'package:coconut_wallet/services/hardware_wallet/trezor_device.dart';
 import 'package:coconut_wallet/services/hardware_wallet/trezor_navigator.dart';
 import 'package:coconut_wallet/utils/balance_format_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/widgets/common/dialogs/hot_wallet_secret_unavailable_dialog.dart';
 import 'package:coconut_wallet/widgets/common/dialogs/dialog.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:coconut_wallet/widgets/features/send/send_transaction_flow_card.dart';
@@ -560,9 +561,11 @@ class _SendConfirmScreenState extends State<SendConfirmScreen> with SingleTicker
                   FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
         ),
       );
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       context.loaderOverlay.hide();
+      if (await showHotWalletSecretUnavailableDialogIfNeeded(context, error, viewModel.walletId)) return;
+      if (!mounted) return;
       await _showLocalSignFailure();
     } finally {
       passphrase?.fillRange(0, passphrase.length, 0);

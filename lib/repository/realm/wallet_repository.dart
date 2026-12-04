@@ -48,7 +48,9 @@ class WalletRepository extends BaseRepository {
 
     for (var i = 0; i < walletBases.length; i++) {
       final hotWalletMetadata = hotWalletMetadataMap[walletBases[i].id];
-      if (hotWalletMetadata != null && hotWalletMetadata.lifecycleState != HotWalletLifecycleState.active) {
+      // 이 기기에 니모닉이 없는 recoveryRequired 지갑도 보여 주고, 서명할 때 다시 복원하도록 안내함
+      if (hotWalletMetadata?.lifecycleState == HotWalletLifecycleState.creating ||
+          hotWalletMetadata?.lifecycleState == HotWalletLifecycleState.deleting) {
         continue;
       }
       if (walletBases[i].walletType == WalletType.singleSignature.name) {
@@ -227,18 +229,7 @@ class WalletRepository extends BaseRepository {
     }
 
     final expectedWallet = SingleSignatureWallet.fromDescriptor(expectedDescriptor);
-    final existingWallet = SingleSignatureWallet.fromDescriptor(walletBase.descriptor);
-    if (expectedWallet.addressType != existingWallet.addressType ||
-        expectedWallet.derivationPath != existingWallet.derivationPath ||
-        !const ListEquality<int>().equals(
-          expectedWallet.keyStore.extendedPublicKey.publicKey,
-          existingWallet.keyStore.extendedPublicKey.publicKey,
-        ) ||
-        !const ListEquality<int>().equals(
-          expectedWallet.keyStore.extendedPublicKey.chainCode,
-          existingWallet.keyStore.extendedPublicKey.chainCode,
-        ) ||
-        expectedWallet.getAddress(0) != existingWallet.getAddress(0)) {
+    if (!_isSameSinglesigKey(expectedWallet, SingleSignatureWallet.fromDescriptor(walletBase.descriptor))) {
       throw StateError('The watch-only wallet descriptor does not match');
     }
 
@@ -279,6 +270,63 @@ class WalletRepository extends BaseRepository {
     });
 
     return mapRealmToSingleSigWalletItem(walletBase, walletBase.descriptor, WalletImportSource.coconutVault, metadata);
+  }
+
+  /// 이 기기에 니모닉이 없는 Hot wallet에 같은 시드로 새로 저장한 secret을 연결한다.
+  ///
+  /// 지갑 ID와 온체인 데이터는 유지한다. 호출자는 교체가 끝난 뒤 이전 secret을 제거해야 한다.
+  Future<SinglesigWalletItem> replaceHotWalletSecret(
+    int walletId, {
+    required String expectedDescriptor,
+    required String secureStorageKey,
+    required bool enterPassphraseWhenSigning,
+    required DateTime replacedAt,
+  }) async {
+    final walletBase = realm.find<RealmWalletBase>(walletId);
+    final realmMetadata = realm.find<RealmHotWalletMetadata>(walletId);
+    if (walletBase == null || realmMetadata == null) {
+      throw StateError('Hot wallet not found: $walletId');
+    }
+    if (!_isSameSinglesigKey(
+      SingleSignatureWallet.fromDescriptor(expectedDescriptor),
+      SingleSignatureWallet.fromDescriptor(walletBase.descriptor),
+    )) {
+      throw StateError('The hot wallet descriptor does not match');
+    }
+    final lifecycleState = HotWalletLifecycleState.fromName(realmMetadata.lifecycleStateName);
+    if (lifecycleState != HotWalletLifecycleState.active &&
+        lifecycleState != HotWalletLifecycleState.recoveryRequired) {
+      throw StateError('Hot wallet $walletId cannot be restored in state $lifecycleState');
+    }
+
+    await realm.writeAsync(() {
+      realmMetadata.secureStorageKey = secureStorageKey;
+      realmMetadata.enterPassphraseWhenSigning = enterPassphraseWhenSigning;
+      realmMetadata.backupVerified = true;
+      realmMetadata.backupVerifiedAt = replacedAt;
+      realmMetadata.lifecycleStateName = HotWalletLifecycleState.active.name;
+    });
+
+    return mapRealmToSingleSigWalletItem(
+      walletBase,
+      walletBase.descriptor,
+      null,
+      mapRealmToHotWalletMetadata(realmMetadata),
+    );
+  }
+
+  bool _isSameSinglesigKey(SingleSignatureWallet expected, SingleSignatureWallet existing) {
+    return expected.addressType == existing.addressType &&
+        expected.derivationPath == existing.derivationPath &&
+        const ListEquality<int>().equals(
+          expected.keyStore.extendedPublicKey.publicKey,
+          existing.keyStore.extendedPublicKey.publicKey,
+        ) &&
+        const ListEquality<int>().equals(
+          expected.keyStore.extendedPublicKey.chainCode,
+          existing.keyStore.extendedPublicKey.chainCode,
+        ) &&
+        expected.getAddress(0) == existing.getAddress(0);
   }
 
   /// 기존 Hot wallet의 ID와 온체인 데이터를 유지한 채 Watch-only 지갑으로 전환한다.
@@ -381,6 +429,15 @@ class WalletRepository extends BaseRepository {
         .all<RealmWalletBase>()
         .where((wallet) => hotWalletIds.contains(wallet.id))
         .any((wallet) => SingleSignatureWallet.fromDescriptor(wallet.descriptor).getAddress(0) == address);
+  }
+
+  bool hasSameHotWalletDescriptor(int walletId, String descriptor) {
+    final walletBase = realm.find<RealmWalletBase>(walletId);
+    if (walletBase == null || realm.find<RealmHotWalletMetadata>(walletId) == null) return false;
+    return _isSameSinglesigKey(
+      SingleSignatureWallet.fromDescriptor(descriptor),
+      SingleSignatureWallet.fromDescriptor(walletBase.descriptor),
+    );
   }
 
   int _getAccountIndex(String derivationPath) {

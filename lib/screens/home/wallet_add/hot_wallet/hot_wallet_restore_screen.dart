@@ -32,7 +32,6 @@ import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/hot_wallet_app
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/widgets/mnemonic_input_section.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/widgets/passphrase_options_section.dart';
-import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/widgets/seed_qr_input_section.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
@@ -58,11 +57,16 @@ import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 enum _RestoreInputMode { mnemonic, seedQr }
 
 class HotWalletRestoreScreen extends StatelessWidget {
-  const HotWalletRestoreScreen({super.key});
+  const HotWalletRestoreScreen({super.key, this.hotWalletIdToReplaceSecret});
+
+  final int? hotWalletIdToReplaceSecret;
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(create: (_) => HotWalletRestoreViewModel(), child: const _HotWalletRestoreView());
+    return ChangeNotifierProvider(
+      create: (_) => HotWalletRestoreViewModel(targetHotWalletId: hotWalletIdToReplaceSecret),
+      child: const _HotWalletRestoreView(),
+    );
   }
 }
 
@@ -153,10 +157,9 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
   final GlobalKey _seedQrKey = GlobalKey(debugLabel: 'SeedQR');
   QRViewController? _seedQrScannerController;
   bool _isSeedQrProcessing = false;
-  bool _isRescanButtonPressed = false;
   bool _hasCameraPermission = false;
   bool _isRequestingCameraPermission = false;
-  String? _scannedMasterFingerprint;
+  String? _masterFingerprint;
   bool _isMasterFingerprintLoading = false;
   Timer? _masterFingerprintDebounce;
   int _masterFingerprintRequestId = 0;
@@ -167,6 +170,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
   String get _walletName => _nameController.text.trim().isEmpty ? _suggestedName : _nameController.text.trim();
 
   bool get _isWalletNameDuplicated =>
+      !context.read<HotWalletRestoreViewModel>().isReconnecting &&
       !_isSubmitting &&
       !_isLeavingScreen &&
       context.read<HotWalletRestoreViewModel>().hasWalletNameConflict(context.read<WalletProvider>(), _walletName);
@@ -423,17 +427,16 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
                           ],
                         )
                       else
-                        _buildSeedQrSection(viewModel),
+                        _buildSeedQrSection(),
                       if (_inputMode == _RestoreInputMode.mnemonic && viewModel.suggestions.isNotEmpty)
                         _buildSuggestions(viewModel),
-                      if ((_inputMode == _RestoreInputMode.mnemonic && viewModel.suggestions.isEmpty) ||
-                          (_inputMode == _RestoreInputMode.seedQr && viewModel.hasScannedMnemonic))
+                      if (_inputMode == _RestoreInputMode.mnemonic && viewModel.suggestions.isEmpty)
                         FixedBottomButton(
                           buttonKey: _bottomButtonKey,
                           text: t.wallet_home_screen.hot_wallet_restore.restore_wallet,
                           isActive:
                               viewModel.canRestore && !_isSubmitting && !_isLeavingScreen && !_isWalletNameDuplicated,
-                          subWidget: _inputMode == _RestoreInputMode.mnemonic ? _buildMnemonicError(viewModel) : null,
+                          subWidget: _buildMnemonicStatus(viewModel),
                           surroundingsColor: context.coconutColors.background,
                           onButtonClicked: _restore,
                         ),
@@ -452,8 +455,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
   Future<void> _handleAppBarBackPressed() async {
     if (_isSubmitting) return;
     final viewModel = context.read<HotWalletRestoreViewModel>();
-    final hasMnemonic = viewModel.hasScannedMnemonic || viewModel.words.any((word) => word.isNotEmpty);
-    if (!hasMnemonic) {
+    if (!viewModel.words.any((word) => word.isNotEmpty)) {
       _popScreen();
       return;
     }
@@ -513,7 +515,6 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
   Future<void> _toggleInputMode() async {
     if (_isSubmitting) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    final viewModel = context.read<HotWalletRestoreViewModel>();
     if (_inputMode == _RestoreInputMode.mnemonic) {
       _seedQrScannerController = null;
       await _requestCameraPermission();
@@ -523,27 +524,6 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
         _isWordCountDropdownVisible = false;
       });
       return;
-    }
-    if (viewModel.hasScannedMnemonic) {
-      var confirmed = false;
-      await showConfirmDialog(
-        context,
-        context.read<PreferenceProvider>().language,
-        t.wallet_home_screen.hot_wallet_restore.switch_to_mnemonic_title,
-        t.wallet_home_screen.hot_wallet_restore.switch_to_mnemonic_description,
-        leftButtonText: t.no,
-        rightButtonText: t.yes,
-        onTapRight: () {
-          confirmed = true;
-          Navigator.of(context).pop();
-        },
-      );
-      if (!confirmed || !mounted) return;
-      viewModel.clearScannedMnemonic();
-      _masterFingerprintDebounce?.cancel();
-      _masterFingerprintRequestId++;
-      _scannedMasterFingerprint = null;
-      _isMasterFingerprintLoading = false;
     }
     _seedQrScannerController = null;
     if (mounted) setState(() => _inputMode = _RestoreInputMode.mnemonic);
@@ -574,126 +554,54 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     }
   }
 
-  Widget _buildSeedQrSection(HotWalletRestoreViewModel viewModel) {
-    if (!viewModel.hasScannedMnemonic) {
-      final screenSize = MediaQuery.sizeOf(context);
-      final scanSize =
-          (screenSize.width < 400 || screenSize.height < 400)
-              ? 320.0
-              : screenSize.width > 600
-              ? 500.0
-              : screenSize.width * 0.85;
-      return SeedQrInputSection.scanner(
-        scanner: Stack(
-          children: [
-            if (_hasCameraPermission)
-              QRView(
-                key: _seedQrKey,
-                onQRViewCreated: _onSeedQrViewCreated,
-                overlay: QrScannerOverlayShape(
-                  overlayColor: CoconutColors.black.withValues(alpha: 0.45),
-                  borderColor: CoconutColors.white,
-                  borderRadius: 10,
-                  borderLength: scanSize * 0.5,
-                  borderWidth: 10,
-                  cutOutSize: scanSize,
-                ),
-              )
-            else
-              const Center(child: CoconutCircularIndicator()),
-            Positioned(
-              top: 20,
-              left: 16,
-              right: 16,
-              child: CoconutToolTip(
-                backgroundColor: context.coconutColors.surface,
-                borderColor: context.coconutColors.surface,
-                tooltipType: CoconutTooltipType.fixed,
-                icon: SvgPicture.asset(
-                  CommonStateIconPath.circleInfo,
-                  width: 20,
-                  height: 20,
-                  colorFilter: ColorFilter.mode(context.coconutColors.primaryText, BlendMode.srcIn),
-                ),
-                richText: RichText(
-                  text: TextSpan(
-                    text: t.wallet_home_screen.hot_wallet_restore.seed_qr_guide,
-                    style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.3),
-                  ),
-                ),
+  Widget _buildSeedQrSection() {
+    final screenSize = MediaQuery.sizeOf(context);
+    final scanSize =
+        (screenSize.width < 400 || screenSize.height < 400)
+            ? 320.0
+            : screenSize.width > 600
+            ? 500.0
+            : screenSize.width * 0.85;
+    return Stack(
+      children: [
+        if (_hasCameraPermission)
+          QRView(
+            key: _seedQrKey,
+            onQRViewCreated: _onSeedQrViewCreated,
+            overlay: QrScannerOverlayShape(
+              overlayColor: CoconutColors.black.withValues(alpha: 0.45),
+              borderColor: CoconutColors.white,
+              borderRadius: 10,
+              borderLength: scanSize * 0.5,
+              borderWidth: 10,
+              cutOutSize: scanSize,
+            ),
+          )
+        else
+          const Center(child: CoconutCircularIndicator()),
+        Positioned(
+          top: 20,
+          left: 16,
+          right: 16,
+          child: CoconutToolTip(
+            backgroundColor: context.coconutColors.surface,
+            borderColor: context.coconutColors.surface,
+            tooltipType: CoconutTooltipType.fixed,
+            icon: SvgPicture.asset(
+              CommonStateIconPath.circleInfo,
+              width: 20,
+              height: 20,
+              colorFilter: ColorFilter.mode(context.coconutColors.primaryText, BlendMode.srcIn),
+            ),
+            richText: RichText(
+              text: TextSpan(
+                text: t.wallet_home_screen.hot_wallet_restore.seed_qr_guide,
+                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.3),
               ),
             ),
-          ],
+          ),
         ),
-      );
-    }
-
-    return SeedQrInputSection.scanned(
-      scrollController: _scrollController,
-      scannedResult: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: context.coconutColors.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: context.coconutColors.border),
-        ),
-        child: Column(
-          children: [
-            SvgPicture.asset(
-              CommonFormIconPath.circleCheck,
-              colorFilter: ColorFilter.mode(context.coconutColors.iconPrimary, BlendMode.srcIn),
-            ),
-            CoconutLayout.spacing_300h,
-            Text(
-              t.wallet_home_screen.hot_wallet_restore.seed_qr_scanned,
-              style: CoconutTypography.body1_16_Bold.setColor(context.coconutColors.primaryText),
-            ),
-            CoconutLayout.spacing_100h,
-            Text(
-              t.wallet_home_screen.hot_wallet_restore.seed_qr_word_count(count: viewModel.scannedMnemonicWordCount!),
-              style: CoconutTypography.body2_14.setColor(context.coconutColors.secondaryText),
-            ),
-            if (_isMasterFingerprintLoading) ...[
-              CoconutLayout.spacing_50h,
-              const SizedBox(width: 48, height: 32, child: Center(child: CoconutCircularIndicator())),
-            ] else if (_scannedMasterFingerprint != null) ...[
-              CoconutLayout.spacing_50h,
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('MFP ', style: CoconutTypography.body2_14.setColor(context.coconutColors.secondaryText)),
-                  MfpText(
-                    mfp: _scannedMasterFingerprint!,
-                    style: CoconutTypography.body2_14_Bold.setColor(context.coconutColors.secondaryText),
-                  ),
-                ],
-              ),
-              CoconutLayout.spacing_300h,
-            ],
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (_) => setState(() => _isRescanButtonPressed = true),
-              onTapUp: (_) => setState(() => _isRescanButtonPressed = false),
-              onTapCancel: () => setState(() => _isRescanButtonPressed = false),
-              onTap: _rescanSeedQr,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 100),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(color: Colors.transparent, borderRadius: BorderRadius.circular(8)),
-                child: AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 100),
-                  style: CoconutTypography.body2_14_Bold.setColor(
-                    _isRescanButtonPressed ? context.coconutColors.mutedText : context.coconutColors.primaryText,
-                  ),
-                  child: Text(t.wallet_home_screen.hot_wallet_restore.rescan_seed_qr),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-      passphraseOptions: _buildPassphraseSection(viewModel),
-      walletNameField: _buildWalletNameField(),
+      ],
     );
   }
 
@@ -725,46 +633,31 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       _isSeedQrProcessing = false;
       return;
     }
-    final wordCount = utf8.decode(mnemonic, allowMalformed: false).split(' ').length;
+    // 단어를 입력 칸에 보여 주므로 직접 입력과 같이 문자열로 다룸
+    final words = utf8.decode(mnemonic, allowMalformed: false).split(' ');
+    mnemonic.fillRange(0, mnemonic.length, 0);
     await _seedQrScannerController?.pauseCamera();
     _seedQrScannerController = null;
     if (mounted) {
       final viewModel = context.read<HotWalletRestoreViewModel>();
-      viewModel.clearWords();
-      for (final controller in _wordControllers) {
-        controller.clear();
-        controller.clearSuggestion();
-      }
       _invalidWordIndexes.clear();
       _resetOnNextEditAfterRefocus.clear();
-      viewModel.setScannedMnemonic(mnemonic, wordCount);
-      setState(() {});
+      viewModel.setScannedWords(words);
+      _syncControllers(viewModel);
+      setState(() => _inputMode = _RestoreInputMode.mnemonic);
       _scheduleMasterFingerprintUpdate(immediate: true);
     }
-    mnemonic.fillRange(0, mnemonic.length, 0);
     _isSeedQrProcessing = false;
-  }
-
-  Future<void> _rescanSeedQr() async {
-    _seedQrScannerController = null;
-    if (!mounted) return;
-    context.read<HotWalletRestoreViewModel>().clearScannedMnemonic();
-    _masterFingerprintDebounce?.cancel();
-    _masterFingerprintRequestId++;
-    _scannedMasterFingerprint = null;
-    _isMasterFingerprintLoading = false;
-    _isSeedQrProcessing = false;
-    setState(() {});
   }
 
   void _scheduleMasterFingerprintUpdate({bool immediate = false}) {
     _masterFingerprintDebounce?.cancel();
     final requestId = ++_masterFingerprintRequestId;
     final viewModel = context.read<HotWalletRestoreViewModel>();
-    if (!viewModel.hasScannedMnemonic || !viewModel.isPassphraseValid) {
-      if ((_scannedMasterFingerprint != null || _isMasterFingerprintLoading) && mounted) {
+    if (!viewModel.isMnemonicValid || !viewModel.isPassphraseValid) {
+      if ((_masterFingerprint != null || _isMasterFingerprintLoading) && mounted) {
         setState(() {
-          _scannedMasterFingerprint = null;
+          _masterFingerprint = null;
           _isMasterFingerprintLoading = false;
         });
       }
@@ -772,7 +665,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     }
     if (mounted) {
       setState(() {
-        _scannedMasterFingerprint = null;
+        _masterFingerprint = null;
         _isMasterFingerprintLoading = true;
       });
     }
@@ -781,13 +674,13 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
         final fingerprint = await viewModel.deriveMasterFingerprint();
         if (!mounted || requestId != _masterFingerprintRequestId) return;
         setState(() {
-          _scannedMasterFingerprint = fingerprint;
+          _masterFingerprint = fingerprint;
           _isMasterFingerprintLoading = false;
         });
       } catch (_) {
         if (!mounted || requestId != _masterFingerprintRequestId) return;
         setState(() {
-          _scannedMasterFingerprint = null;
+          _masterFingerprint = null;
           _isMasterFingerprintLoading = false;
         });
       }
@@ -865,12 +758,12 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       scrollController: _scrollController,
       mnemonicInput: _buildMnemonicGrid(viewModel),
       passphraseOptions: _buildPassphraseSection(viewModel),
-      walletNameField: _buildWalletNameField(),
+      walletNameField: viewModel.isReconnecting ? null : _buildWalletNameField(),
       overlay: _isWordCountDropdownVisible ? _buildWordCountDropdown() : null,
     );
   }
 
-  Widget? _buildMnemonicError(HotWalletRestoreViewModel viewModel) {
+  Widget? _buildMnemonicStatus(HotWalletRestoreViewModel viewModel) {
     String? message;
     if (_invalidWordIndexes.isNotEmpty) {
       final indexes = _invalidWordIndexes.toList()..sort();
@@ -879,7 +772,20 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     } else if (viewModel.areAllWordsFilled && !viewModel.isMnemonicValid) {
       message = t.wallet_home_screen.hot_wallet_restore.invalid_mnemonic;
     }
-    if (message == null) return null;
+    if (message == null) {
+      final masterFingerprint = _masterFingerprint;
+      if (masterFingerprint == null || !viewModel.isMnemonicValid) return null;
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text('MFP ', style: CoconutTypography.body2_14.setColor(context.coconutColors.secondaryText)),
+          MfpText(
+            mfp: masterFingerprint,
+            style: CoconutTypography.body2_14_Bold.setColor(context.coconutColors.secondaryText),
+          ),
+        ],
+      );
+    }
     return Text(
       message,
       textAlign: TextAlign.center,
@@ -996,6 +902,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     if (pieces.length > 1) {
       final nextIndex = viewModel.applyWords(index, pieces);
       _syncControllers(viewModel);
+      _scheduleMasterFingerprintUpdate();
       _focusIndex(nextIndex, viewModel.wordCount);
       return;
     }
@@ -1018,6 +925,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       _wordControllers[index].selection.baseOffset,
       normalized.length >= 2 && suggestions.isNotEmpty ? suggestions.first : '',
     );
+    _scheduleMasterFingerprintUpdate();
   }
 
   void _applySuggestion(int index, String word) {
@@ -1030,6 +938,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       text: word,
       selection: TextSelection.collapsed(offset: word.length),
     );
+    _scheduleMasterFingerprintUpdate();
     _focusNext(index, viewModel.wordCount);
   }
 
@@ -1208,6 +1117,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     _resetOnNextEditAfterRefocus.clear();
     viewModel.setWordCount(count);
     _syncControllers(viewModel);
+    _scheduleMasterFingerprintUpdate();
     _focusIndex(0, count);
   }
 
@@ -1240,6 +1150,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       controller.clear();
       controller.clearSuggestion();
     }
+    _scheduleMasterFingerprintUpdate();
     _wordFocusNodes.first.requestFocus();
   }
 
@@ -1298,9 +1209,44 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     }
     if (!mounted) return;
 
+    final ({HotWalletReconnectResult result, int? walletId}) reconnect;
+    try {
+      reconnect = await viewModel.reconnectToExistingHotWallet(walletProvider, descriptor);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isCheckingDuplicate = false);
+      await _showRestoreFailedDialog();
+      return;
+    }
+    if (!mounted) return;
+    if (reconnect.result == HotWalletReconnectResult.otherWalletMnemonic) {
+      setState(() => _isCheckingDuplicate = false);
+      await showInfoDialog(
+        context,
+        context.read<PreferenceProvider>().language,
+        t.wallet_home_screen.hot_wallet_restore.descriptor_mismatch_title,
+        t.wallet_home_screen.hot_wallet_restore.descriptor_mismatch_description,
+      );
+      return;
+    }
+    final reconnectedWalletId = reconnect.walletId;
+    if (reconnectedWalletId != null) {
+      // 새 지갑 추가가 아니라 기존 지갑 복구라 추가 완료 이벤트는 남기지 않음
+      await _openRestoredWallet(reconnectedWalletId);
+      return;
+    }
+
     final duplicateHotWallet = walletProvider.findSameSinglesigWallet(descriptor, hasLocalKey: true);
     if (duplicateHotWallet != null) {
+      final canReconnect = await viewModel.canReconnectDuplicate(walletProvider, duplicateHotWallet.id);
+      if (!mounted) return;
       setState(() => _isCheckingDuplicate = false);
+      if (canReconnect) {
+        if (await _showReconnectDuplicatePopup(duplicateHotWallet) == true && mounted) {
+          await _reconnectDuplicate(viewModel, walletProvider, descriptor, duplicateHotWallet.id);
+        }
+        return;
+      }
       await showInfoDialog(
         context,
         context.read<PreferenceProvider>().language,
@@ -1345,30 +1291,81 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
       );
       _analyticsService.logHotWalletAddCompleted(isRestore: true);
       if (!mounted) return;
-      vibrateMedium();
-      setState(() => _isCheckingDuplicate = false);
-      if (context.read<AuthProvider>().isAuthEnabled) {
-        setState(() => _isLeavingScreen = true);
-        Navigator.of(context).pushNamedAndRemoveUntil(
-          AppRouteNames.walletDetail,
-          (route) => route.isFirst,
-          arguments: WalletDetailRouteArgs(id: restoredWallet.id),
-        );
-      } else {
-        await showHotWalletAppLockGuideBottomSheet(context);
-        if (!mounted) return;
-        setState(() => _isLeavingScreen = true);
-        Navigator.of(context).pushNamedAndRemoveUntil(
-          AppRouteNames.walletDetail,
-          (route) => route.isFirst,
-          arguments: WalletDetailRouteArgs(id: restoredWallet.id),
-        );
-      }
+      await _openRestoredWallet(restoredWallet.id);
     } catch (_) {
       if (!mounted) return;
       setState(() => _isCheckingDuplicate = false);
       await _showRestoreFailedDialog();
     }
+  }
+
+  Future<void> _openRestoredWallet(int walletId) async {
+    vibrateMedium();
+    setState(() => _isCheckingDuplicate = false);
+    if (!context.read<AuthProvider>().isAuthEnabled) {
+      await showHotWalletAppLockGuideBottomSheet(context);
+      if (!mounted) return;
+    }
+    setState(() => _isLeavingScreen = true);
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      AppRouteNames.walletDetail,
+      (route) => route.isFirst,
+      arguments: WalletDetailRouteArgs(id: walletId),
+    );
+  }
+
+  Future<bool?> _showReconnectDuplicatePopup(SinglesigWalletItem duplicateHotWallet) {
+    final strings = t.wallet_home_screen.hot_wallet_restore;
+    return showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => CoconutPopup(
+            languageCode: context.read<PreferenceProvider>().language,
+            title: strings.duplicate_wallet_title,
+            description: '',
+            descriptionSpan: TextSpan(
+              children: [
+                buildDuplicateWalletDescriptionSpan(name: duplicateHotWallet.name, type: strings.hot_wallet_type),
+                TextSpan(
+                  text: '${strings.duplicate_wallet_sentence_end}\n${strings.duplicate_wallet_secret_unavailable}',
+                ),
+              ],
+            ),
+            backgroundColor: context.coconutColors.popupBackground.withValues(alpha: 0.7),
+            leftButtonText: t.close,
+            leftButtonColor: context.coconutColors.primaryText,
+            onTapLeft: () => Navigator.of(dialogContext).pop(false),
+            rightButtonText: strings.reconnect,
+            rightButtonColor: context.coconutColors.primaryText,
+            onTapRight: () => Navigator.of(dialogContext).pop(true),
+          ),
+    );
+  }
+
+  Future<void> _reconnectDuplicate(
+    HotWalletRestoreViewModel viewModel,
+    WalletProvider walletProvider,
+    String descriptor,
+    int walletId,
+  ) async {
+    setState(() => _isCheckingDuplicate = true);
+    final ({HotWalletReconnectResult result, int? walletId}) reconnect;
+    try {
+      reconnect = await viewModel.reconnectToExistingHotWallet(walletProvider, descriptor, walletId: walletId);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isCheckingDuplicate = false);
+      await _showRestoreFailedDialog();
+      return;
+    }
+    if (!mounted) return;
+    final reconnectedWalletId = reconnect.walletId;
+    if (reconnectedWalletId == null) {
+      setState(() => _isCheckingDuplicate = false);
+      await _showRestoreFailedDialog();
+      return;
+    }
+    await _openRestoredWallet(reconnectedWalletId);
   }
 
   Future<bool?> _showWatchOnlyDuplicatePopup(SinglesigWalletItem duplicateWatchOnly) {

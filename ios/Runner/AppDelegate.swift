@@ -16,6 +16,7 @@ import LocalAuthentication
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    excludeAppDataFromBackup()
     guard flutterEngine.run() else {
       return false
     }
@@ -27,6 +28,19 @@ import LocalAuthentication
     }
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  // 지갑 데이터만 새 기기로 옮겨지고 이를 푸는 Secure Enclave 키는 남지 않으므로 백업과 기기 이전에서 제외
+  private func excludeAppDataFromBackup() {
+    let fileManager = FileManager.default
+    for directory in [FileManager.SearchPathDirectory.documentDirectory, .applicationSupportDirectory] {
+      guard var url = try? fileManager.url(for: directory, in: .userDomainMask, appropriateFor: nil, create: true) else {
+        continue
+      }
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try? url.setResourceValues(values)
+    }
   }
 
   func configurePlatformChannels(messenger: FlutterBinaryMessenger) {
@@ -135,6 +149,10 @@ import LocalAuthentication
             DispatchQueue.main.async { result(nil) }
           default:
             DispatchQueue.main.async { result(FlutterMethodNotImplemented) }
+          }
+        } catch is DeviceDekKeyNotFoundError {
+          DispatchQueue.main.async {
+            result(FlutterError(code: "KEY_NOT_FOUND", message: "Device key not found", details: nil))
           }
         } catch {
           DispatchQueue.main.async {
