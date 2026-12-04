@@ -20,6 +20,7 @@ import 'package:coconut_wallet/services/home/wallet_widget_definitions.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/features/home/wallet_onboarding_view.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
+import 'package:coconut_wallet/screens/home/transaction_activity_screen.dart';
 import 'package:coconut_wallet/screens/home/utxo_summary_screen.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/utxo_summary_view.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
@@ -294,7 +295,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                                         backgroundColor: HomeCardSurface.of(context),
                                       ),
                                     ),
-                                    child: _ActivityCard(viewModel: viewModel),
+                                    child: _ActivityCard(viewModel: viewModel, filledProgress: _filledProgress),
                                   ),
                                 ],
                               ),
@@ -1260,8 +1261,9 @@ class _UtxoSummaryCard extends StatelessWidget {
 
 class _ActivityCard extends StatefulWidget {
   final HodlInsightsViewModel viewModel;
+  final Set<String> filledProgress;
 
-  const _ActivityCard({required this.viewModel});
+  const _ActivityCard({required this.viewModel, required this.filledProgress});
 
   @override
   State<_ActivityCard> createState() => _ActivityCardState();
@@ -1288,15 +1290,21 @@ class _ActivityCardState extends State<_ActivityCard> {
   Widget build(BuildContext context) {
     final bars = viewModel.activityBars;
     final totals = viewModel.activityTotals;
-    return GestureDetector(
+    // 홈 위젯에서 열었으면 이미 그 카드의 Hero 안에 있다. 그 태그로 상세 화면에 이어진다.
+    final ancestorHero = context.findAncestorWidgetOfExactType<Hero>();
+    final heroTag = ancestorHero?.tag ?? transactionActivityHeroTag;
+    final card = GestureDetector(
       key: const Key('hodl-insights-activity'),
       behavior: HitTestBehavior.opaque,
+      onTap: () => TransactionActivityScreen.open(context, viewModel, heroTag: heroTag),
       onHorizontalDragStart: (_) => _periodSwipeDistance = 0,
       onHorizontalDragUpdate: (details) => _periodSwipeDistance += details.primaryDelta ?? 0,
       onHorizontalDragEnd: _endPeriodSwipe,
       onHorizontalDragCancel: () => _periodSwipeDistance = 0,
       child: _OpenProgress(
         progress: 1,
+        filled: widget.filledProgress,
+        filledId: 'activity',
         builder:
             (context, shown) => TransactionActivityView(
               detailed: true,
@@ -1315,5 +1323,8 @@ class _ActivityCardState extends State<_ActivityCard> {
             ),
       ),
     );
+    return ancestorHero != null
+        ? card
+        : Hero(tag: transactionActivityHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: card);
   }
 }
