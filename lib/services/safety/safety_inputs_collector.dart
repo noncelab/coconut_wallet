@@ -42,6 +42,7 @@ class SafetyInputsCollector {
     required DateTime now,
     AppUpdateStatus appUpdate = AppUpdateStatus.unknown,
     ServerCertObservation? serverCert,
+    bool yubikeyLockOn = false,
   }) {
     _realm.realm.refresh();
     final connected = _node.isConnected && _connectivity.isInternetOn;
@@ -175,6 +176,7 @@ class SafetyInputsCollector {
       wallets: snapshots,
       state: state,
       appLockEnabled: _auth.isAuthEnabled,
+      yubikeyLockOn: yubikeyLockOn,
       appUpdate: appUpdate,
       serverCert: serverCert,
       isConnected: connected,

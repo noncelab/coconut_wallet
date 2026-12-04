@@ -55,18 +55,23 @@ class HealthGauge extends StatefulWidget {
     this.size = 208,
     this.animateEntry = true,
     this.isChecking = false,
+    this.claimScoreEntry,
   });
 
   /// 4×2 홈 위젯용. 라벨 없이 숫자만, 채움 애니메이션 없이 최종 값만
   const HealthGauge.compact({super.key, required this.report, this.size = 72})
     : animateEntry = false,
-      isChecking = false;
+      isChecking = false,
+      claimScoreEntry = null;
 
   /// null = 첫 평가 전(트랙만)
   final WalletHealthReport? report;
   final double size;
   final bool animateEntry;
   final bool isChecking;
+
+  /// True once per screen, even if scrolling disposes and rebuilds the gauge.
+  final bool Function()? claimScoreEntry;
 
   bool get _compact => size < 100;
 
@@ -85,20 +90,26 @@ class _HealthGaugeState extends State<HealthGauge> with TickerProviderStateMixin
   static const _startDelay = Duration(milliseconds: 250);
   static const _fade = Duration(milliseconds: 220);
 
-  late final _fill = AnimationController(vsync: this, duration: _fillDuration);
+  late final _fill = AnimationController(vsync: this, duration: _fillDuration)..addStatusListener(_onFillStatus);
   late final _fillCurve = CurvedAnimation(parent: _fill, curve: Curves.easeOutCubic);
   late final _number = AnimationController(vsync: this, duration: _fade);
-  late final _checking = AnimationController(vsync: this, duration: _fade, value: widget.isChecking ? 1 : 0);
+  late final _checking = AnimationController(vsync: this, duration: _fade, value: widget.isChecking ? 1 : 0)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed && _canGlow) _glow.stop();
+    });
   late final _sweep = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+  late final _glow = AnimationController(vsync: this, duration: const Duration(seconds: 2));
   double _from = 0;
   late double _to = _progressOf(widget.report);
   bool _still = false;
   bool _entered = false;
   bool _pendingFill = false;
+  bool _firstScoreFilled = false;
   VoidCallback? _cancelSettle;
   Timer? _start;
 
   double get _value => _from + (_to - _from) * _fillCurve.value;
+  bool get _canGlow => widget.claimScoreEntry != null && (widget.report?.yubikeyBonus ?? 0) > 0;
 
   /// 숫자 점수를 보여 주는 상태(S1·S2)
   static bool _scored(WalletHealthReport? report) =>
@@ -117,6 +128,7 @@ class _HealthGaugeState extends State<HealthGauge> with TickerProviderStateMixin
       _fill.value = 1;
       _number.value = 1;
       _sweep.stop();
+      _glow.stop();
       _checking.value = widget.isChecking ? 1 : 0;
       return;
     }
@@ -136,9 +148,29 @@ class _HealthGaugeState extends State<HealthGauge> with TickerProviderStateMixin
     });
   }
 
+  void _onFillStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) _playFirstScoreGlow();
+  }
+
+  void _playFirstScoreGlow() {
+    if (_firstScoreFilled ||
+        !_fill.isCompleted ||
+        !_scored(widget.report) ||
+        widget.isChecking ||
+        _checking.value > 0) {
+      return;
+    }
+    _firstScoreFilled = true;
+    final firstEntry = widget.claimScoreEntry?.call() ?? false;
+    if (firstEntry && _canGlow && !_still && _to > 0 && ModalRoute.isCurrentOf(context) != false) {
+      _glow.forward();
+    }
+  }
+
   @override
   void didUpdateWidget(covariant HealthGauge oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.claimScoreEntry != null && (!_canGlow || !_scored(widget.report))) _glow.stop();
     if (widget.isChecking != oldWidget.isChecking) _setChecking(widget.isChecking);
     final target = _progressOf(widget.report);
     if (target == _to) return;
@@ -171,9 +203,12 @@ class _HealthGaugeState extends State<HealthGauge> with TickerProviderStateMixin
     _checking.reverse().whenCompleteOrCancel(() {
       if (!mounted || widget.isChecking) return;
       _sweep.stop();
-      if (!_pendingFill) return;
-      _pendingFill = false;
-      _fill.forward(from: 0);
+      if (_pendingFill) {
+        _pendingFill = false;
+        _fill.forward(from: 0);
+      } else {
+        _playFirstScoreGlow();
+      }
     });
   }
 
@@ -186,6 +221,7 @@ class _HealthGaugeState extends State<HealthGauge> with TickerProviderStateMixin
     _number.dispose();
     _checking.dispose();
     _sweep.dispose();
+    _glow.dispose();
     super.dispose();
   }
 
@@ -230,7 +266,7 @@ class _HealthGaugeState extends State<HealthGauge> with TickerProviderStateMixin
             children: [
               Positioned.fill(
                 child: AnimatedBuilder(
-                  animation: Listenable.merge([_fill, _checking, _sweep]),
+                  animation: Listenable.merge([_fill, _checking, _sweep, if (_canGlow) _glow]),
                   builder:
                       (context, _) => CustomPaint(
                         painter: _GaugePainter(
@@ -243,6 +279,8 @@ class _HealthGaugeState extends State<HealthGauge> with TickerProviderStateMixin
                           fillOpacity: 1 - 0.65 * _checking.value,
                           sweep: _still || !_sweep.isAnimating ? null : Curves.easeInOutCubic.transform(_sweep.value),
                           sweepOpacity: _checking.value,
+                          glow: _canGlow && _glow.isAnimating ? _glow.value : null,
+                          glowOpacity: 1 - _checking.value,
                         ),
                       ),
                 ),
@@ -456,6 +494,8 @@ class _GaugePainter extends CustomPainter {
     required this.fillOpacity,
     required this.sweep,
     required this.sweepOpacity,
+    required this.glow,
+    required this.glowOpacity,
   });
 
   final double stroke;
@@ -463,10 +503,11 @@ class _GaugePainter extends CustomPainter {
   final List<Color> fill;
   final List<double> stops;
   final Color? critical;
-  final double progress, fillOpacity, sweepOpacity;
+  final double progress, fillOpacity, sweepOpacity, glowOpacity;
 
   /// 검사 중 하이라이트 위치(0~1). null이면 그리지 않는다
   final double? sweep;
+  final double? glow;
 
   /// 원호 위치 [t](0~1)의 구간 색
   Color _colorAt(double t) {
@@ -517,6 +558,30 @@ class _GaugePainter extends CustomPainter {
       );
     }
 
+    if (glow case final phase? when progress > 0 && glowOpacity > 0) {
+      // The white highlight follows the filled arc, entering and leaving at zero opacity.
+      const spread = math.pi / 8;
+      final filledSpan = _span * progress;
+      final center = phase * (filledSpan + 2 * spread) - spread;
+      final from = math.max(0.0, center - spread);
+      final to = math.min(filledSpan, center + spread);
+      if (to > from) {
+        canvas.drawArc(
+          rect,
+          _startAngle + from,
+          to - from,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = stroke * 5 / 6
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4)
+            ..shader = gradient(_startAngle + center - spread, 2 * spread, [
+              for (final alpha in [0.0, 0.095, 0.38, 0.095, 0.0]) Colors.white.withValues(alpha: alpha * glowOpacity),
+            ]),
+        );
+      }
+    }
+
     final s = sweep;
     if (s == null || sweepOpacity <= 0) return;
     // 48° 하이라이트가 시작에서 끝으로 지나간다. 머리 불투명 → 꼬리 투명
@@ -542,6 +607,8 @@ class _GaugePainter extends CustomPainter {
       oldDelegate.fillOpacity != fillOpacity ||
       oldDelegate.sweep != sweep ||
       oldDelegate.sweepOpacity != sweepOpacity ||
+      oldDelegate.glow != glow ||
+      oldDelegate.glowOpacity != glowOpacity ||
       oldDelegate.critical != critical ||
       oldDelegate.track != track ||
       !listEquals(oldDelegate.fill, fill) ||

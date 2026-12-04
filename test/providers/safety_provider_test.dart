@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
@@ -12,11 +13,17 @@ import 'package:coconut_wallet/model/safety/safety_incident.dart';
 import 'package:coconut_wallet/model/safety/safety_inputs.dart';
 import 'package:coconut_wallet/model/safety/safety_state.dart';
 import 'package:coconut_wallet/model/safety/wallet_health_report.dart';
+import 'package:coconut_wallet/model/wallet/balance.dart';
 import 'package:coconut_wallet/model/wallet/multisig_signer.dart';
 import 'package:coconut_wallet/model/wallet/multisig_wallet_item.dart';
 import 'package:coconut_wallet/model/wallet/wallet_lifecycle_event.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
 import 'package:coconut_wallet/providers/safety_provider.dart';
+import 'package:coconut_wallet/providers/view_model/settings/yubikey_management_view_model.dart';
+import 'package:coconut_wallet/repository/secure_storage/yubikey_lock_repository.dart';
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_platform.dart';
 import 'package:coconut_wallet/repository/shared_preference/safety_store.dart';
 import 'package:coconut_wallet/services/safety/safety_assist.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
@@ -25,9 +32,11 @@ import 'package:coconut_wallet/services/safety/wallet_verification.dart';
 import 'package:coconut_wallet/services/safety/safety_inputs_collector.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:coconut_wallet/screens/safety/safety_alerts_screen.dart';
 import 'package:coconut_wallet/screens/safety/security_guide_screen.dart';
 
+import '../fixtures/yubikey/yubikey_fakes.dart';
 import '../repository/realm/test_realm_manager.dart';
 import '../services/safety/safety_fakes.dart';
 import '../screens/safety/safety_test_harness.dart' as guide;
@@ -61,6 +70,7 @@ class _Provider extends SafetyProvider {
     required super.now,
     super.checkAppUpdate,
     super.probeServerCert,
+    super.yubikeyLock,
   });
   int vibrations = 0;
   bool isDisposed = false;
@@ -107,6 +117,7 @@ void main() {
     Future<ServerCertObservation?> Function(NodeProvider)? probe,
     Future<AppUpdateStatus> Function()? update,
     SafetyStore? safetyStore,
+    ValueListenable<YubikeyLockSnapshot>? yubikeyLock,
   }) {
     provider = _Provider(
       walletProvider: wallets,
@@ -116,6 +127,7 @@ void main() {
       realmManager: realm,
       analytics: analytics,
       store: safetyStore ?? store,
+      yubikeyLock: yubikeyLock,
       now: () => tester.binding.clock.now(),
       checkAppUpdate:
           update ??
@@ -138,6 +150,105 @@ void main() {
   }
 
   SafetyIncident incident(String txid) => SafetyIncident(walletId: 1, txid: txid, detectedAt: DateTime(2026));
+
+  void useBackedUpHotWallet() {
+    wallets.walletItemListNotifier.value = [safetyWallet(hot: true, backedUp: true)];
+    wallets.balances[1] = Balance(100000, 0);
+    wallets.records[1] = [safetyTx('received', type: TransactionType.received, height: 80)];
+  }
+
+  testWidgets('YubiKey enable and disable each collect once on regtest without Premium', (tester) async {
+    NetworkType.setNetworkType(NetworkType.regtest);
+    FakeYubikeyNative().install();
+    useBackedUpHotWallet();
+    final premium = FakeEntitlementService();
+    addTearDown(premium.dispose);
+    final storage = FakeLockStorage();
+    final lock = (await testLock(storage, enabled: false)).service;
+    create(tester, yubikeyLock: lock.snapshot);
+    await settle(tester);
+    final initialCollections = wallets.collections;
+    final scores = <int?>[];
+    provider.addListener(() => scores.add(provider.report?.score));
+    expect(premium.state.value.status, PremiumStatus.none);
+    expect(provider.report!.score, 98);
+
+    String? recoveryCode;
+    expect(
+      await lock.enable(
+        registration: const YubikeyRegisterRequest(ios: testAlerts),
+        requirements:
+            () => (subscriptionIsActive: yubikeySubscriptionOk(premium), hasPin: true, allHotWalletsBackedUp: true),
+        isCurrent: () => true,
+        authenticateLocal: () async => true,
+        reenterCode: (draft) async => recoveryCode = draft.display,
+      ),
+      isTrue,
+    );
+    await settle(tester);
+    expect(wallets.collections - initialCollections, 1);
+    expect(scores, [100]);
+
+    await lock.read();
+    await settle(tester);
+    expect(wallets.collections - initialCollections, 1);
+    expect(
+      await lock.disable(
+        YubikeyLockConfirmation.recovery(
+          code: recoveryCode!,
+          authenticateLocal: () async => true,
+          isCurrent: () => true,
+        ),
+      ),
+      isTrue,
+    );
+    await settle(tester);
+    expect(wallets.collections - initialCollections, 2);
+    expect(scores, [100, 98]);
+  });
+
+  testWidgets('YubiKey restart and failed reads use only the last confirmed lock bit', (tester) async {
+    FakeYubikeyNative().install();
+    useBackedUpHotWallet();
+    final storage = FakeLockStorage();
+    await testLock(storage);
+    final lock = (await testLock(storage, enabled: false)).service;
+    create(tester, yubikeyLock: lock.snapshot);
+
+    storage.failReads = true;
+    await expectLater(lock.read(), throwsA(isA<YubikeyStorageException>()));
+    await settle(tester);
+    expect(provider.report!.score, 98);
+
+    storage.failReads = false;
+    final confirmed = await lock.read();
+    await settle(tester);
+    expect(provider.report!.score, 100);
+    final collections = wallets.collections;
+
+    storage.failReads = true;
+    await expectLater(lock.read(), throwsA(isA<YubikeyStorageException>()));
+    await settle(tester);
+    expect(provider.report!.score, 100);
+    expect(wallets.collections, collections);
+
+    // A normal wallet-health refresh during the failure still uses the confirmed bit.
+    await provider.refresh();
+    expect(provider.report!.score, 100);
+    expect(wallets.collections, collections + 1);
+
+    storage.failReads = false;
+    storage.value = jsonEncode(confirmed.updated().toJson());
+    await lock.read();
+    await settle(tester);
+    expect(provider.report!.score, 100);
+    expect(wallets.collections, collections + 1);
+
+    provider.dispose();
+    create(tester, yubikeyLock: lock.snapshot);
+    await settle(tester);
+    expect(provider.report!.score, 100);
+  });
 
   testWidgets('M02: guide resume reloads an incident response persisted after the last safety refresh', (tester) async {
     guide.usePhoneSize(tester);

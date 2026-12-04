@@ -501,7 +501,15 @@ class _ScoreFormula extends StatelessWidget {
                     (c.score! * c.weightPercent / 100).toStringAsFixed(1),
                   ),
           Divider(color: colors.divider, height: 16),
-          // 비중·기여는 반올림해 보여 주는 근삿값이라 더해 보지 않고, 마지막 줄에 엔진의 최종 점수를 그대로 둔다(상한은 따로)
+          if (report.baseScoreCap case final baseCap?)
+            row(s.formula_base_cap, '', '$baseCap', key: const Key('wallet-health-formula-base-cap')),
+          if (report.yubikeyBonus > 0)
+            row(
+              s.formula_yubikey_bonus,
+              '',
+              '+${report.yubikeyBonus}',
+              key: const Key('wallet-health-formula-yubikey-bonus'),
+            ),
           if (cap != null) row(s.formula_cap, '', '$cap', key: const Key('wallet-health-formula-cap')),
           row(
             s.formula_total,

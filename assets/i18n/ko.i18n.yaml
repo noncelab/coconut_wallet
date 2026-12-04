@@ -2356,6 +2356,8 @@ wallet_health:
     action_needed: "조치 필요"
   hero:
     score_a11y: "지갑 상태 점수 ${score}점, ${label}"
+    yubikey_bonus_offer: "유비키 잠금 +2점"
+    yubikey_bonus_active: "유비키 잠금 켜짐 +2점"
     info_a11y: "점수 안내 보기"
     wallets_checked(cardinal):
       one: "지갑 1개 점검"
@@ -2564,7 +2566,9 @@ wallet_health:
     formula_title: "점수 계산 방법"
     formula_total: "최종 점수"
     formula_not_scored: "점수 없음"
-    formula_note: "카테고리 점수에 비중을 곱해 더해요. 아직 확인할 수 없는 카테고리는 빼고, 그 비중은 나머지 카테고리가 나눠 가져요. 비중과 기여는 반올림해 보여 주는 근삿값이라, 반올림 전 값으로 계산한 최종 점수와 조금 다를 수 있어요."
+    formula_note: "카테고리 점수에 비중을 곱해 더해요. 아직 확인할 수 없는 카테고리의 비중은 나머지가 나눠 가져요. 합계를 정수로 반올림한 기본 점수는 최대 98점이에요. 유비키 잠금이 켜져 있으면 2점을 더해요. 앱 잠금 상한에 해당하면 마지막에 74점으로 제한해요. 비중과 기여는 반올림해 보여 주는 근삿값이라, 반올림 전 값으로 계산한 최종 점수와 조금 다를 수 있어요."
+    formula_base_cap: "기본 점수 최대"
+    formula_yubikey_bonus: "유비키 잠금"
     formula_cap: "앱 잠금 해제 시 최대 점수"
     range_title: "점수 구간"
     range_excellent: "점검한 항목이 대체로 잘 관리되고 있어요."
@@ -2969,7 +2973,7 @@ premium:
     row_auto_prepare: "대응 거래·PSBT 자동 준비"
     row_rescue: "비상 이동 준비"
     row_help: "사고 대응 중 도움 채널 바로 연결"
-    compare_note: "점수와 위험 안내는 무료와 Premium이 같아요. 서명과 전송은 언제나 직접 해요. 앱 정보의 문의 채널은 누구나 쓸 수 있어요."
+    compare_note: "위험 안내는 무료와 Premium이 같아요. 점수는 유비키 잠금을 켰을 때만 2점이 더해져요. 서명과 전송은 언제나 직접 해요. 앱 정보의 문의 채널은 누구나 쓸 수 있어요."
     included_a11y: "포함"
     not_included_a11y: "포함 안 됨"
     plans_title: "플랜 선택"

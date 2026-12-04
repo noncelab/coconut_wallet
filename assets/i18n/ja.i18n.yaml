@@ -2347,6 +2347,8 @@ wallet_health:
     action_needed: "要対応"
   hero:
     score_a11y: "ウォレットの状態スコア ${score}点、${label}"
+    yubikey_bonus_offer: "YubiKeyロック +2点"
+    yubikey_bonus_active: "YubiKeyロック オン +2点"
     info_a11y: "スコアについて"
     wallets_checked(cardinal):
       one: "1個のウォレットをチェック"
@@ -2555,7 +2557,9 @@ wallet_health:
     formula_title: "スコアの計算方法"
     formula_total: "最終スコア"
     formula_not_scored: "スコアなし"
-    formula_note: "各カテゴリのスコアに比重を掛けて合計します。まだ確認できないカテゴリは除き、その比重は残りのカテゴリで分け合います。比重と寄与は四捨五入した概算値のため、四捨五入前の値で計算する最終スコアとわずかに異なる場合があります。"
+    formula_note: "各カテゴリのスコアに比重を掛けて合計します。まだ確認できないカテゴリの比重は残りのカテゴリで分け合います。合計を整数に四捨五入した基本スコアの上限は98点です。YubiKeyロックがオンなら2点を加えます。アプリロックによる上限が適用される場合は、最後に74点を上限とします。比重と寄与は四捨五入した概算値のため、四捨五入前の値で計算する最終スコアとわずかに異なる場合があります。"
+    formula_base_cap: "基本スコアの上限"
+    formula_yubikey_bonus: "YubiKeyロック"
     formula_cap: "アプリロック無効時の最高点"
     range_title: "スコアの範囲"
     range_excellent: "チェックした項目はおおむねよく管理されています。"
@@ -2960,7 +2964,7 @@ premium:
     row_auto_prepare: "対応トランザクション・PSBTの自動準備"
     row_rescue: "緊急移動の準備"
     row_help: "対応中にサポート窓口へすぐ接続"
-    compare_note: "スコアとリスクの案内は無料とPremiumで同じです。署名と送金はいつもご自身で行います。アプリ情報の問い合わせ窓口は誰でも使えます。"
+    compare_note: "リスクの案内は無料とPremiumで同じです。YubiKeyロックをオンにしたときだけ、スコアに2点加算されます。署名と送金はいつもご自身で行います。アプリ情報の問い合わせ窓口は誰でも使えます。"
     included_a11y: "含まれる"
     not_included_a11y: "含まれない"
     plans_title: "プランを選択"

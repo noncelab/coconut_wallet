@@ -339,6 +339,7 @@ Future<FakeSafetyProvider> pumpWalletHealthApp(
   List<SingleChildWidget> extra = const [],
   bool settle = true,
   List<NavigatorObserver> navigatorObservers = const [],
+  GlobalKey? renderKey,
 }) async {
   LocaleSettings.setLocaleSync(locale);
   addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
@@ -363,13 +364,15 @@ Future<FakeSafetyProvider> pumpWalletHealthApp(
       child: MaterialApp(
         theme: buildCoconutThemeData(variant: variant),
         navigatorObservers: navigatorObservers,
-        builder:
-            (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(disableAnimations: reduceMotion, textScaler: TextScaler.linear(textScale)),
-              child: child!,
-            ),
+        builder: (context, child) {
+          final app = MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(disableAnimations: reduceMotion, textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          );
+          return renderKey == null ? app : RepaintBoundary(key: renderKey, child: app);
+        },
         home: child,
       ),
     ),

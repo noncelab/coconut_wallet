@@ -2350,6 +2350,8 @@ wallet_health:
     action_needed: "Action needed"
   hero:
     score_a11y: "Wallet Health score ${score}, ${label}"
+    yubikey_bonus_offer: "YubiKey Lock +2 points"
+    yubikey_bonus_active: "YubiKey Lock on +2 points"
     info_a11y: "About Wallet Health Score"
     wallets_checked(cardinal):
       one: "1 wallet checked"
@@ -2558,7 +2560,9 @@ wallet_health:
     formula_title: "How your score is calculated"
     formula_total: "Final score"
     formula_not_scored: "Not scored"
-    formula_note: "Each category score is multiplied by its weight and added up. Categories that can't be checked yet are left out, and their weight is shared by the others. Weights and contributions are rounded for display, so they can differ slightly from the final score, which uses the unrounded values."
+    formula_note: "The app multiplies each category score by its weight and adds the results. The remaining categories share the weight of any category that can't be checked yet. The app rounds the sum to a whole point, with the base score capped at 98. If YubiKey Lock is on, the app adds 2 points. The 74-point app-lock cap applies last when relevant. Weights and contributions are rounded for display, so they can differ slightly from the final score, which uses the unrounded values."
+    formula_base_cap: "Max base score"
+    formula_yubikey_bonus: "YubiKey Lock"
     formula_cap: "Max score with app lock off"
     range_title: "Score range"
     range_excellent: "Most checked items are well managed."
@@ -2963,7 +2967,7 @@ premium:
     row_auto_prepare: "Response transactions and PSBTs prepared for you"
     row_rescue: "Rescue-ready"
     row_help: "Direct help channels during an incident"
-    compare_note: "Scores and risk alerts are the same on Free and Premium. You always sign and send yourself. Anyone can use the contact channels in App info."
+    compare_note: "Risk alerts are the same on Free and Premium. The score gets 2 extra points only when YubiKey Lock is on. You always sign and send yourself. Anyone can use the contact channels in App info."
     included_a11y: "Included"
     not_included_a11y: "Not included"
     plans_title: "Choose a plan"

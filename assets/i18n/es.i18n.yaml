@@ -2350,6 +2350,8 @@ wallet_health:
     action_needed: "Acción necesaria"
   hero:
     score_a11y: "Puntuación del estado: ${score}, ${label}"
+    yubikey_bonus_offer: "Bloqueo con YubiKey +2 puntos"
+    yubikey_bonus_active: "Bloqueo con YubiKey activado +2 puntos"
     info_a11y: "Acerca de la puntuación"
     wallets_checked(cardinal):
       one: "1 billetera revisada"
@@ -2558,7 +2560,9 @@ wallet_health:
     formula_title: "Cómo se calcula tu puntuación"
     formula_total: "Puntuación final"
     formula_not_scored: "Sin puntuación"
-    formula_note: "Cada puntuación de categoría se multiplica por su peso y se suma. Las categorías que aún no se pueden comprobar se excluyen y su peso se reparte entre las demás. Los pesos y las aportaciones se muestran redondeados, así que pueden diferir un poco de la puntuación final, que usa los valores sin redondear."
+    formula_note: "La app multiplica la puntuación de cada categoría por su peso y suma los resultados. El peso de las categorías que aún no se pueden comprobar se reparte entre las demás. La suma se redondea al entero más cercano, con un máximo de 98 puntos de base. Si el bloqueo con YubiKey está activado, se suman 2 puntos. Si corresponde, al final se aplica el límite de 74 puntos del bloqueo de la app. Los pesos y las aportaciones se muestran redondeados, así que pueden diferir un poco de la puntuación final, que usa los valores sin redondear."
+    formula_base_cap: "Puntuación base máxima"
+    formula_yubikey_bonus: "Bloqueo con YubiKey"
     formula_cap: "Máximo con el bloqueo desactivado"
     range_title: "Rangos de puntuación"
     range_excellent: "La mayoría de los elementos revisados están bien gestionados."
@@ -2963,7 +2967,7 @@ premium:
     row_auto_prepare: "Transacciones y PSBT de respuesta preparadas"
     row_rescue: "Traslado de emergencia"
     row_help: "Canales de ayuda directos durante un incidente"
-    compare_note: "La puntuación y los avisos de riesgo son iguales en Gratis y Premium. Siempre firmas y envías tú. Cualquiera puede usar los canales de contacto de Información de la app."
+    compare_note: "Los avisos de riesgo son iguales en Gratis y Premium. La puntuación solo suma 2 puntos si está activado el bloqueo con YubiKey. Siempre firmas y envías tú. Cualquiera puede usar los canales de contacto de Información de la app."
     included_a11y: "Incluido"
     not_included_a11y: "No incluido"
     plans_title: "Elige un plan"

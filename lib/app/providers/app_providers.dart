@@ -30,6 +30,7 @@ import 'package:coconut_wallet/repository/shared_preference/wallet_appearance_re
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder_sync.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/wallet/wallet_background_photo_store.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/widgets.dart';
@@ -142,6 +143,7 @@ List<SingleChildWidget> buildAppProviders({
               connectivityProvider: context.read<ConnectivityProvider>(),
               realmManager: context.read<RealmManager>(),
               analytics: context.read<AnalyticsService>(),
+              yubikeyLock: YubikeyLockService.instance.snapshot,
             ),
       ),
       ChangeNotifierProvider<RescueReadyProvider>(

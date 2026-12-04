@@ -52,12 +52,22 @@ WalletHealthReport _evaluate(
   List<SafetyWalletSnapshot> wallets, {
   SafetyState state = const SafetyState(),
   bool appLock = true,
+  bool yubikeyLockOn = false,
   AppUpdateStatus update = AppUpdateStatus.upToDate,
   ServerCertObservation? cert,
   int tags = 0,
   int memos = 0,
 }) => SafetyEngine.evaluate(
-  inputs(wallets: wallets, state: state, appLock: appLock, update: update, cert: cert, tags: tags, memos: memos),
+  inputs(
+    wallets: wallets,
+    state: state,
+    appLock: appLock,
+    yubikeyLockOn: yubikeyLockOn,
+    update: update,
+    cert: cert,
+    tags: tags,
+    memos: memos,
+  ),
 );
 
 int? _score(WalletHealthReport r, SafetyCategory c) => r.categories[c]!.score;
@@ -76,6 +86,85 @@ SafetyCheckResult _find(WalletHealthReport r, SafetyCheckId id, {int? walletId})
 double _weight(WalletHealthReport r, int walletId) => r.recovery.singleWhere((c) => c.walletId == walletId).weight;
 
 void main() {
+  group('YubiKey score', () {
+    // Only the privacy score changes across these hot-wallet fixtures (its weight is 9.375%).
+    SafetyWalletSnapshot withPrivacyIssues(int reuseCount, int dustCount) => _hot(
+      1,
+      reused: [for (var i = 0; i < reuseCount; i++) 'reuse-$i'],
+      dust: [for (var i = 0; i < dustCount; i++) 'dust-$i'],
+    );
+
+    int weighted(WalletHealthReport report) =>
+        report.categories.values
+            .fold<double>(0, (sum, category) => sum + (category.score ?? 0) * category.weightPercent / 100)
+            .round();
+
+    for (final (raw, reused, dust, off, on) in [
+      (97, 1, 3, 97, 99),
+      (98, 1, 1, 98, 100),
+      (99, 0, 2, 98, 100),
+      (100, 0, 0, 98, 100),
+    ]) {
+      test('round and cap weighted $raw, then add 2 only with YubiKey on', () {
+        final wallet = withPrivacyIssues(reused, dust);
+        final withoutKey = _evaluate([wallet]);
+        final withKey = _evaluate([wallet], yubikeyLockOn: true);
+        expect(weighted(withoutKey), raw);
+        expect((withoutKey.score, withKey.score), (off, on));
+        expect(withKey.categories, withoutKey.categories);
+        expect(withKey.recovery, withoutKey.recovery);
+        expect((withoutKey.scoreCap, withKey.scoreCap), (null, null));
+      });
+    }
+
+    for (final (raw, dust) in [(73, 3), (74, 1)]) {
+      test('apply the app-lock cap to $raw after adding the bonus', () {
+        final wallet = withPrivacyIssues(1, dust);
+        final withoutKey = _evaluate([wallet], appLock: false);
+        final withKey = _evaluate([wallet], appLock: false, yubikeyLockOn: true);
+        expect(weighted(withoutKey), raw);
+        expect((withoutKey.score, withoutKey.scoreCap), (raw, null));
+        expect((withKey.score, withKey.scoreCap, withKey.label), (74, 74, WalletHealthLabel.needsAttention));
+      });
+    }
+
+    test('keep null scores and the critical override with YubiKey on', () {
+      for (final wallets in [
+        <SafetyWalletSnapshot>[],
+        [_watchOnly(1)],
+      ]) {
+        final report = _evaluate(wallets, yubikeyLockOn: true);
+        expect((report.score, report.label, report.scoreCap), (null, null, null));
+      }
+
+      final incident = SafetyIncident(walletId: 1, txid: 'x', detectedAt: testNow);
+      final report = _evaluate(
+        [withPrivacyIssues(1, 3)],
+        state: SafetyState(incidents: [incident]),
+        yubikeyLockOn: true,
+      );
+      expect(report.status, WalletHealthStatus.criticalOverride);
+      expect(report.criticalIncidents, [incident]);
+      expect((report.score, report.label), (99, WalletHealthLabel.excellent));
+    });
+
+    test('88 becomes excellent at 90, and withState preserves the bonus through incident updates', () {
+      final wallets = [withPrivacyIssues(3, 3)];
+      final withoutKey = _evaluate(wallets, update: AppUpdateStatus.available);
+      final withKey = inputs(wallets: wallets, update: AppUpdateStatus.available, yubikeyLockOn: true);
+      final incident = SafetyIncident(walletId: 1, txid: 'x', detectedAt: testNow);
+      final enabled = SafetyEngine.evaluate(withKey);
+      final updated = SafetyEngine.evaluate(withKey.withState(SafetyState(incidents: [incident])));
+
+      expect((withoutKey.score, withoutKey.label), (88, WalletHealthLabel.good));
+      expect((updated.score, updated.label), (90, WalletHealthLabel.excellent));
+      expect(updated.criticalIncidents, [incident]);
+      expect((enabled.score, enabled.label), (90, WalletHealthLabel.excellent));
+      expect(enabled.reviewItems, withoutKey.reviewItems);
+      expect(enabled.recommended, withoutKey.recommended);
+    });
+  });
+
   group('status', () {
     test('no wallet: app lock off is not a review item, so the home chip shows nothing to fix', () {
       final r = _evaluate([], appLock: false);
@@ -117,7 +206,7 @@ void main() {
 
     test('funds or history → scored', () {
       final r = _evaluate([_hot(1)]);
-      expect((r.status, r.score, r.label), (WalletHealthStatus.scored, 100, WalletHealthLabel.excellent));
+      expect((r.status, r.score, r.label), (WalletHealthStatus.scored, 98, WalletHealthLabel.excellent));
       expect(
         _evaluate([
           wallet(1, backupVerified: true, txs: [tx('spent', height: 900)]),
@@ -614,7 +703,7 @@ void main() {
   group('outside the score', () {
     test('recommended checks, notes backup, server certificate and pending-at-baseline never change the score', () {
       final base = _evaluate([_hot(1)]).score;
-      expect(base, 100);
+      expect(base, 98);
       final noisy = _evaluate(
         [_hot(1)],
         state: SafetyState(

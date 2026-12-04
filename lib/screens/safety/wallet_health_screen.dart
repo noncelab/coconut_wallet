@@ -1,5 +1,6 @@
 import 'package:coconut_design_system/coconut_design_system.dart'
     show CoconutLayout, CoconutTypography, TextColorExtension;
+import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
@@ -139,6 +140,13 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
   }
 
   final _scroll = ScrollController();
+  bool _scorePresented = false;
+
+  bool _claimScoreEntry() {
+    if (_scorePresented) return false;
+    _scorePresented = true;
+    return true;
+  }
 
   /// 직전 빌드가 위급 배치였는지(위급으로 바뀌는 순간을 안다)
   bool _wasCritical = false;
@@ -387,6 +395,8 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
     final status = report?.status;
     final noWallet = status == WalletHealthStatus.noWallet;
     final waiting = noWallet || status == WalletHealthStatus.notEnoughData;
+    final hasYubikeyBonus = (report?.yubikeyBonus ?? 0) > 0;
+    final hero = t.wallet_health.hero;
     final s = t.wallet_health.section;
     final colors = context.coconutColors;
     final notIncluded = _waitingChecks(report, waiting: waiting);
@@ -398,7 +408,23 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
         onAddWallet: () => WalletAddScreen.openByWalletCount(context),
         onShowPending: () => _scrollTo(report!.attentionCount > 0 ? _reviewKey : _uncheckedKey, report),
         offlineCause: report != null && !report.isConnected ? _offlineCause() : null,
+        claimScoreEntry: _claimScoreEntry,
       ),
+      if (status == WalletHealthStatus.scored)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+          child: Text(
+            safetyKoText(
+              hasYubikeyBonus
+                  ? hero.yubikey_bonus_active
+                  : NetworkType.currentNetworkType == NetworkType.regtest
+                  ? hero.yubikey_bonus_offer
+                  : '${hero.yubikey_bonus_offer} · ${t.premium.badge}',
+            ),
+            textAlign: TextAlign.center,
+            style: CoconutTypography.body3_12.setColor(hasYubikeyBonus ? colors.premiumText : colors.secondaryText),
+          ),
+        ),
       if (waiting) ...[
         CoconutLayout.spacing_400h,
         Text(

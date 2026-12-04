@@ -2355,6 +2355,8 @@ wallet_health:
     action_needed: "Handlungsbedarf"
   hero:
     score_a11y: "Wallet-Zustand: ${score} Punkte, ${label}"
+    yubikey_bonus_offer: "YubiKey-Sperre +2 Punkte"
+    yubikey_bonus_active: "YubiKey-Sperre an +2 Punkte"
     info_a11y: "Über die Bewertung"
     wallets_checked(cardinal):
       one: "1 Wallet geprüft"
@@ -2563,7 +2565,9 @@ wallet_health:
     formula_title: "So wird deine Bewertung berechnet"
     formula_total: "Endbewertung"
     formula_not_scored: "Keine Bewertung"
-    formula_note: "Jede Kategoriebewertung wird mit ihrer Gewichtung multipliziert und addiert. Kategorien, die noch nicht geprüft werden können, fallen weg; ihre Gewichtung wird auf die übrigen verteilt. Gewichtungen und Beiträge werden gerundet angezeigt und können daher leicht von der Endbewertung abweichen, die mit den ungerundeten Werten berechnet wird."
+    formula_note: "Die App multipliziert jede Kategoriebewertung mit ihrer Gewichtung und addiert die Ergebnisse. Die übrigen Kategorien teilen sich die Gewichtung der Kategorien, die noch nicht geprüft werden können. Die gerundete Summe ergibt höchstens 98 Basispunkte. Bei aktiver YubiKey-Sperre kommen 2 Punkte dazu. Falls die Obergrenze für die App-Sperre greift, wird die Bewertung zuletzt auf 74 begrenzt. Gewichtungen und Beiträge werden gerundet angezeigt und können daher leicht von der Endbewertung abweichen, die mit den ungerundeten Werten berechnet wird."
+    formula_base_cap: "Basiswert maximal"
+    formula_yubikey_bonus: "YubiKey-Sperre"
     formula_cap: "Höchstwert ohne App-Sperre"
     range_title: "Bewertungsbereiche"
     range_excellent: "Die meisten geprüften Punkte sind gut geregelt."
@@ -2968,7 +2972,7 @@ premium:
     row_auto_prepare: "Reaktions-Transaktionen und PSBTs vorbereitet"
     row_rescue: "Notfall-Transfer"
     row_help: "Direkte Hilfekanäle während eines Vorfalls"
-    compare_note: "Bewertung und Risikohinweise sind bei Kostenlos und Premium gleich. Signieren und Senden machst immer du. Die Kontaktkanäle unter App-Info kann jeder nutzen."
+    compare_note: "Risikohinweise sind in der kostenlosen Version und bei Premium gleich. Die Bewertung steigt nur bei aktiver YubiKey-Sperre um 2 Punkte. Signieren und Senden machst immer du. Die Kontaktkanäle unter App-Info kann jeder nutzen."
     included_a11y: "Enthalten"
     not_included_a11y: "Nicht enthalten"
     plans_title: "Wähle ein Abo"

@@ -99,6 +99,7 @@ class SafetyInputs {
     required this.wallets,
     required this.state,
     required this.appLockEnabled,
+    this.yubikeyLockOn = false,
     required this.appUpdate,
     this.serverCert,
     required this.isConnected,
@@ -111,6 +112,7 @@ class SafetyInputs {
   final List<SafetyWalletSnapshot> wallets;
   final SafetyState state;
   final bool appLockEnabled;
+  final bool yubikeyLockOn;
   final AppUpdateStatus appUpdate;
   final ServerCertObservation? serverCert;
   final bool isConnected;
@@ -125,6 +127,7 @@ class SafetyInputs {
     wallets: wallets,
     state: state,
     appLockEnabled: appLockEnabled,
+    yubikeyLockOn: yubikeyLockOn,
     appUpdate: appUpdate,
     serverCert: serverCert,
     isConnected: isConnected,
