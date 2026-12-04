@@ -114,8 +114,9 @@ class _Utxos extends Fake implements UtxoRepository {
   @override
   (List<UtxoState>, SelectedUtxoExcludedStatus?) getValidatedSelectedUtxoList(
     int walletId,
-    List<String> selectedUtxoIds,
-  ) {
+    List<String> selectedUtxoIds, {
+    String? spendingTxid,
+  }) {
     final valid =
         (_utxosByWallet[walletId] ?? [])
             .where((utxo) => selectedUtxoIds.contains(utxo.utxoId) && utxo.status == UtxoStatus.unspent)

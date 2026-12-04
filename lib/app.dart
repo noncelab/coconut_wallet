@@ -12,6 +12,7 @@ import 'package:coconut_wallet/services/hardware_wallet/trezor_connectivity_serv
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_extension.dart';
 import 'package:coconut_wallet/repository/realm/realm_manager.dart';
+import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/routes/route_observer.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
@@ -28,6 +29,12 @@ import 'package:provider/provider.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 
 enum AppEntryFlow { splash, main, pinCheck }
+
+RealmManager openAppRealm() {
+  final manager = RealmManager();
+  UtxoRepository(manager).recoverInterruptedBroadcasts();
+  return manager;
+}
 
 class CoconutWalletApp extends StatefulWidget {
   static late String kMempoolHost;
@@ -49,7 +56,7 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
   AppEntryFlow _appEntryFlow = AppEntryFlow.splash;
   int _homePage = 0;
 
-  final RealmManager _realmManager = RealmManager();
+  static final RealmManager _realmManager = openAppRealm();
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final AnalyticsScreenObserver _analyticsScreenObserver = AnalyticsScreenObserver(
     logScreenView: _logScreenView,
@@ -59,7 +66,7 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
   @override
   void initState() {
     super.initState();
-    _saveMigratedWalletIds();
+    _saveMigratedWalletIds(_realmManager.migratedWalletIds);
     BitBox02ConnectivityService.startMonitoring();
     TrezorConnectivityService.startMonitoring();
   }
@@ -89,10 +96,7 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
     return analyticsRouteScreenName(settings);
   }
 
-  Future<void> _saveMigratedWalletIds() async {
-    // RealmManager는 State 필드 초기화 시 Realm을 동기적으로 open하며,
-    // Realm이 반환되는 시점에는 migration callback도 완료된 상태입니다.
-    final walletIds = _realmManager.migratedWalletIds;
+  Future<void> _saveMigratedWalletIds(Set<int> walletIds) async {
     if (walletIds.isEmpty) return;
     await SharedPrefsRepository().addWalletIdsWithUnacknowledgedOlderToAfterBackupUpdate(walletIds);
   }

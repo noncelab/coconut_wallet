@@ -51,7 +51,7 @@ class _FailingUtxoRepository extends UtxoRepository {
   bool failedOutgoingWrite = false;
 
   @override
-  Future<void> markUtxoAsOutgoing(int walletId, Transaction transaction) async {
+  Future<bool> markUtxoAsOutgoing(int walletId, Transaction transaction, {int? reservationNumber}) async {
     if (!failedOutgoingWrite && transaction.transactionHash == failOutgoingHash) {
       failedOutgoingWrite = true;
       final input = transaction.inputs.first;
@@ -62,11 +62,11 @@ class _FailingUtxoRepository extends UtxoRepository {
         throw StateError('injected pending outgoing write rollback');
       });
     }
-    await super.markUtxoAsOutgoing(walletId, transaction);
+    return super.markUtxoAsOutgoing(walletId, transaction, reservationNumber: reservationNumber);
   }
 
   @override
-  Future<void> deleteUtxoList(int walletId, List<String> utxoIds) async {
+  Future<void> deleteUtxoList(int walletId, List<String> utxoIds, {bool preserveUnresolved = false}) async {
     if (!failedWrite && utxoIds.contains(failForOutpoint)) {
       failedWrite = true;
       await realm.writeAsync(() {
@@ -76,7 +76,7 @@ class _FailingUtxoRepository extends UtxoRepository {
         throw StateError('injected UTXO write rollback');
       });
     }
-    await super.deleteUtxoList(walletId, utxoIds);
+    await super.deleteUtxoList(walletId, utxoIds, preserveUnresolved: preserveUnresolved);
   }
 }
 

@@ -1004,14 +1004,16 @@ broadcasting_screen:
   self_sending: "Esta es una transacción enviada a mi propia billetera." 
   error_popup_title: "Envío fallido"
   btn_submit: "Enviar"
+  unresolved_send_consent: "Entiendo que podría pagar dos veces"
   toast:
     already_saved_draft: "Esta transacción ya ha sido guardada."
   dialog:
+    unresolved_send: "No pudimos confirmar si una transacción anterior se envió. Es posible que ya se haya enviado, así que enviar ahora podría causar un pago doble. Arrastra la pantalla de la billetera hacia abajo y revisa primero si la transacción anterior aparece en el historial de transacciones."
     send_unavailable: "No se puede enviar"
     tag_apply_failed: "La transacción se envió, pero no se pudieron aplicar las etiquetas. Revisa las etiquetas en tu lista de UTXO."
     not_sent_no_connection: "No se pudo conectar al nodo. Inténtalo de nuevo en un momento."
     result_unknown_title: "Verifica el estado del envío"
-    result_unknown: "No pudimos confirmar si la transacción se envió. Es la misma transacción, así que volver a enviarla no la enviará dos veces."
+    result_unknown: "No pudimos confirmar si la transacción se envió. Es posible que ya se haya enviado, así que arrastra la pantalla de la billetera hacia abajo y revisa primero si esta transacción aparece en el historial de transacciones."
 send_address_screen:
   text1: "Escanea QR o\npega la dirección copiada"
   text2: "Escanea el código QR de la dirección"
