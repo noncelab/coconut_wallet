@@ -1000,6 +1000,7 @@ broadcasting_screen:
   self_sending: "Transaksi ini mengirim bitcoin ke dompet Anda sendiri."
   error_popup_title: "Gagal menyiarkan transaksi"
   btn_submit: "Kirim"
+  unresolved_send_consent: "Saya paham bahwa saya bisa membayar dua kali"
   toast:
     already_saved_draft: "Transaksi ini sudah ditambahkan."
   dialog:

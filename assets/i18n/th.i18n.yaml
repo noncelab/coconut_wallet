@@ -1001,6 +1001,7 @@ broadcasting_screen:
   self_sending: "ธุรกรรมนี้ส่งไปยังกระเป๋าของคุณเอง"
   error_popup_title: "กระจายธุรกรรมไม่สำเร็จ"
   btn_submit: "ส่ง"
+  unresolved_send_consent: "ฉันเข้าใจว่าอาจจ่ายซ้ำ"
   toast:
     already_saved_draft: "เพิ่มธุรกรรมนี้แล้ว"
   dialog:

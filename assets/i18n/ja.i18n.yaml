@@ -1001,6 +1001,7 @@ broadcasting_screen:
   self_sending: "これは自分のウォレットへ送信するトランザクションです。"
   error_popup_title: "送信失敗"
   btn_submit: "送信"
+  unresolved_send_consent: "二重に支払う可能性があることを確認しました"
   toast:
     already_saved_draft: "すでに追加されたトランザクションです。"
   dialog:

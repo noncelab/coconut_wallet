@@ -1,3 +1,4 @@
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutCheckbox;
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'dart:async';
@@ -12,6 +13,8 @@ import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/error/app_error.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
+import 'package:coconut_wallet/model/wallet/transaction_draft.dart';
+import 'package:coconut_wallet/widgets/common/overlays/coconut_loading_overlay.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
@@ -29,6 +32,7 @@ import 'package:coconut_wallet/screens/send/broadcasting_screen.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
+import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_tween_button.dart';
 import 'package:coconut_wallet/widgets/features/send/tag_inheritance_dialog.dart';
 import 'package:flutter/material.dart';
@@ -97,6 +101,18 @@ class _Node extends Fake with ChangeNotifier implements NodeProvider {
   }
 }
 
+class _DelayedDrafts extends Fake implements TransactionDraftRepository {
+  final TransactionDraft draft;
+  final Future<void> ready;
+  _DelayedDrafts(this.draft, this.ready);
+
+  @override
+  Future<Result<TransactionDraft>> getSignedDraft(int draftId) async {
+    await ready;
+    return Result.success(draft);
+  }
+}
+
 class _NavigationObserver extends NavigatorObserver {
   final List<String?> navigated;
   _NavigationObserver(this.navigated);
@@ -131,7 +147,16 @@ void main() {
 
   List<String> tagIds(String utxoId) => repository.getUtxoTagsByTxHash(1, utxoId).value.map((tag) => tag.id).toList();
 
-  Future<void> open(WidgetTester tester, {int count = 2, bool seedInput = true, bool pushed = false}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    int count = 2,
+    bool seedInput = true,
+    bool pushed = false,
+    bool animated = false,
+    Completer<void>? draftRead,
+    void Function()? beforeOpen,
+    void Function()? firstFrame,
+  }) async {
     // Asset I/O must finish outside the fake clock before the send animation can start.
     await tester.runAsync(() => AssetLottie(TransactionLottiePath.checkSpinning).load());
     final vault = SingleSignatureVault.fromEntropy(Uint8List(16));
@@ -150,7 +175,8 @@ void main() {
     tx.utxoList.add(Utxo(_hash, 0, 1000000, '${vault.derivationPath}/0/0'));
     tx.changeAddressDerivationPath = '${vault.derivationPath}/1/1';
     final psbt = Psbt.fromTransaction(tx, vault);
-    final signed = Psbt.parse(vault.addSignatureToPsbt(psbt.serialize())).getSignedTransaction(AddressType.p2wpkh);
+    final signedPsbt = vault.addSignatureToPsbt(psbt.serialize());
+    final signed = Psbt.parse(signedPsbt).getSignedTransaction(AddressType.p2wpkh);
     transactionHash = signed.transactionHash;
     target = getUtxoId(transactionHash, 0);
     final send =
@@ -169,6 +195,29 @@ void main() {
         manager.realm.add(RealmUtxoTag('tag-$i', 1, 'tag-$i', i, DateTime(2026), utxoIdList: [_source]));
       }
     });
+    final screen = LoaderOverlay(
+      child: BroadcastingScreen(
+        animateHotWalletEntry: animated,
+        signedTransactionDraftId: draftRead == null ? null : 7,
+      ),
+    );
+    final drafts =
+        draftRead == null
+            ? TransactionDraftRepository(manager)
+            : _DelayedDrafts(
+              TransactionDraft(
+                id: 7,
+                walletId: 1,
+                createdAt: DateTime(2026),
+                recipients: const [],
+                feeRate: 1,
+                isMaxMode: false,
+                txWaitingForSign: psbt.serialize(),
+                signedPsbtBase64Encoded: signedPsbt,
+              ),
+              draftRead.future,
+            );
+    beforeOpen?.call();
     final tags = UtxoTagProvider(repository);
     addTearDown(tags.dispose);
     await tester.pumpWidget(
@@ -188,7 +237,7 @@ void main() {
           ChangeNotifierProvider<TransactionProvider>(create: (_) => _Transactions()),
           ChangeNotifierProvider<UtxoTagProvider>.value(value: tags),
           Provider<UtxoRepository>.value(value: repository),
-          Provider<TransactionDraftRepository>.value(value: TransactionDraftRepository(manager)),
+          Provider<TransactionDraftRepository>.value(value: drafts),
         ],
         child: MaterialApp(
           theme: withThaiFontFallback(
@@ -197,7 +246,7 @@ void main() {
           ),
           navigatorKey: navigator,
           navigatorObservers: [_NavigationObserver(navigated)],
-          home: pushed ? const SizedBox() : const LoaderOverlay(child: BroadcastingScreen()),
+          home: pushed ? const SizedBox() : screen,
           onGenerateRoute: (settings) {
             return MaterialPageRoute<void>(settings: settings, builder: (_) => const SizedBox());
           },
@@ -205,10 +254,10 @@ void main() {
       ),
     );
     if (pushed) {
-      navigator.currentState!.push(
-        MaterialPageRoute<void>(builder: (_) => const LoaderOverlay(child: BroadcastingScreen())),
-      );
+      navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => screen));
     }
+    if (pushed) await tester.pump();
+    firstFrame?.call();
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
     expect(tester.takeException(), isNull);
@@ -237,13 +286,12 @@ void main() {
     }
     expect(node.broadcasts, 1);
     node.pending.complete(success ? Result.success(transactionHash) : Result.failure(ErrorCodes.broadcastError));
+    String popupText(String text) =>
+        LocaleSettings.currentLocale == AppLocale.ko ? TextUtils.preventLineBreakInsideWords(text) : text;
     bool completed() =>
         navigated.isNotEmpty ||
-        find
-            .text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.dialog.tag_apply_failed))
-            .evaluate()
-            .isNotEmpty ||
-        find.text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.error_popup_title)).evaluate().isNotEmpty;
+        find.text(popupText(t.broadcasting_screen.dialog.tag_apply_failed)).evaluate().isNotEmpty ||
+        find.text(popupText(t.broadcasting_screen.error_popup_title)).evaluate().isNotEmpty;
     // Native Realm commits need real async time as well as Flutter's fake-clock frames.
     for (var attempt = 0; !completed() && attempt < 100; attempt++) {
       await tester.pump(const Duration(milliseconds: 50));
@@ -255,11 +303,38 @@ void main() {
     expect(completed(), isTrue, reason: 'Broadcast did not reach completion or a result dialog');
   }
 
+  Finder getConsent() => find.byType(CoconutCheckbox);
+  Finder getWarning() => find.text(
+    LocaleSettings.currentLocale == AppLocale.ko
+        ? TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.dialog.unresolved_send)
+        : t.broadcasting_screen.dialog.unresolved_send,
+    findRichText: true,
+  );
+  bool sendEnabled(WidgetTester tester) =>
+      tester
+          .widget<ShrinkAnimationButton>(
+            find.ancestor(
+              of: find.text(t.broadcasting_screen.btn_submit),
+              matching: find.byType(ShrinkAnimationButton),
+            ),
+          )
+          .isActive;
+
   for (final walletId in [null, 1, 11]) {
     testWidgets('unresolved gate skips absent, same txid or other wallet markers (wallet=$walletId)', (tester) async {
-      await open(tester, count: 0);
+      await open(
+        tester,
+        count: 0,
+        beforeOpen: () {
+          if (walletId != null) {
+            manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:$walletId:$transactionHash', 7)));
+          }
+        },
+      );
       final key = 'Unresolved:$walletId:$transactionHash';
-      if (walletId != null) manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7)));
+      expect(getWarning(), findsNothing);
+      expect(getConsent(), findsNothing);
+      expect(sendEnabled(tester), isTrue);
       await tapSend(tester);
       expect(find.byType(CoconutPopup), findsNothing);
       if (walletId != null) expect(manager.realm.find<RealmIntegerId>(key)?.value, 7);
@@ -269,28 +344,30 @@ void main() {
 
   for (final outcome in ['prep', 'back', 'connection failure', 'rejection', 'success', 'unknown']) {
     testWidgets('unresolved gate keeps cancellations and acknowledges $outcome', (tester) async {
-      await open(tester, pushed: true);
       final preparing = outcome == 'prep';
       final waiting = preparing || outcome == 'back' || outcome == 'connection failure';
       node.connected = !waiting;
       if (waiting) node.reconnecting = Completer<bool>();
       final preserved = ['Unresolved:11:old', 'Attempt:1:$_source:old', 'Broadcast:1:old'];
       final keys = ['Unresolved:1:old', 'Unresolved:1:older', 'Reservation:1', ...preserved];
-      manager.realm.write(() => manager.realm.addAll(keys.map((key) => RealmIntegerId(key, 7))));
+      await open(
+        tester,
+        pushed: true,
+        beforeOpen: () => manager.realm.write(() => manager.realm.addAll(keys.map((key) => RealmIntegerId(key, 7)))),
+      );
       Finder choice(String label) => find.descendant(of: find.byType(CoconutPopup), matching: find.text(label));
+      expect(getWarning(), findsOneWidget);
+      expect(sendEnabled(tester), isFalse);
       await tapSend(tester);
-      expect(find.byType(CoconutPopup), findsOneWidget);
+      expect(find.byType(CoconutPopup), findsNothing);
       expect(find.byType(TagInheritanceDialog), findsNothing);
       expect(node.broadcasts, 0);
-      await tester.tap(choice(t.cancel));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byType(CoconutPopup), findsNothing);
-      expect(keys.map((key) => manager.realm.find<RealmIntegerId>(key)?.value), everyElement(7));
-      expect(node.broadcasts, 0);
       for (final cancelTags in [true, false]) {
+        await tester.tap(getConsent());
+        await tester.pump();
+        expect(sendEnabled(tester), isTrue);
+        expect(node.broadcasts, 0);
         await tapSend(tester);
-        expect(find.byType(CoconutPopup), findsOneWidget);
-        await tester.tap(choice(t.broadcasting_screen.btn_submit));
         for (var frame = 0; find.byType(TagInheritanceDialog).evaluate().isEmpty && frame < 30; frame++) {
           await tester.pump(const Duration(milliseconds: 100));
           await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
@@ -356,6 +433,92 @@ void main() {
       await tester.pump(const Duration(seconds: 20));
     });
   }
+
+  testWidgets('the animated entry includes the warning and disabled send on its first frame', (tester) async {
+    late Rect firstBounds;
+    await open(
+      tester,
+      animated: true,
+      beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7))),
+      firstFrame: () {
+        expect(getWarning(), findsOneWidget);
+        firstBounds = tester.getRect(getWarning());
+        expect(sendEnabled(tester), isFalse);
+      },
+    );
+    expect(tester.getRect(getWarning()), firstBounds);
+  });
+
+  testWidgets('a signed draft waits for its transaction ID before showing the single send button', (tester) async {
+    final ready = Completer<void>();
+    await open(
+      tester,
+      count: 0,
+      draftRead: ready,
+      beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7))),
+      firstFrame: () {
+        expect(find.byType(CoconutLoadingOverlay), findsOneWidget);
+        expect(find.text(t.broadcasting_screen.btn_submit), findsNothing);
+        ready.complete();
+      },
+    );
+    expect(getWarning(), findsOneWidget);
+    expect(sendEnabled(tester), isFalse);
+    await tapSend(tester);
+    expect(node.broadcasts, 0);
+    await tester.tap(getConsent());
+    await tester.pump();
+    expect(sendEnabled(tester), isTrue);
+    expect(node.broadcasts, 0);
+  });
+
+  testWidgets('a marker arriving during tag selection returns to the warning before sending', (tester) async {
+    await open(tester);
+    await tapSend(tester);
+    expect(find.byType(TagInheritanceDialog), findsOneWidget);
+    manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7)));
+    await tester.tap(find.text(t.alert.tag_apply.btn_apply));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(getWarning(), findsOneWidget);
+    expect(sendEnabled(tester), isFalse);
+    expect(node.broadcasts, 0);
+  });
+
+  for (final consent in [false, true]) {
+    testWidgets('leaving with consent=$consent never sends', (tester) async {
+      await open(
+        tester,
+        pushed: true,
+        beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7))),
+      );
+      if (consent) {
+        await tester.tap(getConsent());
+        await tester.pump();
+        expect(sendEnabled(tester), isTrue);
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(BroadcastingScreen), findsNothing);
+      expect(node.broadcasts, 0);
+      expect(repository.hasUnresolvedSend(1), isTrue);
+    });
+  }
+
+  testWidgets('a marker arriving after entry blocks the pending send and shows the step', (tester) async {
+    await open(tester, count: 0);
+    expect(getConsent(), findsNothing);
+    manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7)));
+    await tapSend(tester);
+    expect(getConsent(), findsOneWidget);
+    expect(sendEnabled(tester), isFalse);
+    expect(node.broadcasts, 0);
+    await tester.tap(getConsent());
+    await tester.pump();
+    await tester.tap(getConsent());
+    await tester.pump();
+    expect(sendEnabled(tester), isFalse);
+  });
 
   testWidgets('cancel consent preserves tags and allows opening consent again without broadcasting', (tester) async {
     await open(tester);
@@ -618,7 +781,7 @@ void main() {
     });
     for (final locale in AppLocale.values) {
       testWidgets(
-        '${locale.languageCode}: 320x568 at 2x keeps fixed text visible and scrolls the full body',
+        '${locale.languageCode}: 320x568 at 2x scrolls the full warning and keeps send reachable',
         (tester) async {
           LocaleSettings.setLocaleSync(locale);
           addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
@@ -627,39 +790,67 @@ void main() {
           tester.platformDispatcher.textScaleFactorTestValue = 2;
           addTearDown(tester.view.reset);
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-          await open(tester, count: 0);
-          manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7)));
-          await tapSend(tester);
-          final popup = find.byType(CoconutPopup);
-          final scroll = find.descendant(of: popup, matching: find.byType(SingleChildScrollView));
-          final viewport = tester.getRect(scroll);
+          await open(
+            tester,
+            count: 0,
+            beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7))),
+          );
+          final warning = find.byType(CoconutToolTip);
+          final checkRow = find.ancestor(of: getConsent(), matching: find.byType(ListTile));
+          final box = tester.widget<CoconutToolTip>(warning);
+          expect(box.tooltipState, CoconutTooltipState.warning);
+          expect(box.tooltipType, CoconutTooltipType.fixed);
+          expect(box.showIcon, isTrue);
+          expect(find.descendant(of: warning, matching: checkRow), findsOneWidget);
+          final scroll = find.ancestor(of: warning, matching: find.byType(SingleChildScrollView));
           final position =
-              tester.state<ScrollableState>(find.descendant(of: scroll, matching: find.byType(Scrollable))).position;
-          expect(position.maxScrollExtent, greaterThan(0));
-          for (final element in find.descendant(of: popup, matching: find.byType(RichText)).evaluate()) {
-            final paragraph = element.renderObject! as RenderParagraph;
+              tester
+                  .state<ScrollableState>(find.ancestor(of: warning, matching: find.byType(Scrollable)).first)
+                  .position;
+          expect(getWarning(), findsOneWidget);
+          expect(sendEnabled(tester), isFalse);
+          final viewport = tester.getRect(scroll);
+          expect(tester.getTopLeft(warning).dy, inInclusiveRange(viewport.top, viewport.top + 24));
+          expect(tester.getTopLeft(getWarning()).dy, lessThan(viewport.center.dy));
+          expect(tester.getBottomLeft(getWarning()).dy, lessThanOrEqualTo(tester.getTopLeft(checkRow).dy));
+          await tester.tapAt(tester.getTopLeft(getWarning()) + const Offset(4, 8));
+          await tester.pump();
+          expect(sendEnabled(tester), isFalse);
+          for (final paragraph in tester.renderObjectList<RenderParagraph>(
+            find.descendant(of: warning, matching: find.byType(RichText)),
+          )) {
             final boxes = [
-              for (final match in RegExp(r'[^\s\u2060]').allMatches(paragraph.text.toPlainText()))
+              for (final match in RegExp(
+                r'[^\s\u2060]',
+              ).allMatches(paragraph.text.toPlainText(includeSemanticsLabels: false)))
                 ...paragraph.getBoxesForSelection(TextSelection(baseOffset: match.start, extentOffset: match.end)),
             ];
             expect(paragraph.didExceedMaxLines, isFalse);
             expect(boxes.every((box) => box.left >= -0.75 && box.right <= paragraph.size.width + 0.75), isTrue);
-            final inBody = find.descendant(of: scroll, matching: find.byWidget(element.widget));
-            if (inBody.evaluate().isEmpty) {
-              final rect = tester.getRect(find.byWidget(element.widget));
-              expect(const Rect.fromLTWH(0, 0, 320, 568).contains(rect.topLeft), isTrue);
-              expect(const Rect.fromLTWH(0, 0, 320, 568).contains(rect.bottomRight), isTrue);
-            }
           }
-          if (locale == AppLocale.th) expectThaiGlyphs(tester, popup);
-          await tester.drag(scroll, const Offset(0, -300));
+          if (locale == AppLocale.th) expectThaiGlyphs(tester, warning);
+          final sendLabel = find.text(t.broadcasting_screen.btn_submit);
+          final sendButton = find.ancestor(of: sendLabel, matching: find.byType(ShrinkAnimationButton));
+          final bottomLimit = tester.getTopLeft(sendButton).dy - 48;
+          final end = tester.getBottomLeft(checkRow).dy;
+          expect(end, greaterThan(tester.getTopLeft(sendButton).dy));
+          await tester.drag(scroll, Offset(0, -(end - bottomLimit + 24)));
           await tester.pump();
           expect(position.pixels, greaterThan(0));
-          position.jumpTo(position.maxScrollExtent);
+          expect(tester.getTopLeft(checkRow).dy, greaterThanOrEqualTo(viewport.top));
+          expect(tester.getBottomLeft(checkRow).dy, lessThanOrEqualTo(bottomLimit + 1));
+          await tester.tap(checkRow.hitTestable());
           await tester.pump();
-          expect(tester.getRect(scroll), viewport);
-          final body = find.descendant(of: scroll, matching: find.byType(Text));
-          expect(tester.getRect(body).bottom, lessThanOrEqualTo(viewport.bottom + 0.75));
+          expect(sendEnabled(tester), isTrue);
+          await tester.tap(getConsent().hitTestable());
+          await tester.pump();
+          expect(sendEnabled(tester), isFalse);
+          expect(node.broadcasts, 0);
+          await tester.tap(getConsent().hitTestable());
+          await tester.pump();
+          expect(sendEnabled(tester), isTrue);
+          await tapSend(tester);
+          await finish(tester, success: false);
           expect(tester.takeException(), isNull);
         },
         skip: (locale == AppLocale.ja && !hasCjkTestFont) || (locale == AppLocale.th && !hasThaiTestFont),

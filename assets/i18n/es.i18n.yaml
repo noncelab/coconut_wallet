@@ -1004,6 +1004,7 @@ broadcasting_screen:
   self_sending: "Esta es una transacción enviada a mi propia billetera." 
   error_popup_title: "Envío fallido"
   btn_submit: "Enviar"
+  unresolved_send_consent: "Entiendo que podría pagar dos veces"
   toast:
     already_saved_draft: "Esta transacción ya ha sido guardada."
   dialog:

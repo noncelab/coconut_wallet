@@ -1001,6 +1001,7 @@ broadcasting_screen:
   self_sending: "내 지갑으로 보내는 트랜잭션입니다."
   error_popup_title: "브로드캐스팅 실패"
   btn_submit: "보내기"
+  unresolved_send_consent: "두 번 지급될 수 있음을 확인했어요"
   toast:
     already_saved_draft: "이미 추가한 트랜잭션이에요."
   dialog:

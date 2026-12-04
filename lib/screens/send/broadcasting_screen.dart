@@ -31,6 +31,7 @@ import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/send/broadcasting_complete_screen.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/utils/result.dart';
+import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/utils/transaction_intent_validator.dart';
 import 'package:coconut_wallet/utils/transaction_util.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
@@ -90,7 +91,8 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
   _BroadcastingPhase _phase = _BroadcastingPhase.idle;
   bool _showBroadcastLottie = false;
   bool _isBroadcastCompletionPhase = false;
-  bool _isOverlayLoading = false;
+  late bool _isOverlayLoading = widget.signedTransactionDraftId != null;
+  bool _riskAccepted = false;
 
   int? get _displayAmount => _viewModel.amount ?? widget.initialAmount;
 
@@ -313,6 +315,9 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
         },
         child: Consumer<BroadcastingViewModel>(
           builder: (context, viewModel, child) {
+            if (_isOverlayLoading && viewModel.signedTx == null) return const Scaffold(body: CoconutLoadingOverlay());
+            final showWarning = viewModel.isInitDone && viewModel.hasUnresolvedSend;
+            final canSend = viewModel.isInitDone && (!showWarning || _riskAccepted);
             final appBar = CoconutAppBar.build(title: t.broadcasting_screen.title, context: context);
             return Stack(
               children: [
@@ -339,6 +344,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
                           viewModel.isSendingToMyAddress,
                           viewModel.recipientAddresses,
                           viewModel.isNetworkOn,
+                          showWarning,
                         ),
                         if (_isBroadcasting)
                           AnimatedPositioned(
@@ -443,6 +449,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
                                   _showTransactionDraftSaveFailedDialog(e.toString());
                                 }
                               },
+                              isRightButtonActive: canSend,
                               rightButtonClicked: () async {
                                 _onBroadcastButtonClicked(viewModel);
                               },
@@ -455,7 +462,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
                           _BroadcastEntryTransition(
                             visible: _showBottomButton,
                             child: FixedBottomButton(
-                              isActive: viewModel.isNetworkOn && viewModel.isInitDone,
+                              isActive: viewModel.isNetworkOn && canSend,
                               onButtonClicked: () async {
                                 _onBroadcastButtonClicked(viewModel);
                               },
@@ -540,22 +547,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
         return;
       }
       final hasUnresolvedSend = viewModel.hasUnresolvedSend;
-      if (hasUnresolvedSend) {
-        var proceed = false;
-        final navigator = Navigator.of(context, rootNavigator: true);
-        await showConfirmDialog(
-          context,
-          context.read<PreferenceProvider>().language,
-          t.broadcasting_screen.dialog.result_unknown_title,
-          t.broadcasting_screen.dialog.unresolved_send,
-          rightButtonText: t.broadcasting_screen.btn_submit,
-          onTapRight: () {
-            proceed = true;
-            navigator.pop();
-          },
-        );
-        if (!mounted || !proceed) return;
-      }
+      if (hasUnresolvedSend && !_riskAccepted) return;
       final candidates = viewModel.prepareTagInheritance();
       final inheritedTagIds =
           candidates.isEmpty
@@ -568,7 +560,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
                       languageCode: context.read<PreferenceProvider>().language,
                     ),
               );
-      if (!mounted || inheritedTagIds == null) return;
+      if (!mounted || inheritedTagIds == null || (!_riskAccepted && viewModel.hasUnresolvedSend)) return;
       await _broadcast(inheritedTagIds: inheritedTagIds, acknowledgeUnresolved: hasUnresolvedSend);
     } catch (e) {
       Logger.error('Preparing tag inheritance failed: $e');
@@ -580,6 +572,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
         e.toString(),
       );
     } finally {
+      if (mounted) setState(() => _riskAccepted = false);
       if (_phase == _BroadcastingPhase.choosing) {
         _phase = _BroadcastingPhase.idle;
       } else if (_phase == _BroadcastingPhase.sending && mounted) {
@@ -611,6 +604,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
       widget.signedTransactionDraftId,
     )..addListener(_goToBroadcastingCompleteIfAccepted);
 
+    final txInfo = _viewModel.setTxInfo()..ignore(); // Errors are shown after the entry animation below.
     WidgetsBinding.instance.addPostFrameCallback((duration) async {
       if (widget.animateHotWalletEntry) {
         await Future.delayed(const Duration(milliseconds: 250));
@@ -626,7 +620,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
       _setOverlayLoading(true);
 
       try {
-        final excludedUtxoStatus = await _viewModel.setTxInfo();
+        final excludedUtxoStatus = await txInfo;
         if (excludedUtxoStatus != null && mounted && !_viewModel.isFromSignedDraft) {
           vibrateMedium();
           showInfoDialog(
@@ -736,6 +730,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     bool isSendingToMyAddress,
     List<String> recipientAddresses,
     bool isNetworkOn,
+    bool showWarning,
   ) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: CoconutLayout.defaultPadding),
@@ -747,6 +742,8 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
           mainAxisAlignment: MainAxisAlignment.start,
           children: [
             if (!isNetworkOn) ErrorTooltip(isShown: !isNetworkOn, errorMessage: t.errors.network_error),
+            if (showWarning)
+              AnimatedSize(duration: Durations.medium2, curve: Curves.easeInOutCubic, child: _buildUnresolvedWarning()),
             CoconutLayout.spacing_1000h,
             AnimatedSlide(
               offset:
@@ -799,6 +796,33 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildUnresolvedWarning() {
+    if (_isBroadcasting) return const SizedBox.shrink();
+    final colors = context.coconutColors;
+    final copy = t.broadcasting_screen;
+    final style = TextTheme.of(context).bodyMedium!.merge(CoconutTypography.body2_14.setColor(colors.primaryText));
+    String words(String text) =>
+        LocaleSettings.currentLocale == AppLocale.ko ? TextUtils.preventLineBreakInsideWords(text) : text;
+    void setConsent(bool checked) => setState(() => _riskAccepted = checked);
+    final checkRow = ListTile(
+      contentPadding: EdgeInsets.zero,
+      minLeadingWidth: 0,
+      horizontalTitleGap: 8,
+      leading: CoconutCheckbox(isSelected: _riskAccepted, onChanged: setConsent, unSelectedColor: colors.iconPrimary),
+      title: Text(words(copy.unresolved_send_consent), style: style.copyWith(fontWeight: FontWeight.bold)),
+      onTap: () => setConsent(!_riskAccepted),
+    );
+    return CoconutToolTip(
+      tooltipType: CoconutTooltipType.fixed,
+      tooltipState: CoconutTooltipState.warning,
+      richText: RichText(
+        textScaler: MediaQuery.textScalerOf(context),
+        text: TextSpan(text: words(copy.dialog.unresolved_send), style: style),
+      ),
+      fixedFooter: MergeSemantics(child: checkRow),
     );
   }
 

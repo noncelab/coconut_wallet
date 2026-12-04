@@ -440,6 +440,7 @@ class CoconutToolTip extends StatefulWidget {
     super.key,
     required this.tooltipType,
     required this.richText,
+    this.fixedFooter,
     this.tooltipState = CoconutTooltipState.info,
     this.isAvailableTapToClose = true,
     this.showIcon = true,
@@ -467,6 +468,7 @@ class CoconutToolTip extends StatefulWidget {
   final CoconutTooltipType tooltipType;
   final CoconutTooltipState tooltipState;
   final RichText richText;
+  final Widget? fixedFooter;
   final bool showIcon;
   final Widget? icon;
   final Color? baseBackgroundColor;
@@ -616,6 +618,14 @@ class _CoconutToolTipState extends State<CoconutToolTip> {
           ),
         );
       case CoconutTooltipType.fixed:
+        final footer = widget.fixedFooter;
+        final message = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.showIcon) Padding(padding: const EdgeInsets.only(right: 8), child: widget.icon ?? _icon),
+            Expanded(child: widget.richText),
+          ],
+        );
         return Stack(
           children: [
             Positioned.fill(
@@ -633,17 +643,7 @@ class _CoconutToolTipState extends State<CoconutToolTip> {
                 borderRadius: BorderRadius.circular(widget.borderRadius ?? CoconutStyles.radius_250),
                 border: Border.all(width: 1, color: _borderColor),
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (widget.showIcon)
-                    if (widget.icon != null)
-                      Padding(padding: const EdgeInsets.only(right: 8), child: widget.icon)
-                    else
-                      Padding(padding: const EdgeInsets.only(right: 8), child: _icon),
-                  Expanded(child: widget.richText),
-                ],
-              ),
+              child: footer == null ? message : Column(mainAxisSize: MainAxisSize.min, children: [message, footer]),
             ),
           ],
         );

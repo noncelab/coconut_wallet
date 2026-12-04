@@ -1004,6 +1004,7 @@ broadcasting_screen:
   self_sending: "This is a transaction sending to my own wallet."
   error_popup_title: "Broadcasting Failed"
   btn_submit: "Send"
+  unresolved_send_consent: "I understand I could pay twice"
   toast:
     already_saved_draft: "This transaction has already been saved."
   dialog:
