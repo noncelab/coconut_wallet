@@ -36,6 +36,9 @@ import 'package:coconut_wallet/screens/home/home_edit_screen.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/screens/home/goal_amount_screen.dart';
 import 'package:coconut_wallet/screens/home/hodl_insights_screen.dart';
+import 'package:coconut_wallet/screens/home/balance_by_wallet_screen.dart';
+import 'package:coconut_wallet/screens/home/utxo_summary_screen.dart';
+import 'package:coconut_wallet/screens/home/transaction_activity_screen.dart';
 import 'package:coconut_wallet/screens/home/widget_configure_sheet.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_wallet_breakdown.dart';
@@ -69,6 +72,7 @@ import 'package:coconut_wallet/providers/wallet_appearance_provider.dart';
 import 'package:coconut_wallet/repository/shared_preference/wallet_appearance_repository.dart';
 import 'package:coconut_wallet/services/wallet/wallet_background_photo_store.dart';
 import 'package:coconut_wallet/model/wallet/wallet_background.dart';
+import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart' show RealmUtxoTag;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -87,6 +91,9 @@ class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
   WalletLoadState loadState;
 
   _Wallets(this.wallets, this.transactions, {this.loadState = WalletLoadState.loadCompleted});
+
+  @override
+  List<RealmUtxoTag> getUtxoTags(int walletId) => const [];
 
   @override
   WalletLoadState get walletLoadState => loadState;
@@ -2240,6 +2247,67 @@ void main() {
         expect(tester.getSize(segments.at(i)).height, 12);
       }
       expect(end, greaterThan(0));
+      await _close(tester);
+    });
+
+    testWidgets('the activity chart fills on first entry but does not replay after returning from the detail', (
+      tester,
+    ) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights);
+      await tester.pump();
+      double reveal() => tester.widget<TransactionActivityView>(find.byType(TransactionActivityView)).reveal;
+      expect(reveal(), 0, reason: 'first entry starts empty');
+      // 시작 지연(타이머)이 있어 한 번에 pump하면 차오르기 전에 끝난다. 프레임을 나눠 흘려보낸다.
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+      expect(reveal(), 1);
+
+      await tester.tap(find.byKey(const Key('hodl-insights-activity')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TransactionActivityScreen), findsOneWidget);
+
+      Navigator.of(tester.element(find.byType(TransactionActivityScreen))).pop();
+      await tester.pump();
+      // 돌아오는 동안 어느 프레임에서도 0으로 되돌아가 다시 차오르면 안 된다.
+      for (var frame = 0; frame < 12; frame++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(reveal(), 1, reason: 'frame $frame of the return transition');
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(TransactionActivityScreen), findsNothing);
+      expect(reveal(), 1);
+      expect(tester.takeException(), isNull);
+      await _close(tester);
+    });
+
+    testWidgets('the wallet donut and UTXO summary do not replay after returning from their details', (tester) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights);
+      await tester.pump();
+      double reveal() =>
+          tester.widget<BalanceByWalletView>(find.byKey(const Key('hodl-insights-balance-by-wallet'))).reveal;
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+      expect(reveal(), 1);
+
+      for (final (cardKey, screenType) in [
+        (const Key('hodl-insights-utxo-card'), UtxoSummaryScreen),
+        (const Key('hodl-insights-balance-by-wallet'), BalanceByWalletScreen),
+      ]) {
+        await tester.tap(find.byKey(cardKey));
+        await tester.pumpAndSettle();
+        expect(find.byType(screenType), findsOneWidget);
+        Navigator.of(tester.element(find.byType(screenType))).pop();
+        await tester.pump();
+        for (var frame = 0; frame < 12; frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(reveal(), 1, reason: '$screenType frame $frame');
+          expect(find.text(t.hodl_insights.total_utxos(count: 0)), findsNothing, reason: '$screenType frame $frame');
+        }
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
       await _close(tester);
     });
 
