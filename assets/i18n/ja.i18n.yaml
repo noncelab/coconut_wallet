@@ -1004,6 +1004,7 @@ broadcasting_screen:
   toast:
     already_saved_draft: "すでに追加されたトランザクションです。"
   dialog:
+    unresolved_send: "以前の送信結果を確認できませんでした。すでに送信されている可能性があり、今送信すると二重に支払うおそれがあります。ウォレット画面を下に引いて、まずトランザクション履歴に以前のトランザクションがあるか確認してください。"
     send_unavailable: "送信不可"
     tag_apply_failed: "送信は完了しましたが、タグを適用できませんでした。UTXO一覧でタグを確認してください。"
     not_sent_no_connection: "ノードへの接続に失敗しました。しばらくしてからもう一度お試しください。"

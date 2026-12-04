@@ -1007,6 +1007,7 @@ broadcasting_screen:
   toast:
     already_saved_draft: "Esta transacción ya ha sido guardada."
   dialog:
+    unresolved_send: "No pudimos confirmar si una transacción anterior se envió. Es posible que ya se haya enviado, así que enviar ahora podría causar un pago doble. Arrastra la pantalla de la billetera hacia abajo y revisa primero si la transacción anterior aparece en el historial de transacciones."
     send_unavailable: "No se puede enviar"
     tag_apply_failed: "La transacción se envió, pero no se pudieron aplicar las etiquetas. Revisa las etiquetas en tu lista de UTXO."
     not_sent_no_connection: "No se pudo conectar al nodo. Inténtalo de nuevo en un momento."

@@ -1003,6 +1003,7 @@ broadcasting_screen:
   toast:
     already_saved_draft: "Transaksi ini sudah ditambahkan."
   dialog:
+    unresolved_send: "Hasil pengiriman sebelumnya belum dapat dipastikan. Transaksi sebelumnya mungkin sudah terkirim, jadi mengirim sekarang bisa membuat Anda membayar dua kali. Tarik layar dompet ke bawah dan periksa terlebih dahulu apakah transaksi sebelumnya ada di riwayat transaksi."
     send_unavailable: "Tidak dapat mengirim"
     tag_apply_failed: "Transaksi telah dikirim, tetapi tag gagal diterapkan. Periksa tag di daftar UTXO."
     not_sent_no_connection: "Gagal terhubung ke node. Coba lagi nanti."

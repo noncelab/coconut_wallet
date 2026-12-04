@@ -27,6 +27,9 @@ int _normalizeTagColorIndex(int colorIndex) {
 class UtxoRepository extends BaseRepository {
   UtxoRepository(super._realmManager);
 
+  Future<void> acknowledgeUnresolvedSends(int walletId, {String? exceptTxid}) =>
+      realm.writeAsync(() => realm.deleteMany(_unresolvedSends(walletId, exceptTxid)));
+
   /// walletId로 RealmUtxoTag 목록을 쿼리하는 내부 메서드
   RealmResults<RealmUtxoTag> _queryUtxoTags(int walletId) {
     return realm.query<RealmUtxoTag>("walletId == '$walletId' SORT(createAt DESC)");

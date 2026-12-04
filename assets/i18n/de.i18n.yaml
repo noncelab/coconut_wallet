@@ -1006,6 +1006,7 @@ broadcasting_screen:
   toast:
     already_saved_draft: "Diese Transaktion wurde bereits gespeichert."
   dialog:
+    unresolved_send: "Wir konnten nicht bestätigen, ob eine frühere Transaktion gesendet wurde. Sie könnte bereits gesendet worden sein. Wenn du jetzt sendest, könntest du doppelt bezahlen. Ziehe den Bildschirm deiner Wallet nach unten und prüfe zuerst, ob die frühere Transaktion im Transaktionsverlauf erscheint."
     send_unavailable: "Senden nicht möglich"
     tag_apply_failed: "Die Transaktion wurde gesendet, aber die Tags konnten nicht angewendet werden. Prüfe die Tags in deiner UTXO-Liste."
     not_sent_no_connection: "Verbindung zum Node fehlgeschlagen. Bitte versuche es gleich noch einmal."

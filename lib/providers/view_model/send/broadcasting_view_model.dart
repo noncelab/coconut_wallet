@@ -124,6 +124,7 @@ class BroadcastingViewModel extends ChangeNotifier {
 
   int? get unsignedDraftId => _sendInfoProvider.unsignedDraftId;
   Transaction? get signedTx => _signedTx;
+  bool get hasUnresolvedSend => _utxoRepository.hasUnresolvedSend(_walletId!, exceptTxid: _signedTx!.transactionHash);
   bool get isFromSignedDraft => _signedDraftId != null;
   bool get isAlreadySaved => isFromSignedDraft || _savedDraftId != null;
   bool get canUseTransactionDrafts {
@@ -205,7 +206,7 @@ class BroadcastingViewModel extends ChangeNotifier {
   /// `failureStage`는 디버그용 [Logger]에 기록되는 구간 라벨이다.
   ///
   /// 노드에 넘기기 전에 [cancelPendingBroadcast]로 취소되면 `null`
-  Future<Result<String>?> broadcast({required List<String> inheritedTagIds}) async {
+  Future<Result<String>?> broadcast({required List<String> inheritedTagIds, bool acknowledgeUnresolved = false}) async {
     final candidates = prepareTagInheritance().map((tag) => tag.id).toSet();
     final selectedIds = inheritedTagIds.toSet();
     if (selectedIds.length > 5 || !candidates.containsAll(selectedIds)) {
@@ -213,13 +214,13 @@ class BroadcastingViewModel extends ChangeNotifier {
     }
     final cancel = _pendingBroadcastCancel ??= Completer<void>();
     try {
-      return await _broadcast(selectedIds, cancel);
+      return await _broadcast(selectedIds, cancel, acknowledgeUnresolved);
     } finally {
       if (identical(_pendingBroadcastCancel, cancel)) _pendingBroadcastCancel = null;
     }
   }
 
-  Future<Result<String>?> _broadcast(Set<String> selectedIds, Completer<void> cancel) async {
+  Future<Result<String>?> _broadcast(Set<String> selectedIds, Completer<void> cancel, bool acknowledge) async {
     Future<T?> unlessCancelled<T>(Future<T> work) => Future.any<T?>([work, cancel.future.then<T?>((_) => null)]);
 
     _tagInheritanceFailed = false;
@@ -248,6 +249,11 @@ class BroadcastingViewModel extends ChangeNotifier {
       result = await _confirmUnansweredBroadcast(connectionWaitLimit, onLateSuccess: finalize);
       _isBroadcastResultUnknown = result.isFailure && _isUnknownOutcome(result.error);
       if (_isBroadcastResultUnknown) await _markInputsAsOutgoing(unresolved: true);
+    }
+    if (acknowledge && (result.isSuccess || _isBroadcastResultUnknown)) {
+      await _utxoRepository
+          .acknowledgeUnresolvedSends(_walletId!, exceptTxid: _signedTx!.transactionHash)
+          .catchError((Object e) => Logger.error('Send may have gone out, but clearing unresolved markers failed: $e'));
     }
     if (result.isFailure) {
       _isBroadcastDispatched = false;

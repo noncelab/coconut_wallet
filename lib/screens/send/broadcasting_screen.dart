@@ -110,7 +110,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     setState(() => _isOverlayLoading = value);
   }
 
-  Future<void> _broadcast({required List<String> inheritedTagIds}) async {
+  Future<void> _broadcast({required List<String> inheritedTagIds, bool acknowledgeUnresolved = false}) async {
     if (_phase != _BroadcastingPhase.choosing) return;
     setState(() => _phase = _BroadcastingPhase.sending);
     if (_scrollController.hasClients && _scrollController.offset > 0) {
@@ -123,7 +123,10 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     try {
       final Result<String>? result;
       try {
-        result = await _viewModel.broadcast(inheritedTagIds: inheritedTagIds);
+        result = await _viewModel.broadcast(
+          inheritedTagIds: inheritedTagIds,
+          acknowledgeUnresolved: acknowledgeUnresolved,
+        );
       } finally {
         _phase = _BroadcastingPhase.finishing;
       }
@@ -536,6 +539,23 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
         await TransactionUtil.showTransactionConfirmedDialog(context);
         return;
       }
+      final hasUnresolvedSend = viewModel.hasUnresolvedSend;
+      if (hasUnresolvedSend) {
+        var proceed = false;
+        final navigator = Navigator.of(context, rootNavigator: true);
+        await showConfirmDialog(
+          context,
+          context.read<PreferenceProvider>().language,
+          t.broadcasting_screen.dialog.result_unknown_title,
+          t.broadcasting_screen.dialog.unresolved_send,
+          rightButtonText: t.broadcasting_screen.btn_submit,
+          onTapRight: () {
+            proceed = true;
+            navigator.pop();
+          },
+        );
+        if (!mounted || !proceed) return;
+      }
       final candidates = viewModel.prepareTagInheritance();
       final inheritedTagIds =
           candidates.isEmpty
@@ -549,7 +569,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
                     ),
               );
       if (!mounted || inheritedTagIds == null) return;
-      await _broadcast(inheritedTagIds: inheritedTagIds);
+      await _broadcast(inheritedTagIds: inheritedTagIds, acknowledgeUnresolved: hasUnresolvedSend);
     } catch (e) {
       Logger.error('Preparing tag inheritance failed: $e');
       if (!mounted) return;
