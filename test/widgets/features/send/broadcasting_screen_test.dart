@@ -326,10 +326,25 @@ void main() {
               : Result.failure(outcome == 'unknown' ? ErrorCodes.nodeIsolateError : ErrorCodes.broadcastError),
         );
       }
-      for (var frame = 0; frame < 60; frame++) {
+      final cancelled = preparing || outcome == 'back';
+      // Result UI follows Realm writes; unchanged markers alone cannot signal completion.
+      bool broadcastFinished() {
+        if (cancelled) return find.byType(BroadcastingScreen).evaluate().isEmpty;
+        if (outcome == 'success') return navigated.contains(AppRouteNames.broadcastingComplete);
+        final title =
+            outcome == 'unknown'
+                ? t.broadcasting_screen.dialog.result_unknown_title
+                : t.broadcasting_screen.error_popup_title;
+        return choice(TextUtils.preventLineBreakInsideWords(title)).evaluate().isNotEmpty;
+      }
+
+      // The screen is already gone before reconnect completes for cancellations; keep their original settle period.
+      final minSettleFrames = cancelled ? 60 : 0;
+      for (var frame = 0; frame < 300 && (frame < minSettleFrames || !broadcastFinished()); frame++) {
         await tester.pump(const Duration(milliseconds: 100));
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
       }
+      expect(broadcastFinished(), isTrue, reason: 'Broadcast flow for $outcome did not finish within 300 frames');
       final acknowledged = outcome == 'success' || outcome == 'unknown';
       expect(repository.hasUnresolvedSend(1, exceptTxid: transactionHash), !acknowledged);
       expect(manager.realm.find<RealmIntegerId>('Unresolved:1:$transactionHash') != null, outcome == 'unknown');
