@@ -29,7 +29,10 @@ class WalletRepository extends BaseRepository {
   final SharedPrefsRepository _sharedPrefs;
   final TransactionDraftRepository _transactionDraftRepository;
 
-  WalletRepository(super._realmManager, this._transactionDraftRepository) : _sharedPrefs = SharedPrefsRepository();
+  final UtxoRepository _utxos;
+  WalletRepository(super.manager, this._transactionDraftRepository)
+    : _utxos = UtxoRepository(manager),
+      _sharedPrefs = SharedPrefsRepository();
 
   /// 지갑 목록을 DB에서 로드
   Future<List<WalletItemBase>> getWalletItemList() async {
@@ -646,6 +649,7 @@ class WalletRepository extends BaseRepository {
     final scriptStatuses = realm.query<RealmScriptStatus>('walletId == $walletId');
 
     await realm.writeAsync(() {
+      _utxos.recoverInterruptedBroadcasts(resyncWalletId: walletId);
       if (transactions.isNotEmpty) {
         realm.deleteMany(transactions);
       }

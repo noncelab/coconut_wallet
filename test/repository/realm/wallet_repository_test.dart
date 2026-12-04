@@ -877,6 +877,15 @@ void main() {
       expect(realmManager.realm.query<RealmTransactionMemo>('walletId == 1').length, 1);
     });
 
+    test('full reset removes inflight notes from every wallet', () {
+      final realm = realmManager.realm;
+      realm.write(
+        () => realm.addAll([RealmIntegerId('Inflight:1:tx:coin', 1), RealmIntegerId('Inflight:10:tx:coin', 2)]),
+      );
+      RealmManager.withRealm(realm).reset();
+      expect(realm.all<RealmIntegerId>(), isEmpty);
+    });
+
     for (final deleting in [false, true]) {
       test('wallet removal preserves other wallets and their ID counters, delete=$deleting', () async {
         seedWalletData(1);
@@ -891,6 +900,8 @@ void main() {
           realm.add(RealmIntegerId('Unresolved:10:tx', 6));
           realm.add(RealmIntegerId('Attempt:1:coin:tx', 0));
           realm.add(RealmIntegerId('Attempt:10:coin:tx', 0));
+          realm.add(RealmIntegerId('Inflight:1:tx:coin', 1));
+          realm.add(RealmIntegerId('Inflight:10:tx:coin', 2));
           realm.add(RealmIntegerId('UnrelatedCounter', 9));
         });
         if (deleting) {
@@ -906,6 +917,8 @@ void main() {
         expect(realm.find<RealmIntegerId>('Unresolved:10:tx')!.value, 6);
         expect(realm.find<RealmIntegerId>('Attempt:1:coin:tx'), isNull);
         expect(realm.find<RealmIntegerId>('Attempt:10:coin:tx'), isNotNull);
+        expect(realm.find<RealmIntegerId>('Inflight:1:tx:coin'), isNull);
+        expect(realm.find<RealmIntegerId>('Inflight:10:tx:coin')?.value, 2);
         expect(realm.find<RealmIntegerId>('UnrelatedCounter')!.value, 9);
       });
     }

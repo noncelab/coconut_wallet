@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/app.dart' show openAppRealm;
 import 'package:coconut_wallet/core/transaction/transaction_builder.dart';
 import 'package:coconut_wallet/constants/realm_constants.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
@@ -11,6 +12,7 @@ import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/error/app_error.dart';
 import 'package:coconut_wallet/model/node/electrum_server.dart';
+import 'package:coconut_wallet/model/node/spawn_isolate_dto.dart';
 import 'package:coconut_wallet/model/node/subscribe_stream_dto.dart';
 import 'package:coconut_wallet/model/node/script_status.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
@@ -24,6 +26,7 @@ import 'package:coconut_wallet/providers/node_provider/balance_sync_service.dart
 import 'package:coconut_wallet/providers/node_provider/isolate/isolate_manager.dart';
 import 'package:coconut_wallet/providers/node_provider/isolate/isolate_controller.dart';
 import 'package:coconut_wallet/providers/node_provider/isolate/isolate_enum.dart';
+import 'package:coconut_wallet/providers/node_provider/isolate/isolate_initializer.dart';
 import 'package:coconut_wallet/providers/node_provider/network_service.dart';
 import 'package:coconut_wallet/providers/node_provider/resync/wallet_resync_service.dart';
 import 'package:coconut_wallet/providers/node_provider/state/isolate_state_manager.dart';
@@ -65,11 +68,41 @@ import '../../mock/utxo_mock.dart';
 import 'utxo/utxo_sync_service_test.mocks.dart' show MockNodeStateManager;
 
 class _ObservedUtxos extends UtxoRepository {
+  Future<void> Function(String phase)? atPhase;
   String? observedAddress;
+  bool rollBackNextUnknown = false;
   Completer<void>? receivedSaved;
   Completer<void>? childMarked;
   String? childHash;
   _ObservedUtxos(super.manager);
+  @override
+  Future<bool> markUnspentInputsAsOutgoing(
+    int walletId,
+    Transaction transaction, {
+    bool unresolved = false,
+    Map<String, int> approvedWarnings = const {},
+    bool dispatchNoteConsumed = false,
+  }) async {
+    if (unresolved && rollBackNextUnknown) {
+      rollBackNextUnknown = false;
+      await realm.writeAsync(() {
+        realm.add(RealmIntegerId('rollback-probe', 1));
+        realm.add(RealmIntegerId('rollback-probe', 2));
+      });
+      fail('Duplicate primary key should roll back the write');
+    }
+    if (!unresolved) await atPhase?.call('after success');
+    final hadNote = await super.markUnspentInputsAsOutgoing(
+      walletId,
+      transaction,
+      unresolved: unresolved,
+      approvedWarnings: approvedWarnings,
+      dispatchNoteConsumed: dispatchNoteConsumed,
+    );
+    if (unresolved) await atPhase?.call('after unknown marking');
+    return hadNote;
+  }
+
   @override
   Future<bool> markUtxoAsOutgoing(int walletId, Transaction transaction, {int? reservationNumber}) async {
     final result = await super.markUtxoAsOutgoing(walletId, transaction, reservationNumber: reservationNumber);
@@ -108,20 +141,40 @@ class _Transactions extends Fake implements TransactionProvider {
 
 class _Node extends Fake implements NodeProvider {
   bool unknown = true;
+  Future<Result<String>> Function(Transaction)? dispatch;
+  Future<Result<String>> Function(String)? lookup;
   final submitted = <String>[];
+  Future<Result<BlockTimestamp>> Function()? probe;
+  Future<bool> Function()? attemptReconnect;
   @override
   String get host => 'localhost';
   @override
-  Future<Result<BlockTimestamp>> getLatestBlock() async => Result.success(BlockTimestamp(200, DateTime(2026)));
+  Future<Result<BlockTimestamp>> getLatestBlock() async =>
+      probe?.call() ?? Result.success(BlockTimestamp(200, DateTime(2026)));
   @override
-  Future<bool> reconnectWithoutWaitingForSync() async => true;
+  Future<bool> reconnectWithoutWaitingForSync() async => attemptReconnect?.call() ?? true;
   @override
-  Future<Result<String>> getTransaction(String txHash) async => Result.failure(ErrorCodes.nodeUnknown);
+  Future<Result<String>> getTransaction(String txHash) async =>
+      lookup?.call(txHash) ?? Result.failure(ErrorCodes.nodeUnknown);
   @override
   Future<Result<String>> broadcast(Transaction transaction, {int? walletId}) async {
     submitted.add(transaction.serialize());
-    return unknown ? Result.failure(ErrorCodes.nodeIsolateError) : Result.success(transaction.transactionHash);
+    if (dispatch != null) return dispatch!(transaction);
+    return unknown
+        ? Result.failure(UnansweredBroadcast(ErrorCodes.nodeIsolateError, fromRpc: false))
+        : Result.success(transaction.transactionHash);
   }
+}
+
+class _OfflineHttp extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => throw const SocketException('Public fallback offline');
+}
+
+void _startWireIsolate((String, void Function(SpawnIsolateDto), SpawnIsolateDto) args) {
+  Configuration.defaultRealmPath = args.$1;
+  HttpOverrides.global = _OfflineHttp();
+  args.$2(args.$3);
 }
 
 class _HeldNetwork extends Fake implements NetworkService {
@@ -177,6 +230,9 @@ class _RefreshNode extends NodeProvider {
 }
 
 class _Electrum extends Fake implements ElectrumService {
+  late Future<String> Function(String) sendRaw;
+  @override
+  Future<String> broadcast(String rawTransaction) => sendRaw(rawTransaction);
   final Transaction funding;
   Transaction sent;
   final String receive;
@@ -370,6 +426,23 @@ class _ListSocket extends Fake implements SocketManager {
   void setCompleter(int id, Completer completer) => completer.complete(responses.remove(id));
 }
 
+class _BroadcastSocket extends Fake implements SocketManager {
+  final Map<String, Object> error;
+  late Map<String, dynamic> reply;
+  _BroadcastSocket(this.error);
+  @override
+  Future<void> send(String data) async {
+    final request = jsonDecode(data);
+    expect(request['method'], 'blockchain.transaction.broadcast');
+    reply = {'jsonrpc': '2.0', 'id': request['id'], 'error': error};
+  }
+
+  @override
+  void setCompleter(int id, Completer completer) => completer.complete(reply);
+  @override
+  SocketConnectionStatus get connectionStatus => SocketConnectionStatus.connected;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory temp;
@@ -450,10 +523,23 @@ void main() {
     return result;
   }
 
-  void openRealm() =>
+  void openRealm({bool appStart = false}) {
+    final path = '${temp.path}/wallet.realm';
+    if (appStart) {
+      final originalPath = Configuration.defaultRealmPath;
+      try {
+        Configuration.defaultRealmPath = path;
+        manager = openAppRealm();
+      } finally {
+        Configuration.defaultRealmPath = originalPath;
+      }
+    } else {
       manager = RealmManager.withRealm(
-        Realm(Configuration.local(realmAllSchemas, path: '${temp.path}/wallet.realm', schemaVersion: kRealmVersion)),
+        Realm(Configuration.local(realmAllSchemas, path: path, schemaVersion: kRealmVersion)),
       );
+    }
+  }
+
   void closeRealm() {
     for (final model in vms) {
       model.dispose();
@@ -463,9 +549,9 @@ void main() {
     manager.dispose();
   }
 
-  void reopen() {
+  void reopen({bool appStart = false}) {
     closeRealm();
-    openRealm();
+    openRealm(appStart: appStart);
     openRepositories();
   }
 
@@ -477,15 +563,16 @@ void main() {
     await syncBothAddresses();
   }
 
-  TransactionBuildResult buildPayment() =>
+  TransactionBuildResult buildPayment({UtxoState? input, int amount = 400000}) =>
       TransactionBuilder(
-        availableUtxos: utxos.getUtxoStateList(1).where((u) => u.status == UtxoStatus.unspent).toList(),
-        recipients: {recipient: 400000},
+        availableUtxos:
+            input == null ? utxos.getUtxoStateList(1).where((u) => u.status == UtxoStatus.unspent).toList() : [input],
+        recipients: {recipient: amount},
         feeRate: 2,
         changeDerivationPath: '${vault.derivationPath}/1/0',
         walletItemBase: wallet,
         isFeeSubtractedFromAmount: false,
-        isUtxoFixed: false,
+        isUtxoFixed: input != null,
       ).build();
   void expectInput({bool reserved = true}) {
     final input = coin(inputId)!;
@@ -516,7 +603,49 @@ void main() {
     expect(model.isBroadcastResultUnknown, isTrue);
     expect(model.isTransactionAccepted, isFalse);
     expectInput();
+    // These sync scenarios start after the 60-second hold; the release boundary has separate tests.
+    ageAttempt(signed.transactionHash, 61);
     return model;
+  }
+
+  UtxoState addIndependentCoin() {
+    final other = TransactionMock.createMockTransaction(toAddress: vault.getAddress(1), amount: 900000);
+    manager.realm.write(
+      () => manager.realm.add(
+        UtxoMock.createUnspentRealmUtxo(
+          walletId: 1,
+          address: vault.getAddress(1),
+          addressIndex: 1,
+          transactionHash: other.transactionHash,
+          amount: 900000,
+        )..derivationPath = '${vault.derivationPath}/0/1',
+      ),
+    );
+    return coin(getUtxoId(other.transactionHash, 0))!;
+  }
+
+  void sign(Transaction transaction) {
+    psbt = Psbt.fromTransaction(transaction, vault).serialize();
+    signed = Psbt.parse(vault.addSignatureToPsbt(psbt)).getSignedTransaction(AddressType.p2wpkh);
+  }
+
+  void signFundingPayment(int amount) {
+    final transaction = Transaction.withInputsAndOutputs(
+      [TransactionInput.forPayment(funding.transactionHash, 0)],
+      [
+        TransactionOutput.forPayment(amount, recipient),
+        TransactionOutput.forPayment(
+          599000,
+          vault.getAddress(0, isChange: true),
+          derivationPath: '${vault.derivationPath}/1/0',
+          isChangeOutput: true,
+        ),
+      ],
+      AddressType.p2wpkh,
+    );
+    transaction.utxoList.add(Utxo(funding.transactionHash, 0, 1000000, '${vault.derivationPath}/0/0'));
+    transaction.changeAddressDerivationPath = '${vault.derivationPath}/1/0';
+    sign(transaction);
   }
 
   setUp(() async {
@@ -530,23 +659,7 @@ void main() {
     wallet = SinglesigWalletItem(id: 1, name: 'QA', colorIndex: 0, iconIndex: 0, descriptor: vault.descriptor);
     funding = TransactionMock.createMockTransaction(toAddress: vault.getAddress(0), amount: 1000000);
     inputId = getUtxoId(funding.transactionHash, 0);
-    final transaction = Transaction.withInputsAndOutputs(
-      [TransactionInput.forPayment(funding.transactionHash, 0)],
-      [
-        TransactionOutput.forPayment(400000, recipient),
-        TransactionOutput.forPayment(
-          599000,
-          vault.getAddress(0, isChange: true),
-          derivationPath: '${vault.derivationPath}/1/0',
-          isChangeOutput: true,
-        ),
-      ],
-      AddressType.p2wpkh,
-    );
-    transaction.utxoList.add(Utxo(funding.transactionHash, 0, 1000000, '${vault.derivationPath}/0/0'));
-    transaction.changeAddressDerivationPath = '${vault.derivationPath}/1/0';
-    psbt = Psbt.fromTransaction(transaction, vault).serialize();
-    signed = Psbt.parse(vault.addSignatureToPsbt(psbt)).getSignedTransaction(AddressType.p2wpkh);
+    signFundingPayment(400000);
     electrum = _Electrum(funding, signed, vault.getAddress(0), vault.getAddress(0, isChange: true));
     node = _Node();
     manager.realm.write(() {
@@ -563,6 +676,261 @@ void main() {
   tearDown(() {
     closeRealm();
     temp.deleteSync(recursive: true);
+  });
+
+  Future<({ServerSocket server, IsolateManager bridge, List<Socket> peers})> openWire(
+    FutureOr<Map<String, Object>?> Function(String raw) broadcastReply,
+  ) async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final peers = <Socket>[];
+    server.listen((peer) {
+      peers.add(peer);
+      peer.cast<List<int>>().transform(utf8.decoder).transform(const LineSplitter()).listen((line) async {
+        final request = jsonDecode(line) as Map<String, dynamic>;
+        final response = switch (request['method']) {
+          'blockchain.headers.subscribe' => {
+            'result': {'height': 200, 'hex': '00' * 80},
+          },
+          'server.ping' => {'result': true},
+          'blockchain.transaction.broadcast' => await broadcastReply((request['params'] as List).single as String),
+          'blockchain.transaction.get' => {
+            'error': {'code': 2, 'message': 'No such mempool or blockchain transaction'},
+          },
+          _ => {
+            'error': {'code': -32601, 'message': 'Unknown method'},
+          },
+        };
+        if (response != null) peer.writeln(jsonEncode({'jsonrpc': '2.0', 'id': request['id'], ...response}));
+      }, onError: (Object _) {});
+    });
+    final path = manager.realm.config.path;
+    final bridge = IsolateManager(spawnIsolate: (entry, dto) => Isolate.spawn(_startWireIsolate, (path, entry, dto)));
+    addTearDown(() async {
+      await bridge.closeIsolate();
+      await server.close();
+      for (final peer in peers) {
+        peer.destroy();
+      }
+    });
+    await bridge.initialize(server.address.address, server.port, false, NetworkType.testnet);
+    node.probe = bridge.getLatestBlock;
+    node.lookup = bridge.getTransaction;
+    node.dispatch = (tx) => bridge.broadcast(tx, walletId: 1);
+    return (server: server, bridge: bridge, peers: peers);
+  }
+
+  Map<String, Object> reject(String reason) => {
+    'error': {'code': 2, 'message': reason},
+  };
+
+  for (final previous in ['rolled back', 'unresolved']) {
+    for (final rejected in [false, true]) {
+      test('F1 failed same-tx retry preserves $previous recovery, RPC rejection=$rejected', () async {
+        var calls = 0;
+        var retrying = false;
+        final wire = await openWire((_) {
+          calls++;
+          return reject(retrying ? 'bad-txns-inputs-missingorspent' : 'txn-already-in-mempool');
+        });
+        final id = signed.transactionHash;
+        if (previous == 'rolled back') {
+          utxos.rollBackNextUnknown = true;
+          final first = await createViewModel();
+          expect((await first.broadcast(inheritedTagIds: []))!.isFailure, isTrue);
+          expect(first.isBroadcastResultUnknown, isTrue);
+          expect((calls, utxos.hasInflight(1, id), marker('Unresolved', id)), (2, true, null));
+          expect(manager.realm.find<RealmIntegerId>('rollback-probe'), isNull);
+          expectInput(reserved: false);
+        } else {
+          manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:$id', 7)));
+        }
+        final before = calls;
+        retrying = true;
+        if (!rejected) {
+          node.dispatch = (tx) async {
+            for (final peer in wire.peers) {
+              peer.destroy();
+            }
+            await (() async {
+              while ((await wire.bridge.getSocketConnectionStatus()).value != SocketConnectionStatus.terminated) {
+                await Future<void>.delayed(const Duration(milliseconds: 10));
+              }
+            })().timeout(const Duration(seconds: 4));
+            return wire.bridge.broadcast(tx, walletId: 1);
+          };
+        }
+        final second = await createViewModel();
+        expect((await second.broadcast(inheritedTagIds: []))!.isFailure, isTrue);
+        expect(calls - before, rejected ? 1 : 0);
+        final needsRecovery = previous == 'rolled back';
+        reopen(appStart: true);
+        expect(
+          buildPayment().isSuccess,
+          !needsRecovery,
+          reason: 'Only a previous note should reserve inputs at startup',
+        );
+        expectInput(reserved: needsRecovery);
+        await syncAndCheckInput(reserved: needsRecovery);
+        final other = addIndependentCoin();
+        final independent = buildPayment(input: other).transaction!;
+        expect(independent.inputs.single.transactionHash, other.transactionHash);
+        sign(independent);
+        final independentSend = await createViewModel();
+        expect(independentSend.warnings.keys, ['Unresolved:1:$id']);
+        expect(independentSend.acceptsWarnings({}), isFalse);
+        expect(second.isBroadcastResultUnknown, isTrue);
+      });
+    }
+  }
+
+  for (final delayedFee in [false, true]) {
+    test(
+      'R9 a rejected retry cannot revive a consumed warning at restart, delayed fee=$delayedFee',
+      () async {
+        final original = signed.serialize();
+        final txid = signed.transactionHash;
+        var originalCalls = 0;
+        var acceptedCalls = 0;
+        final wire = await openWire((raw) async {
+          if (raw == original) {
+            originalCalls++;
+            if (delayedFee && originalCalls == 1) await Future<void>.delayed(const Duration(seconds: 4));
+            return reject(delayedFee || originalCalls > 2 ? 'mempool min fee not met' : 'txn-already-in-mempool');
+          }
+          expect(raw, signed.serialize());
+          acceptedCalls++;
+          return {'result': signed.transactionHash};
+        });
+
+        final first = await createViewModel();
+        expect((await first.broadcast(inheritedTagIds: []))!.isFailure, isTrue);
+        expect((first.isBroadcastResultUnknown, originalCalls, utxos.hasInflight(1, txid)), (true, 2, false));
+        final generation = marker('Unresolved', txid)!.value;
+        expectInput();
+        // Wait for the network isolate to close its clock before the first listunspent refresh.
+        await (() async {
+          while ((marker('Broadcast', txid)?.value ?? -1) < 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+            manager.realm.refresh();
+          }
+        })().timeout(const Duration(seconds: 10));
+        if (delayedFee) {
+          final ended = DateTime.fromMillisecondsSinceEpoch(marker('Broadcast', txid)!.value);
+          await Future<void>.delayed(ended.add(const Duration(seconds: 61)).difference(DateTime.now()));
+        } else {
+          ageAttempt(txid, 61);
+        }
+        await syncAndCheckInput(reserved: false);
+        expect(marker('Broadcast', txid), isNull);
+
+        final retry = await createViewModel();
+        final rejected = (await retry.broadcast(inheritedTagIds: []))!;
+        expect(rejected.error.message, t.broadcasting_screen.dialog.result_unknown);
+        expect(
+          (retry.isBroadcastResultUnknown, originalCalls, marker('Unresolved', txid)!.value),
+          (true, 3, generation),
+        );
+        final noteAfterRejection = utxos.hasInflight(1, txid);
+        expectInput(reserved: false);
+
+        if (delayedFee) {
+          signFundingPayment(398000); // U spends T's released input, returning 599,000 sat of change.
+        } else {
+          sign(buildPayment(input: addIndependentCoin()).transaction!);
+        }
+        final payment = await createViewModel();
+        final consent = payment.warnings;
+        expect(consent, {'Unresolved:1:$txid': generation});
+        expect(
+          (await payment.broadcast(inheritedTagIds: [], approvedWarnings: consent))!.value,
+          signed.transactionHash,
+        );
+        expect((acceptedCalls, marker('Unresolved', txid)), (1, null));
+        if (delayedFee) {
+          electrum
+            ..sent = signed
+            ..accepted = true
+            ..sentHeight = 200;
+          await syncBothAddresses();
+          expectConfirmedPayment();
+        } else {
+          expectInput(reserved: false);
+        }
+
+        await wire.bridge.closeIsolate();
+        reopen(appStart: true);
+        final warningAtBoot = marker('Unresolved', txid)?.value;
+        final offlineInput = coin(inputId)?.status;
+        final availableOffline = buildPayment().isSuccess;
+        wallet.subscribedScriptMap.clear();
+        expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
+        expect(
+          (noteAfterRejection, warningAtBoot, marker('Unresolved', txid)?.value, offlineInput, availableOffline),
+          (false, null, null, delayedFee ? null : UtxoStatus.unspent, true),
+          reason: 'A fee rejection must not recreate a reservation or a warning consumed by U',
+        );
+        if (delayedFee) {
+          expectConfirmedPayment();
+          final change = coin(getUtxoId(signed.transactionHash, 1))!;
+          sign(buildPayment(input: change, amount: 200000).transaction!);
+          expect((await createViewModel()).acceptsWarnings({}), isTrue);
+        } else {
+          expectInput(reserved: false);
+        }
+      },
+      timeout: const Timeout(Duration(seconds: 120)),
+    );
+  }
+
+  test('F3 reconnect refused before posting a new transaction leaves the input immediately spendable', () async {
+    var broadcasts = 0;
+    final wire = await openWire((_) {
+      broadcasts++;
+      return reject('Unexpected broadcast');
+    });
+    final host = wire.server.address.address;
+    final port = wire.server.port;
+    var refused = false;
+    node.attemptReconnect = () async => false;
+    node.dispatch = (tx) async {
+      await wire.server.close();
+      await wire.bridge.closeIsolate();
+      try {
+        await wire.bridge.initialize(host, port, false, NetworkType.testnet);
+      } catch (_) {
+        refused = true;
+      }
+      return wire.bridge.broadcast(tx, walletId: 1);
+    };
+    final vm = await createViewModel();
+    final result = await vm.broadcast(inheritedTagIds: []);
+    expect((refused, broadcasts, node.submitted.length), (true, 0, 1));
+    expect(result!.isFailure, isTrue);
+    expect(vm.isBroadcastResultUnknown, isFalse, reason: 'The bridge never posted the signed command');
+    expect(result.error.code, ErrorCodes.broadcastNotSent.code);
+    expect(result.error.message, t.broadcasting_screen.dialog.not_sent_no_connection);
+    final id = signed.transactionHash;
+    expect((utxos.hasInflight(1, id), marker('Unresolved', id), marker('Broadcast', id)), (false, null, null));
+    expect(manager.realm.find<RealmIntegerId>('Reservation:1'), isNull);
+    expectInput(reserved: false);
+    await syncAndCheckInput(reserved: false);
+  });
+
+  test('F3 losing the reply port after the server receives the transaction protects its inputs', () async {
+    final received = Completer<void>();
+    final wire = await openWire((_) {
+      received.complete();
+      return null;
+    });
+    node.attemptReconnect = () async => false;
+    final vm = await createViewModel();
+    final result = vm.broadcast(inheritedTagIds: []);
+    await received.future.timeout(const Duration(seconds: 5));
+    await wire.bridge.closeIsolate();
+    expect((await result)!.isFailure, isTrue);
+    expect(vm.isBroadcastResultUnknown, isTrue);
+    expect(utxos.hasUnresolvedSend(1), isTrue);
+    expectInput();
   });
 
   test('C6 not accepted refresh restores signed draft re-entry and identical resend', () async {
@@ -669,6 +1037,7 @@ void main() {
       node.unknown = entry != 'success';
       final model = await createViewModel();
       expect((await model.broadcast(inheritedTagIds: []))!.isSuccess, entry == 'success');
+      if (entry != 'success') ageAttempt(signed.transactionHash, 61);
       electrum.unrelatedDeposit = changeDeposit();
       await sync.syncBatchScriptStatusList(walletItem: wallet, scriptStatuses: [script(change: true)]);
       expectInput();
@@ -967,7 +1336,7 @@ void main() {
     await record(signed);
     expect(utxos.hasUnresolvedSend(1), isFalse);
     await WalletRepository(manager, drafts).deleteWallet(1);
-    await utxos.recordBroadcastAttempt(1, signed.transactionHash, ended: true);
+    await utxos.recordBroadcastAttempt(1, signed, ended: true);
     await utxos.markUnspentInputsAsOutgoing(1, signed, unresolved: true);
     expect(utxos.hasUnresolvedSend(1), isFalse);
     expect(utxos.getReservationNumber(1), 0);
@@ -985,7 +1354,7 @@ void main() {
       await subscriptions().subscribeWallet(wallet);
       await broadcastUnknown();
       if (seconds == -1) {
-        await utxos.recordBroadcastAttempt(1, signed.transactionHash, ended: false);
+        await utxos.recordBroadcastAttempt(1, signed, ended: false);
         reopen();
         final started = DateTime.now().millisecondsSinceEpoch;
         await syncAndCheckInput();
@@ -1166,8 +1535,8 @@ void main() {
       if (descendant) expect(coin(getUtxoId(electrum.child!.transactionHash, 0)), isNull);
       electrum.replacementHeight = 200;
       await refreshAndReopen();
-      await utxos.recordBroadcastAttempt(1, signed.transactionHash, ended: true);
-      await utxos.recordBroadcastAttempt(1, children.first.transactionHash, ended: true);
+      await utxos.recordBroadcastAttempt(1, signed, ended: true);
+      await utxos.recordBroadcastAttempt(1, children.first, ended: true);
       expect(coin(oldOutput), isNull);
       expect(utxoSync.getReservedAddresses(1), isEmpty);
       expect(transactions.getTransactionRecord(1, electrum.child!.transactionHash), isNull);
@@ -1327,4 +1696,497 @@ void main() {
       expect(transactions.getTransactionRecord(1, replacement.transactionHash)!.blockHeight, 200);
     });
   }
+
+  for (final phase in [
+    'before RPC',
+    'during reply',
+    'after success',
+    'after unknown marking',
+    'during lookup',
+    'during resend',
+  ]) {
+    test('restart recovers a sender killed $phase before the first wallet sync', () async {
+      expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
+      final reached = ReceivePort();
+      final exited = ReceivePort();
+      addTearDown(reached.close);
+      addTearDown(exited.close);
+      final sender = await Isolate.spawn(
+        _sendUntilKilled,
+        (manager.realm.config.path, signed.serialize(), psbt, vault.descriptor, phase, reached.sendPort),
+        onError: reached.sendPort,
+        onExit: exited.sendPort,
+      );
+      addTearDown(() => sender.kill(priority: Isolate.immediate));
+      expect(await reached.first.timeout(const Duration(seconds: 15)), phase);
+      sender.kill(priority: Isolate.immediate);
+      await exited.first.timeout(const Duration(seconds: 15));
+      final wasMarked = phase == 'after unknown marking';
+      expect(coin(inputId)!.status, wasMarked ? UtxoStatus.outgoing : UtxoStatus.unspent);
+      final key = 'Inflight:1:${signed.transactionHash}:$inputId';
+      if (wasMarked) {
+        expect(manager.realm.find<RealmIntegerId>(key), isNull);
+        expect(marker('Unresolved', signed.transactionHash), isNotNull);
+      } else {
+        expect(manager.realm.find<RealmIntegerId>(key)?.value, isA<int>().having((v) => v, 'created', greaterThan(0)));
+      }
+      reopen(appStart: true);
+      expectInput();
+      expect(buildPayment().isFailure, isTrue);
+      expect(marker('Unresolved', signed.transactionHash), isNotNull);
+      expect(marker('Broadcast', signed.transactionHash)!.value, greaterThan(0));
+      expect(manager.realm.find<RealmIntegerId>(key), isNull);
+      wallet.subscribedScriptMap.clear();
+      expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
+      expectInput();
+      expect(buildPayment().isFailure, isTrue);
+      electrum.accepted = true;
+      expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
+      expect(transactions.getTransactionRecord(1, signed.transactionHash), isNotNull);
+      expect(utxos.hasUnresolvedSend(1), isFalse);
+    });
+  }
+
+  test('restart recovers all owned inputs, pending locks and RBF bindings once', () async {
+    const incoming = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const replaced = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
+    final txid = signed.transactionHash;
+    final ids = [inputId, getUtxoId(incoming, 0), getUtxoId(replaced, 0), 'foreign'];
+    manager.realm.write(() {
+      manager.realm.find<RealmUtxo>('1:$inputId')!.status = 'locked';
+      for (final hash in [incoming, replaced]) {
+        manager.realm.add(
+          UtxoMock.createUnspentRealmUtxo(walletId: 1, address: electrum.change, transactionHash: hash)
+            ..status = hash == incoming ? 'incoming' : 'outgoing'
+            ..spentByTransactionHash = hash == replaced ? 'predecessor' : null,
+        );
+      }
+      manager.realm.add(RealmPendingUtxoLock('1:${ids[1]}', 1, ids[1]));
+      manager.realm.add(RealmIntegerId('Broadcast:1:$txid', -1));
+      for (final id in ids) {
+        manager.realm.add(RealmIntegerId('Inflight:1:$txid:$id', 7));
+      }
+      manager.realm.add(RealmIntegerId('Inflight:2:$txid:$inputId', 6)); // deleted wallet
+    });
+    reopen(appStart: true);
+    expect(coin(inputId)!.spentByTransactionHash, txid);
+    expect(coin(ids[1])!.spentByTransactionHash, txid);
+    expect(coin(ids[2])!.spentByTransactionHash, 'predecessor');
+    expect(utxos.getLocalSpenders(1, coin(ids[2])!), {'predecessor', txid});
+    expect(manager.realm.all<RealmPendingUtxoLock>().map((r) => r.utxoId).toSet(), {inputId, ids[1]});
+    expect(manager.realm.all<RealmIntegerId>().where((r) => r.key.startsWith('Inflight:')), isEmpty);
+    expect(utxos.hasUnresolvedSend(2), isFalse);
+    final generation = utxos.getReservationNumber(1);
+    final ended = marker('Broadcast', txid)!.value;
+    reopen(appStart: true);
+    expect(utxos.getReservationNumber(1), generation);
+    expect(marker('Broadcast', txid)!.value, ended);
+    expect(marker('Unresolved', txid), isNotNull);
+  });
+
+  test('restart notes cover every signed input before dispatch and outlive isolated rejection', () async {
+    final tx = Transaction.withInputsAndOutputs(
+      [TransactionInput.forPayment(funding.transactionHash, 0), TransactionInput.forPayment(signed.transactionHash, 1)],
+      [TransactionOutput.forPayment(400000, recipient)],
+      AddressType.p2wpkh,
+    );
+    final ids = [inputId, getUtxoId(signed.transactionHash, 1)];
+    final network = _HeldNetwork()..rejected = true;
+    final ctrl = IsolateController(subscriptions(), network, _IsolateState(), electrum, records, _Resync(), manager);
+    for (var i = 0; i < 2; i++) {
+      final port = ReceivePort();
+      addTearDown(port.close);
+      final sending = ctrl.executeNetworkCommand(IsolateControllerCommand.broadcast, port.sendPort, [tx, 1]);
+      await network.started[i].future.timeout(const Duration(seconds: 5));
+      network.finish[i].complete();
+      await sending;
+    }
+    for (final id in ids) {
+      expect(
+        manager.realm.find<RealmIntegerId>('Inflight:1:${tx.transactionHash}:$id')?.value,
+        isA<int>().having((v) => v, 'created', greaterThan(0)),
+      );
+    }
+    expectInput(reserved: false);
+    reopen(appStart: true);
+    expect(coin(inputId)!.spentByTransactionHash, tx.transactionHash);
+    expect(utxos.hasUnresolvedSend(1), isTrue);
+  });
+
+  test('A1 a respawned network isolate leaves a live send alone until the app restarts', () async {
+    final key = 'Inflight:1:${signed.transactionHash}:$inputId';
+    manager.realm.write(() {
+      manager.realm.add(RealmIntegerId('Broadcast:1:${signed.transactionHash}', -1));
+      manager.realm.add(RealmIntegerId(key, 7));
+    });
+    final port = ReceivePort();
+    addTearDown(port.close);
+    final spawned = await Isolate.spawn(_respawnNetwork, (
+      manager.realm.config.path,
+      port.sendPort,
+    ), onError: port.sendPort);
+    addTearDown(() => spawned.kill(priority: Isolate.immediate));
+    expect((await port.first.timeout(const Duration(seconds: 10))) is Result<bool>, isTrue);
+    expectInput(reserved: false);
+    expect(marker('Broadcast', signed.transactionHash)!.value, -1);
+    expect(manager.realm.find<RealmIntegerId>(key)?.value, 7);
+    expect(utxos.hasUnresolvedSend(1), isFalse);
+    reopen(appStart: true);
+    expectInput();
+  });
+
+  for (final recover in [false, true]) {
+    for (final pending in [false, true]) {
+      test('A3 missing or active broadcast gets its 60s clock, recovery=$recover pending=$pending', () async {
+        final txid = signed.transactionHash;
+        final key = 'Inflight:1:$txid:$inputId';
+        manager.realm.write(() {
+          manager.realm.add(RealmIntegerId(key, 7));
+          if (pending) manager.realm.add(RealmIntegerId('Broadcast:1:$txid', -1));
+        });
+        final start = DateTime.now().millisecondsSinceEpoch;
+        if (recover) {
+          reopen(appStart: true);
+        } else {
+          await utxos.markUnspentInputsAsOutgoing(1, signed, unresolved: true);
+        }
+        if (!recover && pending) {
+          expect(marker('Broadcast', txid)?.value, -1);
+        } else {
+          expect(
+            marker('Broadcast', txid)?.value,
+            isA<int>().having((v) => v, 'ended', inInclusiveRange(start, DateTime.now().millisecondsSinceEpoch)),
+          );
+        }
+        expect(manager.realm.find<RealmIntegerId>(key), isNull);
+        await syncAndCheckInput();
+        ageAttempt(txid, 61);
+        await syncAndCheckInput(reserved: false);
+        expect(utxos.hasUnresolvedSend(1), isTrue);
+      });
+    }
+  }
+
+  test('restart retains the note if applying a live accepted send fails', () async {
+    final txid = signed.transactionHash;
+    final key = 'Inflight:1:$txid:$inputId';
+    node.unknown = false;
+    final vm = await createViewModel();
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7)));
+    utxos.atPhase = (_) async => throw StateError('input write failed');
+    expect((await vm.broadcast(inheritedTagIds: []))!.isSuccess, isTrue);
+    expect(manager.realm.find<RealmIntegerId>(key), isNotNull);
+    reopen(appStart: true);
+    expectInput();
+    expect(utxos.hasUnresolvedSend(1), isTrue);
+  });
+
+  test('B1 recorded transaction reserves its owned inputs before an offline build', () async {
+    await record(signed);
+    manager.realm.write(() => manager.realm.add(RealmIntegerId('Inflight:1:${signed.transactionHash}:$inputId', 7)));
+    reopen(appStart: true);
+    expect(buildPayment().isFailure, isTrue);
+    expectInput();
+    expect(utxos.hasUnresolvedSend(1), isFalse);
+    expect(marker('Broadcast', signed.transactionHash)?.value, greaterThan(0));
+    expect(manager.realm.all<RealmIntegerId>().where((r) => r.key.startsWith('Inflight:')), isEmpty);
+  });
+
+  for (final missingWallet in [2, null]) {
+    test('B2 missing wallet stops the RPC before dispatch: $missingWallet', () async {
+      var requests = 0;
+      electrum.sendRaw = (_) async {
+        requests++;
+        return signed.transactionHash;
+      };
+      final port = ReceivePort();
+      final reply = port.first;
+      final ctrl = IsolateController(
+        subscriptions(),
+        NetworkService(electrum),
+        _IsolateState(),
+        electrum,
+        records,
+        _Resync(),
+        manager,
+      );
+      await ctrl.executeNetworkCommand(IsolateControllerCommand.broadcast, port.sendPort, [signed, missingWallet]);
+      expect((await reply as Result<String>).isFailure, isTrue);
+      expect(requests, 0);
+    });
+  }
+
+  for (final server in ['ElectrumX', 'Fulcrum', 'electrs']) {
+    for (final already in [true, false]) {
+      test('B9 first $server wire reply already=$already protects or immediately releases the coin', () async {
+        final reason = already ? 'txn-already-known' : 'min relay fee not met';
+        final wrapped = 'the transaction was rejected by network rules.\n\n$reason\n';
+        final message =
+            server == 'electrs'
+                ? reason
+                : server == 'Fulcrum'
+                ? wrapped
+                : '$wrapped[${signed.serialize()}]';
+        final socket = _BroadcastSocket({'code': server == 'electrs' ? 2 : 1, 'message': message});
+        final service = ElectrumService(socketManager: socket);
+        final ctrl = IsolateController(
+          subscriptions(),
+          NetworkService(service),
+          _IsolateState(),
+          service,
+          records,
+          _Resync(),
+          manager,
+        );
+        node.dispatch = (tx) async {
+          final port = ReceivePort();
+          final reply = port.first;
+          await ctrl.executeNetworkCommand(IsolateControllerCommand.broadcast, port.sendPort, [tx, 1]);
+          return await reply as Result<String>;
+        };
+        final model = await createViewModel();
+        final result = await model.broadcast(inheritedTagIds: []);
+        expect(result!.isFailure, isTrue);
+        expect(model.isBroadcastResultUnknown, already);
+        expectInput(reserved: already);
+        expect(utxos.hasUnresolvedSend(1), already);
+        expect(buildPayment().isSuccess, !already);
+        expect(node.submitted.length, already ? 2 : 1);
+      });
+    }
+  }
+
+  test('B3 a still running RPC keeps its release clock open after VM timeout', () async {
+    final txid = signed.transactionHash;
+    manager.realm.write(() => manager.realm.add(RealmIntegerId('Broadcast:1:$txid', -1)));
+    await utxos.markUnspentInputsAsOutgoing(1, signed, unresolved: true);
+    expect(marker('Broadcast', txid)!.value, -1);
+    expect(utxos.broadcastEndedBefore(1, txid, DateTime.now().add(const Duration(minutes: 10))), isFalse);
+  });
+
+  test('B2 a posted command can time out before its note commits; the retry rejection keeps prior consent', () async {
+    final inbox = ReceivePort();
+    var requests = 0;
+    final txid = signed.transactionHash;
+    const old = 'Unresolved:1:earlier';
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(old, 7)));
+    inbox.listen((request) {
+      final reply = request[1] as SendPort;
+      switch (request[0]) {
+        case IsolateControllerCommand.getSocketConnectionStatus:
+          reply.send(Result.success(SocketConnectionStatus.connected));
+        case IsolateControllerCommand.broadcast:
+          if (++requests == 2) {
+            manager.realm.write(() => manager.realm.add(RealmIntegerId('Inflight:1:$txid:$inputId', 8)));
+            reply.send(Result<String>.failure(ErrorCodes.broadcastError));
+          }
+        case IsolateControllerCommand.shutdown:
+          reply.send(true);
+      }
+    });
+    final bridge = IsolateManager(
+      spawnIsolate: (_, data) async {
+        data.isolateToMainSendPort.send([IsolateManagerCommand.initializationCompleted, inbox.sendPort]);
+        return Isolate.spawn(_keepPortOpen, null);
+      },
+    );
+    addTearDown(() async {
+      await bridge.closeIsolate();
+      inbox.close();
+    });
+    await bridge.initialize('localhost', 50001, false, NetworkType.testnet);
+    node.dispatch = (tx) => bridge.broadcast(tx, walletId: 1);
+    final vm = await createViewModel();
+    final result = await vm.broadcast(inheritedTagIds: [], approvedWarnings: {old: 7});
+    expect(result!.isFailure, isTrue);
+    expect(requests, 2);
+    expect(vm.isBroadcastResultUnknown, isTrue);
+    expect(manager.realm.find<RealmIntegerId>(old)!.value, 7);
+    expectInput();
+  });
+
+  test('B4 resync recovers its uncommitted warning and preserves other wallets notes', () async {
+    final txid = signed.transactionHash;
+    manager.realm.write(() {
+      manager.realm.add(RealmIntegerId('Inflight:1:$txid:$inputId', 7));
+      manager.realm.add(RealmIntegerId('Inflight:2:$txid:$inputId', 8));
+    });
+    await WalletRepository(manager, drafts).resetWalletForResync(1);
+    expect(marker('Unresolved', txid), isNotNull);
+    expect(manager.realm.find<RealmIntegerId>('Inflight:1:$txid:$inputId'), isNull);
+    expect(manager.realm.find<RealmIntegerId>('Inflight:2:$txid:$inputId')!.value, 8);
+  });
+
+  test('B4 late cleanup preserves a recreated note when the input is no longer reserved', () async {
+    final txid = signed.transactionHash;
+    final key = 'Inflight:1:$txid:$inputId';
+    await utxos.markUnspentInputsAsOutgoing(1, signed, unresolved: true);
+    ageAttempt(txid, 61);
+    await syncAndCheckInput(reserved: false);
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 8)));
+    await utxos.clearInflight(1, txid, onlyIfMarked: true);
+    expect(manager.realm.find<RealmIntegerId>(key)?.value, 8);
+  });
+
+  test('B7 repeated unknown marking keeps the generation of an existing warning', () async {
+    final txid = signed.transactionHash;
+    manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:$txid', 7)));
+    await utxos.markUnspentInputsAsOutgoing(1, signed, unresolved: true);
+    expect(marker('Unresolved', txid)!.value, 7);
+  });
+
+  for (final bad in ['direct', 'wrong raw', 'malformed raw']) {
+    test('B6 a mismatched $bad reply cannot finalize the transaction', () async {
+      node.dispatch =
+          (_) async =>
+              bad == 'direct' ? Result.success(funding.transactionHash) : Result.failure(ErrorCodes.nodeUnknown);
+      node.lookup =
+          (_) async =>
+              bad == 'direct'
+                  ? Result.failure(ErrorCodes.nodeUnknown)
+                  : Result.success(bad == 'wrong raw' ? funding.serialize() : 'garbage');
+      final vm = await createViewModel();
+      final result = await vm.broadcast(inheritedTagIds: []);
+      expect(result!.isFailure, isTrue);
+      expect(vm.isBroadcastResultUnknown, isTrue);
+      expect(vm.isTransactionAccepted, isFalse);
+      expectInput();
+    });
+  }
+
+  for (final firstUnknown in [false, true]) {
+    test('live rejected RPC and same-coin retry preserve the first verdict, unknown=$firstUnknown', () async {
+      final txid = signed.transactionHash;
+      final note = 'Inflight:1:$txid:$inputId';
+      var calls = 0;
+      var accept = false;
+      final notesAtRpc = <bool>[];
+      electrum.sendRaw = (_) async {
+        notesAtRpc.add(manager.realm.find<RealmIntegerId>(note) != null);
+        calls++;
+        if (accept) return txid;
+        if (calls == 1 && firstUnknown) throw TimeoutException('first reply lost');
+        throw {'code': 1, 'message': 'the transaction was rejected by network rules.\n\nmin relay fee not met\n'};
+      };
+      final ctrl = IsolateController(
+        subscriptions(),
+        NetworkService(electrum),
+        _IsolateState(),
+        electrum,
+        records,
+        _Resync(),
+        manager,
+      );
+      node.dispatch = (tx) async {
+        final port = ReceivePort();
+        final reply = port.first;
+        await ctrl.executeNetworkCommand(IsolateControllerCommand.broadcast, port.sendPort, [tx, 1]);
+        return await reply as Result<String>;
+      };
+      final vm = await createViewModel();
+      final result = await vm.broadcast(inheritedTagIds: []);
+      expect(result!.isFailure, isTrue);
+      expect(vm.isBroadcastResultUnknown, firstUnknown);
+      expectInput(reserved: firstUnknown);
+      expect(manager.realm.find<RealmIntegerId>(note), isNull);
+      if (firstUnknown) {
+        expect(marker('Broadcast', txid)!.value, greaterThan(0));
+        await syncAndCheckInput();
+        ageAttempt(txid, 61);
+        await syncAndCheckInput(reserved: false);
+        expect(utxos.hasUnresolvedSend(1), isTrue);
+      } else {
+        expect(marker('Broadcast', txid), isNull);
+        expect(buildPayment().isSuccess, isTrue);
+        accept = true;
+        expect((await vm.broadcast(inheritedTagIds: []))!.isSuccess, isTrue);
+        expectInput();
+        expect(manager.realm.find<RealmIntegerId>(note), isNull);
+      }
+      expect(notesAtRpc, everyElement(isTrue));
+    });
+  }
+}
+
+class _UnusedSubscriptions extends Fake implements SubscriptionService {}
+
+void _keepPortOpen(Object? _) {
+  ReceivePort();
+}
+
+Future<void> _respawnNetwork((String, SendPort) args) async {
+  Configuration.defaultRealmPath = args.$1;
+  final controller = IsolateInitializer.entryInitialize(args.$2, ElectrumService());
+  await controller.executeNetworkCommand(IsolateControllerCommand.shutdown, args.$2, []);
+}
+
+class _BeforeRpc extends NetworkService {
+  final Future<void> Function(String) atPhase;
+  _BeforeRpc(super.electrumService, this.atPhase);
+  @override
+  Future<Result<String>> broadcast(Transaction tx) async {
+    await atPhase('before RPC');
+    return super.broadcast(tx);
+  }
+}
+
+Future<void> _sendUntilKilled((String, String, String, String, String, SendPort) args) async {
+  final (path, raw, psbt, descriptor, phase, signal) = args;
+  NetworkType.setNetworkType(NetworkType.testnet);
+  Future<void> atPhase(String current) async {
+    if (current != phase) return;
+    signal.send(phase);
+    await ReceivePort().first;
+  }
+
+  final manager = RealmManager.withRealm(
+    Realm(Configuration.local(realmAllSchemas, path: path, schemaVersion: kRealmVersion)),
+  );
+  final tx = Transaction.parse(raw);
+  var requests = 0;
+  final server = _Electrum(tx, tx, '', '')
+    ..sendRaw = (_) async {
+      requests++;
+      await atPhase(requests == 1 ? 'during reply' : 'during resend');
+      if (phase == 'after success') return tx.transactionHash;
+      throw TimeoutException('reply lost');
+    };
+  final ctrl = IsolateController(
+    _UnusedSubscriptions(),
+    _BeforeRpc(server, atPhase),
+    _IsolateState(),
+    server,
+    TransactionRecordService(server, AddressRepository(manager)),
+    _Resync(),
+    manager,
+  );
+  final node =
+      _Node()
+        ..dispatch = (tx) async {
+          final port = ReceivePort();
+          final reply = port.first;
+          await ctrl.executeNetworkCommand(IsolateControllerCommand.broadcast, port.sendPort, [tx, 1]);
+          return await reply as Result<String>;
+        }
+        ..lookup = (_) async {
+          await atPhase('during lookup');
+          return Result.failure(ErrorCodes.nodeUnknown);
+        };
+  final utxos = _ObservedUtxos(manager)..atPhase = atPhase;
+  final vm = BroadcastingViewModel(
+    SendInfoProvider()
+      ..setWalletId(1)
+      ..setTxWaitingForSign(psbt)
+      ..setSignedResult(raw),
+    _Wallets(SinglesigWalletItem(id: 1, name: 'QA', colorIndex: 0, iconIndex: 0, descriptor: descriptor)),
+    UtxoTagProvider(utxos),
+    true,
+    node,
+    _Transactions(TransactionRepository(manager)),
+    TransactionDraftRepository(manager),
+    utxos,
+    null,
+  );
+  await vm.setTxInfo();
+  await vm.broadcast(inheritedTagIds: []);
 }

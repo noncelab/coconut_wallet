@@ -84,9 +84,12 @@ class IsolateController {
           final walletId = params.length > 1 ? params[1] as int? : null;
           final utxos = UtxoRepository(_realmManager);
           try {
-            if (walletId != null) await utxos.recordBroadcastAttempt(walletId, params[0].transactionHash, ended: false);
+            if (walletId == null || !await utxos.recordBroadcastAttempt(walletId, params[0], ended: false)) {
+              isolateToMainSendPort.send(Result<String>.failure(ErrorCodes.realmNotFound));
+              return;
+            }
             final result = await _networkManager.broadcast(params[0]);
-            if (walletId != null && result.isFailure && result.error.code == ErrorCodes.broadcastError.code) {
+            if (result.isFailure && result.error.code == ErrorCodes.broadcastError.code) {
               await utxos.realm.writeAsync(() {
                 if (_electrumService.broadcastsByTxid[txid] == 1) {
                   UtxoRepository.clearUnusedBroadcasts(utxos.realm, walletId, [txid]);
@@ -97,7 +100,7 @@ class IsolateController {
           } finally {
             try {
               if (walletId != null && _electrumService.broadcastsByTxid[txid] == 1) {
-                await utxos.recordBroadcastAttempt(walletId, params[0].transactionHash, ended: true);
+                await utxos.recordBroadcastAttempt(walletId, params[0], ended: true);
               }
             } finally {
               _electrumService.broadcastsByTxid.update(txid, (count) => count - 1);

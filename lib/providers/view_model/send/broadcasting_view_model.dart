@@ -25,6 +25,7 @@ import 'package:coconut_wallet/utils/balance_format_util.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:coconut_wallet/utils/transaction_intent_validator.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 class InvalidTransactionException implements Exception {
@@ -124,7 +125,13 @@ class BroadcastingViewModel extends ChangeNotifier {
 
   int? get unsignedDraftId => _sendInfoProvider.unsignedDraftId;
   Transaction? get signedTx => _signedTx;
-  bool get hasUnresolvedSend => _utxoRepository.hasUnresolvedSend(_walletId!, exceptTxid: _signedTx!.transactionHash);
+  bool get hasPriorUnknown =>
+      _utxoRepository.priorBroadcastState(_walletId!, _signedTx!.transactionHash).needsConfirmation;
+  Map<String, int> get warnings => {
+    for (final row in _utxoRepository.unresolvedSends(_walletId!, _signedTx!.transactionHash)) row.key: row.value,
+  };
+  bool acceptsWarnings(Map<String, int> checked) => mapEquals(checked, warnings);
+  Stream<void> get warningChanges => _utxoRepository.unresolvedSends(_walletId!, _signedTx!.transactionHash).changes;
   bool get isFromSignedDraft => _signedDraftId != null;
   bool get isAlreadySaved => isFromSignedDraft || _savedDraftId != null;
   bool get canUseTransactionDrafts {
@@ -197,16 +204,13 @@ class BroadcastingViewModel extends ChangeNotifier {
     }
   }
 
-  /// Electrum 브로드캐스트 실패 시 [Result]의 `error` getter(`AppError`)에 담기는 에러 코드
-  /// - `1004` [ErrorCodes.nodeConnectionError]: `IsolateManager`에서 명령 전 소켓 상태 선검사 실패·종료
-  /// - `1301` [ErrorCodes.nodeIsolateError]: isolate 미준비·준비 대기 타임아웃·isolate 응답 타임아웃 등
-  /// - `1300` [ErrorCodes.nodeUnknown]: 메인 isolate 브리지의 기타 예외, 또는 isolate가 `Result`가 아닌 `Exception`을 보낸 경우(`IsolateController` 최상위 catch 등)
-  /// - `1302` [ErrorCodes.broadcastError]: isolate 내부 Electrum broadcast RPC 실패(메시지에 상세 포함 가능)
-  ///
-  /// `failureStage`는 디버그용 [Logger]에 기록되는 구간 라벨이다.
-  ///
+  /// 포트 전달 전 실패(1305)는 미전송이다. 전달 후 응답이 없으면(1300·1301) 같은 거래를 확인한다.
+  /// 노드의 명확한 거절(1302)은 해당 시도의 실패다.
   /// 노드에 넘기기 전에 [cancelPendingBroadcast]로 취소되면 `null`
-  Future<Result<String>?> broadcast({required List<String> inheritedTagIds, bool acknowledgeUnresolved = false}) async {
+  Future<Result<String>?> broadcast({
+    required List<String> inheritedTagIds,
+    Map<String, int> approvedWarnings = const {},
+  }) async {
     final candidates = prepareTagInheritance().map((tag) => tag.id).toSet();
     final selectedIds = inheritedTagIds.toSet();
     if (selectedIds.length > 5 || !candidates.containsAll(selectedIds)) {
@@ -214,19 +218,33 @@ class BroadcastingViewModel extends ChangeNotifier {
     }
     final cancel = _pendingBroadcastCancel ??= Completer<void>();
     try {
-      return await _broadcast(selectedIds, cancel, acknowledgeUnresolved);
+      return await _broadcast(selectedIds, cancel, approvedWarnings);
     } finally {
       if (identical(_pendingBroadcastCancel, cancel)) _pendingBroadcastCancel = null;
     }
   }
 
-  Future<Result<String>?> _broadcast(Set<String> selectedIds, Completer<void> cancel, bool acknowledge) async {
+  Future<Result<String>?> _broadcast(
+    Set<String> selectedIds,
+    Completer<void> cancel,
+    Map<String, int> approvedWarnings,
+  ) async {
     Future<T?> unlessCancelled<T>(Future<T> work) => Future.any<T?>([work, cancel.future.then<T?>((_) => null)]);
 
     _tagInheritanceFailed = false;
     _isBroadcastResultUnknown = false;
     final unsignedDraftId = _sendInfoProvider.unsignedDraftId;
-    Future<void> finalize() => _finalizeAcceptedTransaction(selectedIds, unsignedDraftId);
+    final txid = _signedTx!.transactionHash;
+    final prior = _utxoRepository.priorBroadcastState(_walletId!, txid);
+    final unknown = AppError(ErrorCodes.nodeIsolateError.code, t.broadcasting_screen.dialog.result_unknown);
+    Result<String> failure(AppError reason) {
+      if (prior.needsConfirmation) {
+        _isBroadcastResultUnknown = true;
+        return Result.failure(unknown);
+      }
+      return Result.failure(reason);
+    }
+
     Logger.log('BroadcastingViewModel: signedTx = ${_signedTx!.serialize()}');
     final connectionWaitLimit =
         _nodeProvider.host.contains('.onion')
@@ -237,38 +255,106 @@ class BroadcastingViewModel extends ChangeNotifier {
     );
     if (cancel.isCompleted) return null;
     if (isConnected != true) {
-      return Result.failure(
+      return failure(
         AppError(ErrorCodes.nodeConnectionError.code, t.broadcasting_screen.dialog.not_sent_no_connection),
       );
     }
 
+    if (!acceptsWarnings(approvedWarnings)) return null;
     _isBroadcastDispatched = true;
     notifyListeners();
-    var result = await _nodeProvider.broadcast(_signedTx!, walletId: _walletId);
-    if (result.isFailure && _isUnknownOutcome(result.error)) {
-      result = await _confirmUnansweredBroadcast(connectionWaitLimit, onLateSuccess: finalize);
-      _isBroadcastResultUnknown = result.isFailure && _isUnknownOutcome(result.error);
-      if (_isBroadcastResultUnknown) await _markInputsAsOutgoing(unresolved: true);
-    }
-    if (acknowledge && (result.isSuccess || _isBroadcastResultUnknown)) {
-      await _utxoRepository
-          .acknowledgeUnresolvedSends(_walletId!, exceptTxid: _signedTx!.transactionHash)
-          .catchError((Object e) => Logger.error('Send may have gone out, but clearing unresolved markers failed: $e'));
-    }
-    if (result.isFailure) {
-      _isBroadcastDispatched = false;
-      if (!_isDisposed) notifyListeners();
-      return result;
+    var rpcUnknown = false;
+    var mayHaveSent = false;
+    var awaitingReply = false;
+    Future<Result<String>> submit() async {
+      awaitingReply = true;
+      final reply = await _nodeProvider.broadcast(_signedTx!, walletId: _walletId);
+      awaitingReply = false;
+      if (reply.isSuccess && reply.value.toLowerCase() != txid) {
+        mayHaveSent = true;
+        return Result.failure(UnansweredBroadcast(unknown, fromRpc: false));
+      }
+      if (reply.isFailure && _isUnknownOutcome(reply.error)) {
+        mayHaveSent |= reply.error is UnansweredBroadcast || _utxoRepository.hasInflight(_walletId!, txid);
+        if (reply.error case UnansweredBroadcast(fromRpc: true)) rpcUnknown = true;
+      }
+      return reply;
     }
 
-    await finalize();
+    var result = await submit();
+    if (result.isFailure && _isUnknownOutcome(result.error)) {
+      var expired = false;
+      final uncertain = Result<String>.failure(unknown);
+      Future<Result<String>?> confirm() async {
+        if (!await _waitForConnection() || expired) return uncertain;
+        final found = await _nodeProvider.getTransaction(txid);
+        if (found.isSuccess) {
+          return Transaction.parse(found.value).transactionHash == txid ? Result.success(txid) : uncertain;
+        }
+        if (expired || _isDisposed) return uncertain;
+        if (!acceptsWarnings(approvedWarnings)) return mayHaveSent ? uncertain : null;
+        final retry = await submit();
+        return retry.isFailure && (mayHaveSent || _isUnknownOutcome(retry.error)) ? uncertain : retry;
+      }
+
+      final confirmation = confirm().onError((_, __) => uncertain);
+      final confirmed = await confirmation.timeout(
+        connectionWaitLimit,
+        onTimeout: () {
+          expired = true;
+          return uncertain;
+        },
+      );
+      if (confirmed == null) {
+        _isBroadcastDispatched = false;
+        if (!_isDisposed) notifyListeners();
+        return prior.needsConfirmation ? failure(unknown) : null;
+      }
+      result = confirmed;
+      _isBroadcastResultUnknown = result.isFailure && _isUnknownOutcome(result.error);
+      if (_isBroadcastResultUnknown) {
+        final hadNote =
+            mayHaveSent || awaitingReply || !prior.needsConfirmation
+                ? await _markInputsAsOutgoing(rpcUnknown ? approvedWarnings : const {}, unresolved: true)
+                : null;
+        if (expired) {
+          confirmation.then((late) async {
+            if (late?.isSuccess == true) {
+              await _finalizeAcceptedTransaction(
+                selectedIds,
+                unsignedDraftId,
+                approvedWarnings,
+                dispatchNoteConsumed: hadNote == true,
+              );
+            } else if (hadNote != null) {
+              await _clearInflight(onlyIfMarked: true);
+            }
+          }).ignore();
+        }
+      }
+    }
+    if (result.isFailure) {
+      if (!_isBroadcastResultUnknown && !prior.hasInflight && result.error.code != ErrorCodes.broadcastNotSent.code) {
+        await _clearInflight();
+      }
+      _isBroadcastDispatched = false;
+      if (!_isDisposed) notifyListeners();
+      return _isBroadcastResultUnknown ? result : failure(result.error);
+    }
+
+    await _finalizeAcceptedTransaction(selectedIds, unsignedDraftId, approvedWarnings);
     return result;
   }
 
   /// 노드가 받은 거래의 후처리: 입력 표시, 태그 상속, 관련 임시저장 삭제
-  Future<void> _finalizeAcceptedTransaction(Set<String> selectedIds, int? unsignedDraftId) async {
+  Future<void> _finalizeAcceptedTransaction(
+    Set<String> selectedIds,
+    int? unsignedDraftId,
+    Map<String, int> approvedWarnings, {
+    bool dispatchNoteConsumed = false,
+  }) async {
     _isTransactionAccepted = true;
-    await _markInputsAsOutgoing();
+    await _markInputsAsOutgoing(approvedWarnings, dispatchNoteConsumed: dispatchNoteConsumed);
 
     try {
       final applied = await _utxoRepository.applyInheritedTags(
@@ -293,40 +379,27 @@ class BroadcastingViewModel extends ChangeNotifier {
   static bool _isUnknownOutcome(AppError error) =>
       error.code == ErrorCodes.nodeIsolateError.code || error.code == ErrorCodes.nodeUnknown.code;
 
-  /// 노드에 들어갔는지 조회하고, 없으면 같은 거래를 한 번 더 보냄 (같은 txid라 중복 전송 없음)
-  Future<Result<String>> _confirmUnansweredBroadcast(Duration limit, {required Future<void> Function() onLateSuccess}) {
-    final txid = _signedTx!.transactionHash;
-    final unknown = Result<String>.failure(
-      AppError(ErrorCodes.nodeIsolateError.code, t.broadcasting_screen.dialog.result_unknown),
-    );
-    var expired = false;
-    Future<Result<String>> confirm() async {
-      if (!await _waitForConnection() || expired) return unknown;
-      if ((await _nodeProvider.getTransaction(txid)).isSuccess) return Result.success(txid);
-      if (expired || _isDisposed) return unknown;
-      final resent = await _nodeProvider.broadcast(_signedTx!, walletId: _walletId);
-      return resent.isFailure && _isUnknownOutcome(resent.error) ? unknown : resent;
-    }
+  Future<void> _clearInflight({bool onlyIfMarked = false}) => _utxoRepository
+      .clearInflight(_walletId!, _signedTx!.transactionHash, onlyIfMarked: onlyIfMarked)
+      .catchError((Object e) => Logger.error('Clearing the in-flight broadcast failed: $e'));
 
-    final attempt = confirm();
-    // 확인 제한 시간이 지난 뒤에야 성공이 확인된 거래의 후처리
-    attempt.then((late) async {
-      if (expired && late.isSuccess) await onLateSuccess();
-    }).ignore();
-    return attempt.timeout(
-      limit,
-      onTimeout: () {
-        expired = true;
-        return unknown;
-      },
-    );
-  }
-
-  Future<void> _markInputsAsOutgoing({bool unresolved = false}) async {
+  /// 커밋이 소비한 전송 메모의 존재 여부를 반환한다. 쓰기 실패 시에는 메모를 보존한다.
+  Future<bool?> _markInputsAsOutgoing(
+    Map<String, int> approvedWarnings, {
+    bool unresolved = false,
+    bool dispatchNoteConsumed = false,
+  }) async {
     try {
-      await _utxoRepository.markUnspentInputsAsOutgoing(_walletId!, _signedTx!, unresolved: unresolved);
+      return await _utxoRepository.markUnspentInputsAsOutgoing(
+        _walletId!,
+        _signedTx!,
+        unresolved: unresolved,
+        approvedWarnings: approvedWarnings,
+        dispatchNoteConsumed: dispatchNoteConsumed,
+      );
     } catch (e) {
       Logger.error('Transaction sent, but marking inputs as outgoing failed: $e');
+      return null;
     }
   }
 

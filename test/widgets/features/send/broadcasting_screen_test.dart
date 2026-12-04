@@ -29,6 +29,7 @@ import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
 import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/send/broadcasting_screen.dart';
+import 'package:coconut_wallet/screens/send/broadcasting_complete_screen.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
@@ -67,8 +68,9 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
 }
 
 class _Connectivity extends Fake with ChangeNotifier implements ConnectivityProvider {
+  _Connectivity(this.isInternetOn);
   @override
-  bool get isInternetOn => true;
+  final bool isInternetOn;
 }
 
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {
@@ -83,13 +85,29 @@ class _Node extends Fake with ChangeNotifier implements NodeProvider {
   final pending = Completer<Result<String>>();
   bool connected = true;
   Completer<bool>? reconnecting;
+  Future<void> Function()? beforeProbeReturns;
+  final reconnectEntered = Completer<void>();
+  final reconnectReturned = Completer<void>();
+  Future<void> Function()? beforeReconnectReturns;
   @override
   String get host => 'localhost';
   @override
-  Future<Result<BlockTimestamp>> getLatestBlock() async =>
-      connected ? Result.success(BlockTimestamp(100, DateTime(2026))) : Result.failure(ErrorCodes.nodeConnectionError);
+  Future<Result<BlockTimestamp>> getLatestBlock() async {
+    await beforeProbeReturns?.call();
+    return connected
+        ? Result.success(BlockTimestamp(100, DateTime(2026)))
+        : Result.failure(ErrorCodes.nodeConnectionError);
+  }
+
   @override
-  Future<bool> reconnectWithoutWaitingForSync() => reconnecting?.future ?? Future.value(true);
+  Future<bool> reconnectWithoutWaitingForSync() async {
+    if (!reconnectEntered.isCompleted) reconnectEntered.complete();
+    final connected = await (reconnecting?.future ?? Future.value(true));
+    await beforeReconnectReturns?.call();
+    if (!reconnectReturned.isCompleted) reconnectReturned.complete();
+    return connected;
+  }
+
   Completer<Result<String>>? lookup;
   @override
   Future<Result<String>> getTransaction(String txHash) =>
@@ -129,6 +147,7 @@ void main() {
   late _Node node;
   late String target;
   late String transactionHash;
+  late String signedRaw;
   final navigated = <String?>[];
   final navigator = GlobalKey<NavigatorState>();
 
@@ -153,6 +172,7 @@ void main() {
     bool seedInput = true,
     bool pushed = false,
     bool animated = false,
+    bool online = true,
     Completer<void>? draftRead,
     void Function()? beforeOpen,
     void Function()? firstFrame,
@@ -178,6 +198,7 @@ void main() {
     final signedPsbt = vault.addSignatureToPsbt(psbt.serialize());
     final signed = Psbt.parse(signedPsbt).getSignedTransaction(AddressType.p2wpkh);
     transactionHash = signed.transactionHash;
+    signedRaw = signed.serialize();
     target = getUtxoId(transactionHash, 0);
     final send =
         SendInfoProvider()
@@ -231,7 +252,7 @@ void main() {
                 ),
           ),
           ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences()),
-          ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
+          ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity(online)),
           ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
           ChangeNotifierProvider<NodeProvider>.value(value: node),
           ChangeNotifierProvider<TransactionProvider>(create: (_) => _Transactions()),
@@ -291,6 +312,7 @@ void main() {
     bool completed() =>
         navigated.isNotEmpty ||
         find.text(popupText(t.broadcasting_screen.dialog.tag_apply_failed)).evaluate().isNotEmpty ||
+        find.text(popupText(t.broadcasting_screen.dialog.result_unknown_title)).evaluate().isNotEmpty ||
         find.text(popupText(t.broadcasting_screen.error_popup_title)).evaluate().isNotEmpty;
     // Native Realm commits need real async time as well as Flutter's fake-clock frames.
     for (var attempt = 0; !completed() && attempt < 100; attempt++) {
@@ -339,15 +361,53 @@ void main() {
       expect(find.byType(CoconutPopup), findsNothing);
       if (walletId != null) expect(manager.realm.find<RealmIntegerId>(key)?.value, 7);
       await finish(tester, success: false);
+      final title =
+          walletId == 1 ? t.broadcasting_screen.dialog.result_unknown_title : t.broadcasting_screen.error_popup_title;
+      expect(find.text(TextUtils.preventLineBreakInsideWords(title)), findsOneWidget);
     });
   }
 
-  for (final outcome in ['prep', 'back', 'connection failure', 'rejection', 'success', 'unknown']) {
+  Future<void> waitFor(
+    WidgetTester tester,
+    bool Function() ready,
+    String signal, {
+    Duration step = const Duration(milliseconds: 50),
+  }) async {
+    for (var frame = 0; !ready() && frame < 150; frame++) {
+      await tester.pump(step);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    }
+    expect(ready(), isTrue, reason: signal);
+  }
+
+  for (final outcome in [
+    'prep',
+    'back',
+    'connection failure',
+    'port error',
+    'lost replies',
+    'rejection',
+    'success',
+    'unknown',
+  ]) {
     testWidgets('unresolved gate keeps cancellations and acknowledges $outcome', (tester) async {
       final preparing = outcome == 'prep';
       final waiting = preparing || outcome == 'back' || outcome == 'connection failure';
       node.connected = !waiting;
       if (waiting) node.reconnecting = Completer<bool>();
+      if (waiting && !preparing) {
+        node.beforeProbeReturns = () async {
+          await Future.wait([manager.realm.writeAsync(() {}), Future<void>.delayed(const Duration(seconds: 10))]);
+        };
+      }
+      final reconnectWrite = Completer<void>();
+      if (outcome == 'back') {
+        node.beforeReconnectReturns = () async {
+          await manager.realm.writeAsync(() {});
+          reconnectWrite.complete();
+          await Future<void>.delayed(const Duration(seconds: 3));
+        };
+      }
       final preserved = ['Unresolved:11:old', 'Attempt:1:$_source:old', 'Broadcast:1:old'];
       final keys = ['Unresolved:1:old', 'Unresolved:1:older', 'Reservation:1', ...preserved];
       await open(
@@ -355,6 +415,9 @@ void main() {
         pushed: true,
         beforeOpen: () => manager.realm.write(() => manager.realm.addAll(keys.map((key) => RealmIntegerId(key, 7)))),
       );
+      final route = ModalRoute.of(tester.element(find.byType(BroadcastingScreen)))!;
+      var routeCompleted = false;
+      route.completed.then((_) => routeCompleted = true);
       Finder choice(String label) => find.descendant(of: find.byType(CoconutPopup), matching: find.text(label));
       expect(getWarning(), findsOneWidget);
       expect(sendEnabled(tester), isFalse);
@@ -381,58 +444,296 @@ void main() {
         expect(keys.map((key) => manager.realm.find<RealmIntegerId>(key)?.value), everyElement(7));
         expect(node.broadcasts, 0);
       }
+      if (waiting && !preparing) await tester.runAsync(manager.holdWriteLock);
       await tester.tap(find.text(t.alert.tag_apply.btn_apply));
       await tester.pump();
-      for (var frame = 0; !preparing && node.broadcasts == 0 && frame < 30; frame++) {
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      if (!preparing) {
+        await waitFor(
+          tester,
+          () => waiting ? node.reconnectEntered.isCompleted : node.broadcasts == 1,
+          waiting ? 'reconnect entry' : 'broadcast submitted',
+          step: const Duration(milliseconds: 100),
+        );
       }
       expect(node.broadcasts, waiting ? 0 : 1);
+      final enteredAt = tester.binding.clock.now();
       if (preparing || outcome == 'back') {
+        await tester.runAsync(manager.holdWriteLock);
         await tester.binding.handlePopRoute();
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byType(BroadcastingScreen), findsNothing);
       }
       if (waiting) {
-        node.reconnecting!.complete(false);
+        node.reconnecting!.complete(outcome == 'back');
       } else {
+        manager.realm.write(() {
+          if (outcome != 'port error') {
+            manager.realm.add(RealmIntegerId('Broadcast:1:$transactionHash', 9));
+            manager.realm.add(RealmIntegerId('Inflight:1:$transactionHash:$_source', 8));
+          }
+          manager.realm.add(RealmIntegerId('Unresolved:1:after-consent', 10));
+          if (outcome == 'success') manager.realm.find<RealmIntegerId>('Unresolved:1:older')!.value = 11;
+        });
+        if (['unknown', 'port error', 'lost replies'].contains(outcome)) await tester.runAsync(manager.holdWriteLock);
         node.pending.complete(
           outcome == 'success'
               ? Result.success(transactionHash)
-              : Result.failure(outcome == 'unknown' ? ErrorCodes.nodeIsolateError : ErrorCodes.broadcastError),
+              : Result.failure(
+                outcome == 'unknown'
+                    ? UnansweredBroadcast(ErrorCodes.nodeUnknown, fromRpc: true)
+                    : outcome == 'port error'
+                    ? UnansweredBroadcast(ErrorCodes.nodeIsolateError, fromRpc: false)
+                    : outcome == 'lost replies'
+                    ? ErrorCodes.nodeIsolateError
+                    : ErrorCodes.broadcastError,
+              ),
         );
       }
       final cancelled = preparing || outcome == 'back';
-      // Result UI follows Realm writes; unchanged markers alone cannot signal completion.
-      bool broadcastFinished() {
-        if (cancelled) return find.byType(BroadcastingScreen).evaluate().isEmpty;
-        if (outcome == 'success') return navigated.contains(AppRouteNames.broadcastingComplete);
+      final uncertain = ['unknown', 'port error', 'lost replies'].contains(outcome);
+      if (cancelled) {
+        if (!preparing) {
+          // Keep the connection deadline open while waiting for the native write.
+          await waitFor(tester, () => reconnectWrite.isCompleted, 'reconnect write released', step: Duration.zero);
+        }
+        await waitFor(
+          tester,
+          () => routeCompleted && (preparing || node.reconnectReturned.isCompleted),
+          'cancelled route and pending reconnect completed',
+          step: const Duration(milliseconds: 100),
+        );
+        expect(find.byType(BroadcastingScreen), findsNothing);
+        expect(node.reconnectEntered.isCompleted, !preparing);
+        if (!preparing) expect(tester.binding.clock.now().difference(enteredAt), lessThan(const Duration(seconds: 5)));
+        if (preparing) await tester.runAsync(() => manager.realm.writeAsync(() {}).timeout(const Duration(seconds: 4)));
+      } else if (outcome == 'success') {
+        await waitFor(tester, () => navigated.contains(AppRouteNames.broadcastingComplete), 'completion route');
+      } else {
+        if (uncertain) {
+          await waitFor(
+            tester,
+            () =>
+                manager.realm.find<RealmIntegerId>('Unresolved:1:$transactionHash') != null &&
+                repository.getUtxoState(1, _source)!.spentByTransactionHash == transactionHash,
+            'unknown result and its inputs committed',
+            step: const Duration(milliseconds: 200),
+          );
+        }
         final title =
-            outcome == 'unknown'
-                ? t.broadcasting_screen.dialog.result_unknown_title
-                : t.broadcasting_screen.error_popup_title;
-        return choice(TextUtils.preventLineBreakInsideWords(title)).evaluate().isNotEmpty;
+            uncertain ? t.broadcasting_screen.dialog.result_unknown_title : t.broadcasting_screen.error_popup_title;
+        await waitFor(
+          tester,
+          () => choice(TextUtils.preventLineBreakInsideWords(title)).evaluate().isNotEmpty,
+          'result dialog',
+        );
       }
-
-      // The screen is already gone before reconnect completes for cancellations; keep their original settle period.
-      final minSettleFrames = cancelled ? 60 : 0;
-      for (var frame = 0; frame < 300 && (frame < minSettleFrames || !broadcastFinished()); frame++) {
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      }
-      expect(broadcastFinished(), isTrue, reason: 'Broadcast flow for $outcome did not finish within 300 frames');
       final acknowledged = outcome == 'success' || outcome == 'unknown';
-      expect(repository.hasUnresolvedSend(1, exceptTxid: transactionHash), !acknowledged);
-      expect(manager.realm.find<RealmIntegerId>('Unresolved:1:$transactionHash') != null, outcome == 'unknown');
+      expect(manager.realm.find<RealmIntegerId>('Unresolved:1:old')?.value, acknowledged ? isNull : 7);
+      expect(
+        manager.realm.find<RealmIntegerId>('Unresolved:1:older')?.value,
+        outcome == 'success'
+            ? 11
+            : acknowledged
+            ? isNull
+            : 7,
+      );
+      if (!waiting) expect(manager.realm.find<RealmIntegerId>('Unresolved:1:after-consent')?.value, 10);
+      expect(manager.realm.find<RealmIntegerId>('Unresolved:1:$transactionHash') != null, uncertain);
       expect(preserved.map((key) => manager.realm.find<RealmIntegerId>(key)?.value), everyElement(7));
-      expect(manager.realm.find<RealmIntegerId>('Reservation:1')?.value, acknowledged ? 8 : 7);
-      expect(node.broadcasts, waiting ? 0 : (outcome == 'unknown' ? 2 : 1));
+      expect(manager.realm.find<RealmIntegerId>('Reservation:1')?.value, acknowledged || uncertain ? 8 : 7);
+      expect(node.broadcasts, waiting ? 0 : 1);
       expect(navigated.contains(AppRouteNames.broadcastingComplete), outcome == 'success');
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 20));
     });
   }
+
+  Future<void> waitForUnknown(WidgetTester tester) => waitFor(
+    tester,
+    () =>
+        find
+            .text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.dialog.result_unknown_title))
+            .evaluate()
+            .isNotEmpty,
+    'unknown result dialog',
+    step: const Duration(milliseconds: 500),
+  );
+
+  testWidgets('B8 offline same-transaction retry shows its existing unknown result without sending', (tester) async {
+    await open(
+      tester,
+      count: 0,
+      online: false,
+      beforeOpen:
+          () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:$transactionHash', 7))),
+    );
+    await tapSend(tester);
+    await waitForUnknown(tester);
+    expect(manager.realm.find<RealmIntegerId>('Unresolved:1:$transactionHash')!.value, 7);
+    expect(node.broadcasts, 0);
+  });
+
+  testWidgets('R5d sync removes the warning and enables send on the open screen', (tester) async {
+    const key = 'Unresolved:1:old';
+    await open(
+      tester,
+      count: 0,
+      beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 1))),
+    );
+    expect(sendEnabled(tester), isFalse);
+    manager.realm.write(() => manager.realm.delete(manager.realm.find<RealmIntegerId>(key)!));
+    await waitFor(tester, () => getConsent().evaluate().isEmpty, 'sync cleared the warning');
+    expect(sendEnabled(tester), isTrue);
+  });
+
+  testWidgets('R5d a new warning key clears consent on the open screen', (tester) async {
+    const key = 'Unresolved:1:old';
+    await open(
+      tester,
+      count: 0,
+      beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 1))),
+    );
+    await tester.tap(getConsent());
+    await tester.pump();
+    expect(sendEnabled(tester), isTrue);
+    manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:new', 2)));
+    await waitFor(tester, () => !sendEnabled(tester), 'new warning requires fresh consent');
+    expect(tester.widget<CoconutCheckbox>(getConsent()).isSelected, isFalse);
+  });
+
+  for (final change in ['added', 'recreated', 'removed']) {
+    testWidgets('F2 consent excludes a warning $change between render and tap-up', (tester) async {
+      const old = 'Unresolved:1:old';
+      const other = 'Unresolved:1:other';
+      await open(
+        tester,
+        count: 0,
+        beforeOpen:
+            () => manager.realm.write(() {
+              manager.realm.add(RealmIntegerId(old, 7));
+              if (change == 'removed') manager.realm.add(RealmIntegerId(other, 8));
+            }),
+      );
+      final gesture = await tester.startGesture(tester.getCenter(getConsent()));
+      manager.realm.write(() {
+        if (change == 'added') manager.realm.add(RealmIntegerId(other, 8));
+        if (change == 'recreated') {
+          manager.realm.delete(manager.realm.find<RealmIntegerId>(old)!);
+          manager.realm.add(RealmIntegerId(old, 9));
+        }
+        if (change == 'removed') manager.realm.delete(manager.realm.find<RealmIntegerId>(other)!);
+      });
+      await gesture.up();
+      await tester.pump();
+      expect(tester.widget<CoconutCheckbox>(getConsent()).isSelected, isFalse);
+      expect(sendEnabled(tester), isFalse);
+      await tapSend(tester);
+      expect(node.broadcasts, 0);
+      expect(manager.realm.find<RealmIntegerId>(old)!.value, change == 'recreated' ? 9 : 7);
+      expect(manager.realm.find<RealmIntegerId>(other)?.value, change == 'added' ? 8 : null);
+      await tester.tap(getConsent());
+      await tester.pump();
+      expect(sendEnabled(tester), isTrue);
+      await tapSend(tester);
+      await waitFor(tester, () => node.broadcasts == 1, 'fresh consent permits one broadcast');
+      manager.realm.write(() => manager.realm.add(RealmIntegerId('Inflight:1:$transactionHash:$_source', 1)));
+      await finish(tester);
+      expect(manager.realm.find<RealmIntegerId>(old), isNull);
+      expect(manager.realm.find<RealmIntegerId>(other), isNull);
+    });
+  }
+
+  testWidgets('F2 the last connection check rejects a rendered set that lost a warning', (tester) async {
+    const keep = 'Unresolved:1:keep';
+    const removed = 'Unresolved:1:removed';
+    node.connected = false;
+    node.reconnecting = Completer<bool>();
+    await open(
+      tester,
+      count: 0,
+      beforeOpen:
+          () => manager.realm.write(() {
+            manager.realm.addAll([RealmIntegerId(keep, 1), RealmIntegerId(removed, 2)]);
+          }),
+    );
+    await tester.tap(getConsent());
+    await tester.pump();
+    await tapSend(tester);
+    await waitFor(tester, () => node.reconnectEntered.isCompleted, 'entered reconnect');
+    manager.realm.write(() => manager.realm.delete(manager.realm.find<RealmIntegerId>(removed)!));
+    node.reconnecting!.complete(true);
+    await waitFor(tester, () => node.broadcasts > 0 || getConsent().evaluate().isNotEmpty, 'send or renewed consent');
+    expect(node.broadcasts, 0);
+    expect(tester.widget<CoconutCheckbox>(getConsent()).isSelected, isFalse);
+    expect(manager.realm.find<RealmIntegerId>(keep)!.value, 1);
+  });
+
+  testWidgets('B7 a new generation while reconnecting cancels the send and asks again', (tester) async {
+    const key = 'Unresolved:1:old';
+    node.connected = false;
+    node.reconnecting = Completer<bool>();
+    await open(
+      tester,
+      count: 0,
+      beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7))),
+    );
+    await tester.tap(getConsent());
+    await tester.pump();
+    await tapSend(tester);
+    await tester.pump(const Duration(seconds: 1));
+    manager.realm.write(() => manager.realm.find<RealmIntegerId>(key)!.value = 8);
+    node.reconnecting!.complete(true);
+    await waitFor(tester, () => getConsent().evaluate().isNotEmpty, 'returned to consent');
+    expect(sendEnabled(tester), isFalse);
+    expect(tester.widget<CoconutCheckbox>(getConsent()).isSelected, isFalse);
+    expect(node.broadcasts, 0);
+    expect(manager.realm.find<RealmIntegerId>(key)!.value, 8);
+  });
+
+  for (final duringDialog in [false, true]) {
+    testWidgets('A8 a checked screen reads new keys directly, during tag selection=$duringDialog', (tester) async {
+      await open(
+        tester,
+        beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7))),
+      );
+      await tester.tap(getConsent());
+      await tester.pump();
+      final send = tester.widget<FixedBottomTweenButton>(find.byType(FixedBottomTweenButton)).rightButtonClicked;
+      if (duringDialog) await tapSend(tester);
+      manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:new', 8)));
+      if (duringDialog) {
+        await tester.tap(find.text(t.alert.tag_apply.btn_apply));
+      } else {
+        send();
+      }
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byType(TagInheritanceDialog), findsNothing);
+      expect(getConsent(), findsOneWidget);
+      expect(sendEnabled(tester), isFalse);
+      expect(node.broadcasts, 0);
+    });
+  }
+
+  testWidgets('restart warns in-screen before sending a different coin', (tester) async {
+    await open(
+      tester,
+      count: 0,
+      beforeOpen: () {
+        final spent = UtxoMock.createUnspentRealmUtxo(walletId: 1, address: 'other', transactionHash: 'b' * 64);
+        manager.realm.write(() {
+          manager.realm.add(spent);
+          manager.realm.add(RealmIntegerId('Broadcast:1:lost', -1));
+          manager.realm.add(RealmIntegerId('Inflight:1:lost:${getUtxoId(spent.transactionHash, spent.index)}', 7));
+        });
+        repository.recoverInterruptedBroadcasts();
+      },
+    );
+    expect(getWarning(), findsOneWidget);
+    expect(getConsent(), findsOneWidget);
+    expect(sendEnabled(tester), isFalse);
+    expect(repository.getUtxoState(1, _source)!.status, UtxoStatus.unspent);
+    expect(node.broadcasts, 0);
+  });
 
   testWidgets('the animated entry includes the warning and disabled send on its first frame', (tester) async {
     late Rect firstBounds;
@@ -657,18 +958,19 @@ void main() {
     for (var frame = 0; frame < 20 && node.broadcasts == 0; frame++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    node.pending.complete(Result.failure(ErrorCodes.nodeIsolateError));
-    for (var frame = 0; frame < 40; frame++) {
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-    }
+    // A slow first reply and the subsequent lookup timeout have independent clocks.
+    Future<void>.delayed(
+      const Duration(seconds: 8),
+      () => node.pending.complete(Result.failure(ErrorCodes.nodeIsolateError)),
+    );
+    await waitForUnknown(tester);
     expect(
       find.text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.dialog.result_unknown_title)),
       findsOneWidget,
     );
     expect(navigated, isEmpty);
 
-    node.lookup!.complete(Result.success(transactionHash));
+    node.lookup!.complete(Result.success(signedRaw));
     for (var attempt = 0; navigated.isEmpty && attempt < 100; attempt++) {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -689,20 +991,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     node.pending.complete(Result.failure(ErrorCodes.nodeIsolateError));
-    for (var frame = 0; frame < 40; frame++) {
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-    }
+    await waitForUnknown(tester);
     await tester.tap(find.text(t.OK));
     await tester.pump(const Duration(milliseconds: 300));
 
-    node.lookup!.complete(Result.success(transactionHash));
+    node.lookup!.complete(Result.success(signedRaw));
     await tester.pump();
     await tester.tap(find.text(t.transaction_draft.save));
-    for (var attempt = 0; attempt < 40; attempt++) {
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    }
+    await waitFor(
+      tester,
+      () => find.byType(BroadcastingCompleteScreen).evaluate().isNotEmpty,
+      'completion screen mounted',
+    );
     await tester.pump(const Duration(seconds: 1));
 
     expect(navigated, [AppRouteNames.broadcastingComplete]);
@@ -719,20 +1019,19 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     node.pending.complete(Result.failure(ErrorCodes.nodeIsolateError));
-    for (var frame = 0; frame < 40; frame++) {
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-    }
+    await waitForUnknown(tester);
     await tester.tap(find.text(t.OK));
     await tester.pump(const Duration(milliseconds: 300));
 
+    final tags = tester.element(find.byType(BroadcastingScreen)).read<UtxoTagProvider>();
     await tester.binding.handlePopRoute();
     await tester.pump(const Duration(milliseconds: 50));
-    node.lookup!.complete(Result.success(transactionHash));
-    for (var attempt = 0; attempt < 40; attempt++) {
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    }
+    node.lookup!.complete(Result.success(signedRaw));
+    await waitFor(
+      tester,
+      () => tags.isUpdatedTagList && find.byType(BroadcastingScreen).evaluate().isEmpty,
+      'late finalize and route exit',
+    );
     await tester.pump(const Duration(seconds: 1));
 
     expect(navigated, isNot(contains(AppRouteNames.broadcastingComplete)));

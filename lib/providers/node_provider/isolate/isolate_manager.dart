@@ -404,18 +404,22 @@ class IsolateManager {
         final socketStatus = await getSocketConnectionStatus();
         if (socketStatus.isSuccess && socketStatus.value == SocketConnectionStatus.terminated) {
           _logCommandFailure(messageType, 'socket_terminated_before_command', 'status=${socketStatus.value}');
-          return Result.failure(ErrorCodes.nodeConnectionError);
+          return Result.failure(
+            messageType == IsolateControllerCommand.broadcast
+                ? ErrorCodes.broadcastNotSent
+                : ErrorCodes.nodeConnectionError,
+          );
         }
       }
-
-      return await _send<T>(messageType, params, commandTimeoutOverride: timeout);
     } catch (e) {
       _logCommandFailure(messageType, 'sendWithSocketCheck_outer_catch', e);
+      if (messageType == IsolateControllerCommand.broadcast) return Result.failure(ErrorCodes.broadcastNotSent);
       if (e is AppError) {
         return Result.failure(e);
       }
       return Result.failure(ErrorCodes.nodeUnknown);
     }
+    return _send<T>(messageType, params, commandTimeoutOverride: timeout);
   }
 
   Future<Result<T>> _send<T>(
@@ -423,6 +427,7 @@ class IsolateManager {
     List<dynamic> params, {
     Duration? commandTimeoutOverride,
   }) async {
+    var posted = false;
     try {
       // 초기화 상태 확인 및 대기
       final initTimeout = _getTimeout();
@@ -450,10 +455,10 @@ class IsolateManager {
       // 활성 ReceivePort 집합에 추가
       _activeReceivePorts.add(mainFromIsolateReceivePort);
 
-      _mainToIsolateSendPort!.send([messageType, mainFromIsolateReceivePort.sendPort, params]);
-
       Result<dynamic> result;
       try {
+        _mainToIsolateSendPort!.send([messageType, mainFromIsolateReceivePort.sendPort, params]);
+        posted = true;
         final timeLimit = commandTimeoutOverride ?? _getTimeoutForCommand(messageType);
 
         result = await mainFromIsolateReceivePort.first.timeout(
@@ -467,7 +472,11 @@ class IsolateManager {
               Logger.error('IsolateManager: Command timeout: $messageType (${timeLimit.inMilliseconds}ms)');
             }
             _logCommandFailure(messageType, 'isolate_response_timeout', '${timeLimit.inMilliseconds}ms');
-            return Result<T>.failure(ErrorCodes.nodeIsolateError);
+            return Result<T>.failure(
+              messageType == IsolateControllerCommand.broadcast
+                  ? UnansweredBroadcast(ErrorCodes.nodeIsolateError, fromRpc: false)
+                  : ErrorCodes.nodeIsolateError,
+            );
           },
         );
       } finally {
@@ -494,6 +503,11 @@ class IsolateManager {
         stage = 'thrown_app_error_${e.code}';
       }
       _logCommandFailure(messageType, stage, e);
+      if (messageType == IsolateControllerCommand.broadcast) {
+        return Result.failure(
+          posted ? UnansweredBroadcast(ErrorCodes.nodeIsolateError, fromRpc: false) : ErrorCodes.broadcastNotSent,
+        );
+      }
       if (e is AppError) {
         return Result.failure(e);
       }

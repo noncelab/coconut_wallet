@@ -27,8 +27,40 @@ int _normalizeTagColorIndex(int colorIndex) {
 class UtxoRepository extends BaseRepository {
   UtxoRepository(super._realmManager);
 
-  Future<void> acknowledgeUnresolvedSends(int walletId, {String? exceptTxid}) =>
-      realm.writeAsync(() => realm.deleteMany(_unresolvedSends(walletId, exceptTxid)));
+  RealmResults<RealmIntegerId> _inflight(int walletId, String txid) =>
+      realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Inflight:$walletId:$txid:']);
+
+  bool hasInflight(int walletId, String txid) {
+    realm.refresh();
+    return _inflight(walletId, txid).isNotEmpty;
+  }
+
+  Future<void> clearInflight(int walletId, String txid, {bool onlyIfMarked = false}) => realm.writeAsync(() {
+    final notes = _inflight(walletId, txid);
+    if (onlyIfMarked) {
+      var hasOwnedInput = false;
+      for (final note in notes) {
+        final coin = realm.find<RealmUtxo>('$walletId:${note.key.split(':').last}');
+        if (coin == null || coin.isDeleted) continue;
+        hasOwnedInput = true;
+        if (coin.status != 'outgoing') return;
+        if (coin.spentByTransactionHash != txid && realm.find<RealmIntegerId>('Attempt:${coin.id}:$txid') == null) {
+          return;
+        }
+      }
+      if (!hasOwnedInput) return;
+    }
+    realm.deleteMany(notes);
+  });
+
+  ({bool hasInflight, bool needsConfirmation}) priorBroadcastState(int walletId, String txid) {
+    realm.refresh();
+    final hasInflight = _inflight(walletId, txid).isNotEmpty;
+    return (
+      hasInflight: hasInflight,
+      needsConfirmation: hasInflight || realm.find<RealmIntegerId>('Unresolved:$walletId:$txid') != null,
+    );
+  }
 
   /// walletId로 RealmUtxoTag 목록을 쿼리하는 내부 메서드
   RealmResults<RealmUtxoTag> _queryUtxoTags(int walletId) {
@@ -332,14 +364,22 @@ class UtxoRepository extends BaseRepository {
   void _reserve(int walletId) =>
       realm.add(RealmIntegerId('Reservation:$walletId', _reservationNumber(walletId) + 1), update: true);
 
-  Future<void> recordBroadcastAttempt(int walletId, String txid, {required bool ended}) => realm.writeAsync(() {
-    if (realm.find<RealmWalletBase>(walletId) == null) return;
-    if (ended && realm.find<RealmIntegerId>('Broadcast:$walletId:$txid') == null) return;
+  Iterable<String> _inputIds(lib.Transaction tx) =>
+      tx.inputs.map((input) => getUtxoId(input.transactionHash, input.index));
+
+  Future<bool> recordBroadcastAttempt(int walletId, lib.Transaction tx, {required bool ended}) => realm.writeAsync(() {
+    if (realm.find<RealmWalletBase>(walletId) == null) return false;
+    final txid = tx.transactionHash;
+    if (ended && realm.find<RealmIntegerId>('Broadcast:$walletId:$txid') == null) return false;
     _reserve(walletId);
-    realm.add(
-      RealmIntegerId('Broadcast:$walletId:$txid', ended ? DateTime.now().millisecondsSinceEpoch : -1),
-      update: true,
-    );
+    final now = DateTime.now().millisecondsSinceEpoch;
+    realm.add(RealmIntegerId('Broadcast:$walletId:$txid', ended ? now : -1), update: true);
+    if (!ended) {
+      for (final id in _inputIds(tx)) {
+        realm.add(RealmIntegerId('Inflight:$walletId:$txid:$id', now), update: true);
+      }
+    }
+    return true;
   });
   bool broadcastEndedBefore(int walletId, String txid, DateTime before, {bool recoverInterrupted = false}) {
     realm.refresh();
@@ -354,22 +394,48 @@ class UtxoRepository extends BaseRepository {
     return ended == null || (ended >= 0 && ended <= before.millisecondsSinceEpoch);
   }
 
-  bool hasUnresolvedSend(int walletId, {String? exceptTxid}) {
-    realm.refresh();
-    return _unresolvedSends(walletId, exceptTxid).isNotEmpty;
+  bool hasUnresolvedSend(int walletId, {String? exceptTxid}) => unresolvedSends(walletId, exceptTxid).isNotEmpty;
+
+  RealmResults<RealmIntegerId> unresolvedSends(int walletId, String? exceptTxid) {
+    if (!realm.isInTransaction) realm.refresh();
+    return realm.query<RealmIntegerId>(r'key BEGINSWITH $0 AND key != $1', [
+      'Unresolved:$walletId:',
+      'Unresolved:$walletId:$exceptTxid',
+    ]);
   }
 
-  RealmResults<RealmIntegerId> _unresolvedSends(int walletId, String? exceptTxid) => realm.query<RealmIntegerId>(
-    r'key BEGINSWITH $0 AND key != $1',
-    ['Unresolved:$walletId:', 'Unresolved:$walletId:$exceptTxid'],
-  );
+  void recoverInterruptedBroadcasts({int? resyncWalletId}) {
+    final notes = realm.query<RealmIntegerId>(r'key BEGINSWITH $0', [
+      resyncWalletId == null ? 'Inflight:' : 'Inflight:$resyncWalletId:',
+    ]);
+    if (notes.isEmpty) return;
+    void recover() {
+      final inputs = <(int, String), List<String>>{};
+      for (final note in notes) {
+        final parts = note.key.split(':');
+        (inputs[(int.parse(parts[1]), parts[2])] ??= []).add(parts[3]);
+      }
+      for (final entry in inputs.entries) {
+        final (walletId, txid) = entry.key;
+        _markInputsInWrite(walletId, txid, entry.value, unresolved: true, restarted: resyncWalletId == null);
+      }
+      realm.deleteMany(notes);
+    }
+
+    if (realm.isInTransaction) {
+      recover();
+    } else {
+      realm.write(recover);
+    }
+  }
 
   static void clearSendStateInWrite(Realm realm, int walletId, {bool unresolved = false}) {
     realm.deleteMany(
-      realm.query<RealmIntegerId>(r'key == $0 OR key BEGINSWITH $1 OR key BEGINSWITH $2', [
+      realm.query<RealmIntegerId>(r'key == $0 OR key BEGINSWITH $1 OR key BEGINSWITH $2 OR key BEGINSWITH $3', [
         'Reservation:$walletId',
         'Broadcast:$walletId:',
         'Attempt:$walletId:',
+        'Inflight:$walletId:',
       ]),
     );
     if (unresolved) realm.deleteMany(realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Unresolved:$walletId:']));
@@ -752,38 +818,66 @@ class UtxoRepository extends BaseRepository {
     return matched;
   }
 
-  Future<void> markUnspentInputsAsOutgoing(int walletId, lib.Transaction transaction, {bool unresolved = false}) async {
-    await realm.writeAsync(() {
-      if (realm.find<RealmWalletBase>(walletId) == null) return;
-      _reserve(walletId);
-      final txid = transaction.transactionHash;
-      final unrecorded =
-          realm.query<RealmTransaction>(r'walletId == $0 AND transactionHash == $1', [walletId, txid]).isEmpty;
-      if (unresolved && unrecorded) {
-        realm.add(RealmIntegerId('Unresolved:$walletId:$txid', DateTime.now().millisecondsSinceEpoch), update: true);
+  bool _recorded(int walletId, String txid) =>
+      realm.query<RealmTransaction>(r'walletId == $0 AND transactionHash == $1', [walletId, txid]).isNotEmpty;
+
+  Future<bool> markUnspentInputsAsOutgoing(
+    int walletId,
+    lib.Transaction transaction, {
+    bool unresolved = false,
+    Map<String, int> approvedWarnings = const {},
+    bool dispatchNoteConsumed = false,
+  }) => realm.writeAsync(() {
+    final txid = transaction.transactionHash;
+    final notes = _inflight(walletId, txid);
+    final hadNote = notes.isNotEmpty;
+    _markInputsInWrite(walletId, txid, _inputIds(transaction), unresolved: unresolved);
+    if (approvedWarnings.isNotEmpty && (hadNote || dispatchNoteConsumed)) {
+      realm.deleteMany(unresolvedSends(walletId, txid).where((m) => approvedWarnings[m.key] == m.value).toList());
+    }
+    realm.deleteMany(notes);
+    return hadNote;
+  });
+
+  void _markInputsInWrite(
+    int walletId,
+    String txid,
+    Iterable<String> inputIds, {
+    required bool unresolved,
+    bool restarted = false,
+  }) {
+    if (realm.find<RealmWalletBase>(walletId) == null) return;
+    _reserve(walletId);
+    if (unresolved) {
+      final now = DateTime.now();
+      final warning = 'Unresolved:$walletId:$txid';
+      if (!_recorded(walletId, txid) && realm.find<RealmIntegerId>(warning) == null) {
+        realm.add(RealmIntegerId(warning, now.microsecondsSinceEpoch));
       }
-      for (final input in transaction.inputs) {
-        final row = realm.find<RealmUtxo>(getRealmUtxoId(walletId, input.transactionHash, input.index));
-        if (row == null || row.isDeleted) continue;
-        if (row.status == 'outgoing') {
-          // Keep the predecessor for RBF detection and every later local attempt's release deadline.
-          if (row.spentByTransactionHash != null && row.spentByTransactionHash != txid) {
-            realm.add(RealmIntegerId('Attempt:${row.id}:$txid', 0), update: true);
-          }
-          continue;
-        }
-        if (!['unspent', 'incoming', 'locked'].contains(row.status)) continue;
-        if (row.status == 'locked') {
-          realm.add(
-            RealmPendingUtxoLock(row.id, walletId, getUtxoId(input.transactionHash, input.index)),
-            update: true,
-          );
-        }
-        row.status = 'outgoing';
-        row.spentByTransactionHash = txid;
+      final key = 'Broadcast:$walletId:$txid';
+      final clock = realm.find<RealmIntegerId>(key);
+      if (clock == null || (restarted && clock.value == -1)) {
+        realm.add(RealmIntegerId(key, now.millisecondsSinceEpoch), update: true);
       }
-      clearUnusedBroadcasts(realm, walletId, [txid]);
-    });
+    }
+    for (final id in inputIds) {
+      final row = realm.find<RealmUtxo>('$walletId:$id');
+      if (row == null || row.isDeleted) continue;
+      if (row.status == 'outgoing') {
+        // Keep the predecessor for RBF detection and every later local attempt's release deadline.
+        if (row.spentByTransactionHash != null && row.spentByTransactionHash != txid) {
+          realm.add(RealmIntegerId('Attempt:${row.id}:$txid', 0), update: true);
+        }
+        continue;
+      }
+      if (!['unspent', 'incoming', 'locked'].contains(row.status)) continue;
+      if (row.status == 'locked') {
+        realm.add(RealmPendingUtxoLock(row.id, walletId, id), update: true);
+      }
+      row.status = 'outgoing';
+      row.spentByTransactionHash = txid;
+    }
+    clearUnusedBroadcasts(realm, walletId, [txid]);
   }
 
   Future<void> deleteUtxosByTransaction(int walletId, lib.Transaction transaction) async {

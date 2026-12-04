@@ -301,16 +301,24 @@ void main() {
       node.reconnecting!.complete(true);
       await tester.pump();
       expect(node.lookups, 1);
+      await tester.runAsync(manager.holdWriteLock);
       final lookupStarted = tester.binding.clock.now();
       await tester.pump(const Duration(seconds: 1));
-      for (var frame = 0; frame < 20; frame++) {
-        await tester.pump(const Duration(milliseconds: 50));
+      bool resultWritten() =>
+          !vm.isBroadcastDispatched &&
+          repository.getUtxoState(1, _source)!.spentByTransactionHash == signed.transactionHash &&
+          manager.realm.find<RealmIntegerId>('Unresolved:1:${signed.transactionHash}') != null;
+      // Wait for the native write without spending the lookup's remaining virtual RPC time.
+      for (var poll = 0; !resultWritten() && poll < 300; poll++) {
+        await tester.pump();
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
       }
-      expect(
-        find.text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.dialog.result_unknown_title)),
-        findsOneWidget,
-      );
+      expect(resultWritten(), isTrue, reason: 'Unknown result and its inputs must be committed');
+      final title = find.text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.dialog.result_unknown_title));
+      for (var frame = 0; title.evaluate().isEmpty && frame < 90; frame++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(title, findsOneWidget);
       expect(
         find.text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.dialog.result_unknown)),
         findsOneWidget,

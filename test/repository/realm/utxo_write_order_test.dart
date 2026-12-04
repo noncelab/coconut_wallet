@@ -34,6 +34,15 @@ class _QueuedRealm extends Realm {
   Completer<void>? release;
   int attemptLookups = 0;
   int writeQueryRows = 0;
+  bool failNoteDeletion = false;
+  @override
+  void deleteMany<T extends RealmObject>(Iterable<T> items) {
+    if (failNoteDeletion && items.whereType<RealmIntegerId>().any((row) => row.key.startsWith('Inflight:'))) {
+      throw StateError('interrupted marking write');
+    }
+    super.deleteMany(items);
+  }
+
   @override
   RealmResults<T> query<T extends RealmObject>(String query, [List<Object?> args = const []]) {
     final result = super.query<T>(query, args);
@@ -128,6 +137,28 @@ void main() {
       }
     });
   }
+
+  test('B5 interruption rolls back the inputs, warning generation, consent and note deletion together', () async {
+    const old = 'Unresolved:1:older';
+    final txid = payment.transactionHash;
+    final note = 'Inflight:1:$txid:$outpoint';
+    mainRealm.write(() => mainRealm.addAll([RealmIntegerId(old, 7), RealmIntegerId(note, 9)]));
+    syncRealm.failNoteDeletion = true;
+    await expectLater(
+      syncUtxos.markUnspentInputsAsOutgoing(1, payment, unresolved: true, approvedWarnings: {old: 7}),
+      throwsStateError,
+    );
+    expect(mainUtxos.getUtxoState(1, outpoint)!.status, UtxoStatus.unspent);
+    expect(mainRealm.find<RealmIntegerId>(old)!.value, 7);
+    expect(mainRealm.find<RealmIntegerId>(note)!.value, 9);
+    expect(mainRealm.find<RealmIntegerId>('Unresolved:1:$txid'), isNull);
+    syncRealm.failNoteDeletion = false;
+    await syncUtxos.markUnspentInputsAsOutgoing(1, payment, unresolved: true, approvedWarnings: {old: 7});
+    expect(mainUtxos.getUtxoState(1, outpoint)!.spentByTransactionHash, txid);
+    expect(mainRealm.find<RealmIntegerId>(old), isNull);
+    expect(mainRealm.find<RealmIntegerId>(note), isNull);
+    expect(mainRealm.find<RealmIntegerId>('Unresolved:1:$txid'), isNotNull);
+  });
   test('release proof for T cannot release a spender changed by another sync write', () async {
     await mainUtxos.markUnspentInputsAsOutgoing(1, payment);
     final number = mainUtxos.getReservationNumber(1);
