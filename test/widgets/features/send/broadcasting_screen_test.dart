@@ -86,7 +86,7 @@ class _Node extends Fake with ChangeNotifier implements NodeProvider {
   Future<Result<String>> getTransaction(String txHash) =>
       lookup?.future ?? Future.value(Result.failure(ErrorCodes.nodeUnknown));
   @override
-  Future<Result<String>> broadcast(Transaction transaction) {
+  Future<Result<String>> broadcast(Transaction transaction, {int? walletId}) {
     broadcasts++;
     return pending.future;
   }
@@ -154,6 +154,7 @@ void main() {
           ..setTxWaitingForSign(psbt.serialize())
           ..setSignedResult(signed.serialize());
     manager.realm.write(() {
+      manager.realm.add(RealmWalletBase(1, 0, 0, vault.descriptor, 'QA', 'singleSignature'));
       if (seedInput) {
         manager.realm.add(
           UtxoMock.createUnspentRealmUtxo(walletId: 1, address: vault.getAddress(0), transactionHash: _hash),

@@ -243,11 +243,11 @@ class BroadcastingViewModel extends ChangeNotifier {
 
     _isBroadcastDispatched = true;
     notifyListeners();
-    var result = await _nodeProvider.broadcast(_signedTx!);
+    var result = await _nodeProvider.broadcast(_signedTx!, walletId: _walletId);
     if (result.isFailure && _isUnknownOutcome(result.error)) {
       result = await _confirmUnansweredBroadcast(connectionWaitLimit, onLateSuccess: finalize);
       _isBroadcastResultUnknown = result.isFailure && _isUnknownOutcome(result.error);
-      if (_isBroadcastResultUnknown) await _markInputsAsOutgoing();
+      if (_isBroadcastResultUnknown) await _markInputsAsOutgoing(unresolved: true);
     }
     if (result.isFailure) {
       _isBroadcastDispatched = false;
@@ -298,7 +298,7 @@ class BroadcastingViewModel extends ChangeNotifier {
       if (!await _waitForConnection() || expired) return unknown;
       if ((await _nodeProvider.getTransaction(txid)).isSuccess) return Result.success(txid);
       if (expired || _isDisposed) return unknown;
-      final resent = await _nodeProvider.broadcast(_signedTx!);
+      final resent = await _nodeProvider.broadcast(_signedTx!, walletId: _walletId);
       return resent.isFailure && _isUnknownOutcome(resent.error) ? unknown : resent;
     }
 
@@ -316,9 +316,9 @@ class BroadcastingViewModel extends ChangeNotifier {
     );
   }
 
-  Future<void> _markInputsAsOutgoing() async {
+  Future<void> _markInputsAsOutgoing({bool unresolved = false}) async {
     try {
-      await _utxoRepository.markUnspentInputsAsOutgoing(_walletId!, _signedTx!);
+      await _utxoRepository.markUnspentInputsAsOutgoing(_walletId!, _signedTx!, unresolved: unresolved);
     } catch (e) {
       Logger.error('Transaction sent, but marking inputs as outgoing failed: $e');
     }
@@ -417,7 +417,11 @@ class BroadcastingViewModel extends ChangeNotifier {
     final inputUtxoIds = _signedTx!.inputs.map((input) => getUtxoId(input.transactionHash, input.index)).toList();
     final (_, excludedUtxoStatus) =
         isFromSignedDraft || feeBumpingType == null
-            ? _utxoRepository.getValidatedSelectedUtxoList(_walletId!, inputUtxoIds)
+            ? _utxoRepository.getValidatedSelectedUtxoList(
+              _walletId!,
+              inputUtxoIds,
+              spendingTxid: _signedTx!.transactionHash,
+            )
             : (inputUtxoIds, null);
 
     //_debugPrintSendInfoProvider();

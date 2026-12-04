@@ -68,7 +68,7 @@ class ScriptSyncService {
     return _utxoSyncService.restorePendingUtxoLocks(walletId);
   }
 
-  Set<String> getUnrecordedOutgoingAddresses(int walletId) => _utxoSyncService.getUnrecordedOutgoingAddresses(walletId);
+  Set<String> getReservedAddresses(int walletId) => _utxoSyncService.getReservedAddresses(walletId);
 
   Iterable<ScriptStatus> getFailedScripts(int walletId) =>
       _failedScriptSyncs.entries.where((entry) => entry.key.$1 == walletId).map((entry) => entry.value);

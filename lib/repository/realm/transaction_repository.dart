@@ -257,6 +257,11 @@ class TransactionRepository extends BaseRepository {
       if (newTxsToAdd.isNotEmpty) {
         realm.addAll<RealmTransaction>(newTxsToAdd);
       }
+      for (final tx in txList) {
+        UtxoRepository.clearTxSendStateInWrite(realm, walletId, tx.transactionHash, finalSpend: tx.blockHeight > 0);
+      }
+      final confirmed = txList.where((tx) => tx.blockHeight > 0).map((tx) => tx.transactionHash);
+      UtxoRepository.clearUnusedBroadcasts(realm, walletId, confirmed);
 
       // 기존 미확인 트랜잭션 업데이트
       for (var entry in txsToUpdate) {
@@ -500,11 +505,7 @@ class TransactionRepository extends BaseRepository {
     return Result.failure(ErrorCodes.realmNotFound);
   }
 
-  Future<void> deleteOrphanedCpfpTransaction(
-    int walletId,
-    Set<String> receivingRbfTxHashSet, {
-    required Map<String, int> expectedVersions,
-  }) async {
+  Future<void> deleteOrphanedCpfpTransaction(int walletId, Set<String> receivingRbfTxHashSet) async {
     final realmCpfpHistory = realm.query<RealmCpfpHistory>(r'walletId == $0 AND parentTransactionHash IN $1', [
       walletId,
       receivingRbfTxHashSet,
@@ -521,7 +522,7 @@ class TransactionRepository extends BaseRepository {
       realmCpfpHistory.map((cpfp) => cpfp.childTransactionHash).toList(),
     ]);
 
-    final orphanedUtxos = realm.query<RealmUtxo>(r'walletId == $0 AND transactionHash IN $1', [
+    final orphanedUtxo = realm.query<RealmUtxo>(r'walletId == $0 AND transactionHash IN $1', [
       walletId,
       orphanedChildRealmTxs.map((tx) => tx.transactionHash).toList(),
     ]);
@@ -529,7 +530,16 @@ class TransactionRepository extends BaseRepository {
     await realm.writeAsync(() {
       realm.deleteMany<RealmCpfpHistory>(realmCpfpHistory);
       realm.deleteMany<RealmTransaction>(orphanedChildRealmTxs);
-      UtxoRepository.removeOrphanedCpfpOutputsInWrite(realm, orphanedUtxos, expectedVersions);
+      final spenders = <String>{};
+      for (final coin in orphanedUtxo) {
+        if (coin.spentByTransactionHash != null) spenders.add(coin.spentByTransactionHash!);
+        final attempts = realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Attempt:${coin.id}:']);
+        spenders.addAll(attempts.map((row) => row.key.split(':').last));
+        realm.deleteMany(attempts);
+      }
+      realm.deleteMany(realm.query<RealmPendingUtxoLock>(r'id IN $0', [orphanedUtxo.map((coin) => coin.id).toList()]));
+      realm.deleteMany<RealmUtxo>(orphanedUtxo);
+      UtxoRepository.clearUnusedBroadcasts(realm, walletId, spenders);
     });
   }
 

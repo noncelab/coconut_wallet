@@ -162,10 +162,10 @@ class SubscriptionService {
 
     List<ScriptStatus> fetchedScriptStatuses = [...receiveResult.scriptStatuses, ...changeResult.scriptStatuses];
 
-    // 전송 결과가 불명인 입력은 이력이 그대로여도 서버 상태를 다시 확인한다.
-    final unrecordedOutgoingAddresses = _scriptSyncService.getUnrecordedOutgoingAddresses(walletItem.id);
+    // 묶인 입력의 주소는 이력이 그대로여도 다시 확인한다. 60초 규칙으로 해제를 미룬 코인에는 서버 알림이 오지 않는다.
+    final reservedAddresses = _scriptSyncService.getReservedAddresses(walletItem.id);
     final fetchedAddresses = fetchedScriptStatuses.map((s) => s.address).toSet();
-    for (final address in unrecordedOutgoingAddresses.difference(fetchedAddresses)) {
+    for (final address in reservedAddresses.difference(fetchedAddresses)) {
       final info = _addressRepository.getIndexAndIsChange(walletItem.id, address);
       if (info == null) continue;
       final result = await _subscribeAddress(walletItem, info.index, address, info.isChange, _scriptStatusController);
@@ -197,7 +197,7 @@ class SubscriptionService {
     );
     final retryAddresses = {
       ..._scriptSyncService.getFailedScripts(walletItem.id).map((s) => s.address),
-      ...unrecordedOutgoingAddresses,
+      ...reservedAddresses,
     };
     final updatedKeys = updatedScriptStatuses.map((s) => s.scriptPubKey).toSet();
     for (final script in fetchedScriptStatuses) {

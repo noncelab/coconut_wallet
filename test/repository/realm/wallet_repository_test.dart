@@ -883,10 +883,14 @@ void main() {
         seedWalletData(10);
         final realm = realmManager.realm;
         realm.write(() {
-          realm.add(RealmIntegerId('UtxoRevision:1:coin', 7));
-          realm.add(RealmIntegerId('UtxoRevision:10:coin', 8));
-          realm.add(RealmIntegerId('SpentUtxoRevision:1:coin', 3));
-          realm.add(RealmIntegerId('SpentUtxoRevision:10:coin', 4));
+          realm.add(RealmIntegerId('Reservation:1', 7));
+          realm.add(RealmIntegerId('Reservation:10', 8));
+          realm.add(RealmIntegerId('Broadcast:1:tx', 3));
+          realm.add(RealmIntegerId('Broadcast:10:tx', 4));
+          realm.add(RealmIntegerId('Unresolved:1:tx', 5));
+          realm.add(RealmIntegerId('Unresolved:10:tx', 6));
+          realm.add(RealmIntegerId('Attempt:1:coin:tx', 0));
+          realm.add(RealmIntegerId('Attempt:10:coin:tx', 0));
           realm.add(RealmIntegerId('UnrelatedCounter', 9));
         });
         if (deleting) {
@@ -894,10 +898,14 @@ void main() {
         } else {
           await walletRepository.resetWalletForResync(1);
         }
-        expect(realm.find<RealmIntegerId>('UtxoRevision:1:coin'), isNull);
-        expect(realm.find<RealmIntegerId>('UtxoRevision:10:coin')!.value, 8);
-        expect(realm.find<RealmIntegerId>('SpentUtxoRevision:1:coin'), isNull);
-        expect(realm.find<RealmIntegerId>('SpentUtxoRevision:10:coin')!.value, 4);
+        expect(realm.find<RealmIntegerId>('Reservation:1'), isNull);
+        expect(realm.find<RealmIntegerId>('Reservation:10')!.value, 8);
+        expect(realm.find<RealmIntegerId>('Broadcast:1:tx'), isNull);
+        expect(realm.find<RealmIntegerId>('Broadcast:10:tx')!.value, 4);
+        expect(realm.find<RealmIntegerId>('Unresolved:1:tx')?.value, deleting ? isNull : 5);
+        expect(realm.find<RealmIntegerId>('Unresolved:10:tx')!.value, 6);
+        expect(realm.find<RealmIntegerId>('Attempt:1:coin:tx'), isNull);
+        expect(realm.find<RealmIntegerId>('Attempt:10:coin:tx'), isNotNull);
         expect(realm.find<RealmIntegerId>('UnrelatedCounter')!.value, 9);
       });
     }

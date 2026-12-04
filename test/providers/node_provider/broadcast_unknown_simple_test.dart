@@ -1,14 +1,18 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/core/transaction/transaction_builder.dart';
 import 'package:coconut_wallet/constants/realm_constants.dart';
+import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/error/app_error.dart';
 import 'package:coconut_wallet/model/node/electrum_server.dart';
 import 'package:coconut_wallet/model/node/subscribe_stream_dto.dart';
+import 'package:coconut_wallet/model/node/script_status.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/wallet/balance.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
@@ -18,6 +22,11 @@ import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/node_provider/balance_sync_service.dart';
 import 'package:coconut_wallet/providers/node_provider/isolate/isolate_manager.dart';
+import 'package:coconut_wallet/providers/node_provider/isolate/isolate_controller.dart';
+import 'package:coconut_wallet/providers/node_provider/isolate/isolate_enum.dart';
+import 'package:coconut_wallet/providers/node_provider/network_service.dart';
+import 'package:coconut_wallet/providers/node_provider/resync/wallet_resync_service.dart';
+import 'package:coconut_wallet/providers/node_provider/state/isolate_state_manager.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/node_provider/subscription/script_callback_service.dart';
 import 'package:coconut_wallet/providers/node_provider/subscription/script_sync_service.dart';
@@ -40,9 +49,11 @@ import 'package:coconut_wallet/repository/realm/transaction_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/repository/realm/wallet_repository.dart';
 import 'package:coconut_wallet/services/electrum_service.dart';
+import 'package:coconut_wallet/services/network/socket/socket_manager.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:coconut_wallet/services/model/response/electrum_response_types.dart';
 import 'package:coconut_wallet/utils/result.dart';
+import 'package:coconut_wallet/utils/electrum_utils.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,39 +61,32 @@ import 'package:realm/realm.dart' hide Transaction;
 
 import '../../mock/script_status_mock.dart';
 import '../../mock/transaction_mock.dart';
+import '../../mock/utxo_mock.dart';
 import 'utxo/utxo_sync_service_test.mocks.dart' show MockNodeStateManager;
 
 class _ObservedUtxos extends UtxoRepository {
   String? observedAddress;
   Completer<void>? receivedSaved;
+  Completer<void>? childMarked;
+  String? childHash;
   _ObservedUtxos(super.manager);
-
   @override
-  Future<Result<bool>> addAllUtxos(int walletId, List<UtxoState> values, {Map<String, int>? expectedVersions}) async {
-    final result = await super.addAllUtxos(walletId, values, expectedVersions: expectedVersions);
-    if (values.any((u) => u.to == observedAddress) && receivedSaved?.isCompleted == false) {
-      receivedSaved!.complete();
-    }
+  Future<bool> markUtxoAsOutgoing(int walletId, Transaction transaction, {int? reservationNumber}) async {
+    final result = await super.markUtxoAsOutgoing(walletId, transaction, reservationNumber: reservationNumber);
+    if (transaction.transactionHash == childHash && childMarked?.isCompleted == false) childMarked!.complete();
     return result;
   }
-}
-
-class _DiskRealm extends Fake implements RealmManager {
-  final String path;
-  late Realm _realm;
-  _DiskRealm(this.path) {
-    reopen();
-  }
-  void reopen() {
-    _realm = Realm(Configuration.local(realmAllSchemas, path: path, schemaVersion: kRealmVersion));
-  }
 
   @override
-  Realm get realm => _realm;
-  @override
-  Set<int> get migratedWalletIds => {};
-  @override
-  void dispose() => _realm.close();
+  Future<Result<bool>> addAllUtxos(
+    int walletId,
+    List<UtxoState> values, {
+    ({int number, Map<String, String> outpoints, bool Function() current})? release,
+  }) async {
+    final result = await super.addAllUtxos(walletId, values, release: release);
+    if (values.any((u) => u.to == observedAddress) && receivedSaved?.isCompleted == false) receivedSaved!.complete();
+    return result;
+  }
 }
 
 class _Wallets extends Fake implements WalletProvider {
@@ -114,22 +118,36 @@ class _Node extends Fake implements NodeProvider {
   @override
   Future<Result<String>> getTransaction(String txHash) async => Result.failure(ErrorCodes.nodeUnknown);
   @override
-  Future<Result<String>> broadcast(Transaction transaction) async {
+  Future<Result<String>> broadcast(Transaction transaction, {int? walletId}) async {
     submitted.add(transaction.serialize());
     return unknown ? Result.failure(ErrorCodes.nodeIsolateError) : Result.success(transaction.transactionHash);
   }
 }
 
-class _Connectivity extends Fake implements ConnectivityProvider {
+class _HeldNetwork extends Fake implements NetworkService {
+  bool rejected = false;
+  final started = [Completer<void>(), Completer<void>()];
+  final finish = [Completer<void>(), Completer<void>()];
+  @override
+  Future<Result<String>> broadcast(Transaction transaction) async {
+    final index = started.indexWhere((call) => !call.isCompleted);
+    started[index].complete();
+    await finish[index].future;
+    if (index == 0) return Result.failure(ErrorCodes.nodeUnknown);
+    return rejected ? Result.failure(ErrorCodes.broadcastError) : Result.success(transaction.transactionHash);
+  }
+}
+
+class _IsolateState extends Fake implements IsolateStateManager {}
+
+class _Resync extends Fake implements WalletResyncService {}
+
+class _Connectivity extends Fake with ChangeNotifier implements ConnectivityProvider {
   bool online = false;
   @override
   bool get isInternetOn => online;
   @override
   bool get isInternetOff => !online;
-  @override
-  void addListener(VoidCallback listener) {}
-  @override
-  void removeListener(VoidCallback listener) {}
 }
 
 class _Isolate extends Fake implements IsolateManager {
@@ -160,10 +178,26 @@ class _RefreshNode extends NodeProvider {
 
 class _Electrum extends Fake implements ElectrumService {
   final Transaction funding;
-  final Transaction sent;
+  Transaction sent;
   final String receive;
   final String change;
   bool accepted = false;
+  bool hideFunding = false;
+  @override
+  int get broadcastsInFlight => broadcastsByTxid.values.fold(0, (total, count) => total + count);
+  @override
+  final broadcastsByTxid = <String, int>{};
+  @override
+  int observationEpoch = 0;
+  Transaction? replacement;
+  Transaction? child;
+  bool childLive = true;
+  bool normalCpfp = false;
+  bool listChild = false;
+  bool incomingParent = false;
+  int replacementHeight = 0;
+  Completer<void>? replacementStarted;
+  Completer<void>? releaseReplacement;
   int sentHeight = 0;
   bool failUnspent = false;
   Completer<void>? receiveUnspentStarted;
@@ -179,14 +213,29 @@ class _Electrum extends Fake implements ElectrumService {
   int unspentCalls = 0;
   int historyCalls = 0;
   int balanceCalls = 0;
+  int transactionCalls = 0;
+  (int, int, int) get rpcCounts => (historyCalls, balanceCalls, unspentCalls);
+  (int, int, int) callsSince((int, int, int) before) => (
+    historyCalls - before.$1,
+    balanceCalls - before.$2,
+    unspentCalls - before.$3,
+  );
   _Electrum(this.funding, this.sent, this.receive, this.change);
   @override
   Future<List<GetTxHistoryRes>> getHistory(AddressType type, String address) async {
     historyCalls++;
+    if (replacement != null) {
+      return [
+        if (address == receive) GetTxHistoryRes(height: 100, txHash: funding.transactionHash),
+        if (address == receive) GetTxHistoryRes(height: replacementHeight, txHash: replacement!.transactionHash),
+        if (address == change && childLive) GetTxHistoryRes(height: 0, txHash: child!.transactionHash),
+      ];
+    }
     return [
       if (address == receive) GetTxHistoryRes(height: 100, txHash: funding.transactionHash),
-      if (accepted && (address == receive || address == change))
+      if (accepted && (address == change || (address == receive && !incomingParent)))
         GetTxHistoryRes(height: sentHeight, txHash: sent.transactionHash),
+      if (normalCpfp && address == change) GetTxHistoryRes(height: replacementHeight, txHash: child!.transactionHash),
       if (unrelatedDeposit != null && address == change)
         GetTxHistoryRes(height: 101, txHash: unrelatedDeposit!.transactionHash),
     ];
@@ -195,16 +244,10 @@ class _Electrum extends Fake implements ElectrumService {
   @override
   Future<GetBalanceRes> getBalance(AddressType type, String address) async {
     balanceCalls++;
-    if (!accepted) {
-      return GetBalanceRes(
-        confirmed: address == receive ? 1000000 : (address == change ? unrelatedDeposit?.outputs.first.amount ?? 0 : 0),
-        unconfirmed: 0,
-      );
-    }
-    return GetBalanceRes(
-      confirmed: address == change && sentHeight > 0 ? 599000 : 0,
-      unconfirmed: address == change && sentHeight == 0 ? 599000 : 0,
-    );
+    if (address == receive) return GetBalanceRes(confirmed: accepted ? 0 : 1000000, unconfirmed: 0);
+    final amount = address == change ? (accepted ? 599000 : unrelatedDeposit?.outputs.first.amount ?? 0) : 0;
+    final confirmed = !accepted || sentHeight > 0;
+    return GetBalanceRes(confirmed: confirmed ? amount : 0, unconfirmed: confirmed ? 0 : amount);
   }
 
   @override
@@ -217,7 +260,12 @@ class _Electrum extends Fake implements ElectrumService {
     }
     if (failUnspent) throw TimeoutException('synthetic lost listunspent response');
     final result = [
-      if (!accepted && address == receive)
+      if (listChild && address == change)
+        ListUnspentRes(height: 0, txHash: child!.transactionHash, txPos: 0, value: 598000),
+      if ((!accepted || incomingParent) &&
+          !hideFunding &&
+          (replacement == null || incomingParent) &&
+          address == receive)
         ListUnspentRes(height: 100, txHash: funding.transactionHash, txPos: 0, value: 1000000),
       if (unrelatedDeposit != null && address == change)
         ListUnspentRes(
@@ -226,7 +274,7 @@ class _Electrum extends Fake implements ElectrumService {
           txPos: 0,
           value: unrelatedDeposit!.outputs.first.amount,
         ),
-      if (accepted && address == change)
+      if (accepted && replacement == null && !normalCpfp && address == change)
         ListUnspentRes(height: sentHeight, txHash: sent.transactionHash, txPos: 1, value: 599000),
     ];
     final hold = holdNextReceiveUnspent;
@@ -240,6 +288,13 @@ class _Electrum extends Fake implements ElectrumService {
 
   @override
   Future<String> getTransaction(String hash, {bool? verbose, Duration timeout = const Duration(seconds: 5)}) async {
+    transactionCalls++;
+    if (hash == replacement?.transactionHash) {
+      if (replacementStarted?.isCompleted == false) replacementStarted!.complete();
+      await releaseReplacement?.future;
+      return replacement!.serialize();
+    }
+    if (hash == child?.transactionHash && childLive) return child!.serialize();
     if (hash == extraPending?.transactionHash) {
       if (extraReadStarted?.isCompleted == false) extraReadStarted!.complete();
       await allowExtraRead?.future;
@@ -282,10 +337,43 @@ class _Electrum extends Fake implements ElectrumService {
   };
 }
 
+class _ListSocket extends Fake implements SocketManager {
+  final _Electrum server;
+  final Map<String, dynamic> transactionReply;
+  final requests = <String>[];
+  final responses = <int, Future<Map<String, dynamic>>>{};
+  _ListSocket(this.server, this.transactionReply);
+  @override
+  SocketConnectionStatus get connectionStatus => SocketConnectionStatus.connected;
+  @override
+  Future<void> send(String data) async {
+    final request = jsonDecode(data);
+    final method = request['method'] as String;
+    requests.add(method);
+    responses[request['id']] = () async {
+      if (method == 'blockchain.transaction.get') return transactionReply;
+      expect(method, 'blockchain.scripthash.listunspent');
+      final receiveHash = ElectrumUtil.addressToReversedScriptHash(AddressType.p2wpkh, server.receive);
+      final list = await server.getUnspentList(
+        AddressType.p2wpkh,
+        request['params'][0] == receiveHash ? server.receive : server.change,
+      );
+      return {
+        'result': [
+          for (final u in list) {'height': u.height, 'tx_hash': u.txHash, 'tx_pos': u.txPos, 'value': u.value},
+        ],
+      };
+    }();
+  }
+
+  @override
+  void setCompleter(int id, Completer completer) => completer.complete(responses.remove(id));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory temp;
-  late _DiskRealm manager;
+  late RealmManager manager;
   late _ObservedUtxos utxos;
   late TransactionRepository transactions;
   late AddressRepository addresses;
@@ -293,6 +381,7 @@ void main() {
   late ScriptSyncService sync;
   late UtxoSyncService utxoSync;
   late TransactionSyncService txSync;
+  late TransactionRecordService records;
   late _Electrum electrum;
   late _Node node;
   late SingleSignatureVault vault;
@@ -304,7 +393,6 @@ void main() {
   late UtxoTagProvider tags;
   final vms = <BroadcastingViewModel>[];
   late String inputId;
-
   void openRepositories() {
     utxos = _ObservedUtxos(manager);
     transactions = TransactionRepository(manager);
@@ -313,37 +401,38 @@ void main() {
     final wallets = WalletRepository(manager, drafts);
     final state = MockNodeStateManager();
     final callbacks = ScriptCallbackService();
+    records = TransactionRecordService(electrum, addresses);
+    final balances = BalanceSyncService(electrum, state, addresses, wallets);
     utxoSync = UtxoSyncService(electrum, state, utxos, transactions, addresses);
-    txSync = TransactionSyncService(
-      electrum,
-      transactions,
-      TransactionRecordService(electrum, addresses),
-      state,
-      utxos,
-      callbacks,
-    );
-    sync = ScriptSyncService(
-      state,
-      BalanceSyncService(electrum, state, addresses, wallets),
-      txSync,
-      utxoSync,
-      addresses,
-      callbacks,
-    )..unsubscribeAddress = (_, __) async {};
+    txSync = TransactionSyncService(electrum, transactions, records, state, utxos, callbacks);
+    sync = ScriptSyncService(state, balances, txSync, utxoSync, addresses, callbacks)
+      ..unsubscribeAddress = (_, __) async {};
     tags = UtxoTagProvider(utxos);
   }
 
-  Future<void> syncBothAddresses() => sync.syncBatchScriptStatusList(
-    walletItem: wallet,
-    scriptStatuses: [
-      ScriptStatusMock.createMockScriptStatus(wallet, 0),
-      ScriptStatusMock.createMockScriptStatus(wallet, 0, isChange: true),
-    ],
+  ScriptStatus script({bool change = false}) => ScriptStatusMock.createMockScriptStatus(wallet, 0, isChange: change);
+  UtxoState? coin(String id) => utxos.getUtxoState(1, id);
+  RealmIntegerId? marker(String kind, String txid) => manager.realm.find<RealmIntegerId>('$kind:1:$txid');
+  Transaction spendOutput(String hash, int index, int amount, {String? to}) => Transaction.withInputsAndOutputs(
+    [TransactionInput.forPayment(hash, index)],
+    [TransactionOutput.forPayment(amount, to ?? recipient)],
+    AddressType.p2wpkh,
   );
+  Transaction spendFunding(int amount) => spendOutput(funding.transactionHash, 0, amount);
+  Transaction spendChange(int amount) => spendOutput(signed.transactionHash, 1, amount);
+  Transaction changeDeposit() => TransactionMock.createMockTransaction(toAddress: electrum.change, amount: 500000);
+  Future<void> record(Transaction tx, {int height = 0}) => transactions.addAllTransactions(1, [
+    TransactionMock.createMockTransactionRecord(transactionHash: tx.transactionHash, blockHeight: height),
+  ]);
+  void ageAttempt(String txid, int seconds) {
+    final ended = DateTime.now().subtract(Duration(seconds: seconds)).millisecondsSinceEpoch;
+    manager.realm.write(() => manager.realm.add(RealmIntegerId('Broadcast:1:$txid', ended), update: true));
+  }
 
+  Future<void> syncBothAddresses() =>
+      sync.syncBatchScriptStatusList(walletItem: wallet, scriptStatuses: [script(), script(change: true)]);
   SubscriptionService subscriptions() =>
       SubscriptionService(electrum, MockNodeStateManager(), addresses, SubscriptionRepository(manager), sync);
-
   Future<BroadcastingViewModel> createViewModel({int? draftId, SelectedUtxoExcludedStatus? excluded}) async {
     final send =
         SendInfoProvider()
@@ -353,31 +442,39 @@ void main() {
           ..setSignedResult(signed.serialize())
           ..setFeeRate(1)
           ..setIsMaxMode(false);
-    final result = BroadcastingViewModel(
-      send,
-      _Wallets(wallet),
-      tags,
-      true,
-      node,
-      _Transactions(transactions),
-      drafts,
-      utxos,
-      draftId,
-    );
+    final wallets = _Wallets(wallet);
+    final txs = _Transactions(transactions);
+    final result = BroadcastingViewModel(send, wallets, tags, true, node, txs, drafts, utxos, draftId);
     vms.add(result);
     expect(await result.setTxInfo(), excluded);
     return result;
   }
 
-  void reopen() {
+  void openRealm() =>
+      manager = RealmManager.withRealm(
+        Realm(Configuration.local(realmAllSchemas, path: '${temp.path}/wallet.realm', schemaVersion: kRealmVersion)),
+      );
+  void closeRealm() {
     for (final model in vms) {
       model.dispose();
     }
     vms.clear();
     tags.dispose();
     manager.dispose();
-    manager.reopen();
+  }
+
+  void reopen() {
+    closeRealm();
+    openRealm();
     openRepositories();
+  }
+
+  Future<void> refreshAndReopen() async {
+    for (var i = 0; i < 3; i++) {
+      await syncBothAddresses();
+    }
+    reopen();
+    await syncBothAddresses();
   }
 
   TransactionBuildResult buildPayment() =>
@@ -390,24 +487,26 @@ void main() {
         isFeeSubtractedFromAmount: false,
         isUtxoFixed: false,
       ).build();
-
-  void expectInputReserved() {
-    final input = utxos.getUtxoState(1, inputId)!;
-    expect(input.status, UtxoStatus.outgoing);
-    expect(input.spentByTransactionHash, signed.transactionHash);
+  void expectInput({bool reserved = true}) {
+    final input = coin(inputId)!;
+    expect(input.status, reserved ? UtxoStatus.outgoing : UtxoStatus.unspent);
+    expect(input.spentByTransactionHash, reserved ? signed.transactionHash : isNull);
     expect(manager.realm.find<RealmUtxo>('1:$inputId')!.isDeleted, isFalse);
     final (valid, excluded) = utxos.getValidatedSelectedUtxoList(1, [inputId]);
-    expect(valid, isEmpty);
-    expect(excluded, SelectedUtxoExcludedStatus.used);
+    expect(valid, hasLength(reserved ? 0 : 1));
+    expect(excluded, reserved ? SelectedUtxoExcludedStatus.used : isNull);
+    if (!reserved) expect(buildPayment().isSuccess, isTrue);
   }
 
-  void expectInputSpendable() {
-    final input = utxos.getUtxoState(1, inputId)!;
-    expect(input.status, UtxoStatus.unspent);
-    expect(input.spentByTransactionHash, isNull);
-    expect(manager.realm.find<RealmUtxo>('1:$inputId')!.isDeleted, isFalse);
-    expect(utxos.getValidatedSelectedUtxoList(1, [inputId]).$1, hasLength(1));
-    expect(buildPayment().isSuccess, isTrue);
+  void expectConfirmedPayment() {
+    expect(coin(inputId), isNull);
+    expect(utxos.getUtxoStateList(1).map((u) => (u.status, u.amount)), [(UtxoStatus.unspent, 599000)]);
+    expect(transactions.getTransactionRecord(1, signed.transactionHash)!.blockHeight, 200);
+  }
+
+  Future<void> syncAndCheckInput({bool reserved = true}) async {
+    await utxoSync.fetchScriptUtxo(wallet, script());
+    expectInput(reserved: reserved);
   }
 
   Future<BroadcastingViewModel> broadcastUnknown() async {
@@ -416,7 +515,7 @@ void main() {
     expect(result!.isFailure, isTrue);
     expect(model.isBroadcastResultUnknown, isTrue);
     expect(model.isTransactionAccepted, isFalse);
-    expectInputReserved();
+    expectInput();
     return model;
   }
 
@@ -425,16 +524,10 @@ void main() {
     LocaleSettings.setLocaleSync(AppLocale.ko);
     FlutterSecureStorage.setMockInitialValues({});
     temp = Directory.systemTemp.createTempSync('broadcast-unknown-');
-    manager = _DiskRealm('${temp.path}/wallet.realm');
+    openRealm();
     vault = SingleSignatureVault.fromEntropy(Uint8List(16));
     recipient = SingleSignatureVault.fromEntropy(Uint8List.fromList(List.filled(16, 1))).getAddress(0);
-    wallet = SinglesigWalletItem(
-      id: 1,
-      name: 'Synthetic QA',
-      colorIndex: 0,
-      iconIndex: 0,
-      descriptor: vault.descriptor,
-    );
+    wallet = SinglesigWalletItem(id: 1, name: 'QA', colorIndex: 0, iconIndex: 0, descriptor: vault.descriptor);
     funding = TransactionMock.createMockTransaction(toAddress: vault.getAddress(0), amount: 1000000);
     inputId = getUtxoId(funding.transactionHash, 0);
     final transaction = Transaction.withInputsAndOutputs(
@@ -462,62 +555,14 @@ void main() {
     });
     openRepositories();
     await addresses.ensureAddressesInit(walletItemBase: wallet);
-    await transactions.addAllTransactions(1, [
-      TransactionMock.createConfirmedTransactionRecord(transactionHash: funding.transactionHash, blockHeight: 100),
-    ]);
+    await record(funding, height: 100);
     await syncBothAddresses();
-    expect(utxos.getUtxoState(1, inputId)!.status, UtxoStatus.unspent);
+    expect(coin(inputId)!.status, UtxoStatus.unspent);
   });
 
   tearDown(() {
-    for (final model in vms) {
-      model.dispose();
-    }
-    vms.clear();
-    tags.dispose();
-    manager.dispose();
+    closeRealm();
     temp.deleteSync(recursive: true);
-  });
-
-  test('C1 unknown excludes manual/automatic selection and survives disk Realm reopen', () async {
-    await broadcastUnknown();
-    expect(buildPayment().isFailure, isTrue);
-    reopen();
-    expectInputReserved();
-    expect(buildPayment().isFailure, isTrue);
-  });
-
-  test('C6 same VM retry uses identical bytes and finalizes without revalidating outgoing', () async {
-    final model = await broadcastUnknown();
-    node.unknown = false;
-    expect((await model.broadcast(inheritedTagIds: []))!.isSuccess, isTrue);
-    expect(model.isTransactionAccepted, isTrue);
-    expect(node.submitted.toSet(), {signed.serialize()});
-  });
-
-  test('C4 accepted next subscription records one send then confirms without ghost coins', () async {
-    final sub = subscriptions();
-    expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-    await broadcastUnknown();
-    electrum.accepted = true;
-    await sub.unsubscribeWallet(wallet);
-    expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-    expect(transactions.getTransactionRecord(1, signed.transactionHash)!.blockHeight, 0);
-    expect(
-      transactions.getTransactionRecordList(1).where((t) => t.transactionHash == signed.transactionHash),
-      hasLength(1),
-    );
-    expectInputReserved();
-    expect(utxos.getUtxoState(1, getUtxoId(signed.transactionHash, 1))!.status, UtxoStatus.incoming);
-    expect(utxos.getUtxoStateList(1), hasLength(2));
-    electrum.sentHeight = 200;
-    await sub.unsubscribeWallet(wallet);
-    expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-    expect(utxos.getUtxoState(1, inputId), isNull);
-    expect(utxos.getUtxoStateList(1), hasLength(1));
-    expect(utxos.getUtxoStateList(1).single.status, UtxoStatus.unspent);
-    expect(utxos.getUtxoStateList(1).single.amount, 599000);
-    expect(transactions.getTransactionRecord(1, signed.transactionHash)!.blockHeight, 200);
   });
 
   test('C6 not accepted refresh restores signed draft re-entry and identical resend', () async {
@@ -531,11 +576,11 @@ void main() {
     );
     expect(saved.isSuccess, isTrue);
     await broadcastUnknown();
-    final blocked = await createViewModel(draftId: saved.value.id, excluded: SelectedUtxoExcludedStatus.used);
-    expect(blocked.isInitDone, isFalse);
+    final resumed = await createViewModel(draftId: saved.value.id);
+    expect(resumed.isInitDone, isTrue);
     expect(transactions.getTransactionRecord(1, signed.transactionHash), isNull);
     await syncBothAddresses();
-    expectInputSpendable();
+    expectInput(reserved: false);
     final restored = await createViewModel(draftId: saved.value.id);
     expect(restored.isInitDone, isTrue);
     expect(manager.realm.find<RealmTransactionDraft>(saved.value.id), isNotNull);
@@ -545,200 +590,164 @@ void main() {
     expect(node.submitted.toSet(), {signed.serialize()});
   });
 
-  for (final entry in ['reconnect', 'restart', 'pull-to-refresh']) {
-    test('C1 unchanged history releases once through $entry', () async {
+  for (final entry in ['accepted', 'reconnect', 'restart', 'pull-to-refresh', 'omitted', 'develop tombstone']) {
+    test('C1 C4 refresh and acceptance retain one send through confirmation via $entry', () async {
+      if (entry == 'develop tombstone') {
+        electrum.accepted = true;
+        electrum.sentHeight = 200;
+        await record(signed, height: 200);
+        manager.realm.write(() {
+          final old = manager.realm.find<RealmUtxo>('1:$inputId')!;
+          old.status = 'outgoing';
+          old.spentByTransactionHash = signed.transactionHash;
+          old.isDeleted = true;
+        });
+        for (final restart in [false, true]) {
+          if (restart) reopen();
+          final sub = subscriptions();
+          expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
+          final before = electrum.rpcCounts;
+          for (var i = 0; i < 3; i++) {
+            expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
+          }
+          expect(electrum.callsSince(before), (0, 0, 0));
+          expect(coin(inputId), isNull);
+          expect(utxos.getReservedUtxos(1), isEmpty);
+        }
+        return;
+      }
       var sub = subscriptions();
       expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
       await broadcastUnknown();
-      final counts = (electrum.historyCalls, electrum.balanceCalls, electrum.unspentCalls);
-      if (entry != 'pull-to-refresh') await sub.unsubscribeWallet(wallet);
-      if (entry == 'restart') {
-        reopen();
-        sub = subscriptions();
-      }
-      if (entry == 'pull-to-refresh') {
-        final connectivity = _Connectivity();
-        final refresh = _RefreshNode(connectivity, sub);
-        connectivity.online = true;
-        expect(await refresh.refreshWallet(wallet), isTrue);
-        refresh.dispose();
-      } else {
+      if (entry != 'accepted') {
+        if (entry == 'omitted') {
+          addresses.updateAddressBalance(walletId: 1, index: 0, isChange: false, balance: Balance(0, 0));
+        }
+        final counts = electrum.rpcCounts;
+        if (entry != 'pull-to-refresh') await sub.unsubscribeWallet(wallet);
+        if (entry == 'restart') {
+          reopen();
+          sub = subscriptions();
+        }
+        if (entry == 'pull-to-refresh') {
+          final connectivity = _Connectivity();
+          final refresh = _RefreshNode(connectivity, sub);
+          connectivity.online = true;
+          expect(await refresh.refreshWallet(wallet), isTrue);
+          refresh.dispose();
+        } else {
+          expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
+        }
+        expectInput(reserved: false);
+        expect(electrum.callsSince(counts), (1, 1, 1));
+        final queries = electrum.unspentCalls;
         expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
+        expect(electrum.unspentCalls, queries, reason: 'resolved input does not add queries to later refresh');
       }
-      expectInputSpendable();
-      expect(
-        (electrum.historyCalls - counts.$1, electrum.balanceCalls - counts.$2, electrum.unspentCalls - counts.$3),
-        (1, 1, 1),
-      );
-      final queries = electrum.unspentCalls;
+      electrum.accepted = true;
+      await sub.unsubscribeWallet(wallet);
       expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-      expect(electrum.unspentCalls, queries, reason: 'resolved input does not add queries to later refresh');
+      expect(transactions.getTransactionRecord(1, signed.transactionHash)!.blockHeight, 0);
+      expect(
+        transactions.getTransactionRecordList(1).where((t) => t.transactionHash == signed.transactionHash),
+        hasLength(1),
+      );
+      expectInput();
+      expect(coin(getUtxoId(signed.transactionHash, 1))!.status, UtxoStatus.incoming);
+      expect(utxos.getUtxoStateList(1), hasLength(2));
+      electrum.sentHeight = 200;
+      await sub.unsubscribeWallet(wallet);
+      expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
+      expectConfirmedPayment();
     });
   }
 
-  test('C1 unrecorded outgoing address omitted from active subscription is still refreshed', () async {
-    final sub = subscriptions();
-    expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-    await broadcastUnknown();
-    addresses.updateAddressBalance(walletId: 1, index: 0, isChange: false, balance: Balance(0, 0));
-    await sub.unsubscribeWallet(wallet);
-    expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-    expectInputSpendable();
-  });
-
-  test('C2 live notification failure preserves input and is recovered by subscription', () async {
-    await broadcastUnknown();
-    electrum.failUnspent = true;
-    await sync.syncScriptStatus(
-      SubscribeScriptStreamDto(
-        walletItem: wallet,
-        scriptStatus: ScriptStatusMock.createMockScriptStatus(wallet, 0),
-        updateUsedIndex: false,
-      ),
-    );
-    expect(sync.hasSyncFailure(1, vault.getAddress(0)), isTrue);
-    expectInputReserved();
-    electrum.failUnspent = false;
-    expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
-    expectInputSpendable();
-    expect(sync.hasSyncFailure(1, vault.getAddress(0)), isFalse);
-  });
-
-  test('C2 other-address-only direct batch cannot delete an unqueried input', () async {
-    await broadcastUnknown();
-    electrum.unrelatedDeposit = TransactionMock.createMockTransaction(
-      toAddress: vault.getAddress(0, isChange: true),
-      amount: 500000,
-    );
-    await sync.syncBatchScriptStatusList(
-      walletItem: wallet,
-      scriptStatuses: [ScriptStatusMock.createMockScriptStatus(wallet, 0, isChange: true)],
-    );
-    expectInputReserved();
-    expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
-    expectInputSpendable();
-  });
-
-  for (final success in [false, true]) {
-    test('C2 C5 success=$success failed list preserves input and one later refresh restores it', () async {
+  for (final entry in ['live', 'success', 'unknown']) {
+    test('C2 C5 failed list and other-address work preserve the input: $entry', () async {
       final sub = subscriptions();
       expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-      node.unknown = !success;
+      node.unknown = entry != 'success';
       final model = await createViewModel();
-      await model.broadcast(inheritedTagIds: []);
-      expectInputReserved();
-      electrum.unrelatedDeposit = TransactionMock.createMockTransaction(
-        toAddress: vault.getAddress(0, isChange: true),
-        amount: 500000,
-      );
+      expect((await model.broadcast(inheritedTagIds: []))!.isSuccess, entry == 'success');
+      electrum.unrelatedDeposit = changeDeposit();
+      await sync.syncBatchScriptStatusList(walletItem: wallet, scriptStatuses: [script(change: true)]);
+      expectInput();
       electrum.failUnspent = true;
+      if (entry == 'live') {
+        await sync.syncScriptStatus(
+          SubscribeScriptStreamDto(walletItem: wallet, scriptStatus: script(), updateUsedIndex: false),
+        );
+        expect(sync.hasSyncFailure(1, vault.getAddress(0)), isTrue);
+      } else {
+        await sub.unsubscribeWallet(wallet);
+        expect((await sub.subscribeWallet(wallet)).isFailure, isTrue);
+      }
+      expectInput();
       await sub.unsubscribeWallet(wallet);
-      expect((await sub.subscribeWallet(wallet)).isFailure, isTrue);
-      expectInputReserved();
-      await sub.unsubscribeWallet(wallet);
-      reopen();
+      if (entry != 'live') reopen();
       electrum.failUnspent = false;
       expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
-      expectInputSpendable();
+      expectInput(reserved: false);
+      expect(sync.hasSyncFailure(1, vault.getAddress(0)), isFalse);
     });
   }
 
-  test('C3 late acceptance after release repairs outgoing and blocks reuse', () async {
-    final sub = subscriptions();
-    expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-    await broadcastUnknown();
-    await syncBothAddresses();
-    expectInputSpendable();
-    electrum.accepted = true;
-    await sub.unsubscribeWallet(wallet);
-    expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-    expect(transactions.getTransactionRecord(1, signed.transactionHash), isNotNull);
-    expectInputReserved();
-    expect(buildPayment().isFailure, isTrue);
-  });
-
-  test('R2 cleanup preserves an input reserved while another address response is pending', () async {
-    electrum.unrelatedDeposit = TransactionMock.createMockTransaction(
-      toAddress: vault.getAddress(0, isChange: true),
-      amount: 500000,
-    );
-    utxos.observedAddress = vault.getAddress(0);
-    utxos.receivedSaved = Completer<void>();
-    electrum.holdChangeUnspent = Completer<void>();
-    final sub = subscriptions();
-    final syncing = sub.subscribeWallet(wallet);
-    await utxos.receivedSaved!.future;
-    expectInputSpendable();
-    await broadcastUnknown();
-
-    electrum.holdChangeUnspent!.complete();
-    expect((await syncing).isSuccess, isTrue);
-    expect(manager.realm.find<RealmUtxo>('1:$inputId')!.isDeleted, isFalse);
-    expectInputReserved();
-    await sub.unsubscribeWallet(wallet);
-    reopen();
-    expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
-    expectInputSpendable();
-  });
-
-  test('R1 cleanup preserves an input reserved while another outgoing transaction is fetched', () async {
-    final unrelated = TransactionMock.createMockTransaction(
-      toAddress: recipient,
-      amount: 12345,
-      inputTransactionHash: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
-    );
-    await transactions.addAllTransactions(1, [
-      TransactionMock.createUnconfirmedTransactionRecord(transactionHash: unrelated.transactionHash),
-    ]);
-    electrum.extraPending = unrelated;
-    electrum.extraReadStarted = Completer<void>();
-    electrum.allowExtraRead = Completer<void>();
-    final sub = subscriptions();
-    final syncing = sub.subscribeWallet(wallet);
-    await electrum.extraReadStarted!.future;
-    expectInputSpendable();
-    await broadcastUnknown();
-
-    electrum.allowExtraRead!.complete();
-    expect((await syncing).isSuccess, isTrue);
-    expect(manager.realm.find<RealmUtxo>('1:$inputId')!.isDeleted, isFalse);
-    expectInputReserved();
-    await sub.unsubscribeWallet(wallet);
-    reopen();
-    expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
-    expectInputSpendable();
-  });
+  for (final otherAddress in [false, true]) {
+    test('R1/R2 cleanup holds a new reservation during another address=$otherAddress read', () async {
+      final started = Completer<void>();
+      final release = Completer<void>();
+      if (otherAddress) {
+        electrum.unrelatedDeposit = changeDeposit();
+        utxos.observedAddress = vault.getAddress(0);
+        utxos.receivedSaved = started;
+        electrum.holdChangeUnspent = release;
+      } else {
+        final unrelated = TransactionMock.createMockTransaction(
+          toAddress: recipient,
+          amount: 12345,
+          inputTransactionHash: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+        );
+        await record(unrelated);
+        electrum.extraPending = unrelated;
+        electrum.extraReadStarted = started;
+        electrum.allowExtraRead = release;
+      }
+      final sub = subscriptions();
+      final syncing = sub.subscribeWallet(wallet);
+      await started.future;
+      expectInput(reserved: false);
+      await broadcastUnknown();
+      release.complete();
+      expect((await syncing).isSuccess, isTrue);
+      expectInput();
+      await sub.unsubscribeWallet(wallet);
+      reopen();
+      expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
+      expectInput(reserved: false);
+    });
+  }
 
   for (final confirmed in [false, true]) {
-    test(
-      'R1 acceptance between history and listunspent resolves after ${confirmed ? 'confirmation' : 'eviction'}',
-      () async {
-        final sub = subscriptions();
-        expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-        await broadcastUnknown();
-        // History still omits the send, but listunspent already omits its input.
-        electrum.acceptBeforeUnspent = true;
-        expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
-        expect(transactions.getTransactionRecord(1, signed.transactionHash), isNull);
-        expect(manager.realm.find<RealmUtxo>('1:$inputId')!.isDeleted, isFalse);
-        expectInputReserved();
-
-        electrum.accepted = confirmed;
-        electrum.sentHeight = confirmed ? 200 : 0;
-        await sub.unsubscribeWallet(wallet);
-        reopen();
-        expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
-        if (confirmed) {
-          expect(transactions.getTransactionRecord(1, signed.transactionHash)!.blockHeight, 200);
-          expect(utxos.getUtxoState(1, inputId), isNull);
-          expect(utxos.getUtxoStateList(1), hasLength(1));
-          expect(utxos.getUtxoStateList(1).single.amount, 599000);
-          expect(utxos.getUtxoStateList(1).single.status, UtxoStatus.unspent);
-        } else {
-          expectInputSpendable();
-        }
-      },
-    );
+    test('R1 history/list race recovers: confirmed=$confirmed', () async {
+      final sub = subscriptions();
+      expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
+      await broadcastUnknown();
+      // History still omits the send, but listunspent already omits its input.
+      electrum.acceptBeforeUnspent = true;
+      expect((await sub.subscribeWallet(wallet)).isSuccess, isTrue);
+      expect(transactions.getTransactionRecord(1, signed.transactionHash), isNull);
+      expectInput();
+      electrum.accepted = confirmed;
+      electrum.sentHeight = confirmed ? 200 : 0;
+      await sub.unsubscribeWallet(wallet);
+      reopen();
+      expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
+      if (confirmed) {
+        expectConfirmedPayment();
+      } else {
+        expectInput(reserved: false);
+      }
+    });
   }
 
   for (final order in ['before reservation', 'after reservation', 'same transaction reserved again']) {
@@ -747,12 +756,9 @@ void main() {
       final hold = Completer<void>();
       electrum.holdNextReceiveUnspent = hold;
       electrum.receiveUnspentStarted = Completer<void>();
-      final updating = utxoSync.fetchScriptUtxo(wallet, ScriptStatusMock.createMockScriptStatus(wallet, 0));
+      final updating = utxoSync.fetchScriptUtxo(wallet, script());
       await electrum.receiveUnspentStarted!.future;
-      if (order == 'same transaction reserved again') {
-        await utxoSync.fetchScriptUtxo(wallet, ScriptStatusMock.createMockScriptStatus(wallet, 0));
-        expectInputSpendable();
-      }
+      if (order == 'same transaction reserved again') await syncAndCheckInput(reserved: false);
       if (order != 'after reservation') {
         await broadcastUnknown();
         electrum.accepted = true;
@@ -760,12 +766,12 @@ void main() {
       hold.complete();
       await updating;
       if (order == 'after reservation') {
-        expectInputSpendable();
-        expect(utxoSync.getUnrecordedOutgoingAddresses(1), isEmpty);
+        expectInput(reserved: false);
+        expect(utxoSync.getReservedAddresses(1), isEmpty);
       } else {
-        expectInputReserved();
+        expectInput();
         expect(buildPayment().isFailure, isTrue);
-        expect(utxoSync.getUnrecordedOutgoingAddresses(1), {vault.getAddress(0)});
+        expect(utxoSync.getReservedAddresses(1), {vault.getAddress(0)});
       }
     });
   }
@@ -783,7 +789,7 @@ void main() {
       electrum.accepted = true;
       hold.complete();
       await updating;
-      expectInputReserved();
+      expectInput();
       expect(buildPayment().isFailure, isTrue);
       expect(model.isTransactionAccepted, success);
       // Each unknown result includes the existing automatic retry; success needs one request.
@@ -808,118 +814,117 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(secondCompleted, isFalse);
     expect(electrum.unspentCalls, calls);
-    expectInputReserved();
+    expectInput();
     hold.complete();
     expect((await first).isSuccess, isTrue);
     expect((await second).isSuccess, isTrue);
-    expectInputSpendable();
+    expectInput(reserved: false);
     expect(electrum.unspentCalls, calls);
   });
 
-  for (final confirmed in [false, true]) {
+  for (final (confirmed, recorded) in [(false, false), (true, false), (false, true)]) {
     for (final startsAfterReservation in [false, true]) {
-      test('transaction confirmed=$confirmed read after reservation=$startsAfterReservation', () async {
-        final reserved = TransactionMock.createMockTransaction(
-          toAddress: recipient,
-          amount: 390000,
-          inputTransactionHash: funding.transactionHash,
-        );
-        if (startsAfterReservation) await utxos.markUnspentInputsAsOutgoing(1, reserved);
+      test('history confirmed=$confirmed recorded=$recorded after=$startsAfterReservation', () async {
+        var reserved = spendFunding(390000);
+        if (confirmed) {
+          electrum.unrelatedDeposit = changeDeposit();
+          await syncBothAddresses();
+          reserved = Transaction.withInputsAndOutputs(
+            [...reserved.inputs, TransactionInput.forPayment(electrum.unrelatedDeposit!.transactionHash, 0)],
+            reserved.outputs,
+            AddressType.p2wpkh,
+          );
+        }
+        ageAttempt(reserved.transactionHash, confirmed ? 61 : 0);
+        if (recorded) {
+          await record(reserved);
+          electrum.child = reserved;
+        }
+        if (startsAfterReservation) await utxos.markUnspentInputsAsOutgoing(1, reserved, unresolved: true);
         electrum.accepted = true;
         electrum.sentHeight = confirmed ? 200 : 0;
         electrum.sentReadStarted = Completer<void>();
         final hold = electrum.holdNextSentRead = Completer<void>();
-        final updating = txSync.fetchScriptTransaction(wallet, ScriptStatusMock.createMockScriptStatus(wallet, 0));
+        final updating = txSync.fetchScriptTransaction(wallet, script());
         await electrum.sentReadStarted!.future;
-        if (!startsAfterReservation) await utxos.markUnspentInputsAsOutgoing(1, reserved);
+        if (!startsAfterReservation) await utxos.markUnspentInputsAsOutgoing(1, reserved, unresolved: true);
         hold.complete();
         await updating;
+        if (recorded) {
+          expect(transactions.getRbfHistoryList(1, signed.transactionHash), isNotEmpty);
+          final original = manager.realm.find<RealmTransaction>(getRealmTransactionId(1, reserved.transactionHash))!;
+          expect(original.replaceByTransactionHash, signed.transactionHash);
+          expect(utxos.hasLocalAttempt(1, reserved.transactionHash), isTrue);
+        }
         if (confirmed) {
-          expect(utxos.getUtxoState(1, inputId), isNull);
-          expect(manager.realm.find<RealmUtxo>('1:$inputId')!.isDeleted, isTrue);
+          expect(coin(inputId), isNull);
+          electrum.accepted = false;
+          await utxoSync.fetchScriptUtxo(wallet, script(change: true));
+          expect(coin(getUtxoId(electrum.unrelatedDeposit!.transactionHash, 0))!.status, UtxoStatus.unspent);
+          expect(manager.realm.query<RealmIntegerId>(r'key ENDSWITH $0', [':${reserved.transactionHash}']), isEmpty);
         } else {
-          final input = utxos.getUtxoState(1, inputId)!;
+          final input = coin(inputId)!;
           expect(input.status, UtxoStatus.outgoing);
           expect(
             input.spentByTransactionHash,
-            startsAfterReservation ? signed.transactionHash : reserved.transactionHash,
+            startsAfterReservation || recorded ? signed.transactionHash : reserved.transactionHash,
           );
           // An unchanged confirmed history or an abandoned mempool transaction must still recover.
           electrum.accepted = false;
-          await utxoSync.fetchScriptUtxo(wallet, ScriptStatusMock.createMockScriptStatus(wallet, 0));
-          expectInputSpendable();
+          await utxoSync.fetchScriptUtxo(wallet, script());
+          expect(coin(inputId)!.status, UtxoStatus.outgoing);
+          reopen();
+          expect(utxos.getLocalSpenders(1, coin(inputId)!), contains(reserved.transactionHash));
+          ageAttempt(reserved.transactionHash, 61);
+          await syncAndCheckInput(reserved: false);
         }
       });
     }
   }
 
-  test('older history cannot reverse a newer recorded spender into its RBF predecessor', () async {
-    final newer = TransactionMock.createMockTransaction(
-      toAddress: recipient,
-      amount: 380000,
-      inputTransactionHash: funding.transactionHash,
-    );
-    final initialHistoryCalls = electrum.historyCalls;
-    electrum.accepted = true;
-    electrum.sentReadStarted = Completer<void>();
-    final hold = electrum.holdNextSentRead = Completer<void>();
-    final updating = txSync.fetchScriptTransaction(wallet, ScriptStatusMock.createMockScriptStatus(wallet, 0));
-    await electrum.sentReadStarted!.future;
-    await utxos.markUnspentInputsAsOutgoing(1, newer);
-    await transactions.addAllTransactions(1, [
-      TransactionMock.createMockTransactionRecord(transactionHash: newer.transactionHash),
-    ]);
-    electrum.accepted = false;
-    hold.complete();
-    await updating;
-    expect(utxos.getUtxoState(1, inputId)!.spentByTransactionHash, newer.transactionHash);
-    expect(transactions.getRbfHistoryList(1, signed.transactionHash), isEmpty);
-    expect(electrum.historyCalls - initialHistoryCalls, 2);
-  });
-
-  test('a recorded fee replacement updates the spender when its local broadcast finishes during sync', () async {
-    final previous = TransactionMock.createMockTransaction(
-      toAddress: recipient,
-      amount: 390000,
-      inputTransactionHash: funding.transactionHash,
-    );
-    await utxos.markUnspentInputsAsOutgoing(1, previous);
-    await transactions.addAllTransactions(1, [
-      TransactionMock.createMockTransactionRecord(transactionHash: previous.transactionHash),
-    ]);
-    final initialHistoryCalls = electrum.historyCalls;
-    electrum.accepted = true;
-    electrum.sentReadStarted = Completer<void>();
-    final hold = electrum.holdNextSentRead = Completer<void>();
-    final updating = txSync.fetchScriptTransaction(wallet, ScriptStatusMock.createMockScriptStatus(wallet, 0));
-    await electrum.sentReadStarted!.future;
-    await utxos.markUnspentInputsAsOutgoing(1, signed);
-    hold.complete();
-    await updating;
-    expect(transactions.getRbfHistoryList(1, signed.transactionHash), isNotEmpty);
-    expect(utxos.getUtxoState(1, inputId)!.spentByTransactionHash, signed.transactionHash);
-    expect(electrum.historyCalls - initialHistoryCalls, 2);
-  });
+  for (final (replacement, recorded) in [(false, true), (true, true), (true, false)]) {
+    test('RBF direction: replacement=$replacement recorded=$recorded', () async {
+      final other = spendFunding(replacement ? 390000 : 380000);
+      if (replacement) {
+        await utxos.markUnspentInputsAsOutgoing(1, other);
+        if (recorded) await record(other);
+      }
+      final initialHistoryCalls = electrum.historyCalls;
+      electrum.accepted = true;
+      electrum.sentReadStarted = Completer<void>();
+      final hold = electrum.holdNextSentRead = Completer<void>();
+      final updating = txSync.fetchScriptTransaction(wallet, script());
+      await electrum.sentReadStarted!.future;
+      await utxos.markUnspentInputsAsOutgoing(1, replacement ? signed : other);
+      if (!replacement) await record(other);
+      electrum.accepted = replacement;
+      hold.complete();
+      await updating;
+      expect(coin(inputId)!.spentByTransactionHash, replacement ? signed.transactionHash : other.transactionHash);
+      expect(transactions.getRbfHistoryList(1, signed.transactionHash).isNotEmpty, replacement && recorded);
+      expect(utxos.hasLocalAttempt(1, other.transactionHash), replacement);
+      expect(electrum.historyCalls - initialHistoryCalls, 2);
+      if (replacement) {
+        electrum.accepted = false;
+        ageAttempt(signed.transactionHash, 0);
+        await syncAndCheckInput();
+      }
+    });
+  }
 
   for (final startsAfterReservation in [false, true]) {
     test('createOutgoingUtxos read after reservation=$startsAfterReservation', () async {
-      final available = utxos.getUtxoState(1, inputId)!;
+      final available = coin(inputId)!;
       // Restoring a wallet can start with no locally known input.
       manager.realm.write(() => manager.realm.delete(manager.realm.find<RealmUtxo>('1:$inputId')!));
-      final reserved = TransactionMock.createMockTransaction(
-        toAddress: recipient,
-        amount: 390000,
-        inputTransactionHash: funding.transactionHash,
-      );
+      final reserved = spendFunding(390000);
       Future<void> reserve() async {
         expect((await utxos.addAllUtxos(1, [available])).isSuccess, isTrue);
         await utxos.markUnspentInputsAsOutgoing(1, reserved);
       }
 
       if (startsAfterReservation) await reserve();
-      await transactions.addAllTransactions(1, [
-        TransactionMock.createMockTransactionRecord(transactionHash: signed.transactionHash),
-      ]);
+      await record(signed);
       electrum.accepted = true;
       electrum.sentReadStarted = Completer<void>();
       final hold = electrum.holdNextSentRead = Completer<void>();
@@ -928,7 +933,7 @@ void main() {
       if (!startsAfterReservation) await reserve();
       hold.complete();
       await updating;
-      final input = utxos.getUtxoState(1, inputId)!;
+      final input = coin(inputId)!;
       expect(input.status, UtxoStatus.outgoing);
       expect(input.spentByTransactionHash, reserved.transactionHash);
       expect(manager.realm.all<RealmUtxo>().where((u) => u.id == '1:$inputId'), hasLength(1));
@@ -936,22 +941,390 @@ void main() {
     });
   }
 
-  test('R3 limitation other inputs still build a distinct payment while unknown input is outgoing', () async {
+  test('unknown survives resync, clears on history, and a late callback cannot revive a deleted wallet', () async {
     await broadcastUnknown();
-    final second = UtxoState(
-      transactionHash: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-      index: 0,
-      amount: 1000000,
-      derivationPath: '${vault.derivationPath}/0/0',
-      blockHeight: 100,
-      to: vault.getAddress(0),
-      timestamp: DateTime(2026),
-      status: UtxoStatus.unspent,
+    expect(buildPayment().isFailure, isTrue);
+    reopen();
+    expectInput();
+    expect(buildPayment().isFailure, isTrue);
+    const otherHash = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    manager.realm.write(
+      () => manager.realm.add(
+        UtxoMock.createUnspentRealmUtxo(walletId: 1, address: vault.getAddress(0), transactionHash: otherHash),
+      ),
     );
-    await utxos.addAllUtxos(1, [second]);
     final built = buildPayment();
     expect(built.isSuccess, isTrue);
-    expect(built.transaction!.inputs.single.transactionHash, second.transactionHash);
+    expect(built.transaction!.inputs.single.transactionHash, otherHash);
     expect(built.transaction!.transactionHash, isNot(signed.transactionHash));
+    expect(utxos.hasUnresolvedSend(1), isTrue);
+    expect(utxos.hasUnresolvedSend(1, exceptTxid: signed.transactionHash), isFalse);
+    await syncBothAddresses();
+    expectInput(reserved: false);
+    await WalletRepository(manager, drafts).resetWalletForResync(1);
+    reopen();
+    expect(utxos.hasUnresolvedSend(1), isTrue);
+    await record(signed);
+    expect(utxos.hasUnresolvedSend(1), isFalse);
+    await WalletRepository(manager, drafts).deleteWallet(1);
+    await utxos.recordBroadcastAttempt(1, signed.transactionHash, ended: true);
+    await utxos.markUnspentInputsAsOutgoing(1, signed, unresolved: true);
+    expect(utxos.hasUnresolvedSend(1), isFalse);
+    expect(utxos.getReservationNumber(1), 0);
+    expect(utxos.getReservedUtxos(1), isEmpty);
   });
+
+  for (final (seconds, listed, reconnect) in [
+    (-1, true, false),
+    (59, true, false),
+    (61, true, false),
+    (61, false, false),
+    (61, true, true),
+  ]) {
+    test('release checks request-send age, listed coin and epoch: $seconds/$listed/$reconnect', () async {
+      await subscriptions().subscribeWallet(wallet);
+      await broadcastUnknown();
+      if (seconds == -1) {
+        await utxos.recordBroadcastAttempt(1, signed.transactionHash, ended: false);
+        reopen();
+        final started = DateTime.now().millisecondsSinceEpoch;
+        await syncAndCheckInput();
+        final ended = marker('Broadcast', signed.transactionHash)!.value;
+        expect(ended, inInclusiveRange(started, DateTime.now().millisecondsSinceEpoch));
+        reopen();
+        expect(marker('Broadcast', signed.transactionHash)!.value, ended);
+      }
+      ageAttempt(signed.transactionHash, seconds == -1 ? 61 : seconds);
+      electrum.hideFunding = !listed;
+      electrum.receiveUnspentStarted = Completer<void>();
+      final hold = electrum.holdNextReceiveUnspent = Completer<void>();
+      final fetching = utxoSync.fetchScriptUtxo(wallet, script());
+      await electrum.receiveUnspentStarted!.future;
+      if (reconnect) electrum.observationEpoch++;
+      if (seconds == 59) await Future<void>.delayed(const Duration(milliseconds: 1100));
+      hold.complete();
+      await fetching;
+      expectInput(reserved: !listed || seconds == 59 || reconnect);
+      if (!listed) {
+        await syncAndCheckInput();
+        expect(utxoSync.getReservedAddresses(1), {vault.getAddress(0)});
+        reopen();
+        electrum.hideFunding = false;
+        await subscriptions().subscribeWallet(wallet);
+        expectInput(reserved: false);
+        expect(utxoSync.getReservedAddresses(1), isEmpty);
+      } else {
+        await syncAndCheckInput(reserved: false);
+      }
+    });
+  }
+
+  for (final outcome in ['success', 'rejection', 'retry rejection', 'retry Attempt rejection']) {
+    test('phase A broadcast preserves only referenced attempts: $outcome', () async {
+      if (outcome != 'rejection') await broadcastUnknown();
+      if (outcome == 'retry Attempt rejection') await utxos.markUtxoAsOutgoing(1, spendFunding(390000));
+      final network = _HeldNetwork()..rejected = outcome != 'success';
+      final ports = [ReceivePort(), ReceivePort()];
+      final replies = ports.map((port) => port.first).toList();
+      final ctrl = IsolateController(subscriptions(), network, _IsolateState(), electrum, records, _Resync(), manager);
+      Future<void> send(int i) =>
+          ctrl.executeNetworkCommand(IsolateControllerCommand.broadcast, ports[i].sendPort, [signed, 1]);
+      final first = send(0);
+      await network.started[0].future;
+      final second = send(1);
+      await network.started[1].future;
+      try {
+        await utxoSync.fetchScriptUtxo(wallet, script());
+        expect(utxos.getReservedUtxos(1), hasLength(outcome == 'rejection' ? 0 : 1));
+        expect(marker('Broadcast', signed.transactionHash)!.value, -1);
+        network.finish[0].complete();
+        await first;
+        expect(electrum.broadcastsInFlight, 1);
+        expect(marker('Broadcast', signed.transactionHash)!.value, -1, reason: 'retry still in flight at crash');
+      } finally {
+        if (!network.finish[0].isCompleted) network.finish[0].complete();
+        network.finish[1].complete();
+        await Future.wait([first, second]);
+        expect(((await Future.wait(replies)).last as Result<String>).isSuccess, !network.rejected);
+        for (final port in ports) {
+          port.close();
+        }
+      }
+      final ended = marker('Broadcast', signed.transactionHash)?.value;
+      await refreshAndReopen();
+      if (outcome == 'rejection') {
+        expectInput(reserved: false);
+        expect(marker('Broadcast', signed.transactionHash), isNull);
+      } else {
+        expect(ended, greaterThan(0));
+        expect(marker('Broadcast', signed.transactionHash)!.value, ended);
+        expect(utxos.getLocalSpenders(1, coin(inputId)!), contains(signed.transactionHash));
+        ageAttempt(signed.transactionHash, 61);
+        await syncAndCheckInput(reserved: false);
+      }
+    });
+  }
+
+  for (final mode in [
+    'raw absent',
+    'raw retained',
+    'incoming RBF',
+    'incoming descendant',
+    'unseen child',
+    'reply success',
+    'reply unknown',
+  ]) {
+    test('RBF parent deletion preserves unresolved children: $mode', () async {
+      final incoming = mode.startsWith('incoming');
+      final descendant = mode == 'incoming descendant';
+      final lateReply = mode.startsWith('reply');
+      if (incoming) {
+        signed = Transaction.withInputsAndOutputs(
+          [TransactionInput.forPayment('c' * 64, 0)],
+          signed.outputs,
+          AddressType.p2wpkh,
+        );
+        electrum.sent = signed;
+        electrum.incomingParent = true;
+      } else {
+        ageAttempt(signed.transactionHash, 0);
+        await utxos.markUnspentInputsAsOutgoing(1, signed);
+      }
+      electrum.accepted = true;
+      await syncBothAddresses();
+      final oldOutput = getUtxoId(signed.transactionHash, 1);
+      if (descendant) {
+        final child = spendOutput(signed.transactionHash, 1, 598000, to: electrum.change);
+        ageAttempt(child.transactionHash, 0);
+        await utxos.markUnspentInputsAsOutgoing(1, child);
+        electrum.child = child;
+        electrum.normalCpfp = electrum.listChild = true;
+        await syncBothAddresses();
+        expect(transactions.getCpfpHistory(1, child.transactionHash), isNotNull);
+        expect(coin(getUtxoId(child.transactionHash, 0))!.status, UtxoStatus.incoming);
+      }
+      electrum.replacement = incoming ? spendOutput('c' * 64, 0, 390000, to: electrum.receive) : spendFunding(390000);
+      if (!incoming) {
+        ageAttempt(electrum.replacement!.transactionHash, 0);
+        await utxos.markUnspentInputsAsOutgoing(1, electrum.replacement!);
+      }
+      final children = [
+        for (final amount in lateReply ? [598000] : [598000, 597000])
+          descendant ? spendOutput(electrum.child!.transactionHash, 0, amount) : spendChange(amount),
+      ];
+      Future<void> Function()? finishBroadcast;
+      if (lateReply) {
+        final network = _HeldNetwork();
+        final call = mode == 'reply unknown' ? 0 : 1;
+        if (call == 1) network.started[0].complete();
+        final port = ReceivePort();
+        addTearDown(port.close);
+        final reply = port.first;
+        final ctrl = IsolateController(
+          subscriptions(),
+          network,
+          _IsolateState(),
+          electrum,
+          records,
+          _Resync(),
+          manager,
+        );
+        final sending = ctrl.executeNetworkCommand(IsolateControllerCommand.broadcast, port.sendPort, [
+          children.first,
+          1,
+        ]);
+        await network.started[call].future;
+        expect(marker('Broadcast', children.first.transactionHash)!.value, -1);
+        finishBroadcast = () async {
+          network.finish[call].complete();
+          await sending;
+          expect(((await reply) as Result<String>).isSuccess, call == 1);
+          await utxos.markUnspentInputsAsOutgoing(1, children.first, unresolved: call == 0);
+        };
+      } else {
+        for (final child in children) {
+          ageAttempt(child.transactionHash, 0);
+          await utxos.markUnspentInputsAsOutgoing(1, child, unresolved: true);
+        }
+      }
+      electrum.child ??= children.first;
+      electrum.childLive = mode != 'unseen child' && !lateReply;
+      utxos.childHash = children.first.transactionHash;
+      utxos.childMarked = Completer<void>();
+      electrum.replacementStarted = Completer<void>();
+      electrum.releaseReplacement = Completer<void>();
+      final updating = syncBothAddresses();
+      await electrum.replacementStarted!.future;
+      if (mode != 'unseen child' && !descendant && !lateReply) await utxos.childMarked!.future;
+      electrum.childLive = false;
+      electrum.normalCpfp = electrum.listChild = false;
+      electrum.accepted = mode == 'raw retained' || mode == 'unseen child';
+      electrum.releaseReplacement!.complete();
+      await updating;
+      expect(coin(oldOutput), isNull);
+      await finishBroadcast?.call();
+      if (descendant) expect(coin(getUtxoId(electrum.child!.transactionHash, 0)), isNull);
+      electrum.replacementHeight = 200;
+      await refreshAndReopen();
+      await utxos.recordBroadcastAttempt(1, signed.transactionHash, ended: true);
+      await utxos.recordBroadcastAttempt(1, children.first.transactionHash, ended: true);
+      expect(coin(oldOutput), isNull);
+      expect(utxoSync.getReservedAddresses(1), isEmpty);
+      expect(transactions.getTransactionRecord(1, electrum.child!.transactionHash), isNull);
+      expect(transactions.getTransactionRecord(1, electrum.replacement!.transactionHash)!.blockHeight, 200);
+      expect(manager.realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Broadcast:1:']), isEmpty);
+      expect(manager.realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Attempt:1:']), isEmpty);
+      for (final child in mode == 'unseen child' || descendant ? children : [children.last]) {
+        expect(marker('Unresolved', child.transactionHash) != null, mode != 'reply success');
+      }
+    });
+  }
+
+  for (final (recorded, unknown) in [(false, false), (true, false), (false, true)]) {
+    test('partial input conflict keeps only coins with recent local spenders: $recorded/$unknown', () async {
+      electrum.unrelatedDeposit = changeDeposit();
+      await syncBothAddresses();
+      final otherId = getUtxoId(electrum.unrelatedDeposit!.transactionHash, 0);
+      final joint = Transaction.withInputsAndOutputs(
+        [
+          TransactionInput.forPayment(funding.transactionHash, 0),
+          TransactionInput.forPayment(electrum.unrelatedDeposit!.transactionHash, 0),
+        ],
+        [TransactionOutput.forPayment(1400000, recipient)],
+        AddressType.p2wpkh,
+      );
+      final recent = spendFunding(380000);
+      await utxos.markUnspentInputsAsOutgoing(1, joint, unresolved: unknown);
+      if (recorded) await record(joint);
+      await utxos.markUnspentInputsAsOutgoing(1, recent, unresolved: unknown);
+      await utxos.markUtxoAsOutgoing(1, spendFunding(390000));
+      ageAttempt(joint.transactionHash, 61);
+      ageAttempt(recent.transactionHash, 0);
+      for (var i = 0; i < 3; i++) {
+        await utxoSync.fetchScriptUtxo(wallet, script());
+        await utxoSync.fetchScriptUtxo(wallet, script(change: true));
+        expect(coin(inputId)!.status, UtxoStatus.outgoing);
+        expect(coin(otherId)!.status, UtxoStatus.unspent);
+      }
+      reopen();
+      expect(utxos.getLocalSpenders(1, coin(inputId)!), contains(recent.transactionHash));
+      ageAttempt(recent.transactionHash, 61);
+      await syncAndCheckInput(reserved: false);
+      expect(manager.realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Attempt:1:']), isEmpty);
+    });
+  }
+
+  for (final (server, code, message) in [
+    ('bitcoind', -5, 'No such mempool or blockchain transaction.'),
+    ('electrs txindex on', null, ''),
+    ('electrs txindex off', null, ''),
+    ('esplora', -32603, 'missing transaction'),
+    ('Fulcrum/ElectrumX', 2, 'daemon error: No such mempool or blockchain transaction.'),
+    ('remote', 2, 'No such mempool transaction. Use -txindex or provide a block hash.'),
+  ]) {
+    test('listed aged release matches develop without transaction.get: $server', () async {
+      if (server == 'remote') {
+        electrum.accepted = true;
+        await syncBothAddresses();
+        electrum.accepted = false;
+      } else {
+        await utxos.markUnspentInputsAsOutgoing(1, signed, unresolved: true);
+        ageAttempt(signed.transactionHash, 3600);
+      }
+      final socket = _ListSocket(
+        electrum,
+        code == null
+            ? {'result': signed.serialize()}
+            : {
+              'error': {'code': code, 'message': message},
+            },
+      );
+      for (var i = 0; i < 4; i++) {
+        if (i == 3) reopen();
+        await UtxoSyncService(
+          ElectrumService(socketManager: socket),
+          MockNodeStateManager(),
+          utxos,
+          transactions,
+          addresses,
+        ).fetchScriptUtxo(wallet, script());
+        expectInput(reserved: false);
+        expect((await subscriptions().subscribeWallet(wallet)).isSuccess, isTrue);
+      }
+      expect(socket.requests, isNot(contains('blockchain.transaction.get')));
+      expect(marker('Broadcast', signed.transactionHash), isNull);
+      expect(utxos.hasUnresolvedSend(1), server != 'remote');
+    });
+  }
+
+  test('incoming RBF removes the pending lock of a deleted CPFP output', () async {
+    signed = Transaction.withInputsAndOutputs(
+      [TransactionInput.forPayment('c' * 64, 0)],
+      signed.outputs,
+      AddressType.p2wpkh,
+    );
+    electrum.sent = signed;
+    electrum.incomingParent = true;
+    electrum.accepted = true;
+    await syncBothAddresses();
+    final child = spendOutput(signed.transactionHash, 1, 598000, to: electrum.change);
+    ageAttempt(child.transactionHash, 0);
+    await utxos.markUnspentInputsAsOutgoing(1, child);
+    electrum.child = child;
+    electrum.normalCpfp = electrum.listChild = true;
+    await syncBothAddresses();
+    expect(transactions.getCpfpHistory(1, child.transactionHash), isNotNull);
+    final childOutput = getUtxoId(child.transactionHash, 0);
+    final descendant = spendOutput(child.transactionHash, 0, 597000);
+    ageAttempt(descendant.transactionHash, 0);
+    await utxos.markUnspentInputsAsOutgoing(1, descendant, unresolved: true);
+    expect((await utxos.lockAllUtxos(1, [childOutput])).isSuccess, isTrue);
+    expect(manager.realm.find<RealmPendingUtxoLock>('1:$childOutput'), isNotNull);
+    electrum.replacement = spendOutput('c' * 64, 0, 390000, to: electrum.receive);
+    electrum.childLive = electrum.normalCpfp = electrum.listChild = electrum.accepted = false;
+    await syncBothAddresses();
+    expect(coin(childOutput), isNull);
+    electrum.replacementHeight = 200;
+    await refreshAndReopen();
+    expect(coin(childOutput), isNull);
+    expect(manager.realm.find<RealmPendingUtxoLock>('1:$childOutput'), isNull);
+  });
+
+  for (final cpfp in [false, true]) {
+    test('normal ${cpfp ? 'CPFP' : 'RBF'} full pipeline matches develop state and RPC counts', () async {
+      await utxos.markUnspentInputsAsOutgoing(1, signed);
+      electrum.accepted = true;
+      await syncBothAddresses();
+      final oldOutput = getUtxoId(signed.transactionHash, 1);
+      final replacement = cpfp ? spendChange(598000) : spendFunding(390000);
+      if (cpfp) {
+        electrum.child = replacement;
+        electrum.normalCpfp = true;
+      } else {
+        electrum.replacement = replacement;
+        electrum.childLive = false;
+      }
+      await utxos.markUnspentInputsAsOutgoing(1, replacement);
+      final before = (electrum.rpcCounts, electrum.transactionCalls);
+      await syncBothAddresses();
+      expect(coin(cpfp ? oldOutput : inputId)!.spentByTransactionHash, replacement.transactionHash);
+      if (cpfp) {
+        expect(
+          transactions.getCpfpHistory(1, replacement.transactionHash)!.parentTransactionHash,
+          signed.transactionHash,
+        );
+        electrum.sentHeight = 200;
+      } else {
+        expect(coin(oldOutput), isNull);
+        expect(transactions.getRbfHistoryList(1, replacement.transactionHash), hasLength(2));
+      }
+      expect(electrum.callsSince(before.$1), (2, 2, 2));
+      expect(electrum.transactionCalls - before.$2, 5, reason: 'same whole-pipeline raw reads as develop');
+      if (cpfp) await syncBothAddresses();
+      electrum.replacementHeight = 200;
+      await refreshAndReopen();
+      expect(coin(inputId), isNull);
+      expect(transactions.getTransactionRecord(1, replacement.transactionHash)!.blockHeight, 200);
+    });
+  }
 }

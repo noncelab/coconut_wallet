@@ -32,6 +32,7 @@ void main() {
 
   const int testWalletId = 1;
   final SinglesigWalletItem testWalletItem = WalletMock.createSingleSigWalletItem();
+  final allAddresses = {for (var i = 0; i < 2; i++) testWalletItem.walletBase.getAddress(i)};
 
   setUp(() async {
     realmManager = await setupTestRealmManager();
@@ -98,16 +99,13 @@ void main() {
 
       await utxoRepository.addAllUtxos(testWalletId, [orphanedUtxo1, orphanedUtxo2]);
 
-      // 조회하지 않은 주소의 코인은 보존한다.
+      // outgoing 입력은 조회하지 않은 주소에서 보존한다.
       await utxoSyncService.cleanupOrphanedUtxos(testWalletItem, syncedAddresses: {orphanedUtxo1.to});
       expect(utxoRepository.getUtxoState(testWalletId, orphanedUtxo1.utxoId), isNull);
       expect(utxoRepository.getUtxoState(testWalletId, orphanedUtxo2.utxoId), isNotNull);
 
       // When: 두 주소 모두 조회한 뒤 cleanup
-      await utxoSyncService.cleanupOrphanedUtxos(
-        testWalletItem,
-        syncedAddresses: {testWalletItem.walletBase.getAddress(0), testWalletItem.walletBase.getAddress(1)},
-      );
+      await utxoSyncService.cleanupOrphanedUtxos(testWalletItem, syncedAddresses: allAddresses);
 
       // Then: orphaned UTXO가 삭제되었는지 확인
       final remainingUtxos = utxoRepository.getUtxoStateList(testWalletId);
@@ -152,16 +150,13 @@ void main() {
 
       await utxoRepository.addAllUtxos(testWalletId, [orphanedUtxo1, orphanedUtxo2]);
 
-      // 조회하지 않은 주소의 코인은 보존한다.
+      // incoming 고아 코인은 주소 범위와 무관하게 정리한다.
       await utxoSyncService.cleanupOrphanedUtxos(testWalletItem, syncedAddresses: {orphanedUtxo1.to});
       expect(utxoRepository.getUtxoState(testWalletId, orphanedUtxo1.utxoId), isNull);
-      expect(utxoRepository.getUtxoState(testWalletId, orphanedUtxo2.utxoId), isNotNull);
+      expect(utxoRepository.getUtxoState(testWalletId, orphanedUtxo2.utxoId), isNull);
 
       // When: 두 주소 모두 조회한 뒤 cleanup
-      await utxoSyncService.cleanupOrphanedUtxos(
-        testWalletItem,
-        syncedAddresses: {testWalletItem.walletBase.getAddress(0), testWalletItem.walletBase.getAddress(1)},
-      );
+      await utxoSyncService.cleanupOrphanedUtxos(testWalletItem, syncedAddresses: allAddresses);
 
       // Then: orphaned UTXO가 삭제되었는지 확인
       final remainingUtxos = utxoRepository.getUtxoStateList(testWalletId);
@@ -169,7 +164,7 @@ void main() {
       expect(remainingUtxos.where((u) => u.utxoId == orphanedUtxo2.utxoId).isEmpty, isTrue);
     });
 
-    test('거래 기록이 없는 outgoing UTXO는 다음 동기화까지 보존하는지 확인', () async {
+    test('확정 입력의 거래 기록이 없어도 outgoing UTXO는 다음 동기화까지 보존하는지 확인', () async {
       // Given: 아직 거래 기록이 없는 outgoing UTXO 생성
       const String nonExistentTxHash = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 
@@ -178,7 +173,7 @@ void main() {
         index: 0,
         amount: 500000,
         derivationPath: "m/84'/0'/0'/1/0",
-        blockHeight: 0,
+        blockHeight: 100,
         to: testWalletItem.walletBase.getAddress(0),
         timestamp: DateTime.now(),
         status: UtxoStatus.outgoing,
@@ -190,10 +185,7 @@ void main() {
       // 트랜잭션은 DB에 없음 (null 반환)
 
       // When: cleanupOrphanedUtxos 호출
-      await utxoSyncService.cleanupOrphanedUtxos(
-        testWalletItem,
-        syncedAddresses: {testWalletItem.walletBase.getAddress(0), testWalletItem.walletBase.getAddress(1)},
-      );
+      await utxoSyncService.cleanupOrphanedUtxos(testWalletItem, syncedAddresses: allAddresses);
 
       // 기록 부재만으로는 소비 여부를 알 수 없으므로 입력과 예약을 보존한다.
       final remaining = utxoRepository.getUtxoState(testWalletId, outgoingUtxo.utxoId);
@@ -203,7 +195,7 @@ void main() {
       expect(remaining.amount, 500000);
     });
 
-    test('존재하지 않는 트랜잭션에 연결된 incoming UTXO가 정리되는지 확인', () async {
+    test('부모 기록이 없는 incoming UTXO는 다른 주소만 동기화해도 정리된다', () async {
       // Given: 존재하지 않는 트랜잭션에 연결된 incoming UTXO 생성
       const String nonExistentTxHash = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 
@@ -223,10 +215,7 @@ void main() {
       // 트랜잭션은 DB에 없음 (null 반환)
 
       // When: cleanupOrphanedUtxos 호출
-      await utxoSyncService.cleanupOrphanedUtxos(
-        testWalletItem,
-        syncedAddresses: {testWalletItem.walletBase.getAddress(0), testWalletItem.walletBase.getAddress(1)},
-      );
+      await utxoSyncService.cleanupOrphanedUtxos(testWalletItem, syncedAddresses: {allAddresses.last});
 
       // Then: orphaned UTXO가 삭제되었는지 확인
       final remainingUtxos = utxoRepository.getUtxoStateList(testWalletId);
@@ -270,10 +259,7 @@ void main() {
       await utxoRepository.addAllUtxos(testWalletId, [validOutgoingUtxo, validIncomingUtxo]);
 
       // When: cleanupOrphanedUtxos 호출
-      await utxoSyncService.cleanupOrphanedUtxos(
-        testWalletItem,
-        syncedAddresses: {testWalletItem.walletBase.getAddress(0), testWalletItem.walletBase.getAddress(1)},
-      );
+      await utxoSyncService.cleanupOrphanedUtxos(testWalletItem, syncedAddresses: allAddresses);
 
       // Then: 정상적인 pending UTXO는 유지되는지 확인
       final remainingUtxos = utxoRepository.getUtxoStateList(testWalletId);
@@ -311,10 +297,7 @@ void main() {
       await utxoRepository.addAllUtxos(testWalletId, orphanedUtxos);
 
       // When: cleanupOrphanedUtxos 호출
-      await utxoSyncService.cleanupOrphanedUtxos(
-        testWalletItem,
-        syncedAddresses: {testWalletItem.walletBase.getAddress(0), testWalletItem.walletBase.getAddress(1)},
-      );
+      await utxoSyncService.cleanupOrphanedUtxos(testWalletItem, syncedAddresses: allAddresses);
 
       // Then: 모든 orphaned UTXO가 삭제되었는지 확인
       final remainingUtxos = utxoRepository.getUtxoStateList(testWalletId);

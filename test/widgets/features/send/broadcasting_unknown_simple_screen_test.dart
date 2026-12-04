@@ -97,7 +97,7 @@ class _Node extends Fake with ChangeNotifier implements NodeProvider {
   }
 
   @override
-  Future<Result<String>> broadcast(Transaction transaction) {
+  Future<Result<String>> broadcast(Transaction transaction, {int? walletId}) {
     broadcasts++;
     return pending.future;
   }
@@ -174,6 +174,7 @@ void main() {
           ..setFeeRate(1)
           ..setIsMaxMode(false);
     manager.realm.write(() {
+      manager.realm.add(RealmWalletBase(1, 0, 0, vault.descriptor, 'Synthetic QA', 'singleSignature'));
       manager.realm.add(
         UtxoMock.createUnspentRealmUtxo(walletId: 1, address: vault.getAddress(0), transactionHash: _hash)
           ..derivationPath = '${vault.derivationPath}/0/0',

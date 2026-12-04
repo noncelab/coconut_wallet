@@ -1007,7 +1007,7 @@ broadcasting_screen:
     tag_apply_failed: "Transaksi telah dikirim, tetapi tag gagal diterapkan. Periksa tag di daftar UTXO."
     not_sent_no_connection: "Gagal terhubung ke node. Coba lagi nanti."
     result_unknown_title: "Periksa status pengiriman"
-    result_unknown: "Status pengiriman belum dapat dipastikan. Jika Anda mengirim ulang transaksi yang sama, dana tidak akan terkirim dua kali."
+    result_unknown: "Hasil pengiriman belum dapat dipastikan. Transaksi ini mungkin sudah terkirim, jadi tarik layar dompet ke bawah dan periksa terlebih dahulu apakah transaksi ini ada di riwayat transaksi."
 
 send_address_screen:
   text1: "Pindai kode QR atau\ntempel alamat yang sudah disalin"

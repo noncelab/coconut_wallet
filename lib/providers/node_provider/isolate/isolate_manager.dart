@@ -531,8 +531,8 @@ class IsolateManager {
     return _send(IsolateControllerCommand.syncViewedAddresses, [walletItem, addresses]);
   }
 
-  Future<Result<String>> broadcast(Transaction signedTx) async {
-    return _sendWithSocketCheck(IsolateControllerCommand.broadcast, [signedTx]);
+  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) async {
+    return _sendWithSocketCheck(IsolateControllerCommand.broadcast, [signedTx, walletId]);
   }
 
   Future<Result<int>> getNetworkMinimumFeeRate() async {

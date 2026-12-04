@@ -616,7 +616,7 @@ class WalletRepository extends BaseRepository {
       if (utxos.isNotEmpty) {
         realm.deleteMany(utxos);
       }
-      UtxoRepository.deleteWalletRevisionsInWrite(realm, walletId);
+      UtxoRepository.clearSendStateInWrite(realm, walletId, unresolved: true);
       if (pendingUtxoLocks.isNotEmpty) {
         realm.deleteMany(pendingUtxoLocks);
       }
@@ -658,7 +658,7 @@ class WalletRepository extends BaseRepository {
       if (utxos.isNotEmpty) {
         realm.deleteMany(utxos);
       }
-      UtxoRepository.deleteWalletRevisionsInWrite(realm, walletId);
+      UtxoRepository.clearSendStateInWrite(realm, walletId);
       if (scriptStatuses.isNotEmpty) {
         realm.deleteMany(scriptStatuses);
       }

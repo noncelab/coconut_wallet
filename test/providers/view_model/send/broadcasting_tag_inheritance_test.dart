@@ -79,7 +79,7 @@ class _NodeProvider extends Fake implements NodeProvider {
   Completer<void>? resending;
 
   @override
-  Future<Result<String>> broadcast(Transaction signedTx) async {
+  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) async {
     broadcasts++;
     duringBroadcast?.call();
     if (broadcasts > 1) await resending?.future;
@@ -133,6 +133,7 @@ void main() {
     );
     tags = UtxoTagProvider(repository);
     manager.realm.write(() {
+      manager.realm.add(RealmWalletBase(1, 0, 0, vault.descriptor, 'Synthetic QA', 'singleSignature'));
       manager.realm.add(
         UtxoMock.createUnspentRealmUtxo(walletId: 1, address: vault.getAddress(0), transactionHash: _inputHash),
       );

@@ -320,92 +320,196 @@ class UtxoRepository extends BaseRepository {
     });
   }
 
-  static const _revisionPrefix = 'UtxoRevision:';
-  static const _spentRevisionPrefix = 'SpentUtxoRevision:';
+  int _reservationNumber(int walletId) => realm.find<RealmIntegerId>('Reservation:$walletId')?.value ?? 0;
+  int getReservationNumber(int walletId) {
+    realm.refresh();
+    return _reservationNumber(walletId);
+  }
 
-  static void deleteWalletRevisionsInWrite(Realm realm, int walletId) {
-    assert(realm.isInTransaction);
+  void _reserve(int walletId) =>
+      realm.add(RealmIntegerId('Reservation:$walletId', _reservationNumber(walletId) + 1), update: true);
+
+  Future<void> recordBroadcastAttempt(int walletId, String txid, {required bool ended}) => realm.writeAsync(() {
+    if (realm.find<RealmWalletBase>(walletId) == null) return;
+    if (ended && realm.find<RealmIntegerId>('Broadcast:$walletId:$txid') == null) return;
+    _reserve(walletId);
+    realm.add(
+      RealmIntegerId('Broadcast:$walletId:$txid', ended ? DateTime.now().millisecondsSinceEpoch : -1),
+      update: true,
+    );
+  });
+  bool broadcastEndedBefore(int walletId, String txid, DateTime before, {bool recoverInterrupted = false}) {
+    realm.refresh();
+    if (recoverInterrupted && realm.find<RealmIntegerId>('Broadcast:$walletId:$txid')?.value == -1) {
+      realm.write(() {
+        final attempt = realm.find<RealmIntegerId>('Broadcast:$walletId:$txid');
+        if (attempt?.value == -1) attempt!.value = DateTime.now().millisecondsSinceEpoch;
+      });
+    }
+    final ended = realm.find<RealmIntegerId>('Broadcast:$walletId:$txid')?.value;
+    // No local broadcast means a history-discovered spend; listunspent can restore it as on develop.
+    return ended == null || (ended >= 0 && ended <= before.millisecondsSinceEpoch);
+  }
+
+  bool hasUnresolvedSend(int walletId, {String? exceptTxid}) {
+    realm.refresh();
+    return _unresolvedSends(walletId, exceptTxid).isNotEmpty;
+  }
+
+  RealmResults<RealmIntegerId> _unresolvedSends(int walletId, String? exceptTxid) => realm.query<RealmIntegerId>(
+    r'key BEGINSWITH $0 AND key != $1',
+    ['Unresolved:$walletId:', 'Unresolved:$walletId:$exceptTxid'],
+  );
+
+  static void clearSendStateInWrite(Realm realm, int walletId, {bool unresolved = false}) {
     realm.deleteMany(
-      realm.query<RealmIntegerId>(r'key BEGINSWITH $0 OR key BEGINSWITH $1', [
-        '$_revisionPrefix$walletId:',
-        '$_spentRevisionPrefix$walletId:',
+      realm.query<RealmIntegerId>(r'key == $0 OR key BEGINSWITH $1 OR key BEGINSWITH $2', [
+        'Reservation:$walletId',
+        'Broadcast:$walletId:',
+        'Attempt:$walletId:',
       ]),
     );
+    if (unresolved) realm.deleteMany(realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Unresolved:$walletId:']));
   }
 
-  static int _stateVersion(Realm realm, RealmUtxo utxo) {
-    return realm.find<RealmIntegerId>('$_revisionPrefix${utxo.id}')?.value ?? 0;
-  }
+  List<UtxoState> getReservedUtxos(int walletId) =>
+      getUtxosByStatus(walletId, UtxoStatus.outgoing).where((u) => u.spentByTransactionHash != null).toList();
 
-  static int _advanceStateVersion(Realm realm, RealmUtxo utxo) {
-    assert(realm.isInTransaction);
-    final key = '$_revisionPrefix${utxo.id}';
-    final counter = realm.find<RealmIntegerId>(key);
-    if (counter == null) {
-      return realm.add(RealmIntegerId(key, 1)).value;
+  Set<String> getLocalSpenders(int walletId, UtxoState utxo) => {
+    if (utxo.spentByTransactionHash != null) utxo.spentByTransactionHash!,
+    ...realm
+        .query<RealmIntegerId>(r'key BEGINSWITH $0', ['Attempt:$walletId:${utxo.utxoId}:'])
+        .map((row) => row.key.split(':').last),
+  };
+
+  bool hasLocalAttempt(int walletId, String txid) =>
+      realm.query<RealmIntegerId>(r'key BEGINSWITH $0 AND key ENDSWITH $1', [
+        'Attempt:$walletId:',
+        ':$txid',
+      ]).isNotEmpty;
+
+  void _clearCoinAttempts(String id) =>
+      realm.deleteMany(realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Attempt:$id:']));
+
+  static void clearTxSendStateInWrite(Realm realm, int walletId, String txid, {bool finalSpend = false}) {
+    final prefix = 'Attempt:$walletId:';
+    final attempts = realm.query<RealmIntegerId>(r'key BEGINSWITH $0 AND key ENDSWITH $1', [prefix, ':$txid']).toList();
+    for (final attempt in attempts) {
+      final coinId = attempt.key.substring('Attempt:'.length, attempt.key.length - txid.length - 1);
+      final coin = realm.find<RealmUtxo>(coinId);
+      if (finalSpend || coin == null || coin.spentByTransactionHash == txid) realm.delete(attempt);
     }
-    return ++counter.value;
+    realm.deleteMany(realm.query<RealmIntegerId>(r'key == $0', ['Unresolved:$walletId:$txid']));
   }
 
-  /// RPC 전에 복사한다. Realm 객체는 live이므로 상태 값 대신 변경 번호를 보관한다.
-  Map<String, int> snapshotUtxoVersions(int walletId, {String? address}) {
+  static void clearUnusedBroadcasts(Realm realm, int walletId, Iterable<String> txids) {
+    final broadcasts = realm.query<RealmIntegerId>(r'key IN $0', [
+      txids.map((txid) => 'Broadcast:$walletId:$txid').toList(),
+    ]);
+    if (broadcasts.isEmpty) return;
+    final candidates = broadcasts.map((row) => row.key.split(':').last).toList();
+    const coinQuery = r'walletId == $0 AND isDeleted == false AND spentByTransactionHash IN $1';
+    final prefix = 'Attempt:$walletId:';
+    final used = {
+      for (final coin in realm.query<RealmUtxo>(coinQuery, [walletId, candidates])) coin.spentByTransactionHash,
+      for (final txid in candidates)
+        if (realm.query<RealmIntegerId>(r'key BEGINSWITH $0 AND key ENDSWITH $1', [prefix, ':$txid']).isNotEmpty) txid,
+    };
+    realm.deleteMany(broadcasts.where((row) => !used.contains(row.key.split(':').last)));
+  }
+
+  /// 모든 UTXO 추가
+  Future<Result<bool>> addAllUtxos(
+    int walletId,
+    List<UtxoState> utxos, {
+    ({int number, Map<String, String> outpoints, bool Function() current})? release,
+  }) async {
     realm.refresh();
-    final utxos = realm.query<RealmUtxo>(
-      address == null
-          ? r'walletId == $0 AND isDeleted == false'
-          : r'walletId == $0 AND address == $1 AND isDeleted == false',
-      address == null ? [walletId] : [walletId, address],
-    );
-    final versions = {for (final utxo in utxos) utxo.id: 0};
-    // 사라진 CPFP 출력은 주소 행이 없어도, 조회가 시작됐을 때의 번호를 알아야 한다.
-    final revisions = realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['$_revisionPrefix$walletId:']);
-    for (final revision in revisions) {
-      final id = revision.key.substring(_revisionPrefix.length);
-      versions[id] = revision.value;
-    }
-    return versions;
-  }
-
-  void _setUtxoState(RealmUtxo utxo, String status, String? spentBy) {
-    // 같은 값이어도 새 관찰이므로 그 전에 시작한 응답과 구별한다.
-    utxo.status = status;
-    utxo.spentByTransactionHash = spentBy;
-    _advanceStateVersion(realm, utxo);
-  }
-
-  /// 모든 UTXO 추가. 조회 뒤 바뀐 행은 쓰기 잠금 안에서 제외한다.
-  Future<Result<bool>> addAllUtxos(int walletId, List<UtxoState> utxos, {Map<String, int>? expectedVersions}) async {
-    final versions = expectedVersions ?? snapshotUtxoVersions(walletId);
     return handleAsyncRealm<bool>(() async {
+      final existingUtxos = realm.query<RealmUtxo>(r'walletId == $0', [walletId]);
+
+      // v9 개발 과정에서 outpoint만 primary key로 저장된 데이터도 정리한다.
+      // 배포 사용자는 v9 마이그레이션에서 초기화되지만, 이미 v9 DB를 사용 중인
+      // 개발 기기는 마이그레이션이 다시 실행되지 않으므로 동기화 시 복구가 필요하다.
+      final legacyUtxos =
+          existingUtxos.where((utxo) => utxo.id != getRealmUtxoId(walletId, utxo.transactionHash, utxo.index)).toList();
+
+      final existingUtxoMap = Map<String, RealmUtxo>.fromEntries(
+        existingUtxos
+            .where((utxo) => !legacyUtxos.contains(utxo))
+            .map((realmUtxo) => MapEntry(getUtxoId(realmUtxo.transactionHash, realmUtxo.index), realmUtxo)),
+      );
+      final newUtxos =
+          utxos
+              .where((utxo) => !existingUtxoMap.containsKey(utxo.utxoId))
+              .map((utxo) => mapUtxoToRealmUtxo(walletId, utxo))
+              .toList();
+
+      final toUpdateUtxos =
+          utxos
+              .where((utxo) => existingUtxoMap.containsKey(utxo.utxoId))
+              .map((utxo) => mapUtxoToRealmUtxo(walletId, utxo))
+              .toList();
+
       await realm.writeAsync(() {
-        // v9 개발 기기의 outpoint 전용 기본키를 정리한다.
-        final legacyUtxos =
-            realm
-                .query<RealmUtxo>(r'walletId == $0 AND NOT (id BEGINSWITH $1)', [walletId, '$walletId:'])
-                .where((utxo) => utxo.isDeleted || versions[utxo.id] == _stateVersion(realm, utxo))
-                .toList();
+        final released = <String>{};
+        final allowed =
+            release != null && release.number == _reservationNumber(walletId) && release.current()
+                ? release.outpoints
+                : const <String, String>{};
         realm.deleteMany(legacyUtxos);
-        for (final value in utxos) {
-          final id = getRealmUtxoId(walletId, value.transactionHash, value.index);
-          final existing = realm.find<RealmUtxo>(id);
-          if (existing?.isDeleted == true) continue;
-          final revision = realm.find<RealmIntegerId>('$_revisionPrefix$id');
-          if ((revision?.value ?? (existing == null ? null : 0)) != versions[id]) continue;
-          if (existing == null) {
-            if (realm.find<RealmIntegerId>('$_spentRevisionPrefix$id') != null) continue;
-            realm.add(mapUtxoToRealmUtxo(walletId, value));
-            versions[id] = revision == null ? 0 : ++revision.value;
-          } else {
-            existing.blockHeight = value.blockHeight;
-            existing.timestamp = value.timestamp;
-            final status = utxoStatusToString(value.status);
-            if (existing.status != status || existing.spentByTransactionHash != value.spentByTransactionHash) {
-              _setUtxoState(existing, status, value.spentByTransactionHash);
+        for (final toUpdateUtxo in [...newUtxos, ...toUpdateUtxos]) {
+          final existingUtxo = realm.find<RealmUtxo>(toUpdateUtxo.id);
+          if (existingUtxo == null) {
+            realm.add(toUpdateUtxo);
+            continue;
+          }
+          if (existingUtxo.isDeleted) continue;
+          final reserved = existingUtxo.status == 'outgoing' && existingUtxo.spentByTransactionHash != null;
+          final releaseMatches =
+              allowed[existingUtxo.id] == existingUtxo.spentByTransactionHash && toUpdateUtxo.status != 'outgoing';
+          if (!reserved || releaseMatches) {
+            if (reserved) released.addAll(getLocalSpenders(walletId, mapRealmToUtxoState(existingUtxo)));
+            existingUtxo.blockHeight = toUpdateUtxo.blockHeight;
+            existingUtxo.timestamp = toUpdateUtxo.timestamp;
+            if (existingUtxo.status != 'locked' || toUpdateUtxo.status != 'unspent') {
+              existingUtxo.status = toUpdateUtxo.status;
             }
-            versions[id] = _stateVersion(realm, existing);
+            existingUtxo.spentByTransactionHash = toUpdateUtxo.spentByTransactionHash;
+            if (reserved && releaseMatches) _clearCoinAttempts(existingUtxo.id);
           }
         }
+        clearUnusedBroadcasts(realm, walletId, released);
       });
+
+      return true;
+    });
+  }
+
+  // UTXO 상태를 "출금 중(outgoing)"으로 표시
+  Future<bool> _markUtxoAsOutgoing(int walletId, String utxoId, String pendingTxHash, int? number) async {
+    final utxoToMark = realm.find<RealmUtxo>('$walletId:$utxoId');
+    if (utxoToMark == null) return true;
+    return realm.writeAsync(() {
+      if (!utxoToMark.isValid || utxoToMark.isDeleted) return true;
+      if (number != null &&
+          number != _reservationNumber(walletId) &&
+          utxoToMark.status == 'outgoing' &&
+          utxoToMark.spentByTransactionHash != pendingTxHash) {
+        return false;
+      }
+      final previous = utxoToMark.spentByTransactionHash;
+      if (previous != null && previous != pendingTxHash) {
+        realm.add(RealmIntegerId('Attempt:${utxoToMark.id}:$previous', 0), update: true);
+      }
+      utxoToMark.status = utxoStatusToString(UtxoStatus.outgoing);
+      utxoToMark.spentByTransactionHash = pendingTxHash;
+      if (realm.query<RealmTransaction>(r'walletId == $0 AND transactionHash == $1', [
+        walletId,
+        pendingTxHash,
+      ]).isNotEmpty) {
+        realm.deleteMany(realm.query<RealmIntegerId>(r'key == $0', ['Attempt:${utxoToMark.id}:$pendingTxHash']));
+      }
       return true;
     });
   }
@@ -445,20 +549,49 @@ class UtxoRepository extends BaseRepository {
 
   Future<Result<void>> toggleUtxoLockStatus(int walletId, String utxoId) async {
     return handleAsyncRealm(() async {
+      final utxo =
+          realm.query<RealmUtxo>(r'walletId == $0 AND id == $1 AND isDeleted == false', [
+            walletId,
+            '$walletId:$utxoId',
+          ]).firstOrNull;
+
+      if (utxo == null) return;
+
       await realm.writeAsync(() {
-        final utxo = realm.find<RealmUtxo>('$walletId:$utxoId');
-        if (utxo == null || utxo.isDeleted) return;
         if (utxo.status == utxoStatusToString(UtxoStatus.locked)) {
-          _setUtxoState(utxo, utxoStatusToString(UtxoStatus.unspent), utxo.spentByTransactionHash);
+          utxo.status = utxoStatusToString(UtxoStatus.unspent);
         } else if (utxo.status == utxoStatusToString(UtxoStatus.unspent)) {
-          _setUtxoState(utxo, utxoStatusToString(UtxoStatus.locked), utxo.spentByTransactionHash);
+          utxo.status = utxoStatusToString(UtxoStatus.locked);
         }
       });
     });
   }
 
-  Future<Result<void>> lockAllUtxos(int walletId, List<String> utxoIds) {
-    return handleAsyncRealm(() => updateUtxoStatus(walletId, utxoIds, UtxoStatus.locked));
+  Future<Result<void>> lockAllUtxos(int walletId, List<String> utxoIds) async {
+    if (utxoIds.isEmpty) return Result.success(null);
+    return handleAsyncRealm(() async {
+      final realmUtxoIds = utxoIds.map((utxoId) => '$walletId:$utxoId').toList();
+      final utxosToLock =
+          realm
+              .query<RealmUtxo>(r'walletId == $0 AND id IN $1 AND isDeleted == false', [walletId, realmUtxoIds])
+              .where((u) => u.status != utxoStatusToString(UtxoStatus.locked))
+              .toList();
+
+      if (utxosToLock.isEmpty) return;
+
+      final lockedStr = utxoStatusToString(UtxoStatus.locked);
+      await realm.writeAsync(() {
+        for (final utxo in utxosToLock) {
+          if (!utxo.isValid || utxo.isDeleted) continue;
+          if (utxo.status == 'outgoing') {
+            final id = getUtxoId(utxo.transactionHash, utxo.index);
+            realm.add(RealmPendingUtxoLock(utxo.id, walletId, id), update: true);
+          } else if (utxo.status == 'unspent' || utxo.status == 'incoming') {
+            utxo.status = lockedStr;
+          }
+        }
+      });
+    });
   }
 
   /// 재동기화 시작 전 호출. 잠금된 UTXO id 집합을 메모리로만 반환한다(Realm에 저장하지 않음).
@@ -471,7 +604,20 @@ class UtxoRepository extends BaseRepository {
   Future<void> restoreLockedUtxos(int walletId, Set<String> lockedUtxoIdsSnapshot) async {
     if (lockedUtxoIdsSnapshot.isEmpty) return;
 
-    await updateUtxoStatus(walletId, lockedUtxoIdsSnapshot.toList(), UtxoStatus.locked);
+    final realmUtxoIds = lockedUtxoIdsSnapshot.map((utxoId) => '$walletId:$utxoId').toList();
+    final toRelock = realm.query<RealmUtxo>(r'walletId == $0 AND id IN $1 AND status == $2 AND isDeleted == false', [
+      walletId,
+      realmUtxoIds,
+      utxoStatusToString(UtxoStatus.unspent),
+    ]);
+
+    if (toRelock.isEmpty) return;
+
+    await realm.writeAsync(() {
+      for (final utxo in toRelock) {
+        utxo.status = utxoStatusToString(UtxoStatus.locked);
+      }
+    });
   }
 
   /// 앱 업데이트 마이그레이션에서 보관한 잠금 설정을 최신 UTXO 동기화 결과에 적용한다.
@@ -484,7 +630,7 @@ class UtxoRepository extends BaseRepository {
         if (utxo == null || utxo.walletId != walletId || utxo.isDeleted) continue;
 
         if (utxo.status == utxoStatusToString(UtxoStatus.unspent)) {
-          _setUtxoState(utxo, utxoStatusToString(UtxoStatus.locked), utxo.spentByTransactionHash);
+          utxo.status = utxoStatusToString(UtxoStatus.locked);
         }
         if (utxo.status == utxoStatusToString(UtxoStatus.locked)) {
           realm.delete(pendingLock);
@@ -494,148 +640,153 @@ class UtxoRepository extends BaseRepository {
   }
 
   Future<void> updateUtxoStatus(int walletId, List<String> utxoList, UtxoStatus status) async {
-    if (status != UtxoStatus.unspent && status != UtxoStatus.locked) {
-      throw ArgumentError.value(status, 'status', 'Only user lock changes are supported');
-    }
+    final statusStr = utxoStatusToString(status);
     final realmUtxoIds = utxoList.map((utxoId) => '$walletId:$utxoId').toList();
+    final utxosToUpdate = realm.query<RealmUtxo>(r'walletId == $0 AND id IN $1 AND isDeleted == false', [
+      walletId,
+      realmUtxoIds,
+    ]);
+
+    if (utxosToUpdate.isEmpty) return;
+
     await realm.writeAsync(() {
-      final utxos = realm.query<RealmUtxo>(r'walletId == $0 AND id IN $1 AND isDeleted == false', [
-        walletId,
-        realmUtxoIds,
-      ]);
-      for (final utxo in utxos) {
-        if (utxo.status == utxoStatusToString(UtxoStatus.unspent) ||
-            utxo.status == utxoStatusToString(UtxoStatus.locked)) {
-          _setUtxoState(utxo, utxoStatusToString(status), utxo.spentByTransactionHash);
-        }
+      for (var utxo in utxosToUpdate) {
+        if (utxo.status == 'unspent' || utxo.status == 'locked') utxo.status = statusStr;
       }
     });
   }
 
-  Future<void> deleteUtxoList(
-    int walletId,
-    List<String> utxoIds, {
-    Map<String, int>? expectedVersions,
-    bool confirmed = false,
-  }) async {
-    realm.refresh();
-    final ids = utxoIds.map((outpoint) => '$walletId:$outpoint').toList();
-    final hasCoin = realm.query<RealmUtxo>(r'id IN $0 AND isDeleted == false', [ids]).isNotEmpty;
-    if (!hasCoin) {
-      final revisions = ids.map((id) => '$_revisionPrefix$id').toList();
-      if (!confirmed || realm.query<RealmIntegerId>(r'key IN $0', [revisions]).isEmpty) return;
+  Set<String> _deleteCoinsInWrite(int walletId, RealmResults<RealmUtxo> coins) {
+    final ids = coins.map((coin) => coin.id).toSet();
+    final wallet = realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Attempt:$walletId:']);
+    // Read the wallet's Attempt rows or query each coin's prefix, whichever is smaller.
+    final attempts =
+        wallet.length <= ids.length
+            ? wallet.where((a) => ids.contains(a.key.substring('Attempt:'.length, a.key.lastIndexOf(':')))).toList()
+            : ids.expand((id) => realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Attempt:$id:'])).toList();
+    final spenders = {
+      for (final coin in coins)
+        if (coin.spentByTransactionHash != null) coin.spentByTransactionHash!,
+      for (final attempt in attempts) attempt.key.split(':').last,
+    };
+    realm.deleteMany(attempts);
+    realm.deleteMany(realm.query<RealmPendingUtxoLock>(r'id IN $0', [ids.toList()]));
+    for (final coin in coins) {
+      coin.isDeleted = true;
+      coin.spentByTransactionHash = null;
     }
-    final versions = confirmed ? null : expectedVersions ?? snapshotUtxoVersions(walletId);
+    return spenders;
+  }
+
+  Future<void> deleteUtxoList(int walletId, List<String> utxoIds, {bool preserveUnresolved = false}) async {
+    final realmUtxoIds = utxoIds.map((utxoId) => '$walletId:$utxoId').toList();
+    final utxosToDelete = realm.query<RealmUtxo>(r'walletId == $0 AND id IN $1', [walletId, realmUtxoIds]);
+
+    if (utxosToDelete.isEmpty) return;
+
+    final deletedIds = utxosToDelete.map((e) => getUtxoId(e.transactionHash, e.index)).toList();
+
     await realm.writeAsync(() {
-      final deletedIds = <String>{};
-      for (final outpoint in utxoIds) {
-        final id = '$walletId:$outpoint';
-        final utxo = realm.find<RealmUtxo>(id);
-        if (utxo?.isDeleted == true) continue;
-        final revision = realm.find<RealmIntegerId>('$_revisionPrefix$id');
-        if (utxo == null) {
-          // 사라진 CPFP 출력의 소비가 확정되면 나중의 조회로도 되살릴 수 없다.
-          if (!confirmed || revision == null) continue;
-          realm.add(RealmIntegerId('$_spentRevisionPrefix$id', revision.value + 1), update: true);
-        } else {
-          if (versions != null && versions[id] != (revision?.value ?? 0)) continue;
-          utxo.isDeleted = true;
+      final spenders = _deleteCoinsInWrite(walletId, utxosToDelete);
+      if (!preserveUnresolved) {
+        for (final txid in spenders) {
+          clearTxSendStateInWrite(realm, walletId, txid, finalSpend: true);
         }
-        if (revision != null) realm.delete(revision);
-        versions?.remove(id);
-        final pendingLock = realm.find<RealmPendingUtxoLock>(id);
-        if (pendingLock != null) realm.delete(pendingLock);
-        deletedIds.add(outpoint);
       }
-      if (deletedIds.isEmpty) return;
-      for (final tag in realm.query<RealmUtxoTag>(r'walletId == $0', [walletId])) {
-        tag.utxoIdList.removeWhere(deletedIds.contains);
+      clearUnusedBroadcasts(realm, walletId, spenders);
+
+      final tags = realm.query<RealmUtxoTag>(r'walletId == $0', [walletId]);
+      for (var tag in tags) {
+        if (tag.utxoIdList.isEmpty) continue;
+        tag.utxoIdList.removeWhere((id) => deletedIds.contains(id));
       }
     });
   }
 
-  /// CPFP 자식은 다시 나타날 수 있다. 태그와 잠금을 보존하고 삭제 전의 조회만 무효화한다.
-  static void removeOrphanedCpfpOutputsInWrite(Realm realm, Iterable<RealmUtxo> utxos, Map<String, int> versions) {
-    assert(realm.isInTransaction);
-    for (final utxo in utxos.toList()) {
-      if (utxo.isDeleted || versions[utxo.id] != _stateVersion(realm, utxo)) continue;
-      versions[utxo.id] = _advanceStateVersion(realm, utxo);
-      realm.delete(utxo);
-    }
-  }
-
-  Future<void> deleteUtxosByReplacedTransactionHashSet(
-    int walletId,
-    Set<String> replacedTxHashSet, {
-    Map<String, int>? expectedVersions,
-  }) async {
-    final versions = expectedVersions ?? snapshotUtxoVersions(walletId);
-    final utxos = realm.query<RealmUtxo>(r'walletId == $0 AND transactionHash IN $1 AND isDeleted == false', [
+  Future<void> deleteUtxosByReplacedTransactionHashSet(int walletId, Set<String> replacedTxHashSet) async {
+    final utxosToDelete = realm.query<RealmUtxo>(r'walletId == $0 AND transactionHash IN $1', [
       walletId,
       replacedTxHashSet,
     ]);
-    await deleteUtxoList(
-      walletId,
-      utxos.map((u) => getUtxoId(u.transactionHash, u.index)).toList(),
-      expectedVersions: versions,
-    );
-  }
 
-  /// 더 최근의 다른 송금 예약 때문에 소비자를 반영하지 못한 입력이 있으면 false를 반환한다.
-  Future<bool> markUtxoAsOutgoing(
-    int walletId,
-    lib.Transaction transaction, {
-    Map<String, int>? expectedVersions,
-  }) async {
-    realm.refresh();
-    final ids =
-        transaction.inputs.map((input) => getRealmUtxoId(walletId, input.transactionHash, input.index)).toList();
-    if (realm.query<RealmUtxo>(r'id IN $0 AND isDeleted == false', [ids]).isEmpty) return true;
-    final versions = expectedVersions ?? snapshotUtxoVersions(walletId);
-    return realm.writeAsync(() {
-      var matched = true;
-      for (final id in ids) {
-        final utxo = realm.find<RealmUtxo>(id);
-        if (utxo == null || utxo.isDeleted) continue;
-        if (utxo.status == utxoStatusToString(UtxoStatus.outgoing) && versions[id] != _stateVersion(realm, utxo)) {
-          if (utxo.spentByTransactionHash != transaction.transactionHash) matched = false;
-          continue;
-        }
-        _setUtxoState(utxo, utxoStatusToString(UtxoStatus.outgoing), transaction.transactionHash);
-        versions[id] = _stateVersion(realm, utxo);
+    if (utxosToDelete.isEmpty) return;
+
+    final deletedIds = utxosToDelete.map((e) => getUtxoId(e.transactionHash, e.index)).toList();
+
+    await realm.writeAsync(() {
+      final spenders = _deleteCoinsInWrite(walletId, utxosToDelete);
+      clearUnusedBroadcasts(realm, walletId, spenders);
+
+      final tags = realm.query<RealmUtxoTag>(r'walletId == $0', [walletId]);
+      for (var tag in tags) {
+        if (tag.utxoIdList.isEmpty) continue;
+        tag.utxoIdList.removeWhere((id) => deletedIds.contains(id));
       }
-      return matched;
     });
   }
 
-  /// 방금 전송한 확정 입력을 예약한다. 전송 도중 사용자 잠금이 먼저 반영되어도 예약이 우선한다.
-  Future<void> markUnspentInputsAsOutgoing(int walletId, lib.Transaction transaction) async {
+  Future<bool> markUtxoAsOutgoing(int walletId, lib.Transaction transaction, {int? reservationNumber}) async {
+    var matched = true;
+
+    /// 트랜잭션에 사용된 UTXO의 상태를 업데이트합니다.
+    for (var input in transaction.inputs) {
+      // UTXO 소유 지갑 ID 찾기
+      final utxoId = getUtxoId(input.transactionHash, input.index);
+      final utxo = getUtxoState(walletId, utxoId);
+
+      // UTXO가 자기 자신을 참조하지 않는지 확인
+      if (utxo?.spentByTransactionHash == transaction.transactionHash) {
+        continue;
+      }
+
+      if (utxo == null) {
+        continue;
+      }
+
+      // UTXO를 outgoing 상태로 표시하고 RBF 관련 정보 저장
+      if (!await _markUtxoAsOutgoing(walletId, utxoId, transaction.transactionHash, reservationNumber)) matched = false;
+    }
+    return matched;
+  }
+
+  Future<void> markUnspentInputsAsOutgoing(int walletId, lib.Transaction transaction, {bool unresolved = false}) async {
     await realm.writeAsync(() {
+      if (realm.find<RealmWalletBase>(walletId) == null) return;
+      _reserve(walletId);
+      final txid = transaction.transactionHash;
+      final unrecorded =
+          realm.query<RealmTransaction>(r'walletId == $0 AND transactionHash == $1', [walletId, txid]).isEmpty;
+      if (unresolved && unrecorded) {
+        realm.add(RealmIntegerId('Unresolved:$walletId:$txid', DateTime.now().millisecondsSinceEpoch), update: true);
+      }
       for (final input in transaction.inputs) {
-        final utxo = realm.find<RealmUtxo>(getRealmUtxoId(walletId, input.transactionHash, input.index));
-        if (utxo == null || utxo.isDeleted) continue;
-        if (utxo.status == utxoStatusToString(UtxoStatus.outgoing)) {
-          _advanceStateVersion(realm, utxo); // 같은 화면 재시도·늦은 성공도 이전 조회로 풀리지 않게 예약을 갱신한다.
+        final row = realm.find<RealmUtxo>(getRealmUtxoId(walletId, input.transactionHash, input.index));
+        if (row == null || row.isDeleted) continue;
+        if (row.status == 'outgoing') {
+          // Keep the predecessor for RBF detection and every later local attempt's release deadline.
+          if (row.spentByTransactionHash != null && row.spentByTransactionHash != txid) {
+            realm.add(RealmIntegerId('Attempt:${row.id}:$txid', 0), update: true);
+          }
           continue;
         }
-        if (utxo.status != utxoStatusToString(UtxoStatus.unspent) &&
-            utxo.status != utxoStatusToString(UtxoStatus.locked)) {
-          continue;
-        }
-        if (utxo.status == utxoStatusToString(UtxoStatus.locked)) {
+        if (!['unspent', 'incoming', 'locked'].contains(row.status)) continue;
+        if (row.status == 'locked') {
           realm.add(
-            RealmPendingUtxoLock(utxo.id, walletId, getUtxoId(input.transactionHash, input.index)),
+            RealmPendingUtxoLock(row.id, walletId, getUtxoId(input.transactionHash, input.index)),
             update: true,
           );
         }
-        _setUtxoState(utxo, utxoStatusToString(UtxoStatus.outgoing), transaction.transactionHash);
+        row.status = 'outgoing';
+        row.spentByTransactionHash = txid;
       }
+      clearUnusedBroadcasts(realm, walletId, [txid]);
     });
   }
 
   Future<void> deleteUtxosByTransaction(int walletId, lib.Transaction transaction) async {
     final utxoIds = transaction.inputs.map((input) => getUtxoId(input.transactionHash, input.index)).toList();
-    await deleteUtxoList(walletId, utxoIds, confirmed: true);
+
+    await deleteUtxoList(walletId, utxoIds);
   }
 
   /// 선택된 UTXO의 상태를 확인하고 유효한 UTXO 목록과 제외된 상태를 반환
@@ -643,8 +794,9 @@ class UtxoRepository extends BaseRepository {
   /// - 사용되었거나 잠긴 UTXO가 있으면 excludedStatus에 해당 상태 반환
   (List<UtxoState> validUtxoList, SelectedUtxoExcludedStatus? excludedStatus) getValidatedSelectedUtxoList(
     int walletId,
-    List<String> selectedUtxoIds,
-  ) {
+    List<String> selectedUtxoIds, {
+    String? spendingTxid,
+  }) {
     if (selectedUtxoIds.isEmpty) return ([], null);
 
     final utxoList = getUtxoStateList(walletId);
@@ -655,7 +807,8 @@ class UtxoRepository extends BaseRepository {
 
     for (final utxo in utxoList) {
       if (selectedUtxoIds.contains(utxo.utxoId)) {
-        if (utxo.status == UtxoStatus.outgoing) {
+        if (utxo.status == UtxoStatus.outgoing &&
+            (spendingTxid == null || utxo.spentByTransactionHash != spendingTxid)) {
           continue;
         }
 

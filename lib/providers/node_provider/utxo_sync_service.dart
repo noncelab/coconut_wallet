@@ -32,12 +32,7 @@ class UtxoSyncService {
     return _utxoRepository.restorePendingUtxoLocks(walletId);
   }
 
-  Set<String> getUnrecordedOutgoingAddresses(int walletId) => {
-    for (final utxo in _utxoRepository.getUtxosByStatus(walletId, UtxoStatus.outgoing))
-      if (utxo.spentByTransactionHash != null &&
-          _transactionRepository.getTransactionRecord(walletId, utxo.spentByTransactionHash!) == null)
-        utxo.to,
-  };
+  Set<String> getReservedAddresses(int walletId) => _utxoRepository.getReservedUtxos(walletId).map((u) => u.to).toSet();
 
   /// 스크립트의 UTXO를 조회하고 업데이트합니다.
   /// TransactionRecord 데이터를 사용하므로 트랜잭션 fetch 이후 호출되어야 합니다.
@@ -46,11 +41,38 @@ class UtxoSyncService {
     ScriptStatus scriptStatus, {
     bool inBatchProcess = false,
   }) async {
-    final versions = _utxoRepository.snapshotUtxoVersions(walletItem.id, address: scriptStatus.address);
-    // UTXO 목록 조회
+    final number = _utxoRepository.getReservationNumber(walletItem.id);
+    final epoch = _electrumService.observationEpoch;
+    final endedBefore = DateTime.now().subtract(const Duration(seconds: 60));
     final utxos = await fetchUtxoStateList(walletItem, scriptStatus);
-
-    await _utxoRepository.addAllUtxos(walletItem.id, utxos, expectedVersions: versions);
+    final releasable = <String, String>{};
+    final listed = utxos.map((u) => u.utxoId).toSet();
+    final reserved = _utxoRepository.getReservedUtxos(walletItem.id).where((u) => u.to == scriptStatus.address);
+    for (final input in reserved) {
+      if (!listed.contains(input.utxoId)) continue;
+      final aged = _utxoRepository
+          .getLocalSpenders(walletItem.id, input)
+          .every(
+            (txid) => _utxoRepository.broadcastEndedBefore(
+              walletItem.id,
+              txid,
+              endedBefore,
+              recoverInterrupted: !_electrumService.broadcastsByTxid.containsKey(txid),
+            ),
+          );
+      if (aged) {
+        releasable[getRealmUtxoId(walletItem.id, input.transactionHash, input.index)] = input.spentByTransactionHash!;
+      }
+    }
+    await _utxoRepository.addAllUtxos(
+      walletItem.id,
+      utxos,
+      release: (
+        number: number,
+        outpoints: releasable,
+        current: () => epoch == _electrumService.observationEpoch && _electrumService.broadcastsInFlight == 0,
+      ),
+    );
 
     if (!inBatchProcess) {
       await restorePendingUtxoLocks(walletItem.id);
@@ -144,7 +166,6 @@ class UtxoSyncService {
         return;
       }
 
-      final versions = _utxoRepository.snapshotUtxoVersions(walletItem.id);
       final newUtxoList = <UtxoState>[];
 
       // 2. 현재 DB에 있는 UTXO 목록 조회 (ID 기준 맵으로 변환)
@@ -205,7 +226,7 @@ class UtxoSyncService {
       }
 
       // 생성한 UTXO 추가
-      await _utxoRepository.addAllUtxos(walletItem.id, newUtxoList, expectedVersions: versions);
+      await _utxoRepository.addAllUtxos(walletItem.id, newUtxoList);
     } catch (e, stackTrace) {
       Logger.error('Failed to create outgoing UTXOs: $e');
       Logger.error('Stack trace: $stackTrace');
@@ -214,19 +235,22 @@ class UtxoSyncService {
 
   /// orphaned UTXO를 정리합니다.
   Future<void> cleanupOrphanedUtxos(WalletItemBase walletItem, {required Set<String> syncedAddresses}) async {
-    final versions = _utxoRepository.snapshotUtxoVersions(walletItem.id);
     final pendingUtxos =
         _utxoRepository
             .getUtxoStateList(walletItem.id)
-            .where((utxo) => utxo.isPending && syncedAddresses.contains(utxo.to))
+            .where((utxo) => utxo.isPending)
+            .where((utxo) => utxo.status == UtxoStatus.incoming || syncedAddresses.contains(utxo.to))
             .toList();
 
     final orphanUtxoSet = <UtxoState>{};
     for (final utxo in pendingUtxos) {
       if (utxo.status == UtxoStatus.outgoing && utxo.spentByTransactionHash != null) {
         final tx = _transactionRepository.getTransactionRecord(walletItem.id, utxo.spentByTransactionHash!);
-        // 거래 기록이 늦게 도착할 수 있으므로 부재만으로 입력을 삭제하지 않는다.
-        if (tx != null && tx.blockHeight > 0) {
+        final parentMissing =
+            utxo.blockHeight == 0 &&
+            _transactionRepository.getTransactionRecord(walletItem.id, utxo.transactionHash) == null;
+        // 전송 기록의 부재만으로 입력을 지우지는 않지만, 생성 거래가 사라진 미확정 출력은 정리한다.
+        if (parentMissing || (tx != null && tx.blockHeight > 0)) {
           orphanUtxoSet.add(utxo);
         }
       } else if (utxo.status == UtxoStatus.incoming) {
@@ -241,7 +265,7 @@ class UtxoSyncService {
       await _utxoRepository.deleteUtxoList(
         walletItem.id,
         orphanUtxoSet.map((utxo) => utxo.utxoId).toList(),
-        expectedVersions: versions,
+        preserveUnresolved: true,
       );
     }
   }
