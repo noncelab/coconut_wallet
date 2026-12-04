@@ -176,6 +176,17 @@ void main() {
       sender.hold!.complete();
     });
 
+    test('sending without payjoin during a long server request sends at once', () async {
+      sender.hold = Completer<void>();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      attempt.abandon();
+
+      final outcome = await running.timeout(const Duration(milliseconds: 200));
+      expect(outcome, isA<PayjoinSendFallsBack>());
+      sender.hold!.complete();
+    });
+
     test("still takes the receiver's late proposal", () async {
       sender.proposal = true;
       expect(await running, isA<PayjoinSendProposal>());

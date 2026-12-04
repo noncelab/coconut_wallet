@@ -182,8 +182,9 @@ class PayjoinSendAttempt {
           final step = await Future.any<PayjoinSendProgress?>([
             _sender.step(sessionId),
             _closed.future.then((_) => null),
+            _abandoned.future.then((_) => null),
           ]);
-          if (_closed.isCompleted || step == null) break;
+          if (_closed.isCompleted || _abandoned.isCompleted || step == null) break;
           switch (step) {
             case PayjoinCheckedProposal proposal:
               stage.value = PayjoinSendStage.receiverAddedInput;
