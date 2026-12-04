@@ -106,6 +106,8 @@ class PayjoinReceiveViewModel extends ChangeNotifier with PayjoinReceiveSigning 
         return PayjoinReceivePhase.needsSignature;
       case PayjoinReceiveProposalSent():
         return PayjoinReceivePhase.processing;
+      case PayjoinReceiveSettling(:final isPayjoin):
+        return isPayjoin ? PayjoinReceivePhase.done : PayjoinReceivePhase.closed;
       case PayjoinReceiveClosed(:final payjoinTxid, :final fallbackBroadcast):
         if (payjoinTxid != null && payjoinTxid.isNotEmpty) return PayjoinReceivePhase.done;
         return fallbackBroadcast ? PayjoinReceivePhase.fallback : PayjoinReceivePhase.closed;

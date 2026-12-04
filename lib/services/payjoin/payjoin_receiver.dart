@@ -26,6 +26,15 @@ class PayjoinCandidateInput {
   final Uint8List scriptPubKey;
 }
 
+/// A transaction from the wallet's history.
+class PayjoinWalletTransaction {
+  const PayjoinWalletTransaction({required this.txid, required this.rawTx, required this.isConfirmed});
+
+  final String txid;
+  final Uint8List rawTx;
+  final bool isConfirmed;
+}
+
 /// What the receiver needs from the wallet that owns the session.
 abstract class PayjoinReceiverWallet {
   bool isOwnedOutpoint(String txid, int vout);
@@ -53,10 +62,9 @@ abstract class PayjoinReceiverWallet {
   /// until [PayjoinReceiver.step] is called with the signed PSBT.
   Future<String?> signProposal(String psbt);
 
-  /// Transactions in the wallet's own history that pay [address], as txid
-  /// and raw bytes, limited to those the wallet first saw after the session
-  /// started.
-  Future<List<(String, Uint8List)>> transactionsPayingTo(String address);
+  /// Transactions in the wallet's own history that pay [address], limited to
+  /// those the wallet first saw after the session started.
+  Future<List<PayjoinWalletTransaction>> transactionsPayingTo(String address);
 
   Future<void> broadcast(Uint8List rawTx);
 }
@@ -88,6 +96,16 @@ class PayjoinReceiveProposalSent extends PayjoinReceiveProgress {
   const PayjoinReceiveProposalSent(this.proposalTxid);
 
   final String? proposalTxid;
+}
+
+/// The payjoin, the Original or another spend of the sender's inputs is in
+/// the mempool. The session stays open until it confirms, since until then
+/// another of them can replace it.
+class PayjoinReceiveSettling extends PayjoinReceiveProgress {
+  const PayjoinReceiveSettling({required this.txid, required this.isPayjoin});
+
+  final String txid;
+  final bool isPayjoin;
 }
 
 /// The session is over. [txid] is the transaction that settled it, if any.
@@ -367,15 +385,22 @@ class PayjoinReceiver {
     // whichever one settles shows up in the wallet's own history. Asking a
     // server for either txid before then would tell it which transaction
     // this wallet expects.
-    for (final (txid, rawTx) in await wallet.transactionsPayingTo(address)) {
-      final resolution = monitor.classifyTx(tx: rawTx);
+    PayjoinReceiveSettling? inMempool;
+    for (final tx in await wallet.transactionsPayingTo(address)) {
+      final resolution = monitor.classifyTx(tx: tx.rawTx);
       if (resolution == null) continue;
       final isPayjoin = resolution.resolvedBy() == pj.ResolvedBy.payjoin;
+      // Closing is final, and an unconfirmed transaction can still be
+      // replaced by the other one, so only a confirmed one closes.
+      if (!tx.isConfirmed) {
+        inMempool ??= PayjoinReceiveSettling(txid: tx.txid, isPayjoin: isPayjoin);
+        continue;
+      }
       monitor.closeSession(resolution: resolution).save(persister: persister);
       persister.close();
-      return PayjoinReceiveClosed(payjoinTxid: isPayjoin ? txid : null);
+      return PayjoinReceiveClosed(payjoinTxid: isPayjoin ? tx.txid : null);
     }
-    return PayjoinReceiveProposalSent(_proposalTxid(persister));
+    return inMempool ?? PayjoinReceiveProposalSent(_proposalTxid(persister));
   }
 
   String? _proposalTxid(StoredReceiverSessionPersister persister) =>

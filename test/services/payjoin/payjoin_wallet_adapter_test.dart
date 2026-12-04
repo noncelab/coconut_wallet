@@ -96,10 +96,10 @@ void main() {
 
   test('looks up only transactions to the address that the wallet saw after the session started', () async {
     final startedAt = DateTime(2026, 12, 1);
-    TransactionRecord record(String txid, String to, DateTime seen) => TransactionRecord(
+    TransactionRecord record(String txid, String to, DateTime seen, {int blockHeight = 0}) => TransactionRecord(
       txid,
       seen,
-      0,
+      blockHeight,
       TransactionType.received,
       null,
       1000,
@@ -120,6 +120,7 @@ void main() {
           record('before', ours, startedAt.subtract(const Duration(minutes: 1))),
           record('elsewhere', theirs, startedAt.add(const Duration(minutes: 1))),
           record('settled', ours, startedAt.add(const Duration(minutes: 1))),
+          record('mined', ours, startedAt.add(const Duration(minutes: 2)), blockHeight: 120),
         ],
       ),
       node: node,
@@ -128,9 +129,10 @@ void main() {
 
     final found = await adapter.transactionsPayingTo(ours);
 
-    expect(found.map((tx) => tx.$1), ['settled']);
-    expect(found.single.$2, [0x02, 0x00]);
-    expect(node.fetched, ['settled']);
+    expect(found.map((tx) => tx.txid), ['settled', 'mined']);
+    expect(found.first.rawTx, [0x02, 0x00]);
+    expect(found.map((tx) => tx.isConfirmed), [false, true]);
+    expect(node.fetched, ['settled', 'mined']);
   });
 
   WalletPayjoinReceiver receiverOf(SinglesigWalletItem wallet, _Signer signer) => WalletPayjoinReceiver(
