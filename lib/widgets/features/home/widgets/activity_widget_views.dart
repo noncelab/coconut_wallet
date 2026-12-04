@@ -69,104 +69,130 @@ class RecentTransactionsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (showAllTransactions) return _buildAll(context);
+    final shown = transactions
+        .take(rows)
+        .map((tx) => tx.txHash ?? '${tx.walletId}@${tx.time.toIso8601String()}')
+        .join(',');
+    return HomeWidgetCard(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      // 이전 목록이 다 사라진 뒤 새 목록이 나타나 겹쳐 보이지 않음
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 300),
+        switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+        switchOutCurve: const Interval(0.5, 1, curve: Curves.easeIn),
+        layoutBuilder:
+            (current, previous) =>
+                Stack(fit: StackFit.passthrough, children: [...previous, if (current != null) current]),
+        child: KeyedSubtree(
+          key: ValueKey('recent-transactions-shown-$shown'),
+          child:
+              transactions.isEmpty
+                  ? Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Center(key: const Key('recent-transactions-empty'), child: _emptyText(context)),
+                  )
+                  : _rows(context),
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyText(BuildContext context) => Text(
+    emptyMessage ?? t.home_widgets.no_recent_transactions,
+    textAlign: TextAlign.center,
+    style: CoconutTypography.body3_12.copyWith(color: context.coconutColors.secondaryText),
+  );
+
+  Widget _buildAll(BuildContext context) {
     final colors = context.coconutColors;
     if (transactions.isEmpty) {
-      return HomeWidgetCard(
-        key: const Key('recent-transactions-empty'),
-        child: Center(
-          child: Text(
-            emptyMessage ?? t.home_widgets.no_recent_transactions,
-            textAlign: TextAlign.center,
-            style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText),
-          ),
-        ),
-      );
+      return HomeWidgetCard(key: const Key('recent-transactions-empty'), child: Center(child: _emptyText(context)));
     }
-    if (showAllTransactions) {
-      return SizedBox(
-        height: 16 + transactions.length * 64 + transactions.length - 1,
-        child: HomeWidgetCard(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (index, tx) in transactions.indexed) ...[
-                if (index > 0)
-                  Container(margin: const EdgeInsets.symmetric(horizontal: 16), height: 1, color: colors.divider),
-                _highlightRow(
-                  context,
-                  tx,
-                  _TransactionRow(
-                    key: ValueKey('recent-transactions-row-$index'),
-                    tx: tx,
-                    amountText: amountText,
-                    now: now,
-                    showWalletName: showWalletName,
-                    height: 64,
-                    onTap:
-                        onTransactionSelected != null
-                            ? () => onTransactionSelected!(tx)
-                            : onTransactionTap == null
-                            ? null
-                            : () => onTransactionTap!(tx.walletId),
-                  ),
+    return SizedBox(
+      height: 16 + transactions.length * 64 + transactions.length - 1,
+      child: HomeWidgetCard(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (index, tx) in transactions.indexed) ...[
+              if (index > 0)
+                Container(margin: const EdgeInsets.symmetric(horizontal: 16), height: 1, color: colors.divider),
+              _highlightRow(
+                context,
+                tx,
+                _TransactionRow(
+                  key: ValueKey('recent-transactions-row-$index'),
+                  tx: tx,
+                  amountText: amountText,
+                  now: now,
+                  showWalletName: showWalletName,
+                  height: 64,
+                  onTap:
+                      onTransactionSelected != null
+                          ? () => onTransactionSelected!(tx)
+                          : onTransactionTap == null
+                          ? null
+                          : () => onTransactionTap!(tx.walletId),
                 ),
-              ],
+              ),
             ],
-          ),
+          ],
         ),
-      );
-    }
+      ),
+    );
+  }
+
+  Widget _rows(BuildContext context) {
+    final colors = context.coconutColors;
     final shown = transactions.take(rows).toList();
     final emptyRows = rows - shown.length;
     Widget divider() => Container(margin: const EdgeInsets.symmetric(horizontal: 16), height: 1, color: colors.divider);
-    return HomeWidgetCard(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final rowHeight = (constraints.maxHeight - (rows - 1)) / rows;
-          return Column(
-            key: const Key('recent-transactions-list'),
-            children: [
-              for (final (index, tx) in shown.indexed) ...[
-                if (index > 0) divider(),
-                _highlightRow(
-                  context,
-                  tx,
-                  _TransactionRow(
-                    key: ValueKey('recent-transactions-row-$index'),
-                    tx: tx,
-                    amountText: amountText,
-                    now: now,
-                    showWalletName: showWalletName,
-                    height: rowHeight,
-                    onTap:
-                        onTransactionSelected != null
-                            ? () => onTransactionSelected!(tx)
-                            : onTransactionTap == null
-                            ? null
-                            : () => onTransactionTap!(tx.walletId),
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rowHeight = (constraints.maxHeight - (rows - 1)) / rows;
+        return Column(
+          key: const Key('recent-transactions-list'),
+          children: [
+            for (final (index, tx) in shown.indexed) ...[
+              if (index > 0) divider(),
+              _highlightRow(
+                context,
+                tx,
+                _TransactionRow(
+                  key: ValueKey('recent-transactions-row-$index'),
+                  tx: tx,
+                  amountText: amountText,
+                  now: now,
+                  showWalletName: showWalletName,
+                  height: rowHeight,
+                  onTap:
+                      onTransactionSelected != null
+                          ? () => onTransactionSelected!(tx)
+                          : onTransactionTap == null
+                          ? null
+                          : () => onTransactionTap!(tx.walletId),
                 ),
-              ],
-              if (emptyRows > 0) ...[
-                divider(),
-                SizedBox(
-                  key: const Key('recent-transactions-waiting'),
-                  height: rowHeight * emptyRows + (emptyRows - 1),
-                  child: Center(
-                    child: Text(
-                      t.home_widgets.waiting_for_transactions,
-                      textAlign: TextAlign.center,
-                      style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ],
-          );
-        },
-      ),
+            if (emptyRows > 0) ...[
+              divider(),
+              SizedBox(
+                key: const Key('recent-transactions-waiting'),
+                height: rowHeight * emptyRows + (emptyRows - 1),
+                child: Center(
+                  child: Text(
+                    t.home_widgets.waiting_for_transactions,
+                    textAlign: TextAlign.center,
+                    style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

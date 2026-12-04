@@ -2201,7 +2201,7 @@ payjoin:
     waiting: "페이조인 켜짐"
     waiting_hint: "받을 때까지 코코넛 월렛을 열어 두세요"
     needs_sign: "보낸 사람이 기다리고 있어요"
-    needs_sign_hint(time): "서명해 주세요 · $time 지남"
+    needs_sign_hint(time): "서명해 주세요 · $time 남음"
     signing_hint: "서명하고 있어요"
     sign: "서명하기"
     processing: "보낸 사람이 전송하기를 기다리고 있어요"

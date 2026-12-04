@@ -547,7 +547,11 @@ class BroadcastingViewModel extends ChangeNotifier {
     } on PayjoinSenderLeft {
       Logger.log('Payjoin second signature left without sending');
       final sessionId = outcome?.sessionId;
-      if (sessionId != null) sessions.markClosed(sessionId);
+      if (sessionId != null) {
+        sessions
+          ..writeValue(sessionId, PayjoinSendValues.interruptedAt, DateTime.now().toIso8601String())
+          ..markClosed(sessionId);
+      }
       return PayjoinAttemptResult.closed;
     } catch (e) {
       Logger.error('Payjoin attempt failed, sending the Original: $e');

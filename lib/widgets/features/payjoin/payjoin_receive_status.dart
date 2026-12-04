@@ -20,7 +20,7 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
   const PayjoinReceiveStatusPanel({
     super.key,
     required this.phase,
-    required this.signWaited,
+    required this.signRemaining,
     this.signing = false,
     required this.onSign,
     required this.onRetry,
@@ -28,7 +28,7 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
   });
 
   final PayjoinReceivePhase phase;
-  final Duration signWaited;
+  final Duration signRemaining;
 
   /// 서명을 넘기는 중
   final bool signing;
@@ -100,7 +100,7 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
       leading: leading,
       title: title,
       hint: hint,
-      hintTime: phase == PayjoinReceivePhase.needsSignature ? formatPayjoinWait(signWaited) : null,
+      hintTime: phase == PayjoinReceivePhase.needsSignature ? formatPayjoinWait(signRemaining) : null,
       action: action,
     );
   }

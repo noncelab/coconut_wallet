@@ -2201,7 +2201,7 @@ payjoin:
     waiting: "Payjoin an"
     waiting_hint: "Lass Coconut Wallet offen, bis die Zahlung eingeht"
     needs_sign: "Der Sender wartet"
-    needs_sign_hint(time): "Bitte signieren · vor $time"
+    needs_sign_hint(time): "Bitte signieren · noch $time"
     signing_hint: "Wird signiert"
     sign: "Signieren"
     processing: "Warte auf das Senden durch den Sender"

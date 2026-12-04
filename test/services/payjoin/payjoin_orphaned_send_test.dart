@@ -67,13 +67,11 @@ void main() {
     expect(interrupted(spendable: {}), isNull);
   });
 
-  test('an interrupted send is not shown once dismissed or past the session expiry', () {
+  test('an interrupted send is not shown past the session expiry', () {
     openSend('s');
     closeOrphanedPayjoinSends(repository, _RecordingSender(), now: now);
 
     expect(interrupted(at: now.add(const Duration(hours: 25))), isNull);
-    repository.writeValue('s', PayjoinSendValues.noticeDismissedAt, now.toIso8601String());
-    expect(interrupted(), isNull);
   });
 }
 

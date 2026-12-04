@@ -5,6 +5,7 @@ import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_receiv
 import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_receive_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_config.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_signing_service.dart';
 import 'package:flutter/foundation.dart';
@@ -15,19 +16,25 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier with PayjoinReceiveSig
     required int walletId,
     required PayjoinSessionManager sessions,
     required WalletProvider wallets,
+    Listenable? walletUpdates,
     HotWalletSigningService? signer,
   }) : _walletId = walletId,
        _sessions = sessions,
        _wallets = wallets,
+       _walletUpdates = walletUpdates,
        _signer = signer ?? HotWalletSigningService() {
     _sessions.addListener(_refresh);
     _wallets.addListener(_refresh);
+    _walletUpdates?.addListener(_refresh);
     _refresh();
   }
 
   int _walletId;
   final PayjoinSessionManager _sessions;
   final WalletProvider _wallets;
+
+  /// 동기화로 코인이 바뀔 때
+  final Listenable? _walletUpdates;
   final HotWalletSigningService _signer;
 
   String? _receiveSessionId;
@@ -45,10 +52,12 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier with PayjoinReceiveSig
     null => null,
   };
 
-  Duration get signWaited {
+  Duration get signRemaining {
     final id = _receiveSessionId;
     final requestedAt = id == null ? null : _sessions.signatureRequestedAt(id);
-    return requestedAt == null ? Duration.zero : DateTime.now().difference(requestedAt);
+    return requestedAt == null
+        ? PayjoinConfig.proposalTimeout
+        : payjoinWaitRemaining(since: requestedAt, now: DateTime.now());
   }
 
   @override
@@ -94,11 +103,6 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier with PayjoinReceiveSig
     if (id != null) await _sessions.stopReceive(id);
   }
 
-  void dismissInterruptedSend() {
-    final id = _interruptedSendId;
-    if (id != null) _sessions.dismissInterruptedSend(id);
-  }
-
   void _refresh() {
     if (_disposed) return;
     _receiveSessionId = _sessions.receiveInProgress(_walletId);
@@ -122,6 +126,7 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier with PayjoinReceiveSig
     _ticker?.cancel();
     _sessions.removeListener(_refresh);
     _wallets.removeListener(_refresh);
+    _walletUpdates?.removeListener(_refresh);
     super.dispose();
   }
 }

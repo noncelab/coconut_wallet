@@ -7,7 +7,13 @@ void main() {
 
   test('a proposal waits fifteen minutes for a transaction before giving up', () {
     expect(PayjoinConfig.proposalTimeout, const Duration(minutes: 15));
-    expect(isPayjoinProposalUnanswered(sentAt: sentAt, now: sentAt.add(const Duration(minutes: 14, seconds: 59))), isFalse);
-    expect(isPayjoinProposalUnanswered(sentAt: sentAt, now: sentAt.add(const Duration(minutes: 15))), isTrue);
+    expect(hasPayjoinWaitTimedOut(since: sentAt, now: sentAt.add(const Duration(minutes: 14, seconds: 59))), isFalse);
+    expect(hasPayjoinWaitTimedOut(since: sentAt, now: sentAt.add(const Duration(minutes: 15))), isTrue);
+  });
+
+  test('the remaining wait counts down to zero and stays there', () {
+    expect(payjoinWaitRemaining(since: sentAt, now: sentAt.add(const Duration(minutes: 2, seconds: 15))),
+        const Duration(minutes: 12, seconds: 45));
+    expect(payjoinWaitRemaining(since: sentAt, now: sentAt.add(const Duration(hours: 13))), Duration.zero);
   });
 }

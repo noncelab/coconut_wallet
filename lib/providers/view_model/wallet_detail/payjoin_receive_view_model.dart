@@ -7,6 +7,7 @@ import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_receiv
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_config.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_signing_service.dart';
@@ -94,7 +95,9 @@ class PayjoinReceiveViewModel extends ChangeNotifier with PayjoinReceiveSigning 
 
   String? get sessionId => _sessionId;
 
-  Duration get signWaited => _signRequestedAt == null ? Duration.zero : DateTime.now().difference(_signRequestedAt!);
+  Duration get signRemaining => _signRequestedAt == null
+      ? PayjoinConfig.proposalTimeout
+      : payjoinWaitRemaining(since: _signRequestedAt!, now: DateTime.now());
 
   PayjoinReceivePhase get phase {
     final progress = _progress;
@@ -211,7 +214,7 @@ class PayjoinReceiveViewModel extends ChangeNotifier with PayjoinReceiveSigning 
     }
     final needsSign = _progress is PayjoinReceiveNeedsSignature;
     if (needsSign && _signRequestedAt == null) {
-      _signRequestedAt = _sessions.signatureRequestedAt(_sessionId!) ?? DateTime.now();
+      _signRequestedAt = _sessions.signatureRequestedAt(_sessionId!);
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _notify());
     } else if (!needsSign && _ticker != null) {
       _ticker?.cancel();

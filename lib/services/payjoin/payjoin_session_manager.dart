@@ -50,7 +50,6 @@ class PayjoinSessionManager extends ChangeNotifier {
 
   final Map<String, PayjoinReceiveProgress> _progress = {};
   final Map<String, Object> _errors = {};
-  final Map<String, DateTime> _signatureRequestedAt = {};
   final Set<String> _stepping = {};
   Timer? _timer;
   bool _synced = false;
@@ -67,7 +66,8 @@ class PayjoinSessionManager extends ChangeNotifier {
   Object? receiveError(String sessionId) => _errors[sessionId];
 
   /// 보낸 사람의 거래가 와서 서명을 기다리기 시작한 때
-  DateTime? signatureRequestedAt(String sessionId) => _signatureRequestedAt[sessionId];
+  DateTime? signatureRequestedAt(String sessionId) =>
+      DateTime.tryParse(_sessions.readValue(sessionId, _signatureRequestedAtKey) ?? '');
 
   /// 보낸 사람의 거래가 와서 서명이나 전송을 기다리는 [walletId]의 받기 세션
   String? receiveInProgress(int walletId) {
@@ -77,6 +77,9 @@ class PayjoinSessionManager extends ChangeNotifier {
     }
     return null;
   }
+
+  /// 보내기 화면이 세션을 닫아 지갑 상세의 상태를 다시 봐야 할 때
+  void sendSessionsChanged() => notifyListeners();
 
   /// 받는 사람이 아직 보낼 수 있는 [walletId]의 중단된 보내기 세션
   String? interruptedSend(int walletId) => interruptedPayjoinSend(
@@ -88,11 +91,6 @@ class PayjoinSessionManager extends ChangeNotifier {
         for (final utxo in _wallets.getUtxoListByStatus(walletId, status)) utxo.utxoId,
     },
   );
-
-  void dismissInterruptedSend(String sessionId) {
-    _sessions.writeValue(sessionId, PayjoinSendValues.noticeDismissedAt, _now().toIso8601String());
-    notifyListeners();
-  }
 
   /// The open receive session for [address], so the receive screen reuses
   /// it instead of opening another.
@@ -256,13 +254,11 @@ class PayjoinSessionManager extends ChangeNotifier {
       if (progress is PayjoinReceiveProposalSent && _isProposalUnanswered(sessionId)) {
         Logger.log('Payjoin receive $sessionId: no transaction after the proposal, sending the Original');
         await _stopReceive(sessionId);
+      } else if (progress is PayjoinReceiveNeedsSignature && _isSignatureOverdue(sessionId)) {
+        Logger.log('Payjoin receive $sessionId: not signed in time, sending the Original');
+        await _stopReceive(sessionId);
       } else {
         _progress[sessionId] = progress;
-        if (progress is PayjoinReceiveNeedsSignature) {
-          _signatureRequestedAt.putIfAbsent(sessionId, _now);
-        } else {
-          _signatureRequestedAt.remove(sessionId);
-        }
         if (progress is PayjoinReceiveClosed && progress.payjoinTxid == null) {
           await adapter.releaseReservedInput();
         }
@@ -291,6 +287,7 @@ class PayjoinSessionManager extends ChangeNotifier {
 
   static const _addressKey = 'address';
   static const _proposalSentAtKey = 'proposalSentAt';
+  static const _signatureRequestedAtKey = 'signatureRequestedAt';
 
   /// Records when the proposal was first seen sent, and tells whether it has
   /// gone unanswered for [PayjoinConfig.proposalTimeout] since.
@@ -300,7 +297,17 @@ class PayjoinSessionManager extends ChangeNotifier {
       _sessions.writeValue(sessionId, _proposalSentAtKey, _now().toIso8601String());
       return false;
     }
-    return isPayjoinProposalUnanswered(sentAt: sentAt, now: _now());
+    return hasPayjoinWaitTimedOut(since: sentAt, now: _now());
+  }
+
+  /// 서명을 기다리기 시작한 때를 처음 한 번 남기고, [PayjoinConfig.proposalTimeout]이 지났는지
+  bool _isSignatureOverdue(String sessionId) {
+    final requestedAt = signatureRequestedAt(sessionId);
+    if (requestedAt == null) {
+      _sessions.writeValue(sessionId, _signatureRequestedAtKey, _now().toIso8601String());
+      return false;
+    }
+    return hasPayjoinWaitTimedOut(since: requestedAt, now: _now());
   }
 
   @override
@@ -312,10 +319,16 @@ class PayjoinSessionManager extends ChangeNotifier {
   }
 }
 
-/// Whether a proposal sent at [sentAt] has waited past
+/// Whether a receive session waiting since [since] has waited past
 /// [PayjoinConfig.proposalTimeout] at [now].
-bool isPayjoinProposalUnanswered({required DateTime sentAt, required DateTime now}) =>
-    now.difference(sentAt) >= PayjoinConfig.proposalTimeout;
+bool hasPayjoinWaitTimedOut({required DateTime since, required DateTime now}) =>
+    now.difference(since) >= PayjoinConfig.proposalTimeout;
+
+/// 받기 세션이 [since]부터 기다릴 때 [now]에 남은 시간
+Duration payjoinWaitRemaining({required DateTime since, required DateTime now}) {
+  final left = PayjoinConfig.proposalTimeout - now.difference(since);
+  return left.isNegative ? Duration.zero : left;
+}
 
 /// 보낸 사람의 거래가 오기 전인 받기 세션
 bool isPayjoinReceiveWaiting(PayjoinReceiveProgress? progress) => progress == null || progress is PayjoinReceiveWaiting;
@@ -345,7 +358,6 @@ String? interruptedPayjoinSend(
     since: now.subtract(PayjoinConfig.sessionExpiry),
   )) {
     if (sessions.readValue(session.id, PayjoinSendValues.interruptedAt) == null) continue;
-    if (sessions.readValue(session.id, PayjoinSendValues.noticeDismissedAt) != null) continue;
     final originalHex = sessions.readValue(session.id, PayjoinSendValues.originalTx);
     if (originalHex == null) continue;
     final Transaction original;

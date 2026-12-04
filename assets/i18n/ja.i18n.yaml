@@ -2193,7 +2193,7 @@ payjoin:
     waiting: "Payjoinオン"
     waiting_hint: "受け取るまでCoconut Walletを開いておいてください"
     needs_sign: "送った人が待っています"
-    needs_sign_hint(time): "署名してください · $time 経過"
+    needs_sign_hint(time): "署名してください · 残り $time"
     signing_hint: "署名しています"
     sign: "署名する"
     processing: "送った人の送信を待っています"

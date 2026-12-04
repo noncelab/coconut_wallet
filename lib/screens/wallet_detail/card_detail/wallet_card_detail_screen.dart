@@ -127,6 +127,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
       walletId: _viewModel.focusedWallet.id,
       sessions: context.read<PayjoinSessionManager>(),
       wallets: context.read<WalletProvider>(),
+      walletUpdates: Listenable.merge([context.read<NodeProvider>(), context.read<NodeProvider>().currentBlockNotifier]),
     );
     _pagePosition.value = _viewModel.focusedIndex.toDouble();
     _scrollController.addListener(_updateCollapseProgress);
@@ -407,7 +408,16 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
                           ),
                         ),
                       ),
-                      ListenableBuilder(listenable: _payjoinStatus, builder: (context, _) => _buildPayjoinStatus()),
+                      AnimatedSize(
+                        clipBehavior: Clip.none,
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeInOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: ListenableBuilder(
+                          listenable: _payjoinStatus,
+                          builder: (context, _) => _buildPayjoinStatus(),
+                        ),
+                      ),
                       const SizedBox(height: 20),
                       Column(
                         key: _recentTransactionsKey,
@@ -820,34 +830,49 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (receivePhase != null) ...[
-          const SizedBox(height: 20),
-          PayjoinReceiveStatusPanel(
-            phase: receivePhase,
-            signWaited: status.signWaited,
-            signing: status.isSigning,
-            onSign: () => signPayjoinReceive(context, status),
-            onRetry: _openReceive,
-            onStop: status.stopReceive,
-          ),
-        ],
-        if (status.hasInterruptedSend) ...[
-          const SizedBox(height: 20),
-          PayjoinStatusPanel(
-            key: const ValueKey('payjoin-send-interrupted'),
-            leading: PayjoinStatusMark.icon(Icons.info_outline_rounded, color: context.coconutColors.warning),
-            title: t.payjoin.send.interrupted,
-            hint: t.payjoin.send.interrupted_hint,
-            action: PayjoinStatusPanelAction(
-              key: const ValueKey('payjoin-send-interrupted-confirm'),
-              text: t.confirm,
-              onPressed: status.dismissInterruptedSend,
-            ),
-          ),
-        ],
+        _fadePayjoinPanel(
+          receivePhase == null
+              ? null
+              : PayjoinReceiveStatusPanel(
+                phase: receivePhase,
+                signRemaining: status.signRemaining,
+                signing: status.isSigning,
+                onSign: () => signPayjoinReceive(context, status),
+                onRetry: _openReceive,
+                onStop: status.stopReceive,
+              ),
+        ),
+        _fadePayjoinPanel(
+          !status.hasInterruptedSend
+              ? null
+              : PayjoinStatusPanel(
+                key: const ValueKey('payjoin-send-interrupted'),
+                leading: PayjoinStatusMark.icon(Icons.info_outline_rounded, color: context.coconutColors.warning),
+                title: t.payjoin.send.interrupted,
+                hint: t.payjoin.send.interrupted_hint,
+              ),
+        ),
       ],
     );
   }
+
+  /// 나타날 때는 자리를 편 뒤 보이고, 사라질 때는 흐려진 뒤 자리를 접는다
+  Widget _fadePayjoinPanel(Widget? panel) => AnimatedSwitcher(
+    duration: const Duration(milliseconds: 500),
+    reverseDuration: const Duration(milliseconds: 250),
+    switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+    switchOutCurve: Curves.easeInOut,
+    layoutBuilder:
+        (current, previous) => Stack(
+          alignment: Alignment.topCenter,
+          clipBehavior: Clip.none,
+          children: [...previous, if (current != null) current],
+        ),
+    child:
+        panel == null
+            ? const SizedBox.shrink(key: ValueKey('payjoin-panel-hidden'))
+            : Padding(key: const ValueKey('payjoin-panel-shown'), padding: const EdgeInsets.only(top: 20), child: panel),
+  );
 
   Widget _buildSecurityWarning(WalletDetailViewModel detail, {ValueChanged<double>? onHeightChanged}) {
     final isAppLockEnabled = context.watch<AuthProvider>().isAuthEnabled;

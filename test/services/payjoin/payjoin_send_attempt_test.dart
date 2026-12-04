@@ -102,6 +102,7 @@ void main() {
       final outcome = await running;
       expect(outcome, isA<PayjoinSendOriginalSent>());
       expect(repository.find(outcome.sessionId!)!.isClosed, isTrue);
+      expect(repository.readValue(outcome.sessionId!, PayjoinSendValues.interruptedAt), isNull);
     });
 
     test('closes without sending when the sender closes', () async {
@@ -110,6 +111,7 @@ void main() {
       expect(outcome, isA<PayjoinSendClosed>());
       expect(sender.cancelled, isTrue);
       expect(repository.find(outcome.sessionId!)!.isClosed, isTrue);
+      expect(repository.readValue(outcome.sessionId!, PayjoinSendValues.interruptedAt), isNotNull);
     });
   });
 
@@ -160,6 +162,7 @@ void main() {
       expect(outcome, isA<PayjoinSendClosed>());
       expect(sender.cancelled, isTrue);
       expect(repository.find(id)!.isClosed, isTrue);
+      expect(repository.readValue(id, PayjoinSendValues.interruptedAt), isNotNull);
     });
 
     test('closing during a long server request closes at once', () async {

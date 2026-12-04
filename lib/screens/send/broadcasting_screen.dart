@@ -37,6 +37,7 @@ import 'package:coconut_wallet/repository/realm/payjoin_session_repository.dart'
 import 'package:coconut_wallet/screens/payjoin/payjoin_vault_sign_screen.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart' show finalizeDeviceSignedPsbt;
 import 'package:coconut_wallet/services/payjoin/payjoin_send_attempt.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart' show PayjoinCheckedProposal;
 import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
 import 'package:coconut_wallet/widgets/features/payjoin/payjoin_send_without_popup.dart';
@@ -610,8 +611,9 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
         final attempted = await _attemptPayjoin(viewModel);
         if (!mounted) return;
         if (attempted == PayjoinAttemptResult.closed) {
+          final sendStart = _sendStartRoute;
           _viewModel.clearSendInfo();
-          Navigator.popUntil(context, _sendStartRoute);
+          Navigator.popUntil(context, sendStart);
           return;
         }
         _sentAsPayjoin = attempted == PayjoinAttemptResult.joined;
@@ -639,6 +641,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
   /// the receiver's progress and lets the sender go ahead without waiting.
   Future<PayjoinAttemptResult> _attemptPayjoin(BroadcastingViewModel viewModel) async {
     final sessions = context.read<PayjoinSessionRepository>();
+    final sessionManager = context.read<PayjoinSessionManager>();
     final attempt = PayjoinSendAttempt(repository: sessions);
     var dialogOpen = true;
     setState(() => _payjoinAttempt = attempt);
@@ -670,6 +673,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     } finally {
       await closeDialog();
       attempt.dispose();
+      sessionManager.sendSessionsChanged();
     }
   }
 

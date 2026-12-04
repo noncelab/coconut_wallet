@@ -50,8 +50,8 @@ class PayjoinConfig {
   /// takes a working relay out of rotation.
   static const Duration requestTimeout = Duration(seconds: 60);
 
-  /// How long a receive session waits, after sending its proposal, for the
-  /// payjoin or the Original to show up before it sends the Original itself.
+  /// How long a receive session waits for its own signature, and then for the
+  /// payjoin or the Original to show up, before it sends the Original itself.
   static const Duration proposalTimeout = Duration(minutes: 15);
 
   /// Payjoin off the main network only in development builds

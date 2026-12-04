@@ -103,12 +103,11 @@ class _PayjoinSendProgressViewState extends State<PayjoinSendProgressView> {
                         child:
                             _closable(stage)
                                 ? Transform.translate(
-                                  offset: const Offset(-8, 0),
+                                  offset: const Offset(-16, 0),
                                   child: IconButton(
                                     key: const ValueKey('payjoin-send-close'),
                                     padding: EdgeInsets.zero,
                                     constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-                                    style: IconButton.styleFrom(alignment: Alignment.centerLeft),
                                     onPressed: widget.onClose,
                                     icon: SvgPicture.asset(
                                       CommonActionIconPath.close,

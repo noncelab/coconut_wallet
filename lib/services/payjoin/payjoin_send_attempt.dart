@@ -60,11 +60,8 @@ abstract final class PayjoinSendValues {
   /// The txid the wallet broadcast to settle the session.
   static const broadcastTxid = 'broadcastTxid';
 
-  /// 앱이 꺼져 보내지 않고 닫은 때
+  /// 받는 사람에게 처음 서명한 거래를 넘긴 뒤 보내지 않고 닫은 때
   static const interruptedAt = 'interruptedAt';
-
-  /// 사용자가 중단 안내를 확인한 때
-  static const noticeDismissedAt = 'noticeDismissedAt';
 }
 
 /// One foreground payjoin attempt by a sender that is watching the screen.
@@ -125,8 +122,12 @@ class PayjoinSendAttempt {
     return (_choice = Completer<_Choice>()).future;
   }
 
-  void _closeSession(String sessionId) {
+  /// [originalShared]이면 받는 사람이 처음 서명한 거래를 보낼 수 있어 지갑 상세에 남긴다
+  void _closeSession(String sessionId, {bool originalShared = true}) {
     _sender.cancel(sessionId);
+    if (originalShared) {
+      _repository.writeValue(sessionId, PayjoinSendValues.interruptedAt, DateTime.now().toIso8601String());
+    }
     _repository.markClosed(sessionId);
   }
 
@@ -209,7 +210,7 @@ class PayjoinSendAttempt {
           stage.value = PayjoinSendStage.contactingReceiver;
           continue;
         case _Choice.close:
-          _closeSession(sessionId);
+          _closeSession(sessionId, originalShared: false);
           return PayjoinSendClosed(sessionId);
         case _Choice.send:
           break;
@@ -236,7 +237,7 @@ class PayjoinSendAttempt {
     while (!chosen) {
       if (isOriginalOnNode != null && await _safely(isOriginalOnNode)) {
         _choose(_Choice.close);
-        _closeSession(sessionId);
+        _closeSession(sessionId, originalShared: false);
         return PayjoinSendOriginalSent(sessionId);
       }
       await Future.any([Future<void>.delayed(pollInterval), choice]);

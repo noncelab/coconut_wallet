@@ -2196,7 +2196,7 @@ payjoin:
     waiting: "Payjoin activado"
     waiting_hint: "Mantén Coconut Wallet abierta hasta recibir el pago"
     needs_sign: "Quien envía está esperando"
-    needs_sign_hint(time): "Firma · hace $time"
+    needs_sign_hint(time): "Firma · quedan $time"
     signing_hint: "Firmando"
     sign: "Firmar"
     processing: "Esperando a que quien envía la difunda"

@@ -109,7 +109,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: PayjoinReceiveStatusPanel(
         phase: payjoin.phase,
-        signWaited: payjoin.signWaited,
+        signRemaining: payjoin.signRemaining,
         signing: payjoin.isSigning,
         onSign: () => signPayjoinReceive(context, payjoin),
         onRetry: payjoin.retry,
