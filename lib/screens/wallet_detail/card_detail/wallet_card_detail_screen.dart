@@ -47,6 +47,7 @@ import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/utxo_summary_view.dart';
 import 'package:coconut_wallet/widgets/features/wallet/card/wallet_card.dart';
 import 'package:coconut_wallet/widgets/features/wallet/card/wallet_card_background.dart';
@@ -129,7 +130,10 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
       walletId: _viewModel.focusedWallet.id,
       sessions: context.read<PayjoinSessionManager>(),
       wallets: context.read<WalletProvider>(),
-      walletUpdates: Listenable.merge([context.read<NodeProvider>(), context.read<NodeProvider>().currentBlockNotifier]),
+      walletUpdates: Listenable.merge([
+        context.read<NodeProvider>(),
+        context.read<NodeProvider>().currentBlockNotifier,
+      ]),
       originalBroadcaster: _originalBroadcaster(),
     );
     _pagePosition.value = _viewModel.focusedIndex.toDouble();
@@ -748,8 +752,13 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
       child: Row(
         children: [
           Expanded(child: Text(title, style: CoconutTypography.heading4_18_Bold.setColor(colors.primaryText))),
-          if (onMore != null)
-            Semantics(
+          // 더보기가 없어도 제목 줄 높이는 같게
+          Visibility(
+            visible: onMore != null,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: Semantics(
               button: true,
               enabled: moreEnabled,
               child: Transform.translate(
@@ -776,6 +785,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
                 ),
               ),
             ),
+          ),
         ],
       ),
     );
@@ -827,46 +837,93 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
     );
   }
 
+  /// 최근 거래 아이콘 폭과 같게
+  static const double _payjoinLeadingWidth = 30;
+
   Widget _buildPayjoinStatus() {
     final status = _payjoinStatus;
-    final receivePhase = status.receivePhase;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _fadePayjoinPanel(
-          receivePhase == null
-              ? null
-              : PayjoinReceiveStatusPanel(
-                phase: receivePhase,
-                signRemaining: status.signRemaining,
-                signing: status.isSigning,
-                onSign: () => signPayjoinReceive(context, status),
-                onRetry: _openReceive,
-                onStop: status.stopReceive,
-              ),
+    final colors = context.coconutColors;
+    final panels = <Widget>[
+      for (final receive in status.receives)
+        if (receive.phase case final phase?)
+          KeyedSubtree(
+            key: ValueKey(('payjoin-receive', receive.sessionId)),
+            child: PayjoinReceiveStatusPanel(
+              phase: phase,
+              signRemaining: receive.signRemaining,
+              signing: receive.isSigning,
+              onSign: () => signPayjoinReceive(context, receive),
+              onRetry: _openReceive,
+              onStop: receive.stop,
+              framed: false,
+              leadingWidth: _payjoinLeadingWidth,
+            ),
+          ),
+      for (final sendId in status.interruptedSends)
+        KeyedSubtree(
+          key: ValueKey(('payjoin-send', sendId)),
+          child: PayjoinStatusPanel(
+            key: const ValueKey('payjoin-send-interrupted'),
+            leading:
+                status.isSendingOriginal(sendId)
+                    ? PayjoinStatusMark.loading(color: colors.warning)
+                    : PayjoinStatusMark.icon(Icons.info_outline_rounded, color: colors.warning),
+            title: t.payjoin.send.interrupted,
+            hint: t.payjoin.send.interrupted_hint,
+            action:
+                status.isSendingOriginal(sendId)
+                    ? null
+                    : PayjoinStatusPanelAction(
+                      key: const ValueKey('payjoin-send-now'),
+                      text: t.payjoin.send.send_now,
+                      onPressed: () => _confirmSendInterruptedOriginal(sendId),
+                    ),
+            framed: false,
+            leadingWidth: _payjoinLeadingWidth,
+          ),
         ),
-        _fadePayjoinPanel(
-          !status.hasInterruptedSend
-              ? null
-              : PayjoinStatusPanel(
-                key: const ValueKey('payjoin-send-interrupted'),
-                leading:
-                    status.isSendingOriginal
-                        ? PayjoinStatusMark.loading(color: context.coconutColors.warning)
-                        : PayjoinStatusMark.icon(Icons.info_outline_rounded, color: context.coconutColors.warning),
-                title: t.payjoin.send.interrupted,
-                hint: t.payjoin.send.interrupted_hint,
-                action:
-                    status.isSendingOriginal
-                        ? null
-                        : PayjoinStatusPanelAction(
-                          key: const ValueKey('payjoin-send-now'),
-                          text: t.payjoin.send.send_now,
-                          onPressed: _confirmSendInterruptedOriginal,
-                        ),
+    ];
+    return _fadePayjoinPanel(
+      panels.isEmpty
+          ? null
+          : Column(
+            key: const Key('wallet-detail-payjoin-section'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _sectionHeader(
+                context,
+                key: const Key('wallet-detail-payjoin-header'),
+                title: t.wallet_detail_screen.payjoin_in_progress,
               ),
-        ),
-      ],
+              _lifted(
+                DecoratedBox(
+                  key: const Key('wallet-detail-payjoin-card'),
+                  decoration: BoxDecoration(
+                    color: HomeCardSurface.of(context),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      children: [
+                        for (final (index, panel) in panels.indexed) ...[
+                          if (index > 0)
+                            Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 16),
+                              height: 1,
+                              color: colors.divider,
+                            ),
+                          panel,
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                radius: 20,
+              ),
+              const SizedBox(height: 4),
+            ],
+          ),
     );
   }
 
@@ -876,7 +933,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
     markInputsOutgoing: (tx) => context.read<UtxoRepository>().markUnspentInputsAsOutgoing(_walletId, tx),
   );
 
-  Future<void> _confirmSendInterruptedOriginal() async {
+  Future<void> _confirmSendInterruptedOriginal(String sessionId) async {
     final send = await showDialog<bool>(
       context: context,
       builder:
@@ -891,7 +948,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
           ),
     );
     if (send != true || !mounted) return;
-    final sent = await _payjoinStatus.sendInterruptedOriginal();
+    final sent = await _payjoinStatus.sendInterruptedOriginal(sessionId);
     if (!sent && mounted) {
       CoconutToast.showToast(
         context: context,
@@ -917,7 +974,11 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
     child:
         panel == null
             ? const SizedBox.shrink(key: ValueKey('payjoin-panel-hidden'))
-            : Padding(key: const ValueKey('payjoin-panel-shown'), padding: const EdgeInsets.only(top: 20), child: panel),
+            : Padding(
+              key: const ValueKey('payjoin-panel-shown'),
+              padding: const EdgeInsets.only(top: 20),
+              child: panel,
+            ),
   );
 
   Widget _buildSecurityWarning(WalletDetailViewModel detail, {ValueChanged<double>? onHeightChanged}) {

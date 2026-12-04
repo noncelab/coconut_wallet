@@ -69,20 +69,28 @@ class PayjoinSessionManager extends ChangeNotifier {
   DateTime? signatureRequestedAt(String sessionId) =>
       DateTime.tryParse(_sessions.readValue(sessionId, _signatureRequestedAtKey) ?? '');
 
-  /// 보낸 사람의 거래가 와서 서명이나 전송을 기다리는 [walletId]의 받기 세션
-  String? receiveInProgress(int walletId) {
+  /// 보낸 사람의 거래가 와서 서명이나 전송을 기다리는 [walletId]의 받기 세션, 서명 기한이 먼저 끝나는 순
+  List<String> receivesInProgress(int walletId) {
+    final signing = <(String, DateTime)>[];
+    final processing = <String>[];
     for (final session in _sessions.openSessions(role: PayjoinRole.receive, walletId: walletId)) {
-      final progress = _progress[session.id];
-      if (progress is PayjoinReceiveNeedsSignature || progress is PayjoinReceiveProposalSent) return session.id;
+      switch (_progress[session.id]) {
+        case PayjoinReceiveNeedsSignature():
+          signing.add((session.id, signatureRequestedAt(session.id) ?? _now()));
+        case PayjoinReceiveProposalSent():
+          processing.add(session.id);
+        default:
+      }
     }
-    return null;
+    signing.sort((a, b) => a.$2.compareTo(b.$2));
+    return [for (final (id, _) in signing) id, ...processing];
   }
 
   /// 보내기 화면이 세션을 닫아 지갑 상세의 상태를 다시 봐야 할 때
   void sendSessionsChanged() => notifyListeners();
 
-  /// 받는 사람이 아직 보낼 수 있는 [walletId]의 중단된 보내기 세션
-  String? interruptedSend(int walletId) => interruptedPayjoinSend(
+  /// 받는 사람이 아직 보낼 수 있는 [walletId]의 중단된 보내기 세션들
+  List<String> interruptedSends(int walletId) => interruptedPayjoinSends(
     _sessions,
     walletId,
     now: _now(),
@@ -362,7 +370,16 @@ String? interruptedPayjoinSend(
   int walletId, {
   required DateTime now,
   required Set<String> spendableUtxoIds,
+}) => interruptedPayjoinSends(sessions, walletId, now: now, spendableUtxoIds: spendableUtxoIds).firstOrNull;
+
+/// [interruptedPayjoinSend]에 해당하는 세션 모두
+List<String> interruptedPayjoinSends(
+  PayjoinSessionRepository sessions,
+  int walletId, {
+  required DateTime now,
+  required Set<String> spendableUtxoIds,
 }) {
+  final found = <String>[];
   for (final session in sessions.closedSessions(
     role: PayjoinRole.send,
     walletId: walletId,
@@ -378,8 +395,8 @@ String? interruptedPayjoinSend(
       continue;
     }
     if (original.inputs.every((input) => spendableUtxoIds.contains('${input.transactionHash}${input.index}'))) {
-      return session.id;
+      found.add(session.id);
     }
   }
-  return null;
+  return found;
 }

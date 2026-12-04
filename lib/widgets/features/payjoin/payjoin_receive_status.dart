@@ -25,6 +25,8 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
     required this.onSign,
     required this.onRetry,
     required this.onStop,
+    this.framed = true,
+    this.leadingWidth = PayjoinStatusMark.box,
   });
 
   final PayjoinReceivePhase phase;
@@ -35,6 +37,8 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
   final VoidCallback onSign;
   final VoidCallback onRetry;
   final VoidCallback onStop;
+  final bool framed;
+  final double leadingWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +52,7 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
         signing ? r.signing_hint : r.needs_sign_hint(time: payjoinTimeSlot),
         signing ? PayjoinStatusMark.loading(color: colors.warning) : PayjoinStatusMark.live(color: colors.warning),
       ),
-      PayjoinReceivePhase.processing => (r.processing, null, PayjoinStatusMark.loading(color: colors.receivingColor)),
+      PayjoinReceivePhase.processing => (r.processing, null, PayjoinStatusMark.loading(color: colors.iconPrimary)),
       PayjoinReceivePhase.done => (r.done, null, const PayjoinStatusMark.done()),
       PayjoinReceivePhase.fallback => (
         r.fallback,
@@ -102,6 +106,8 @@ class PayjoinReceiveStatusPanel extends StatelessWidget {
       hint: hint,
       hintTime: phase == PayjoinReceivePhase.needsSignature ? formatPayjoinWait(signRemaining) : null,
       action: action,
+      framed: framed,
+      leadingWidth: leadingWidth,
     );
   }
 }
@@ -129,6 +135,8 @@ class PayjoinStatusPanel extends StatelessWidget {
     this.hint,
     this.hintTime,
     this.action,
+    this.framed = true,
+    this.leadingWidth = PayjoinStatusMark.box,
   });
 
   final Widget leading;
@@ -139,6 +147,12 @@ class PayjoinStatusPanel extends StatelessWidget {
   final String? hintTime;
   final PayjoinStatusPanelAction? action;
 
+  /// false면 바탕 없이 줄만 그린다, 목록 카드 안에 넣을 때
+  final bool framed;
+
+  /// 상태 표시 자리 폭, 목록 카드에서는 거래 아이콘 폭에 맞춘다
+  final double leadingWidth;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
@@ -147,7 +161,7 @@ class PayjoinStatusPanel extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(12)),
+      decoration: framed ? BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(12)) : null,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 40),
         child: Row(
@@ -161,7 +175,7 @@ class PayjoinStatusPanel extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(
-                        width: PayjoinStatusMark.box,
+                        width: leadingWidth,
                         height: MediaQuery.textScalerOf(context).scale(_titleLineHeight),
                         child: OverflowBox(
                           minHeight: PayjoinStatusMark.box,
@@ -175,7 +189,7 @@ class PayjoinStatusPanel extends StatelessWidget {
                   ),
                   if (hint != null)
                     Padding(
-                      padding: const EdgeInsets.only(left: PayjoinStatusMark.box + 8),
+                      padding: EdgeInsets.only(left: leadingWidth + 8),
                       child: _HintText(
                         hint,
                         time: hintTime,
