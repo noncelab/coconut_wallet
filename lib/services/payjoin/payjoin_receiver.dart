@@ -7,6 +7,7 @@ import 'package:coconut_wallet/services/payjoin/payjoin_http.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart' show PayjoinSessionExpired;
 import 'package:coconut_wallet/services/payjoin/payjoin_session_persister.dart';
+import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:payjoin/http.dart' show fetchOhttpKeys;
 import 'package:payjoin/payjoin.dart' as pj;
@@ -232,8 +233,15 @@ class PayjoinReceiver {
         final next = await _advance(state, uri, persister, wallet, signedProposal);
         if (next != null) return next;
       } on PayjoinSessionExpired {
-        _cancel(state, persister);
-        return const PayjoinReceiveClosed();
+        final fallback = _cancel(state, persister);
+        if (fallback == null) return const PayjoinReceiveClosed();
+        try {
+          await wallet.broadcast(fallback);
+          return const PayjoinReceiveClosed(fallbackBroadcast: true);
+        } catch (e) {
+          Logger.error('Payjoin receive $sessionId expired, but sending the Original failed: $e');
+          return const PayjoinReceiveClosed();
+        }
       } on pj.ReceiverPersistedException catch (e) {
         // The transition recorded its failure; replaying picks up the
         // resulting state (an error to reply with, or a closed session).
