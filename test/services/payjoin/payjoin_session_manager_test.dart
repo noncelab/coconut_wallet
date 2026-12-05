@@ -34,6 +34,20 @@ void main() {
     expect(repository.find('live')!.isClosed, isFalse);
     expect(repository.readValue('live', PayjoinSendValues.interruptedAt), isNull);
   });
+
+  test('a signed proposal that cannot be submitted fails for the signer', () async {
+    final realmManager = TestRealmManager();
+    addTearDown(realmManager.dispose);
+    final repository = PayjoinSessionRepository(realmManager);
+    final node = _Node();
+    addTearDown(node.close);
+    final manager = PayjoinSessionManager(sessions: repository, wallets: _Wallets(), node: node);
+    addTearDown(manager.dispose);
+    repository.create(id: 'r', walletId: 1, role: PayjoinRole.receive);
+
+    await expectLater(manager.submitSignedProposal('r', 'signed'), throwsA(anything));
+    expect(manager.receiveError('r'), isNotNull);
+  });
 }
 
 class _Node extends Fake implements NodeProvider {

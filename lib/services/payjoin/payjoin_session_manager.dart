@@ -294,6 +294,10 @@ class PayjoinSessionManager extends ChangeNotifier {
     } on NoOhttpRelayAvailableException catch (e) {
       // Relays come back; the next tick tries again.
       _errors[sessionId] = e;
+      if (signedProposal != null) {
+        notifyListeners();
+        rethrow;
+      }
     } on PayjoinNoInputToContribute catch (e) {
       // Nothing to add: take the sender's Original as is.
       Logger.log('Payjoin receive $sessionId: $e');
@@ -301,6 +305,10 @@ class PayjoinSessionManager extends ChangeNotifier {
     } catch (e, stack) {
       Logger.error('Payjoin receive $sessionId failed: $e\n$stack');
       _errors[sessionId] = e;
+      if (signedProposal != null) {
+        notifyListeners();
+        rethrow;
+      }
     }
     notifyListeners();
   }
