@@ -33,7 +33,8 @@ class PayjoinSessionManager extends ChangeNotifier {
   }) : _sessions = sessions,
        _wallets = wallets,
        _node = node,
-       _now = now ?? DateTime.now {
+       _now = now ?? DateTime.now,
+       _orphanedSendIds = {for (final session in sessions.openSessions(role: PayjoinRole.send)) session.id} {
     _syncSubscription = node.syncStateStream.listen((state) {
       if (state == NodeSyncState.completed) _onSynced();
     });
@@ -44,6 +45,9 @@ class PayjoinSessionManager extends ChangeNotifier {
   final WalletProvider _wallets;
   final NodeProvider _node;
   final DateTime Function() _now;
+
+  /// 앱이 시작될 때 이미 열려 있던 보내기 세션
+  final Set<String> _orphanedSendIds;
   late final StreamSubscription<NodeSyncState> _syncSubscription;
   late final AppLifecycleListener _lifecycle;
   late final OhttpRelayPool _relays = OhttpRelayPool(PayjoinConfig.current.ohttpRelayUrls);
@@ -230,7 +234,12 @@ class PayjoinSessionManager extends ChangeNotifier {
   void _onSynced() {
     if (!_synced) {
       _synced = true;
-      closeOrphanedPayjoinSends(_sessions, PayjoinSender(store: _sessions, relays: _relays), now: _now());
+      closeOrphanedPayjoinSends(
+        _sessions,
+        PayjoinSender(store: _sessions, relays: _relays),
+        now: _now(),
+        only: _orphanedSendIds,
+      );
     }
     _startPolling();
   }
@@ -353,8 +362,16 @@ Duration payjoinWaitRemaining({required DateTime since, required DateTime now}) 
 bool isPayjoinReceiveWaiting(PayjoinReceiveProgress? progress) => progress == null || progress is PayjoinReceiveWaiting;
 
 /// 앱이 꺼져 남은 보내기 세션은 보내지 않고 닫는다. 받는 사람은 처음 서명한 거래를 보낼 수 있다
-void closeOrphanedPayjoinSends(PayjoinSessionRepository sessions, PayjoinSender sender, {required DateTime now}) {
+///
+/// [only]가 있으면 그 세션만 닫는다
+void closeOrphanedPayjoinSends(
+  PayjoinSessionRepository sessions,
+  PayjoinSender sender, {
+  required DateTime now,
+  Set<String>? only,
+}) {
   for (final session in sessions.openSessions(role: PayjoinRole.send)) {
+    if (only != null && !only.contains(session.id)) continue;
     sender.cancel(session.id);
     sessions.writeValue(session.id, PayjoinSendValues.interruptedAt, now.toIso8601String());
     sessions.markClosed(session.id);
