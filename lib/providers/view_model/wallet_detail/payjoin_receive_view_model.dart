@@ -142,7 +142,7 @@ class PayjoinReceiveViewModel extends ChangeNotifier with PayjoinReceiveSigning 
   Future<void> retry() async {
     final id = _sessionId;
     if (id != null && _progress is PayjoinReceiveWaiting) {
-      await _sessions.cancelReceive(id);
+      await _sessions.stopReceive(id);
       _sessionId = null;
       _pjUri = null;
     }
@@ -184,7 +184,7 @@ class PayjoinReceiveViewModel extends ChangeNotifier with PayjoinReceiveSigning 
     try {
       final id = await _sessions.startReceive(walletId: wallet.id, address: address);
       if (_disposed || _wallet?.id != wallet.id || _address != address || !showsPayjoin) {
-        await _sessions.cancelReceive(id);
+        await _sessions.stopReceive(id);
         return;
       }
       _sessionId = id;
