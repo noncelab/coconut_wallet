@@ -927,11 +927,15 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
     );
   }
 
-  PayjoinOriginalBroadcaster _originalBroadcaster() => PayjoinOriginalBroadcaster(
-    broadcast: (tx) => context.read<NodeProvider>().broadcast(tx),
-    isOnNode: (txHash) async => (await context.read<NodeProvider>().getTransaction(txHash)).isSuccess,
-    markInputsOutgoing: (tx) => context.read<UtxoRepository>().markUnspentInputsAsOutgoing(_walletId, tx),
-  );
+  PayjoinOriginalBroadcaster _originalBroadcaster() {
+    final node = context.read<NodeProvider>();
+    final utxos = context.read<UtxoRepository>();
+    return PayjoinOriginalBroadcaster(
+      broadcast: node.broadcast,
+      isOnNode: (txHash) async => (await node.getTransaction(txHash)).isSuccess,
+      markInputsOutgoing: utxos.markUnspentInputsAsOutgoing,
+    );
+  }
 
   Future<void> _confirmSendInterruptedOriginal(String sessionId) async {
     final send = await showDialog<bool>(

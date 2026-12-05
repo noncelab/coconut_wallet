@@ -79,10 +79,11 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier {
     if (broadcaster == null || _sendingOriginals.contains(sessionId)) return false;
     final original = _sessions.interruptedOriginal(sessionId);
     if (original == null) return false;
+    final walletId = _walletId;
     _sendingOriginals.add(sessionId);
     _notify();
     try {
-      return await broadcaster.send(original);
+      return await broadcaster.send(original, walletId: walletId);
     } finally {
       _sendingOriginals.remove(sessionId);
       _refresh();

@@ -48,6 +48,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:coconut_wallet/widgets/features/payjoin/payjoin_status_mark.dart';
 import 'package:coconut_wallet/widgets/features/payjoin/payjoin_receive_status.dart';
@@ -211,6 +212,7 @@ void main() {
           ChangeNotifierProvider<WalletAppearanceProvider>.value(value: appearances),
           Provider<AnalyticsService>.value(value: analytics),
           ChangeNotifierProvider<PayjoinSessionManager>.value(value: payjoinSessions ?? _PayjoinSessions()),
+          Provider<UtxoRepository>.value(value: _Utxos()),
         ],
         child: MaterialApp(
           theme: buildCoconutThemeData(variant: variant),
@@ -921,6 +923,8 @@ void main() {
     expect(outline(), findsWidgets);
   });
 }
+
+class _Utxos extends Fake implements UtxoRepository {}
 
 class _PayjoinSessions extends ChangeNotifier implements PayjoinSessionManager {
   _PayjoinSessions({this.receives = const {}, this.sends = const []});
