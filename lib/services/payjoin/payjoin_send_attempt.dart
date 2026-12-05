@@ -91,6 +91,10 @@ class PayjoinSendAttempt {
   final Completer<void> _abandoned = Completer<void>();
   final Completer<void> _closed = Completer<void>();
   Completer<_Choice>? _choice;
+  bool _originalDelivered = false;
+
+  /// 받는 사람이 처음 서명한 거래를 받았는지
+  bool get originalDelivered => _originalDelivered;
 
   /// Stops waiting for the receiver; [run] then returns a fallback.
   void abandon() {
@@ -166,13 +170,12 @@ class PayjoinSendAttempt {
     }
 
     Object lastError = 'the receiver did not answer in time';
-    var reachedReceiver = false;
     while (true) {
       final deadline = DateTime.now().add(patience);
       this.deadline.value = deadline;
       while (!_abandoned.isCompleted && !_closed.isCompleted) {
         if (!DateTime.now().isBefore(deadline)) {
-          if (!reachedReceiver) break;
+          if (!_originalDelivered) break;
           if (stage.value != PayjoinSendStage.receiverSilent) {
             this.deadline.value = null;
             stage.value = PayjoinSendStage.receiverSilent;
@@ -187,12 +190,13 @@ class PayjoinSendAttempt {
           if (_closed.isCompleted || _abandoned.isCompleted || step == null) break;
           switch (step) {
             case PayjoinCheckedProposal proposal:
+              _originalDelivered = true;
               stage.value = PayjoinSendStage.receiverAddedInput;
               return PayjoinSendProposal(sessionId, proposal);
             case PayjoinSendFallback(:final reason):
               return _afterRefusal(sessionId, reason, isOriginalOnNode);
             case PayjoinSendWaiting():
-              reachedReceiver = true;
+              _originalDelivered = true;
               if (stage.value != PayjoinSendStage.receiverSilent) stage.value = PayjoinSendStage.waitingForReceiver;
           }
         } on NoOhttpRelayAvailableException catch (e) {
@@ -202,7 +206,7 @@ class PayjoinSendAttempt {
         await Future.any([Future<void>.delayed(pollInterval), _abandoned.future, _closed.future]);
       }
       if (_closed.isCompleted) {
-        _closeSession(sessionId);
+        _closeSession(sessionId, originalShared: _originalDelivered);
         return PayjoinSendClosed(sessionId);
       }
       if (_abandoned.isCompleted) break;
@@ -232,6 +236,7 @@ class PayjoinSendAttempt {
     Object reason,
     Future<bool> Function()? isOriginalOnNode,
   ) async {
+    _originalDelivered = true;
     final choice = _ask(PayjoinSendStage.cannotJoin);
     var chosen = false;
     unawaited(choice.then((_) => chosen = true));

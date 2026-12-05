@@ -678,7 +678,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
   }
 
   Future<void> _confirmClosePayjoinAttempt(PayjoinSendAttempt attempt) async {
-    final receiverHasOriginal = attempt.stage.value != PayjoinSendStage.serverUnreachable;
+    final receiverHasOriginal = attempt.originalDelivered;
     final close = await showDialog<bool>(
       context: context,
       builder:

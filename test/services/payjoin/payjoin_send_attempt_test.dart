@@ -187,10 +187,43 @@ void main() {
       sender.hold!.complete();
     });
 
+    test('the receiver has the Original once it answered', () async {
+      expect(attempt.originalDelivered, isTrue);
+      attempt.abandon();
+      await running;
+    });
+
     test("still takes the receiver's late proposal", () async {
       sender.proposal = true;
       expect(await running, isA<PayjoinSendProposal>());
     });
+  });
+
+  test('closing before the Original reached the receiver leaves no stopped send', () async {
+    final sender = _SilentSender()..error = const NoOhttpRelayAvailableException('down');
+    final attempt = PayjoinSendAttempt(
+      repository: repository,
+      sender: sender,
+      patience: const Duration(seconds: 5),
+      pollInterval: const Duration(milliseconds: 5),
+    );
+    addTearDown(attempt.dispose);
+    final running = attempt.run(
+      walletId: 1,
+      bip21: 'bitcoin:x',
+      signedOriginalPsbt: kTestOriginalPsbt,
+      originalTxHex: '00',
+      feeRateSatPerVb: 2,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    final id = repository.openSessions(role: PayjoinRole.send).single.id;
+    expect(attempt.originalDelivered, isFalse);
+
+    attempt.close();
+
+    expect(await running, isA<PayjoinSendClosed>());
+    expect(repository.find(id)!.isClosed, isTrue);
+    expect(repository.readValue(id, PayjoinSendValues.interruptedAt), isNull);
   });
 }
 
@@ -200,6 +233,7 @@ class _SilentSender implements PayjoinSender {
   bool proposal = false;
   bool refuses = false;
   Completer<void>? hold;
+  Object? error;
 
   @override
   void begin({
@@ -213,6 +247,7 @@ class _SilentSender implements PayjoinSender {
   Future<PayjoinSendProgress> step(String sessionId) async {
     steps++;
     await hold?.future;
+    if (error case final error?) throw error;
     if (refuses) return const PayjoinSendFallback('refused');
     if (proposal) return const PayjoinCheckedProposal.forTesting('psbt');
     return const PayjoinSendWaiting();
