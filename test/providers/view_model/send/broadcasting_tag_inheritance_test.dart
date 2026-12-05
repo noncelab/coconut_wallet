@@ -114,6 +114,9 @@ class _Attempt extends Fake implements PayjoinSendAttempt {
   _Attempt(this.outcome);
 
   @override
+  String? get sessionId => outcome?.sessionId;
+
+  @override
   Future<PayjoinSendOutcome> run({
     required int walletId,
     required String bip21,

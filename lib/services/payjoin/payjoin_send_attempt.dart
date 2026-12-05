@@ -96,6 +96,11 @@ class PayjoinSendAttempt {
   /// 받는 사람이 처음 서명한 거래를 받았는지
   bool get originalDelivered => _originalDelivered;
 
+  String? _sessionId;
+
+  /// [run]이 연 보내기 세션
+  String? get sessionId => _sessionId;
+
   /// Stops waiting for the receiver; [run] then returns a fallback.
   void abandon() {
     if (!_abandoned.isCompleted) _abandoned.complete();
@@ -143,7 +148,7 @@ class PayjoinSendAttempt {
     required double feeRateSatPerVb,
     Future<bool> Function()? isOriginalOnNode,
   }) async {
-    final sessionId = const Uuid().v4();
+    final sessionId = _sessionId = const Uuid().v4();
     _repository.create(id: sessionId, walletId: walletId, role: PayjoinRole.send);
     _repository.writeValue(sessionId, PayjoinSendValues.originalTx, originalTxHex);
     while (true) {
@@ -202,6 +207,10 @@ class PayjoinSendAttempt {
         } on NoOhttpRelayAvailableException catch (e) {
           // Relays can be down for a moment; keep trying until patience runs out.
           lastError = e;
+        } catch (e) {
+          if (_originalDelivered) return _afterRefusal(sessionId, e, isOriginalOnNode);
+          lastError = e;
+          break;
         }
         await Future.any([Future<void>.delayed(pollInterval), _abandoned.future, _closed.future]);
       }

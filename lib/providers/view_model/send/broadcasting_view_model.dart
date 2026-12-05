@@ -558,7 +558,7 @@ class BroadcastingViewModel extends ChangeNotifier {
       _payjoinFallbackReason = PayjoinFallbackReason.skipped;
       return PayjoinAttemptResult.sendOriginal;
     } finally {
-      final sessionId = outcome?.sessionId;
+      final sessionId = outcome?.sessionId ?? attempt.sessionId;
       if (sessionId != null) settlePayjoinSessionOnAccept(sessions, sessionId);
     }
   }

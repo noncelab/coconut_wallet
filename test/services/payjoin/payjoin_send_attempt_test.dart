@@ -193,6 +193,15 @@ void main() {
       await running;
     });
 
+    test('an unexpected error after the receiver has the Original asks before sending', () async {
+      sender.error = StateError('unreadable answer');
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(attempt.stage.value, PayjoinSendStage.cannotJoin);
+      attempt.close();
+      expect(await running, isA<PayjoinSendClosed>());
+    });
+
     test("still takes the receiver's late proposal", () async {
       sender.proposal = true;
       expect(await running, isA<PayjoinSendProposal>());
@@ -224,6 +233,31 @@ void main() {
     expect(await running, isA<PayjoinSendClosed>());
     expect(repository.find(id)!.isClosed, isTrue);
     expect(repository.readValue(id, PayjoinSendValues.interruptedAt), isNull);
+  });
+
+  test('an unexpected error before the receiver has the Original asks before sending', () async {
+    final sender = _SilentSender()..error = StateError('bad request');
+    final attempt = PayjoinSendAttempt(
+      repository: repository,
+      sender: sender,
+      patience: const Duration(seconds: 5),
+      pollInterval: const Duration(milliseconds: 5),
+    );
+    addTearDown(attempt.dispose);
+    final running = attempt.run(
+      walletId: 1,
+      bip21: 'bitcoin:x',
+      signedOriginalPsbt: kTestOriginalPsbt,
+      originalTxHex: '00',
+      feeRateSatPerVb: 2,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    expect(attempt.stage.value, PayjoinSendStage.serverUnreachable);
+    expect(attempt.sessionId, isNotNull);
+    attempt.close();
+    expect(await running, isA<PayjoinSendClosed>());
+    expect(repository.readValue(attempt.sessionId!, PayjoinSendValues.interruptedAt), isNull);
   });
 }
 
