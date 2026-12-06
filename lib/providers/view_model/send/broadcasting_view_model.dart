@@ -36,6 +36,8 @@ class InvalidTransactionException implements Exception {
   String toString() => 'InvalidSignedTransactionException: $message';
 }
 
+enum BroadcastUnavailableReason { offline, priorResultUnknown, transactionConfirmed }
+
 class BroadcastingViewModel extends ChangeNotifier {
   /// 전송 실패 사유를 사용자 안내 문구로 변환 (모르는 사유는 원문 그대로)
   static String broadcastFailureMessage(Object error) {
@@ -85,7 +87,12 @@ class BroadcastingViewModel extends ChangeNotifier {
   bool _isBroadcastDispatched = false;
   bool _isBroadcastResultUnknown = false;
   bool _isTransactionAccepted = false;
+  bool _isBroadcastFinalized = false;
   bool _isDisposed = false;
+  bool _isOverlayLoading;
+  Map<String, int> _warnings = const {};
+  Map<String, int> _approvedWarnings = const {};
+  StreamSubscription<void>? _warningUpdates;
   Completer<void>? _pendingBroadcastCancel;
   Transaction? _signedTx;
   int? _savedDraftId;
@@ -100,7 +107,7 @@ class BroadcastingViewModel extends ChangeNotifier {
     this._txDraftRepository,
     this._utxoRepository,
     this._signedDraftId,
-  );
+  ) : _isOverlayLoading = _signedDraftId != null;
 
   List<String> get recipientAddresses => UnmodifiableListView(_recipientAddresses);
 
@@ -125,19 +132,19 @@ class BroadcastingViewModel extends ChangeNotifier {
 
   int? get unsignedDraftId => _sendInfoProvider.unsignedDraftId;
   Transaction? get signedTx => _signedTx;
-  bool get hasPriorUnknown =>
-      _utxoRepository.priorBroadcastState(_walletId!, _signedTx!.transactionHash).needsConfirmation;
-  Map<String, int> get warnings => {
-    for (final row in _utxoRepository.unresolvedSends(_walletId!, _signedTx!.transactionHash)) row.key: row.value,
-  };
-  bool acceptsWarnings(Map<String, int> checked) => mapEquals(checked, warnings);
-  Stream<void> get warningChanges => _utxoRepository.unresolvedSends(_walletId!, _signedTx!.transactionHash).changes;
+  bool get isOverlayLoading => _isOverlayLoading;
+  bool get isLoadingTransaction => _isOverlayLoading && _signedTx == null;
+  Map<String, int> get warnings => _warnings;
+  bool get warningsAccepted => mapEquals(_approvedWarnings, _warnings);
+  bool get canSend => _isInitDone && warningsAccepted && (isNetworkOn || showsDraftActions);
   bool get isFromSignedDraft => _signedDraftId != null;
   bool get isAlreadySaved => isFromSignedDraft || _savedDraftId != null;
   bool get canUseTransactionDrafts {
     final walletId = _walletId ?? _sendInfoProvider.walletId;
     return walletId != null && !_walletProvider.getWalletById(walletId).hasLocalKey;
   }
+
+  bool get showsDraftActions => canUseTransactionDrafts && feeBumpingType == null && !isFromSignedDraft;
 
   bool get tagInheritanceFailed => _tagInheritanceFailed;
 
@@ -149,6 +156,77 @@ class BroadcastingViewModel extends ChangeNotifier {
 
   /// 노드가 받은 것으로 확인된 거래 (결과 확인 필요 안내 뒤 늦게 확인된 경우 포함)
   bool get isTransactionAccepted => _isTransactionAccepted;
+  bool get isBroadcastFinalized => _isBroadcastFinalized;
+
+  void setOverlayLoading(bool value) {
+    if (_isDisposed || _isOverlayLoading == value) return;
+    _isOverlayLoading = value;
+    notifyListeners();
+  }
+
+  Map<String, int> _readWarnings() => {
+    for (final row in _utxoRepository.unresolvedSends(_walletId!, _signedTx!.transactionHash)) row.key: row.value,
+  };
+
+  void _refreshWarnings() {
+    if (_isDisposed) return;
+    final current = _readWarnings();
+    if (mapEquals(current, _warnings)) return;
+    _warnings = Map.unmodifiable(current);
+    _approvedWarnings = const {};
+    notifyListeners();
+  }
+
+  bool _matchesCurrentWarnings(Map<String, int> snapshot) {
+    if (_isDisposed) return false;
+    _refreshWarnings();
+    return mapEquals(snapshot, _warnings);
+  }
+
+  void setWarningConsent(bool selected, Map<String, int> rendered) {
+    if (!_isInitDone || _isDisposed) return;
+    final approved = selected && _matchesCurrentWarnings(rendered) ? _warnings : const <String, int>{};
+    if (mapEquals(approved, _approvedWarnings)) return;
+    _approvedWarnings = approved;
+    notifyListeners();
+  }
+
+  void _resetWarningConsent() {
+    if (_approvedWarnings.isEmpty) return;
+    _approvedWarnings = const {};
+    if (!_isDisposed) notifyListeners();
+  }
+
+  Future<void> onSendPressed({
+    required Future<void> Function(BroadcastUnavailableReason) onUnavailable,
+    required Future<List<String>?> Function(List<UtxoTag>) selectTags,
+    required Future<void> Function(Future<Result<String>?> Function() send) onReady,
+  }) async {
+    if (!_isInitDone || _isOverlayLoading) return;
+    try {
+      if (!isNetworkOn) {
+        final prior = _utxoRepository.priorBroadcastState(_walletId!, _signedTx!.transactionHash);
+        await onUnavailable(
+          prior.needsConfirmation ? BroadcastUnavailableReason.priorResultUnknown : BroadcastUnavailableReason.offline,
+        );
+        return;
+      }
+      if (feeBumpingType != null && hasTransactionConfirmed()) {
+        await onUnavailable(BroadcastUnavailableReason.transactionConfirmed);
+        return;
+      }
+      if (!_matchesCurrentWarnings(_approvedWarnings)) return;
+      final candidates = prepareTagInheritance();
+      final inherited = candidates.isEmpty ? <String>[] : await selectTags(candidates);
+      if (_isDisposed || inherited == null) return;
+      // 애니메이션이나 재연결 중 화면의 동의가 바뀌어도 이 시도는 확인한 세대만 사용한다.
+      final approved = _approvedWarnings;
+      if (!_matchesCurrentWarnings(approved)) return;
+      await onReady(() => _broadcastWithTags(inherited, approved));
+    } finally {
+      _resetWarningConsent();
+    }
+  }
 
   /// 노드에 넘기기 전인 송금 취소 (이미 넘긴 거래는 되돌릴 수 없음)
   void cancelPendingBroadcast() {
@@ -207,10 +285,15 @@ class BroadcastingViewModel extends ChangeNotifier {
   /// 포트 전달 전 실패(1305)는 미전송이다. 전달 후 응답이 없으면(1300·1301) 같은 거래를 확인한다.
   /// 노드의 명확한 거절(1302)은 해당 시도의 실패다.
   /// 노드에 넘기기 전에 [cancelPendingBroadcast]로 취소되면 `null`
-  Future<Result<String>?> broadcast({
-    required List<String> inheritedTagIds,
-    Map<String, int> approvedWarnings = const {},
-  }) async {
+  Future<Result<String>?> broadcast({required List<String> inheritedTagIds}) async {
+    try {
+      return await _broadcastWithTags(inheritedTagIds, _approvedWarnings);
+    } finally {
+      _resetWarningConsent();
+    }
+  }
+
+  Future<Result<String>?> _broadcastWithTags(List<String> inheritedTagIds, Map<String, int> approvedWarnings) async {
     final candidates = prepareTagInheritance().map((tag) => tag.id).toSet();
     final selectedIds = inheritedTagIds.toSet();
     if (selectedIds.length > 5 || !candidates.containsAll(selectedIds)) {
@@ -260,7 +343,7 @@ class BroadcastingViewModel extends ChangeNotifier {
       );
     }
 
-    if (!acceptsWarnings(approvedWarnings)) return null;
+    if (!_matchesCurrentWarnings(approvedWarnings)) return null;
     _isBroadcastDispatched = true;
     notifyListeners();
     var rpcUnknown = false;
@@ -292,7 +375,7 @@ class BroadcastingViewModel extends ChangeNotifier {
           return Transaction.parse(found.value).transactionHash == txid ? Result.success(txid) : uncertain;
         }
         if (expired || _isDisposed) return uncertain;
-        if (!acceptsWarnings(approvedWarnings)) return mayHaveSent ? uncertain : null;
+        if (!_matchesCurrentWarnings(approvedWarnings)) return mayHaveSent ? uncertain : null;
         final retry = await submit();
         return retry.isFailure && (mayHaveSent || _isUnknownOutcome(retry.error)) ? uncertain : retry;
       }
@@ -372,6 +455,7 @@ class BroadcastingViewModel extends ChangeNotifier {
     }
 
     await _deleteDrafts(unsignedDraftId, _signedDraftId ?? _savedDraftId);
+    _isBroadcastFinalized = true;
     if (!_isDisposed) notifyListeners();
   }
 
@@ -455,6 +539,7 @@ class BroadcastingViewModel extends ChangeNotifier {
   Future<SelectedUtxoExcludedStatus?> setTxInfo() async {
     if (isFromSignedDraft) {
       await _setSendProviderFromSignedDraft(_signedDraftId!);
+      if (_isDisposed) return null;
     }
 
     _walletBase = _walletProvider.getWalletById(_sendInfoProvider.walletId!).walletBase;
@@ -611,6 +696,11 @@ class BroadcastingViewModel extends ChangeNotifier {
 
     if (excludedUtxoStatus == null) {
       _isInitDone = true;
+      _warnings = Map.unmodifiable(_readWarnings());
+      _warningUpdates ??= _utxoRepository
+          .unresolvedSends(_walletId!, _signedTx!.transactionHash)
+          .changes
+          .listen((_) => _refreshWarnings());
     }
     notifyListeners();
     return excludedUtxoStatus;
@@ -757,6 +847,7 @@ class BroadcastingViewModel extends ChangeNotifier {
     if (_isDisposed) return;
     cancelPendingBroadcast();
     _isDisposed = true;
+    _warningUpdates?.cancel();
     super.dispose();
   }
 

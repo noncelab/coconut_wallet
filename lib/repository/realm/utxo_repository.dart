@@ -404,29 +404,28 @@ class UtxoRepository extends BaseRepository {
     ]);
   }
 
-  void recoverInterruptedBroadcasts({int? resyncWalletId}) {
-    final notes = realm.query<RealmIntegerId>(r'key BEGINSWITH $0', [
-      resyncWalletId == null ? 'Inflight:' : 'Inflight:$resyncWalletId:',
-    ]);
+  Future<void> recoverInterruptedBroadcasts() async {
+    final notes = realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Inflight:']);
     if (notes.isEmpty) return;
-    void recover() {
-      final inputs = <(int, String), List<String>>{};
-      for (final note in notes) {
-        final parts = note.key.split(':');
-        (inputs[(int.parse(parts[1]), parts[2])] ??= []).add(parts[3]);
-      }
-      for (final entry in inputs.entries) {
-        final (walletId, txid) = entry.key;
-        _markInputsInWrite(walletId, txid, entry.value, unresolved: true, restarted: resyncWalletId == null);
-      }
-      realm.deleteMany(notes);
-    }
+    await realm.writeAsync(() => _recoverBroadcastsInWrite(notes, restarted: true));
+  }
 
-    if (realm.isInTransaction) {
-      recover();
-    } else {
-      realm.write(recover);
+  void recoverWalletBroadcastsInWrite(int walletId) {
+    final notes = realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Inflight:$walletId:']);
+    _recoverBroadcastsInWrite(notes, restarted: false);
+  }
+
+  void _recoverBroadcastsInWrite(RealmResults<RealmIntegerId> notes, {required bool restarted}) {
+    final inputs = <(int, String), List<String>>{};
+    for (final note in notes) {
+      final parts = note.key.split(':');
+      (inputs[(int.parse(parts[1]), parts[2])] ??= []).add(parts[3]);
     }
+    for (final entry in inputs.entries) {
+      final (walletId, txid) = entry.key;
+      _markInputsInWrite(walletId, txid, entry.value, unresolved: true, restarted: restarted);
+    }
+    realm.deleteMany(notes);
   }
 
   static void clearSendStateInWrite(Realm realm, int walletId, {bool unresolved = false}) {

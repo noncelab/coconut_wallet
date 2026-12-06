@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:coconut_lib/coconut_lib.dart';
-import 'package:coconut_wallet/app.dart' show openAppRealm;
+import 'package:coconut_wallet/main.dart' show openAppRealm;
 import 'package:coconut_wallet/core/transaction/transaction_builder.dart';
 import 'package:coconut_wallet/constants/realm_constants.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
@@ -523,21 +523,10 @@ void main() {
     return result;
   }
 
-  void openRealm({bool appStart = false}) {
-    final path = '${temp.path}/wallet.realm';
-    if (appStart) {
-      final originalPath = Configuration.defaultRealmPath;
-      try {
-        Configuration.defaultRealmPath = path;
-        manager = openAppRealm();
-      } finally {
-        Configuration.defaultRealmPath = originalPath;
-      }
-    } else {
-      manager = RealmManager.withRealm(
-        Realm(Configuration.local(realmAllSchemas, path: path, schemaVersion: kRealmVersion)),
-      );
-    }
+  void openRealm() {
+    manager = RealmManager.withRealm(
+      Realm(Configuration.local(realmAllSchemas, path: '${temp.path}/wallet.realm', schemaVersion: kRealmVersion)),
+    );
   }
 
   void closeRealm() {
@@ -549,9 +538,21 @@ void main() {
     manager.dispose();
   }
 
-  void reopen({bool appStart = false}) {
+  void reopen() {
     closeRealm();
-    openRealm(appStart: appStart);
+    openRealm();
+    openRepositories();
+  }
+
+  Future<void> restartApp() async {
+    closeRealm();
+    final originalPath = Configuration.defaultRealmPath;
+    try {
+      Configuration.defaultRealmPath = '${temp.path}/wallet.realm';
+      manager = await openAppRealm();
+    } finally {
+      Configuration.defaultRealmPath = originalPath;
+    }
     openRepositories();
   }
 
@@ -763,7 +764,7 @@ void main() {
         expect((await second.broadcast(inheritedTagIds: []))!.isFailure, isTrue);
         expect(calls - before, rejected ? 1 : 0);
         final needsRecovery = previous == 'rolled back';
-        reopen(appStart: true);
+        await restartApp();
         expect(
           buildPayment().isSuccess,
           !needsRecovery,
@@ -777,7 +778,7 @@ void main() {
         sign(independent);
         final independentSend = await createViewModel();
         expect(independentSend.warnings.keys, ['Unresolved:1:$id']);
-        expect(independentSend.acceptsWarnings({}), isFalse);
+        expect(independentSend.canSend, isFalse);
         expect(second.isBroadcastResultUnknown, isTrue);
       });
     }
@@ -841,10 +842,8 @@ void main() {
         final payment = await createViewModel();
         final consent = payment.warnings;
         expect(consent, {'Unresolved:1:$txid': generation});
-        expect(
-          (await payment.broadcast(inheritedTagIds: [], approvedWarnings: consent))!.value,
-          signed.transactionHash,
-        );
+        payment.setWarningConsent(true, consent);
+        expect((await payment.broadcast(inheritedTagIds: []))!.value, signed.transactionHash);
         expect((acceptedCalls, marker('Unresolved', txid)), (1, null));
         if (delayedFee) {
           electrum
@@ -858,7 +857,7 @@ void main() {
         }
 
         await wire.bridge.closeIsolate();
-        reopen(appStart: true);
+        await restartApp();
         final warningAtBoot = marker('Unresolved', txid)?.value;
         final offlineInput = coin(inputId)?.status;
         final availableOffline = buildPayment().isSuccess;
@@ -873,7 +872,7 @@ void main() {
           expectConfirmedPayment();
           final change = coin(getUtxoId(signed.transactionHash, 1))!;
           sign(buildPayment(input: change, amount: 200000).transaction!);
-          expect((await createViewModel()).acceptsWarnings({}), isTrue);
+          expect((await createViewModel()).canSend, isTrue);
         } else {
           expectInput(reserved: false);
         }
@@ -1730,7 +1729,7 @@ void main() {
       } else {
         expect(manager.realm.find<RealmIntegerId>(key)?.value, isA<int>().having((v) => v, 'created', greaterThan(0)));
       }
-      reopen(appStart: true);
+      await restartApp();
       expectInput();
       expect(buildPayment().isFailure, isTrue);
       expect(marker('Unresolved', signed.transactionHash), isNotNull);
@@ -1768,7 +1767,7 @@ void main() {
       }
       manager.realm.add(RealmIntegerId('Inflight:2:$txid:$inputId', 6)); // deleted wallet
     });
-    reopen(appStart: true);
+    await restartApp();
     expect(coin(inputId)!.spentByTransactionHash, txid);
     expect(coin(ids[1])!.spentByTransactionHash, txid);
     expect(coin(ids[2])!.spentByTransactionHash, 'predecessor');
@@ -1778,7 +1777,7 @@ void main() {
     expect(utxos.hasUnresolvedSend(2), isFalse);
     final generation = utxos.getReservationNumber(1);
     final ended = marker('Broadcast', txid)!.value;
-    reopen(appStart: true);
+    await restartApp();
     expect(utxos.getReservationNumber(1), generation);
     expect(marker('Broadcast', txid)!.value, ended);
     expect(marker('Unresolved', txid), isNotNull);
@@ -1808,7 +1807,7 @@ void main() {
       );
     }
     expectInput(reserved: false);
-    reopen(appStart: true);
+    await restartApp();
     expect(coin(inputId)!.spentByTransactionHash, tx.transactionHash);
     expect(utxos.hasUnresolvedSend(1), isTrue);
   });
@@ -1831,7 +1830,7 @@ void main() {
     expect(marker('Broadcast', signed.transactionHash)!.value, -1);
     expect(manager.realm.find<RealmIntegerId>(key)?.value, 7);
     expect(utxos.hasUnresolvedSend(1), isFalse);
-    reopen(appStart: true);
+    await restartApp();
     expectInput();
   });
 
@@ -1846,7 +1845,7 @@ void main() {
         });
         final start = DateTime.now().millisecondsSinceEpoch;
         if (recover) {
-          reopen(appStart: true);
+          await restartApp();
         } else {
           await utxos.markUnspentInputsAsOutgoing(1, signed, unresolved: true);
         }
@@ -1876,7 +1875,7 @@ void main() {
     utxos.atPhase = (_) async => throw StateError('input write failed');
     expect((await vm.broadcast(inheritedTagIds: []))!.isSuccess, isTrue);
     expect(manager.realm.find<RealmIntegerId>(key), isNotNull);
-    reopen(appStart: true);
+    await restartApp();
     expectInput();
     expect(utxos.hasUnresolvedSend(1), isTrue);
   });
@@ -1884,7 +1883,7 @@ void main() {
   test('B1 recorded transaction reserves its owned inputs before an offline build', () async {
     await record(signed);
     manager.realm.write(() => manager.realm.add(RealmIntegerId('Inflight:1:${signed.transactionHash}:$inputId', 7)));
-    reopen(appStart: true);
+    await restartApp();
     expect(buildPayment().isFailure, isTrue);
     expectInput();
     expect(utxos.hasUnresolvedSend(1), isFalse);
@@ -1997,7 +1996,8 @@ void main() {
     await bridge.initialize('localhost', 50001, false, NetworkType.testnet);
     node.dispatch = (tx) => bridge.broadcast(tx, walletId: 1);
     final vm = await createViewModel();
-    final result = await vm.broadcast(inheritedTagIds: [], approvedWarnings: {old: 7});
+    vm.setWarningConsent(true, vm.warnings);
+    final result = await vm.broadcast(inheritedTagIds: []);
     expect(result!.isFailure, isTrue);
     expect(requests, 2);
     expect(vm.isBroadcastResultUnknown, isTrue);

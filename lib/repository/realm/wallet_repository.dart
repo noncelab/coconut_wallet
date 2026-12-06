@@ -649,7 +649,7 @@ class WalletRepository extends BaseRepository {
     final scriptStatuses = realm.query<RealmScriptStatus>('walletId == $walletId');
 
     await realm.writeAsync(() {
-      _utxos.recoverInterruptedBroadcasts(resyncWalletId: walletId);
+      _utxos.recoverWalletBroadcastsInWrite(walletId);
       if (transactions.isNotEmpty) {
         realm.deleteMany(transactions);
       }

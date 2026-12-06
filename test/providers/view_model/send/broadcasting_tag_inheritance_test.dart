@@ -228,6 +228,78 @@ void main() {
   final inputId = getUtxoId(_inputHash, 0);
   final realmInputId = getRealmUtxoId(1, _inputHash, 0);
 
+  test('warning consent follows the rendered generation and resets after an attempt', () async {
+    const key = 'Unresolved:1:older';
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7)));
+    await initialize();
+    final rendered = viewModel.warnings;
+    expect(viewModel.canSend, isFalse);
+    viewModel.setWarningConsent(true, rendered);
+    expect(viewModel.canSend, isTrue);
+    viewModel.setWarningConsent(false, rendered);
+    expect(viewModel.canSend, isFalse);
+    viewModel.setWarningConsent(true, rendered);
+
+    final changed = Completer<void>();
+    viewModel.addListener(() {
+      if (!changed.isCompleted && viewModel.warnings[key] == 8 && !viewModel.canSend) changed.complete();
+    });
+    manager.realm.write(() => manager.realm.find<RealmIntegerId>(key)!.value = 8);
+    await changed.future.timeout(const Duration(seconds: 5));
+    viewModel.setWarningConsent(true, rendered);
+    expect(viewModel.canSend, isFalse);
+    viewModel.setWarningConsent(true, viewModel.warnings);
+    expect(viewModel.canSend, isTrue);
+
+    node.fails = true;
+    expect((await viewModel.broadcast(inheritedTagIds: []))!.isFailure, isTrue);
+    expect(node.broadcasts, 1);
+    expect(viewModel.canSend, isFalse);
+    expect(viewModel.warnings, {key: 8});
+  });
+
+  test('cancelling tag selection resets consent without consuming the warning', () async {
+    const key = 'Unresolved:1:older';
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7)));
+    addTag('savings', inputId);
+    await initialize();
+    viewModel.setWarningConsent(true, viewModel.warnings);
+    await viewModel.onSendPressed(
+      onUnavailable: (reason) => fail('Unexpected block: $reason'),
+      selectTags: (tags) async {
+        expect(tags.single.id, 'savings');
+        return null;
+      },
+      onReady: (_) => fail('Cancelled tag selection must not start a broadcast'),
+    );
+    expect(viewModel.canSend, isFalse);
+    expect(manager.realm.find<RealmIntegerId>(key)?.value, 7);
+    expect(node.broadcasts, 0);
+  });
+
+  test('clearing all warnings after tag selection cannot change the pending broadcast snapshot', () async {
+    const key = 'Unresolved:1:older';
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7)));
+    await initialize();
+    viewModel.setWarningConsent(true, viewModel.warnings);
+    final cleared = Completer<void>();
+    viewModel.addListener(() {
+      if (!cleared.isCompleted && viewModel.warnings.isEmpty) cleared.complete();
+    });
+    await viewModel.onSendPressed(
+      onUnavailable: (reason) => fail('Unexpected block: $reason'),
+      selectTags: (_) => fail('This payment has no tags'),
+      onReady: (send) async {
+        manager.realm.write(() => manager.realm.delete(manager.realm.find<RealmIntegerId>(key)!));
+        await cleared.future.timeout(const Duration(seconds: 5));
+        expect(viewModel.canSend, isTrue);
+        expect(await send(), isNull);
+      },
+    );
+    expect(cleared.isCompleted, isTrue);
+    expect(node.broadcasts, 0);
+  });
+
   test('output details preserve transaction indices with change at any position', () async {
     for (final changeIndex in [0, 1, 2]) {
       final outputs = [
@@ -699,9 +771,8 @@ void main() {
       node.lookingUp = Completer<void>();
       node.transactionFound = true;
       Result<String>? first;
-      viewModel
-          .broadcast(inheritedTagIds: ['savings'], approvedWarnings: {older: 7, changed: 8})
-          .then((r) => first = r);
+      viewModel.setWarningConsent(true, {older: 7, changed: 8});
+      viewModel.broadcast(inheritedTagIds: ['savings']).then((r) => first = r);
       await tester.pump(const Duration(seconds: 15));
       for (var i = 0; first == null && i < 100; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));

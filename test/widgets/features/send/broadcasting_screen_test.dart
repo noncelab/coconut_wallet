@@ -131,6 +131,30 @@ class _DelayedDrafts extends Fake implements TransactionDraftRepository {
   }
 }
 
+class _DelayedTagWrite extends UtxoRepository {
+  final started = Completer<void>();
+  final release = Completer<void>();
+
+  _DelayedTagWrite(super.manager);
+
+  @override
+  Future<Result<void>> applyInheritedTags(
+    int walletId, {
+    required List<String> sourceUtxoIds,
+    required List<String> targetUtxoIds,
+    required List<String> tagIds,
+  }) async {
+    started.complete();
+    await release.future;
+    return super.applyInheritedTags(
+      walletId,
+      sourceUtxoIds: sourceUtxoIds,
+      targetUtxoIds: targetUtxoIds,
+      tagIds: tagIds,
+    );
+  }
+}
+
 class _NavigationObserver extends NavigatorObserver {
   final List<String?> navigated;
   _NavigationObserver(this.navigated);
@@ -174,7 +198,7 @@ void main() {
     bool animated = false,
     bool online = true,
     Completer<void>? draftRead,
-    void Function()? beforeOpen,
+    FutureOr<void> Function()? beforeOpen,
     void Function()? firstFrame,
   }) async {
     // Asset I/O must finish outside the fake clock before the send animation can start.
@@ -238,7 +262,7 @@ void main() {
               ),
               draftRead.future,
             );
-    beforeOpen?.call();
+    await beforeOpen?.call();
     final tags = UtxoTagProvider(repository);
     addTearDown(tags.dispose);
     await tester.pumpWidget(
@@ -718,14 +742,14 @@ void main() {
     await open(
       tester,
       count: 0,
-      beforeOpen: () {
+      beforeOpen: () async {
         final spent = UtxoMock.createUnspentRealmUtxo(walletId: 1, address: 'other', transactionHash: 'b' * 64);
         manager.realm.write(() {
           manager.realm.add(spent);
           manager.realm.add(RealmIntegerId('Broadcast:1:lost', -1));
           manager.realm.add(RealmIntegerId('Inflight:1:lost:${getUtxoId(spent.transactionHash, spent.index)}', 7));
         });
-        repository.recoverInterruptedBroadcasts();
+        await tester.runAsync(repository.recoverInterruptedBroadcasts);
       },
     );
     expect(getWarning(), findsOneWidget);
@@ -952,6 +976,8 @@ void main() {
   });
 
   testWidgets('a late confirmation after the unknown-result notice moves to the completion screen', (tester) async {
+    final tags = _DelayedTagWrite(manager);
+    repository = tags;
     node.lookup = Completer<Result<String>>();
     await open(tester, count: 0);
     await tapSend(tester);
@@ -971,6 +997,11 @@ void main() {
     expect(navigated, isEmpty);
 
     node.lookup!.complete(Result.success(signedRaw));
+    await waitFor(tester, () => tags.started.isCompleted, 'accepted transaction is applying its tags');
+    manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:other', 7)));
+    await waitFor(tester, () => getConsent().evaluate().isNotEmpty || navigated.isNotEmpty, 'warning update');
+    expect(navigated, isEmpty, reason: 'A warning notification cannot finish the route while tags are pending');
+    tags.release.complete();
     for (var attempt = 0; navigated.isEmpty && attempt < 100; attempt++) {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
