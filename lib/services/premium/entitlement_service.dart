@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/premium/iap_entitlement_service.dart';
@@ -143,8 +145,24 @@ int? annualDiscountPercent(Iterable<PremiumProduct> products) {
 
 enum PurchaseOutcome { purchased, pending, cancelled, failed, unavailable }
 
+/// The submitted store offer and whether the user can check its payment.
+class PremiumCheckout {
+  const PremiumCheckout(this.product, {this.canRecheck = false});
+
+  final PremiumProduct product;
+  final bool canRecheck;
+}
+
+/// 사용자 복원 대기는 끝났지만 App Store 동기화가 끝나면 소유 상태를 다시 확인한다.
+class AppStoreSyncPending extends TimeoutException {
+  AppStoreSyncPending(Duration duration) : super('App Store sync is still running', duration);
+}
+
 abstract interface class EntitlementService {
   ValueListenable<PremiumState> get state;
+
+  /// The purchase displayed by every paywall while the store is still processing it.
+  ValueListenable<PremiumCheckout?> get checkout;
 
   /// 스토어 결제 가능 여부(마지막 [loadProducts] 기준)
   bool get isAvailable;
@@ -156,7 +174,7 @@ abstract interface class EntitlementService {
   Future<List<PremiumProduct>> loadProducts();
   Future<PurchaseOutcome> purchase(PremiumProduct product);
 
-  /// 스토어에서 지금 가진 권한을 다시 받는다. 끝나면 [state]가 결과. 실패하면 throw
+  /// 스토어에서 지금 가진 권한을 다시 받는다. 끝나면 [state]가 결과. 실패하거나 [AppStoreSyncPending]이면 throw
   Future<void> restore();
 
   /// 스토어 구독 관리 화면을 연다. 열지 못하면 throw
@@ -181,16 +199,20 @@ extension PremiumPresentation on EntitlementService {
 }
 
 /// 일반 학습용 앱의 Wallet Health 기능은 로컬에서 열리고 스토어를 초기화하지 않는다.
-EntitlementService createEntitlementService({AnalyticsService? analytics}) =>
+EntitlementService createEntitlementService({AnalyticsService? analytics, bool Function()? isOffline}) =>
     _isRegtest() && !_regtestPremiumQa
         ? _LearningEntitlementService()
-        : InAppPurchaseEntitlementService(analytics: analytics);
+        : InAppPurchaseEntitlementService(analytics: analytics, isOffline: isOffline);
 
 class _LearningEntitlementService implements EntitlementService {
   final _state = ValueNotifier(const PremiumState(PremiumStatus.active));
+  final _checkout = ValueNotifier<PremiumCheckout?>(null);
 
   @override
   ValueListenable<PremiumState> get state => _state;
+
+  @override
+  ValueListenable<PremiumCheckout?> get checkout => _checkout;
 
   @override
   bool get isAvailable => false;
@@ -214,7 +236,10 @@ class _LearningEntitlementService implements EntitlementService {
   Future<void> setDebugOverride(bool enabled) async {}
 
   @override
-  void dispose() => _state.dispose();
+  void dispose() {
+    _checkout.dispose();
+    _state.dispose();
+  }
 }
 
 /// 테스트·위젯 하네스용. [emit]으로 상태를 바꾸고, 구매 결과는 [purchaseOutcome]으로 정한다
@@ -229,6 +254,7 @@ class FakeEntitlementService implements EntitlementService {
 
   final bool _isAvailable;
   final ValueNotifier<PremiumState> _state;
+  final _checkout = ValueNotifier<PremiumCheckout?>(null);
   List<PremiumProduct> products;
   PurchaseOutcome purchaseOutcome;
   int restoreCount = 0;
@@ -239,6 +265,9 @@ class FakeEntitlementService implements EntitlementService {
 
   @override
   ValueListenable<PremiumState> get state => _state;
+
+  @override
+  ValueListenable<PremiumCheckout?> get checkout => _checkout;
 
   @override
   bool get isAvailable => _isAvailable;
@@ -274,5 +303,8 @@ class FakeEntitlementService implements EntitlementService {
   }
 
   @override
-  void dispose() => _state.dispose();
+  void dispose() {
+    _checkout.dispose();
+    _state.dispose();
+  }
 }

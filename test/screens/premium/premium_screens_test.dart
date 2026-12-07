@@ -20,7 +20,7 @@ import 'package:coconut_wallet/widgets/common/buttons/single_button.dart';
 import 'package:coconut_wallet/widgets/common/loading/loading_indicator.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter/services.dart' show FontLoader, PlatformException, rootBundle;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -86,6 +86,17 @@ class _SlowPremium extends FakeEntitlementService {
   Future<void> restore() async {
     await gate.future;
     return super.restore();
+  }
+}
+
+/// 복원이 App Store 맞추기 실패로 끝나는 서비스(실제 서비스는 sync 실패 + 사용 중 구독 없음이면 그 오류를 던진다, M09)
+class _RestoreFails extends FakeEntitlementService {
+  _RestoreFails({super.products, super.initial});
+
+  @override
+  Future<void> restore() async {
+    restoreCount++;
+    throw PlatformException(code: 'storekit2_failed_to_sync_to_app_store');
   }
 }
 
@@ -218,6 +229,34 @@ void main() {
       find.byWidgetPredicate((w) => w is Text && plain(w.data ?? w.textSpan?.toPlainText() ?? '').contains(value));
 
   group('페이월', () {
+    for (final (locale, pending, verifying) in [
+      (AppLocale.ko, '승인을 기다리는 결제가 있어요', '구독을 확인하지 못했어요.\n다시 시도해 주세요'),
+      (AppLocale.en, 'A payment is awaiting approval', "Couldn't verify your subscription.\nTry again."),
+      (AppLocale.ja, '承認待ちの支払いがあります', 'サブスクリプションを確認できません。\n再試行してください。'),
+      (
+        AppLocale.es,
+        'Hay un pago pendiente de aprobación',
+        'No pudimos verificar tu suscripción.\nVuelve a intentarlo.',
+      ),
+      (AppLocale.de, 'Eine Zahlung wartet auf Freigabe', 'Dein Abo ließ sich nicht bestätigen.\nVersuche es erneut.'),
+    ]) {
+      for (final (status, message) in [(PremiumStatus.pending, pending), (PremiumStatus.verifying, verifying)]) {
+        testWidgets('restore feedback in ${locale.name} for ${status.name}', (tester) async {
+          LocaleSettings.setLocaleSync(locale);
+          final premium = FakeEntitlementService(products: _products, initial: PremiumState(status));
+          final result = await pumpPaywall(tester, premium);
+
+          await tester.tap(find.byKey(const Key('premium-paywall-restore')));
+          await tester.pump();
+          expect(premium.restoreCount, 1);
+          expect(findText(message), findsOneWidget);
+          expect(findText(t.premium.toast.nothing_to_restore), findsNothing);
+          expect(result.value, isNull, reason: 'no active subscription has been restored yet');
+          await waitToast(tester);
+        });
+      }
+    }
+
     testWidgets('스토어 가격 그대로·연간 기본 선택·자동 갱신 고지·약관·개인정보·복원', variant: TargetPlatformVariant.only(TargetPlatform.iOS), (
       tester,
     ) async {
@@ -245,6 +284,19 @@ void main() {
       await tester.pump();
       expect(premium.restoreCount, 1);
       expect(findText(t.premium.toast.nothing_to_restore), findsOneWidget);
+      await waitToast(tester);
+    });
+
+    // M09: App Store 맞추기 실패(취소 포함)로 끝난 복원은 '복원할 구매 없음'이 아니라 실패 안내
+    testWidgets('M09: 맞추기에 실패한 복원은 복원 실패 토스트', (tester) async {
+      final premium = _RestoreFails(products: _products);
+      await pumpPaywall(tester, premium);
+
+      await tester.tap(find.byKey(const Key('premium-paywall-restore')));
+      await tester.pump();
+      expect(premium.restoreCount, 1);
+      expect(findText(t.premium.toast.restore_failed), findsOneWidget);
+      expect(findText(t.premium.toast.nothing_to_restore), findsNothing);
       await waitToast(tester);
     });
 
@@ -567,6 +619,16 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('restore feedback in subscription management reflects a pending payment', (tester) async {
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.pending));
+      await pumpManage(tester, premium);
+      await tester.tap(find.byKey(const Key('premium-subscription-restore')));
+      await tester.pump();
+      expect(findText('승인을 기다리는 결제가 있어요'), findsOneWidget);
+      expect(findText(t.premium.toast.nothing_to_restore), findsNothing);
+      await waitToast(tester);
+    });
+
     testWidgets('m4: 복원을 기다리는 동안 화면이 닫혀도 다른 화면의 로딩·토스트를 건드리지 않는다', (tester) async {
       final premium = _SlowPremium(initial: const PremiumState(PremiumStatus.active));
       await pumpManage(tester, premium);
@@ -583,6 +645,18 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(findText(t.premium.toast.restored), findsNothing);
       expect(findText('open'), findsOneWidget);
+    });
+
+    testWidgets('M09: 만료된 구독에서 맞추기에 실패한 복원은 복원 실패 토스트', (tester) async {
+      final premium = _RestoreFails(initial: PremiumState(PremiumStatus.expired, expiresAt: DateTime(2026, 1, 1)));
+      await pumpManage(tester, premium);
+
+      await tester.tap(find.byKey(const Key('premium-subscription-restore')));
+      await tester.pump();
+      expect(premium.restoreCount, 1);
+      expect(findText(t.premium.toast.restore_failed), findsOneWidget);
+      expect(findText(t.premium.toast.nothing_to_restore), findsNothing);
+      await waitToast(tester);
     });
 
     testWidgets('m6: 스토어 구독 관리를 열지 못하면 경고 토스트', (tester) async {

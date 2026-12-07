@@ -18,6 +18,7 @@ void main() {
         expect(service.state.value.isActive, isTrue);
         expect(service, isNot(isA<InAppPurchaseEntitlementService>()));
         expect(service.isAvailable, isFalse);
+        expect(service.checkout.value, isNull);
         final product = PremiumProduct(config: kAppStorePremiumProducts.first, price: '₩1');
         expect(await service.loadProducts(), isEmpty);
         expect(await service.purchase(product), PurchaseOutcome.unavailable);

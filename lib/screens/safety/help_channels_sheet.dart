@@ -19,12 +19,13 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 /// 도움 받기 시트: 앱 정보 화면의 기존 문의 채널(디스코드·이메일). 공개 채널(X)은 사고 내용을 공개 글로 올리지 않게 뺀다
-Future<void> showHelpChannelsSheet(BuildContext context) {
+Future<void> showHelpChannelsSheet(BuildContext context, {Object? routeArguments}) {
   final showsPremium = context.read<EntitlementService?>()?.showsPremium != false;
   return CommonBottomSheets.showBottomSheet<void>(
     context: context,
     title: t.safety_guide.help_center.open,
     screenName: showsPremium ? '/premium/help' : '/safety-guide/help',
+    routeArguments: routeArguments,
     showDragHandle: true,
     showCloseButton: true,
     child: const _HelpChannels(),

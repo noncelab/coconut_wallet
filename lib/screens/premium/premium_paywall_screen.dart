@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coconut_design_system/coconut_design_system.dart'
     hide CoconutAppBar, CoconutToast, CoconutToastLevel, CoconutUnderlinedButton;
 import 'package:coconut_wallet/app/router/app_route_names.dart';
@@ -114,13 +116,78 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     });
   }
 
-  PremiumProduct? _selected;
-  bool _busy = false;
+  PremiumProduct? _chosen;
+  PremiumCheckout? get _checkout => _premium.checkout.value;
+  bool get _playPending =>
+      defaultTargetPlatform == TargetPlatform.android && _premium.state.value.status == PremiumStatus.pending;
+  PremiumProduct? get _selected => _checkout?.product ?? (_playPending ? null : _chosen);
+  bool get _canRecheckPurchase => _checkout?.canRecheck == true || _playPending;
+
+  bool _checkingStore = false;
+  bool _checkoutLoaderVisible = false;
+  bool _pendingResult = false;
+  bool _showingResult = false;
+  bool? _resultToReturn;
+  final _helpRouteOwner = Object();
 
   @override
   void initState() {
     super.initState();
+    _premium.checkout.addListener(_checkoutChanged);
+    _premium.state.addListener(_entitlementChanged);
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scheduleRefresh();
+  }
+
+  @override
+  void dispose() {
+    _premium.checkout.removeListener(_checkoutChanged);
+    _premium.state.removeListener(_entitlementChanged);
+    super.dispose();
+  }
+
+  void _checkoutChanged() {
+    setState(() {});
+    _updateCheckoutLoader();
+  }
+
+  void _entitlementChanged() {
+    setState(() {});
+    _scheduleRefresh();
+  }
+
+  void _scheduleRefresh() {
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _updateCheckoutLoader();
+      unawaited(_showResultWhenVisible());
+    });
+    binding.ensureVisualUpdate();
+  }
+
+  void _updateCheckoutLoader() {
+    if (_checkingStore) return;
+    final state = _premium.state.value;
+    final waiting = _checkout != null && !_canRecheckPurchase && !state.isActive;
+    if (_checkoutLoaderVisible == waiting) return;
+    _checkoutLoaderVisible = waiting;
+    if (waiting) {
+      context.loaderOverlay.show();
+    } else {
+      context.loaderOverlay.hide();
+      if (_canRecheckPurchase &&
+          state.status != PremiumStatus.pending &&
+          !state.isActive &&
+          ModalRoute.isCurrentOf(context) == true) {
+        _toast(t.premium.toast.purchase_verifying);
+      }
+    }
   }
 
   Future<void> _load() async {
@@ -129,38 +196,26 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     if (!mounted) return;
     setState(() {
       _products = products;
-      _selected = products.firstOrNull; // 연간이 먼저
+      _chosen = products.firstOrNull; // 연간이 먼저
     });
   }
 
   Future<void> _subscribe() async {
     final product = _selected;
-    if (product == null || _busy) return;
-    if (_premium.state.value.isActive) {
-      _toast(t.premium.toast.already_subscribed);
-      return;
-    }
-    setState(() => _busy = true);
-    context.loaderOverlay.show();
+    if (product == null || _checkout != null || _checkingStore || _premium.state.value.isActive) return;
     var outcome = PurchaseOutcome.failed;
     try {
       outcome = await _premium.purchase(product);
     } catch (_) {
       // 서비스가 뜻밖에 실패해도 화면은 원래대로 돌아오고 실패 안내를 한다
-    } finally {
-      if (mounted) {
-        context.loaderOverlay.hide();
-        setState(() => _busy = false);
-      }
     }
-    if (!mounted) return;
+    if (!mounted || _premium.state.value.isActive) return;
     switch (outcome) {
       case PurchaseOutcome.purchased:
-        await _showResult();
-        if (mounted) Navigator.of(context).pop(true);
+        break; // 성공 화면은 구매뿐 아니라 모든 권한 변경에 반응한다.
       case PurchaseOutcome.pending:
-        await _showResult(pending: true);
-        if (mounted) Navigator.of(context).pop(false);
+        _pendingResult = true;
+        _scheduleRefresh();
       case PurchaseOutcome.cancelled:
         break; // 스토어 창을 닫았으면 아무 안내 없이 원래대로
       case PurchaseOutcome.failed:
@@ -170,10 +225,51 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     }
   }
 
+  Future<void> _showResultWhenVisible() async {
+    if (_showingResult || (!_pendingResult && _resultToReturn == null && !_premium.state.value.isActive)) return;
+    final paywall = ModalRoute.of(context);
+    if (paywall == null || !paywall.isActive) return;
+    final navigator = Navigator.of(context);
+    _showingResult = true;
+    try {
+      if (!paywall.isCurrent) {
+        final helpClosed = _closeOwnHelp(navigator);
+        if (helpClosed == null) return;
+        await helpClosed;
+        if (!mounted || !paywall.isCurrent) return;
+      }
+      final active = _premium.state.value.isActive;
+      if (_resultToReturn == true || (_resultToReturn == false && !active)) {
+        navigator.pop(_resultToReturn == true && active);
+      } else if (active || _pendingResult) {
+        _pendingResult = false;
+        await _showResult(navigator, pending: !active);
+        if (!mounted) return;
+        // 승인 대기 화면을 보는 사이 승인됐으면 이번에는 성공 화면을 보인다.
+        _resultToReturn = active && _premium.state.value.isActive;
+        _scheduleRefresh();
+      }
+    } finally {
+      _showingResult = false;
+    }
+  }
+
+  Future<void>? _closeOwnHelp(NavigatorState navigator) {
+    Future<void>? helpClosed;
+    navigator.popUntil((route) {
+      if (route is ModalBottomSheetRoute<void> && identical(route.settings.arguments, _helpRouteOwner)) {
+        helpClosed = route.completed;
+        return false;
+      }
+      return true;
+    });
+    return helpClosed;
+  }
+
   /// 구독 결과(§10.4). 승인 대기는 체크 대신 정보 아이콘
-  Future<void> _showResult({bool pending = false}) {
+  Future<void> _showResult(NavigatorState navigator, {required bool pending}) {
     final colors = context.coconutColors;
-    return Navigator.of(context).push(
+    return navigator.push(
       CupertinoPageRoute<void>(
         settings: RouteSettings(name: pending ? '/premium/pending' : '/premium/purchased'),
         builder:
@@ -218,12 +314,46 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
   }
 
   Future<void> _restore() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    final restored = await restorePremiumPurchases(context, _premium);
+    if (_canRecheckPurchase) return _recheckPurchase(restoreRequested: true);
+    if (_checkingStore || _checkout != null) return;
+    setState(() => _checkingStore = true);
+    await restorePremiumPurchases(context, _premium, showActiveToast: false);
     if (!mounted) return;
-    setState(() => _busy = false);
-    if (restored) Navigator.of(context).pop(true);
+    setState(() => _checkingStore = false);
+    _scheduleRefresh();
+  }
+
+  /// 결제는 진행 중이므로 다시 결제하지 않고 스토어에 소유 상태만 묻는다.
+  Future<void> _recheckPurchase({bool restoreRequested = false}) async {
+    final checkout = _checkout;
+    if (_checkingStore || !_canRecheckPurchase) return;
+    final restoringPending = restoreRequested && _playPending;
+    setState(() => _checkingStore = true);
+    var message = t.premium.toast.purchase_verifying;
+    var emptyRestore = false;
+    try {
+      await _premium.restore();
+      final status = _premium.state.value.status;
+      emptyRestore =
+          restoringPending &&
+          _checkout == null &&
+          (status == PremiumStatus.none || status == PremiumStatus.expired);
+      if (emptyRestore) {
+        message = t.premium.toast.nothing_to_restore;
+      } else if (status == PremiumStatus.pending) {
+        message = t.premium.toast.restore_pending;
+      }
+    } catch (_) {
+      message = t.premium.toast.restore_failed;
+    }
+    if (!mounted) return;
+    setState(() => _checkingStore = false);
+    if ((emptyRestore || identical(_checkout, checkout)) &&
+        !_premium.state.value.isActive &&
+        ModalRoute.isCurrentOf(context) == true) {
+      _toast(message);
+    }
+    _scheduleRefresh();
   }
 
   void _toast(String text, {bool warning = false}) => CoconutToast.showToast(
@@ -289,6 +419,14 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     final colors = context.coconutColors;
     final selected = _selected;
     final store = defaultTargetPlatform == TargetPlatform.android ? 'Google Play' : 'App Store';
+    final paywall = t.premium.paywall;
+    final pendingPlan = switch (_premium.state.value.period) {
+      PremiumPeriod.monthly => t.premium.subscription.monthly_plan,
+      PremiumPeriod.yearly => t.premium.subscription.yearly_plan,
+      null => null,
+    };
+    final purchaseLabel =
+        _canRecheckPurchase ? paywall.check_purchase : (trial ? paywall.start_trial : paywall.subscribe);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: SafeArea(
@@ -300,6 +438,21 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_playPending) ...[
+                Text(
+                  safetyKoText(t.premium.purchased.pending_title),
+                  key: const Key('premium-paywall-pending'),
+                  style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText),
+                  textAlign: TextAlign.center,
+                ),
+                if (selected == null && pendingPlan != null)
+                  Text(
+                    pendingPlan,
+                    style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                    textAlign: TextAlign.center,
+                  ),
+                CoconutLayout.spacing_200h,
+              ],
               if (selected != null) ...[
                 Text.rich(
                   TextSpan(
@@ -335,9 +488,11 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
               CoconutLayout.spacing_300h,
               InlineActionButton(
                 key: const Key('premium-paywall-subscribe'),
-                text: trial ? t.premium.paywall.start_trial : t.premium.paywall.subscribe,
-                isActive: selected != null && !_busy && _premium.isAvailable,
-                onPressed: _subscribe,
+                text: purchaseLabel,
+                isActive:
+                    !_checkingStore &&
+                    (_canRecheckPurchase || (_checkout == null && selected != null && _premium.isAvailable)),
+                onPressed: _canRecheckPurchase ? _recheckPurchase : _subscribe,
               ),
             ],
           ),
@@ -503,7 +658,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
           textStyle: CoconutTypography.body3_12_Bold,
           defaultColor: colors.secondaryTextStrong,
           padding: _linkPadding,
-          onTap: () => showHelpChannelsSheet(context),
+          onTap: () => showHelpChannelsSheet(context, routeArguments: _helpRouteOwner),
         ),
       ),
     ];
@@ -512,34 +667,48 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
   /// PA3 플랜·고지
   List<Widget> _plans(BuildContext context) {
     final colors = context.coconutColors;
-    final products = _products;
+    final submitted = _checkout?.product;
+    final loaded = _products;
+    final products =
+        submitted == null
+            ? loaded
+            : [
+              for (final product in loaded ?? const <PremiumProduct>[])
+                product.config == submitted.config ? submitted : product,
+              if (loaded?.any((product) => product.config == submitted.config) != true) submitted,
+            ];
     final android = defaultTargetPlatform == TargetPlatform.android;
     final discount = products == null ? null : annualDiscountPercent(products);
     return [
-      _sectionTitle(context, t.premium.paywall.plans_title),
-      if (products == null)
-        const _PlanSkeleton()
-      else if (products.isEmpty || !_premium.isAvailable)
-        SafetyStatusBanner(
-          key: const Key('premium-paywall-unavailable'),
-          background: colors.surface,
-          iconPath: CommonStateIconPath.circleInfo,
-          iconColor: colors.iconSecondary,
-          title: safetyKoText(t.premium.paywall.store_unavailable),
-          body: safetyKoText(t.premium.paywall.store_unavailable_body),
-          linkText: t.retry,
-          onLink: _load,
-        )
-      else
-        for (final (index, product) in products.indexed) ...[
-          if (index > 0) CoconutLayout.spacing_300h,
-          _PlanCard(
-            product: product,
-            selected: product == _selected,
-            discountPercent: product.config.period == PremiumPeriod.yearly ? discount : null,
-            onTap: () => setState(() => _selected = product),
-          ),
-        ],
+      if (!_playPending || submitted != null) ...[
+        _sectionTitle(context, t.premium.paywall.plans_title),
+        if (products == null)
+          const _PlanSkeleton()
+        else if (products.isEmpty || (submitted == null && !_premium.isAvailable))
+          SafetyStatusBanner(
+            key: const Key('premium-paywall-unavailable'),
+            background: colors.surface,
+            iconPath: CommonStateIconPath.circleInfo,
+            iconColor: colors.iconSecondary,
+            title: safetyKoText(t.premium.paywall.store_unavailable),
+            body: safetyKoText(t.premium.paywall.store_unavailable_body),
+            linkText: t.retry,
+            onLink: _load,
+          )
+        else
+          for (final (index, product) in products.indexed) ...[
+            if (index > 0) CoconutLayout.spacing_300h,
+            _PlanCard(
+              product: product,
+              selected: product == _selected,
+              discountPercent: product.config.period == PremiumPeriod.yearly ? discount : null,
+              enabled: submitted == null,
+              onTap: () {
+                if (_checkout == null && !_playPending) setState(() => _chosen = product);
+              },
+            ),
+          ],
+      ],
       CoconutLayout.spacing_400h,
       // 전체 고지(약관·개인정보 링크는 아래 고정 영역에 늘 보인다). 체험 문장은 고른 상품에 스토어 체험이 있을 때만.
       // 큰 글자에서도 단어 중간에서 끊기지 않게(R1, X9)
@@ -568,22 +737,35 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
 }
 
 /// 구매 복원 + 결과 토스트(페이월·구독 관리 공통). 복원돼 Premium이 켜졌으면 true
-Future<bool> restorePremiumPurchases(BuildContext context, EntitlementService premium) async {
+Future<bool> restorePremiumPurchases(
+  BuildContext context,
+  EntitlementService premium, {
+  bool showActiveToast = true,
+}) async {
   if (!premium.showsPremium) return false;
   context.loaderOverlay.show();
   String text;
   bool restored = false;
   try {
     await premium.restore();
-    restored = premium.state.value.isActive;
-    text = restored ? t.premium.toast.restored : t.premium.toast.nothing_to_restore;
+    final state = premium.state.value;
+    restored = state.isActive;
+    text = switch (state.status) {
+      PremiumStatus.pending => t.premium.toast.restore_pending,
+      PremiumStatus.verifying => t.premium.toast.restore_verifying,
+      _ => restored ? t.premium.toast.restored : t.premium.toast.nothing_to_restore,
+    };
+  } on AppStoreSyncPending {
+    text = t.premium.toast.restore_sync_pending;
   } catch (_) {
     text = t.premium.toast.restore_failed;
   }
   // 화면이 사라졌으면 그 오버레이도 함께 사라졌다. loaderOverlay 도우미는 전역이라 기다리기 전에 잡아 두지 않는다
   if (!context.mounted) return restored;
   context.loaderOverlay.hide();
-  CoconutToast.showToast(context: context, text: text, isVisibleIcon: true, iconPath: CommonStateIconPath.circleInfo);
+  if (showActiveToast || !premium.state.value.isActive) {
+    CoconutToast.showToast(context: context, text: text, isVisibleIcon: true, iconPath: CommonStateIconPath.circleInfo);
+  }
   return restored;
 }
 
@@ -695,10 +877,17 @@ class _Mark extends StatelessWidget {
 }
 
 class _PlanCard extends StatelessWidget {
-  const _PlanCard({required this.product, required this.selected, required this.onTap, this.discountPercent});
+  const _PlanCard({
+    required this.product,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+    this.discountPercent,
+  });
 
   final PremiumProduct product;
   final bool selected;
+  final bool enabled;
   final VoidCallback onTap;
   final int? discountPercent;
 
@@ -713,6 +902,7 @@ class _PlanCard extends StatelessWidget {
       inMutuallyExclusiveGroup: true,
       child: ShrinkAnimationButton(
         key: Key('premium-plan-${product.config.period?.name}'),
+        isActive: enabled,
         onPressed: () {
           vibrateExtraLight();
           onTap();

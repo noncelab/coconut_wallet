@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/analytics/analytics_event_names.dart';
@@ -9,6 +10,7 @@ import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/services/premium/iap_entitlement_service.dart';
@@ -20,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_android/billing_client_wrappers.dart';
 import 'package:in_app_purchase_android/in_app_purchase_android.dart';
+import 'package:loader_overlay/loader_overlay.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,6 +32,7 @@ class _FakeIap extends Fake implements InAppPurchase {
   bool available = true;
   List<PurchaseDetails> owned = [];
   Completer<void>? restoreGate;
+  Future<void> Function()? restoreOverride;
   Object? restoreError;
   int restoreCount = 0;
   bool buyResult = true;
@@ -48,9 +52,14 @@ class _FakeIap extends Fake implements InAppPurchase {
   @override
   Future<void> restorePurchases({String? applicationUserName}) async {
     restoreCount++;
+    final restore = restoreOverride;
+    if (restore != null) return restore();
     await restoreGate?.future;
-    if (restoreError != null) throw restoreError!;
-    stream.add([...owned]);
+    final error = restoreError;
+    if (error == null || (error is PlatformException && error.code == 'storekit2_restore_failed')) {
+      stream.add([...owned]);
+    }
+    if (error != null) throw error;
   }
 
   @override
@@ -209,6 +218,7 @@ void main() {
     Future<bool> Function(Uri)? launch,
     InAppPurchase? store,
     Duration ackRetryDelay = const Duration(seconds: 10),
+    Future<void> Function()? appStoreSync,
   }) {
     final service = InAppPurchaseEntitlementService(
       iap: store ?? iap,
@@ -217,6 +227,8 @@ void main() {
       restoreSettle: Duration.zero,
       ackRetryDelay: ackRetryDelay,
       launch: launch,
+      // 테스트에는 StoreKit이 없다: iOS 사용자 복원의 App Store sync는 기본으로 바로 성공한다
+      appStoreSync: appStoreSync ?? () async {},
     );
     services.add(service);
     return service;
@@ -961,9 +973,303 @@ void main() {
     }
   }
 
+  group('store ownership deadline', () {
+    const deadline = Duration(seconds: 10);
+
+    testWidgets('Final W4: a 15-second Play retry applies after the restore screen deadline', (tester) async {
+      final network = NetworkType.currentNetworkType;
+      NetworkType.setNetworkType(NetworkType.mainnet);
+      addTearDown(() => NetworkType.setNetworkType(network));
+      final service = create();
+      final subscription = YubikeySubscription(service);
+      addTearDown(subscription.dispose);
+      await drain(tester);
+      final initialLookups = iap.restoreCount;
+      final owned = _play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, acknowledged: true);
+      iap.restoreOverride = () async {
+        await Future<void>.delayed(const Duration(seconds: 15));
+        iap.stream.add([owned]);
+      };
+
+      Object? restoreError;
+      unawaited(service.restore().then<void>((_) {}, onError: (Object error) => restoreError = error));
+      await drain(tester);
+      await tester.pump(deadline);
+      expect(restoreError, isA<TimeoutException>());
+      expect(service.state.value.isActive, isFalse);
+      await tester.pump(const Duration(seconds: 5));
+      await drain(tester);
+      expect(iap.restoreCount, initialLookups + 2);
+      expect(service.state.value.isActive, isFalse, reason: 'the first lookup was replaced by the retry');
+
+      await tester.pump(deadline);
+      await drain(tester);
+      expect(service.state.value.isActive, isFalse);
+      expect(subscription.showsSubscription, isFalse);
+      await tester.pump(const Duration(seconds: 5));
+      await drain(tester);
+      expect(service.state.value.isActive, isTrue);
+      expect(subscription.check, YubikeyOwnershipCheck.confirmed);
+      expect(subscription.showsSubscription, isTrue);
+      expect(subscription.confirmsRenewal, isTrue);
+      expect(iap.restoreCount, initialLookups + 2);
+    });
+
+    for (final newerRequest in [true, false]) {
+      testWidgets('Final W4: a newer ${newerRequest ? 'request' : 'Play transaction'} supersedes a late retry', (
+        tester,
+      ) async {
+        final service = create();
+        await drain(tester);
+        final first = Completer<void>();
+        iap.restoreOverride = () async {
+          await first.future;
+          iap.stream.add([]);
+        };
+        resume();
+        await drain(tester);
+        await tester.pump(deadline);
+
+        final retry = Completer<void>();
+        iap.restoreOverride = () async {
+          await retry.future;
+          iap.stream.add([_play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, acknowledged: true)]);
+        };
+        first.complete();
+        await drain(tester);
+        expect(iap.restoreCount, 3);
+        await tester.pump(deadline);
+
+        Future<void>? fresh;
+        if (newerRequest) {
+          iap.restoreOverride = null;
+          fresh = service.restore();
+        } else {
+          iap.stream.add([_play(PurchaseStateWrapper.pending, PurchaseStatus.pending, token: 'new')]);
+        }
+        await drain(tester);
+        final states = <PremiumStatus>[];
+        service.state.addListener(() => states.add(service.state.value.status));
+        retry.complete();
+        await drain(tester);
+        await fresh;
+        expect(service.state.value.status, newerRequest ? PremiumStatus.none : PremiumStatus.pending);
+        expect(states, isNot(contains(PremiumStatus.active)));
+      });
+    }
+
+    testWidgets(
+      'a late ownership reply starts a fresh lookup for an existing subscription',
+      variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}),
+      (tester) async {
+        final owned =
+            defaultTargetPlatform == TargetPlatform.iOS
+                ? _sk('coconut_premium_monthly', PurchaseStatus.restored)
+                : _play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, acknowledged: true);
+        iap.owned = [owned];
+        final service = create();
+        await drain(tester);
+        expect(service.state.value.isActive, isTrue);
+
+        final late = Completer<void>();
+        iap.restoreOverride = () async {
+          await late.future;
+          iap.stream.add([owned]);
+        };
+        resume();
+        await drain(tester);
+        await tester.pump(deadline);
+        expect(service.state.value.status, PremiumStatus.verifying);
+
+        final fresh = Completer<void>();
+        iap.restoreOverride = () async {
+          await fresh.future;
+          iap.stream.add([owned]);
+        };
+        late.complete();
+        await drain(tester);
+        expect(iap.restoreCount, 3);
+        expect(service.state.value.status, PremiumStatus.verifying, reason: 'the late snapshot stays discarded');
+        fresh.complete();
+        await drain(tester);
+        expect(service.state.value.isActive, isTrue);
+        service.dispose();
+        services.remove(service);
+      },
+    );
+
+    testWidgets('an ownership lookup started after a timeout does not retry itself', (tester) async {
+      create();
+      await drain(tester);
+      final late = Completer<void>();
+      iap.restoreOverride = () async {
+        await late.future;
+        iap.stream.add([]);
+      };
+      resume();
+      await drain(tester);
+      await tester.pump(deadline);
+
+      final followUp = Completer<void>();
+      iap.restoreOverride = () async {
+        await followUp.future;
+        iap.stream.add([]);
+      };
+      late.complete();
+      await drain(tester);
+      expect(iap.restoreCount, 3);
+      await tester.pump(deadline);
+      followUp.complete();
+      await drain(tester);
+      await tester.pump(const Duration(minutes: 1));
+      expect(iap.restoreCount, 3);
+    });
+
+    testWidgets('a late Play lookup triggers a fresh confirmation for the waiting purchase', (tester) async {
+      iap.products = _playProducts();
+      final service = create();
+      await drain(tester);
+      final product = (await service.loadProducts()).first;
+      PurchaseOutcome? outcome;
+      unawaited(service.purchase(product).then((result) => outcome = result));
+      await drain(tester);
+
+      final oldReply = Completer<void>();
+      iap.restoreOverride = () async {
+        await oldReply.future;
+        iap.stream.add([_play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, token: 'stale')]);
+      };
+      resume();
+      await drain(tester);
+      await tester.pump(deadline);
+      expect(outcome, isNull);
+      expect(iap.completed, isEmpty);
+      expect(service.state.value.isActive, isFalse);
+
+      final purchased = _play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, token: 'new');
+      iap.restoreOverride = null;
+      iap.owned = [purchased];
+      iap.onComplete =
+          (_) =>
+              iap.owned = [
+                _play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, token: 'new', acknowledged: true),
+              ];
+      await tester.pump(const Duration(seconds: 2));
+      oldReply.complete();
+      await drain(tester);
+
+      expect(outcome, PurchaseOutcome.purchased);
+      expect(service.state.value.isActive, isTrue);
+      expect(iap.completed, [same(purchased)]);
+      expect(iap.restoreCount, 4, reason: 'startup, late lookup, fresh confirmation, and acknowledgment follow-up');
+      expect(analytics.events, hasLength(1));
+    });
+
+    testWidgets('a hung resume lookup and its queued user restore both stop waiting', (tester) async {
+      iap.owned = [_play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, acknowledged: true)];
+      final service = create();
+      await drain(tester);
+      expect(service.state.value.isActive, isTrue);
+
+      iap.restoreGate = Completer<void>();
+      resume();
+      await drain(tester);
+      Object? restoreError;
+      unawaited(service.restore().then<void>((_) {}, onError: (Object error) => restoreError = error));
+
+      await tester.pump(deadline);
+      expect(service.state.value.status, PremiumStatus.verifying);
+      await tester.pump(deadline);
+      expect(restoreError, isA<TimeoutException>());
+      expect(iap.restoreCount, 2, reason: 'only one untagged store lookup can be in flight');
+    });
+
+    testWidgets('a timed-out Android response is discarded and a retry reads a fresh result', (tester) async {
+      final service = create();
+      await drain(tester);
+      final staleReply = Completer<void>();
+      iap.restoreOverride = () async {
+        await staleReply.future;
+        iap.stream.add([_play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, acknowledged: true)]);
+      };
+      final changes = <PremiumStatus>[];
+      service.state.addListener(() => changes.add(service.state.value.status));
+      Object? restoreError;
+      unawaited(service.restore().then<void>((_) {}, onError: (Object error) => restoreError = error));
+      await tester.pump(deadline);
+      expect(restoreError, isA<TimeoutException>());
+
+      iap.restoreOverride = null;
+      var retried = false;
+      unawaited(service.restore().then((_) => retried = true));
+      await drain(tester);
+      expect(iap.restoreCount, 2);
+      staleReply.complete();
+      await drain(tester);
+
+      expect(retried, isTrue);
+      expect(iap.restoreCount, 3);
+      expect(service.state.value.status, PremiumStatus.none);
+      expect(changes, isNot(contains(PremiumStatus.active)));
+    });
+
+    testWidgets(
+      'StoreKit can finish its call before the timed-out batch arrives',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final service = create();
+        await drain(tester);
+        iap.restoreOverride = () async {}; // Native response, without the separate purchase stream callback.
+        Object? restoreError;
+        unawaited(service.restore().then<void>((_) {}, onError: (Object error) => restoreError = error));
+        await drain(tester);
+        await tester.pump(deadline);
+        expect(restoreError, isA<TimeoutException>());
+
+        iap.restoreOverride = null;
+        var retried = false;
+        unawaited(service.restore().then((_) => retried = true));
+        await drain(tester);
+        expect(iap.restoreCount, 2);
+        iap.stream.add([_sk('coconut_premium_monthly', PurchaseStatus.restored)]);
+        await drain(tester);
+
+        expect(retried, isTrue);
+        expect(iap.restoreCount, 3);
+        expect(service.state.value.status, PremiumStatus.none);
+      },
+    );
+  });
+
   group('만료 시각(가짜 시간)', () {
     final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
     DateTime inFiveMinutes() => _ms(DateTime.now().add(const Duration(minutes: 5)));
+
+    testWidgets('Final W4: offline resume keeps the last verified iOS subscription until fresh store evidence', variant: ios, (
+      tester,
+    ) async {
+      iap.owned = [_sk('coconut_premium_monthly', PurchaseStatus.restored, expires: inFiveMinutes())];
+      final service = create();
+      try {
+        await drain(tester);
+        final confirmed = service.state.value;
+        expect(confirmed.isActive, isTrue);
+
+        iap.restoreError = const SocketException('No internet connection');
+        resume();
+        await drain(tester);
+        expect(service.state.value, confirmed);
+
+        iap.restoreError = null;
+        iap.owned = [];
+        resume();
+        await drain(tester);
+        expect(service.state.value.status, PremiumStatus.expired);
+      } finally {
+        service.dispose();
+        services.remove(service);
+      }
+    });
 
     testWidgets('G-M1: 만료 시각이 지나면 다시 조회해 만료로 바꾼다', variant: ios, (tester) async {
       iap.owned = [_sk('coconut_premium_yearly', PurchaseStatus.restored, expires: inFiveMinutes())];
@@ -1086,6 +1392,111 @@ void main() {
   });
 
   group('G-R3·G-R5: 소유 조회로 구매를 끝내고, 이 구매의 거래만 기록', () {
+    testWidgets('a Play pending event survives an older empty lookup until a fresh lookup clears it', (tester) async {
+      iap.products = _playProducts();
+      final service = create();
+      await drain(tester);
+      final product = (await service.loadProducts()).first;
+      final purchase = service.purchase(product);
+      await drain(tester);
+      expect(iap.bought, hasLength(1));
+
+      final oldReply = Completer<void>();
+      iap.restoreOverride = () async {
+        await oldReply.future;
+        iap.stream.add([]);
+      };
+      resume();
+      await drain(tester);
+      iap.stream.add([_play(PurchaseStateWrapper.pending, PurchaseStatus.pending, token: 'new')]);
+      await drain(tester);
+      expect(await purchase, PurchaseOutcome.pending);
+      expect(service.state.value.status, PremiumStatus.pending);
+
+      await tester.pump(const Duration(seconds: 4));
+      oldReply.complete();
+      await drain(tester);
+      expect(service.state.value.status, PremiumStatus.pending);
+      expect(await service.purchase(product), PurchaseOutcome.pending);
+      expect(iap.bought, hasLength(1));
+
+      iap.restoreOverride = null;
+      final fresh = service.restore();
+      await drain(tester);
+      await fresh;
+      expect(service.state.value.status, PremiumStatus.none);
+      iap.buyResult = false;
+      expect(await service.purchase(product), PurchaseOutcome.failed);
+      expect(iap.bought, hasLength(2));
+    });
+
+    test('G-R4: ownership lookup settles a new Play pending purchase and blocks duplicate checkout', () async {
+      iap.products = _playProducts();
+      final service = create();
+      await settle();
+      final products = await service.loadProducts();
+      PurchaseOutcome? outcome;
+      unawaited(service.purchase(products.first).then((result) => outcome = result));
+      await settle();
+      expect(iap.bought, hasLength(1));
+
+      iap.owned = [_play(PurchaseStateWrapper.pending, PurchaseStatus.restored, token: 'new')];
+      await service.restore();
+      await settle();
+      expect(outcome, PurchaseOutcome.pending);
+      expect(service.state.value.status, PremiumStatus.pending);
+      await service.restore();
+      expect(await service.purchase(products.last), PurchaseOutcome.pending);
+      expect(iap.bought, hasLength(1));
+      expect(iap.completed, isEmpty);
+      expect(analytics.events, isEmpty);
+
+      iap.owned = [_play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, token: 'new', acknowledged: true)];
+      await service.restore();
+      await service.restore();
+      expect(service.state.value.period, PremiumPeriod.yearly);
+      expect(analytics.events.single.$2, {AnalyticsParameterNames.period: 'yearly'});
+    });
+
+    test('G-R4: a pending Play payment from startup blocks checkout until it clears', () async {
+      iap.products = _playProducts();
+      iap.owned = [_play(PurchaseStateWrapper.pending, PurchaseStatus.restored, token: 'previous')];
+      final service = create();
+      await settle();
+      final product = (await service.loadProducts()).first;
+      PurchaseOutcome? outcome;
+      unawaited(service.purchase(product).then((result) => outcome = result));
+      await settle();
+      expect(outcome, PurchaseOutcome.pending);
+      expect(iap.bought, isEmpty);
+
+      iap.owned = [];
+      await service.restore();
+      iap.buyResult = false;
+      expect(await service.purchase(product), PurchaseOutcome.failed);
+      expect(iap.bought, hasLength(1));
+    });
+
+    test('G-R4: an existing or unidentified Play token cannot settle an in-progress purchase', () async {
+      iap.products = _playProducts();
+      iap.owned = [_play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, token: 'old', acknowledged: true)];
+      final service = create();
+      await settle();
+      final product = (await service.loadProducts()).first;
+      PurchaseOutcome? outcome;
+      unawaited(service.purchase(product).then((result) => outcome = result));
+      await settle();
+
+      iap.owned = [
+        _play(PurchaseStateWrapper.pending, PurchaseStatus.restored, token: 'old'),
+        _play(PurchaseStateWrapper.pending, PurchaseStatus.restored, token: ''),
+      ];
+      await service.restore();
+      await settle();
+      expect(outcome, isNull);
+      expect(analytics.events, isEmpty);
+    });
+
     test('G-R3: 구매 이벤트를 놓쳐도 다음 소유 조회가 진행 중 구매를 끝내고 한 번 기록한다', () async {
       iap.products = _playProducts();
       final service = create();
@@ -1282,6 +1693,314 @@ void main() {
 
       await service.setDebugOverride(false);
       expect(service.state.value.status, PremiumStatus.none);
+    });
+  });
+
+  // M09: iOS 사용자 복원은 App Store sync 뒤 검증된 소유 조회. sync 실패(취소 포함)가 '복원할 구매 없음'으로 끝나지 않는다
+  testWidgets(
+    'M09: App Store sign-in that succeeds after the deadline triggers one fresh ownership query',
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    (tester) async {
+      final signIn = Completer<void>();
+      final service = create(appStoreSync: () => signIn.future);
+      await drain(tester);
+      Object? error;
+      unawaited(service.restore().then<void>((_) {}, onError: (Object failure) => error = failure));
+      await tester.pump(const Duration(seconds: 30));
+      await drain(tester);
+      expect(error, isA<TimeoutException>());
+      expect(service.state.value.status, PremiumStatus.none);
+
+      final queries = iap.restoreCount;
+      await tester.pump(const Duration(seconds: 15));
+      iap.owned = [_sk('coconut_premium_yearly', PurchaseStatus.restored)];
+      signIn.complete();
+      await drain(tester);
+
+      expect(service.state.value.status, PremiumStatus.active);
+      expect(service.state.value.period, PremiumPeriod.yearly);
+      expect(iap.restoreCount, queries + 1);
+      service.dispose();
+      services.remove(service);
+    },
+  );
+
+  testWidgets(
+    'M09: the restore screen says it is still checking after 30 seconds of App Store sign-in',
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    (tester) async {
+      LocaleSettings.setLocaleSync(AppLocale.ko);
+      final signIn = Completer<void>();
+      final service = create(appStoreSync: () => signIn.future);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<EntitlementService>.value(value: service),
+            Provider<AnalyticsService>.value(value: AnalyticsService(null, true)),
+          ],
+          child: MaterialApp(
+            theme: buildCoconutThemeData(variant: CoconutThemeVariant.light),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(onPressed: () => PremiumSubscriptionScreen.open(context), child: const Text('open')),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final screen = tester.element(find.byKey(const Key('premium-subscription')));
+      await tester.tap(find.byKey(const Key('premium-subscription-restore')));
+      await drain(tester);
+      await tester.pump(const Duration(seconds: 29));
+      expect(screen.loaderOverlay.visible, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      await drain(tester);
+
+      expect(screen.loaderOverlay.visible, isFalse);
+      expect(find.text('App Store에서 구독을 확인하고 있어요.\n확인되면 자동으로 복원돼요.'), findsOneWidget);
+      expect(find.text(t.premium.toast.restore_failed), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'M09: a hung App Store sync releases restore and a retry reads ownership without another sync',
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    (tester) async {
+      final syncGate = Completer<void>();
+      Object? syncError;
+      var syncCalls = 0;
+      final service = create(
+        appStoreSync: () async {
+          syncCalls++;
+          await syncGate.future;
+          if (syncError != null) throw syncError;
+        },
+      );
+      await drain(tester);
+      final queries = iap.restoreCount;
+      Object? firstError;
+      unawaited(service.restore().then<void>((_) {}, onError: (Object error) => firstError = error));
+      await tester.pump(const Duration(seconds: 30));
+      await drain(tester);
+      expect(firstError, isA<AppStoreSyncPending>());
+      expect(iap.restoreCount, queries);
+
+      iap.owned = [_sk('coconut_premium_monthly', PurchaseStatus.restored)];
+      var retried = false;
+      unawaited(service.restore().then<void>((_) => retried = true));
+      await drain(tester);
+      expect(retried, isTrue);
+      expect(service.state.value.isActive, isTrue);
+      expect(syncCalls, 1);
+
+      syncError = PlatformException(code: 'storekit2_failed_to_sync_to_app_store');
+      syncGate.complete();
+      await drain(tester);
+      expect(service.state.value.isActive, isTrue);
+      expect(iap.restoreCount, queries + 2, reason: 'the explicit retry and the completed sync each query ownership');
+
+      syncError = null;
+      final next = service.restore();
+      await drain(tester);
+      await next;
+      expect(syncCalls, 2);
+      service.dispose();
+      services.remove(service);
+    },
+  );
+
+  group('M09 iOS user restore', () {
+    late List<String> calls;
+    Object? syncError;
+    Completer<void>? syncGate;
+    Future<void> sync() async {
+      calls.add('sync');
+      await syncGate?.future;
+      if (syncError != null) throw syncError!;
+    }
+
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      calls = [];
+      syncError = null;
+      syncGate = null;
+    });
+
+    test('syncs with the App Store first, then queries ownership', () async {
+      iap.owned = [_sk('coconut_premium_monthly', PurchaseStatus.restored)];
+      final service = create(appStoreSync: sync);
+      await settle();
+      final queries = iap.restoreCount;
+      syncGate = Completer();
+      final restoring = service.restore();
+      await pumpEventQueue();
+      expect(calls, ['sync']);
+      expect(iap.restoreCount, queries, reason: 'the ownership query waits for the sync');
+      syncGate!.complete();
+      await restoring;
+      expect(iap.restoreCount, queries + 1);
+      expect(service.state.value.isActive, isTrue);
+    });
+
+    test('a failed sync with nothing owned fails the restore instead of "nothing to restore"', () async {
+      final service = create(appStoreSync: sync);
+      await settle();
+      final queries = iap.restoreCount;
+      syncError = PlatformException(code: 'storekit2_failed_to_sync_to_app_store');
+      await expectLater(service.restore(), throwsA(isA<PlatformException>()));
+      expect(iap.restoreCount, queries + 1, reason: 'the ownership query still runs');
+      expect(service.state.value.isActive, isFalse);
+    });
+
+    test('a failed or cancelled sync still succeeds when the query finds the subscription', () async {
+      final service = create(appStoreSync: sync);
+      await settle();
+      iap.owned = [_sk('coconut_premium_monthly', PurchaseStatus.restored)];
+      syncError = PlatformException(code: 'storekit2_failed_to_sync_to_app_store');
+      await service.restore();
+      expect(service.state.value.isActive, isTrue);
+    });
+
+    test('a second tap while restoring waits for the same restore (one sync)', () async {
+      iap.owned = [_sk('coconut_premium_monthly', PurchaseStatus.restored)];
+      final service = create(appStoreSync: sync);
+      await settle();
+      final queries = iap.restoreCount;
+      syncGate = Completer();
+      final first = service.restore();
+      final second = service.restore();
+      syncGate!.complete();
+      await Future.wait([first, second]);
+      expect(calls, ['sync']);
+      expect(iap.restoreCount, queries + 1, reason: 'one ownership query for both taps');
+      expect(service.state.value.isActive, isTrue);
+    });
+
+    test('two taps on a failing restore both get the same sync error, and the next tap syncs again', () async {
+      final service = create(appStoreSync: sync);
+      await settle();
+      final queries = iap.restoreCount;
+      final error = PlatformException(code: 'storekit2_failed_to_sync_to_app_store');
+      syncError = error;
+      syncGate = Completer();
+      final taps = [service.restore(), service.restore()];
+      syncGate!.complete();
+      final failures = await Future.wait([
+        for (final tap in taps) tap.then<Object?>((_) => null, onError: (Object e) => e),
+      ]);
+      expect(failures, [same(error), same(error)]);
+      expect(calls, ['sync']);
+      expect(iap.restoreCount, queries + 1);
+      syncError = null;
+      syncGate = null;
+      await service.restore();
+      expect(calls, ['sync', 'sync']);
+    });
+
+    test('a later restore syncs again, after a success and after a failure', () async {
+      final service = create(appStoreSync: sync);
+      await settle();
+      await service.restore();
+      syncError = PlatformException(code: 'storekit2_failed_to_sync_to_app_store');
+      await expectLater(service.restore(), throwsA(isA<PlatformException>()));
+      syncError = null;
+      await service.restore();
+      expect(calls, ['sync', 'sync', 'sync']);
+    });
+
+    // 서비스가 sync를 기다리는 사이 닫히면 이 복원의 소유 조회는 하지 않고, 상태도 바꾸지 않고, 예외 없이 끝난다
+    for (final failing in [false, true]) {
+      test('disposing during a ${failing ? 'failing' : 'good'} sync skips the query and leaves the state', () async {
+        final service = create(appStoreSync: sync);
+        await settle();
+        final queries = iap.restoreCount;
+        final before = service.state.value;
+        syncGate = Completer();
+        final restoring = service.restore();
+        await pumpEventQueue();
+        service.dispose();
+        services.remove(service);
+        if (failing) syncError = PlatformException(code: 'storekit2_failed_to_sync_to_app_store');
+        iap.owned = [_sk('coconut_premium_monthly', PurchaseStatus.restored)];
+        syncGate!.complete();
+        await restoring;
+        expect(iap.restoreCount, queries);
+        expect(service.state.value, before);
+      });
+    }
+
+    // Apple ID 창이 닫히며 앱이 돌아오면 조용한 조회가 먼저 돌 수 있다. sync 전에 시작된 그 조회로 복원을 끝내지 않는다
+    test('a resume query already running when the sync ends does not answer the restore', () async {
+      final service = create(appStoreSync: sync);
+      await settle();
+      syncGate = Completer();
+      final restoring = service.restore();
+      await pumpEventQueue();
+      iap.restoreGate = Completer();
+      resume();
+      await pumpEventQueue();
+      final queries = iap.restoreCount;
+      syncGate!.complete();
+      await pumpEventQueue();
+      var done = false;
+      unawaited(restoring.then((_) => done = true));
+      await pumpEventQueue();
+      expect(done, isFalse);
+      iap.restoreGate!.complete();
+      iap.restoreGate = null;
+      await pumpEventQueue();
+      iap.owned = [_sk('coconut_premium_monthly', PurchaseStatus.restored)];
+      await restoring;
+      expect(iap.restoreCount, queries + 1);
+    });
+
+    test(
+      'a failed sync with only an expired subscription in the past is a failure, and the state stays expired',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          SharedPrefKeys.kPremiumEntitlementCache: cache(PremiumStatus.expired, expiresAt: DateTime(2020)),
+        });
+        await SharedPrefsRepository().init();
+        final service = create(appStoreSync: sync);
+        await settle();
+        syncError = PlatformException(code: 'storekit2_failed_to_sync_to_app_store');
+        await expectLater(service.restore(), throwsA(isA<PlatformException>()));
+        expect(service.state.value.status, PremiumStatus.expired);
+      },
+    );
+
+    // Astra N2: 둘 다 실패하면 원인에 가까운 원래 sync 오류를 알린다
+    test('when the sync and the query both fail, the restore reports the original sync error', () async {
+      final service = create(appStoreSync: sync);
+      await settle();
+      final error = PlatformException(code: 'storekit2_failed_to_sync_to_app_store');
+      syncError = error;
+      iap.restoreError = StateError('query');
+      await expectLater(service.restore(), throwsA(same(error)));
+      expect(service.state.value.isActive, isFalse);
+    });
+
+    test('a query failure after a good sync is still a restore failure', () async {
+      final service = create(appStoreSync: sync);
+      await settle();
+      iap.restoreError = Exception('store');
+      await expectLater(service.restore(), throwsException);
+      expect(calls, ['sync']);
+    });
+
+    test('silent start-up and resume queries never sync, and an Android restore never does', () async {
+      final service = create(appStoreSync: sync);
+      await settle();
+      resume();
+      await settle();
+      expect(calls, isEmpty);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await service.restore();
+      expect(calls, isEmpty);
     });
   });
 }

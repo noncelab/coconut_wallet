@@ -297,6 +297,27 @@ final _premiumProducts = [
     PremiumProduct(config: kAppStorePremiumProducts.firstWhere((c) => c.period == period), price: '₩39,000'),
 ];
 
+class _RestorePremium extends FakeEntitlementService {
+  _RestorePremium() : super(products: _premiumProducts);
+
+  @override
+  Future<void> restore() async {
+    await super.restore();
+    emit(const PremiumState(PremiumStatus.active, period: PremiumPeriod.monthly));
+  }
+}
+
+class _PaywallPopObserver extends NavigatorObserver {
+  _PaywallPopObserver(this.onPaywallClosed);
+
+  final VoidCallback onPaywallClosed;
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route.settings.name == AppRouteNames.premiumPaywall) onPaywallClosed();
+  }
+}
+
 class _TxRepo extends Fake implements TransactionRepository {
   @override
   TransactionRecord? getTransactionRecord(int walletId, String transactionHash) => null;
@@ -428,6 +449,7 @@ void main() {
     RescueDraftSummary? rescueDraft,
     ScreenViewRecorder? recorder,
     GlobalKey? renderKey,
+    NavigatorObserver? navigatorObserver,
     NodeProvider? node,
     List<SingleChildWidget> extraProviders = const [],
   }) async {
@@ -486,7 +508,11 @@ void main() {
                 data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
                 child: renderKey == null ? child! : RepaintBoundary(key: renderKey, child: child!),
               ),
-          navigatorObservers: [routeObserver, if (recorder != null) recorder.observer],
+          navigatorObservers: [
+            routeObserver,
+            if (recorder != null) recorder.observer,
+            if (navigatorObserver != null) navigatorObserver,
+          ],
           home: Builder(
             builder: (context) {
               host = context;
@@ -735,6 +761,55 @@ void main() {
     expect(_koText(t.safety_guide.complete.sent), findsOneWidget);
     expect(_koText(t.safety_guide.complete.none), findsNothing);
   });
+
+  for (final afterPaywallPop in [false, true]) {
+    testWidgets(
+      'Final W4: the security guide preserves free response mode if entitlement is lost ${afterPaywallPop ? 'on paywall pop' : 'before OK'}',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final premium = _RestorePremium();
+        void loseEntitlement() => premium.emit(const PremiumState(PremiumStatus.verifying));
+        final env = await pump(
+          tester,
+          utxos: [_utxo(incident, 1, 50000)],
+          conflicts: const [],
+          premium: premium,
+          navigatorObserver: afterPaywallPop ? _PaywallPopObserver(loseEntitlement) : null,
+          withIncident: false,
+          incidents: [
+            SafetyIncident(
+              walletId: 1,
+              txid: _attackTxid,
+              detectedAt: DateTime(2026, 10, 20),
+              state: IncidentState.responding,
+              responseMode: IncidentResponseMode.free,
+              guideStep: 2,
+            ),
+          ],
+        );
+        unawaited(SecurityGuide.resume(env.host(), '1:$_attackTxid'));
+        await tester.pumpAndSettle();
+        final guidePremium = find.byKey(const Key('safety-guide-step2-premium'));
+        await tester.ensureVisible(guidePremium);
+        await tester.pumpAndSettle();
+        await tester.tap(guidePremium);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('premium-paywall-restore')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('premium-result-purchased')), findsOneWidget);
+        if (!afterPaywallPop) {
+          loseEntitlement();
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.text(t.confirm));
+        await tester.pumpAndSettle();
+        expect(env.safety.incidentFor(1, _attackTxid)!.responseMode, IncidentResponseMode.free);
+        expect(guidePremium, findsOneWidget);
+        expect(find.byKey(const Key('premium-paywall')), findsNothing);
+      },
+    );
+  }
 
   testWidgets('확정된 충돌 → 대체 불가(P6) → 남은 비트코인 보호는 남은 코인만', (tester) async {
     final env = await pump(

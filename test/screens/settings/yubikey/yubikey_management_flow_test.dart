@@ -175,7 +175,11 @@ PurchaseDetails _activeStorePurchase() => PurchaseDetails(
 Future<InAppPurchaseEntitlementService> _withExpiredStore(_Harness h, _PauseStore store) async {
   store.owned = [_activeStorePurchase()];
   debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-  final premium = store.entitlement = InAppPurchaseEntitlementService(iap: store, debugOverrideAllowed: false);
+  final premium = store.entitlement = InAppPurchaseEntitlementService(
+    iap: store,
+    debugOverrideAllowed: false,
+    appStoreSync: () async {},
+  );
   addTearDown(store.dispose);
   h.watchPremium(premium);
   try {

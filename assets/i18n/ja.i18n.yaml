@@ -2994,6 +2994,7 @@ premium:
       one: "1日間の無料トライアル"
       other: "${n}日間の無料トライアル"
     subscribe: "登録する"
+    check_purchase: "購入を確認"
     start_trial: "無料トライアルを開始"
     restore: "購入を復元"
     platform_note: "iOSとAndroidのサブスクリプションは引き継がれません。"
@@ -3031,9 +3032,13 @@ premium:
   toast:
     restored: "購入を復元しました"
     nothing_to_restore: "復元できる購入はありません"
+    restore_pending: "承認待ちの支払いがあります"
+    restore_verifying: "サブスクリプションを確認できません。\n再試行してください。"
     restore_failed: "購入を復元できませんでした。しばらくしてからもう一度お試しください"
+    restore_sync_pending: "App Storeでサブスクリプションを確認中です。\n確認でき次第、自動で復元されます。"
     manage_failed: "ストアのサブスクリプション管理を開けませんでした。しばらくしてからもう一度お試しください"
     failed: "支払いを完了できませんでした"
+    purchase_verifying: "お支払いを確認中です"
     already_subscribed: "すでに登録済みです"
   assist:
     analyzing_title: "対応方法を確認しています"
