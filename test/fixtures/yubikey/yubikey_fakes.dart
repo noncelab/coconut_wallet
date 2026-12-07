@@ -31,6 +31,10 @@ class FakeLockStorage extends Fake implements SecureStorageRepository {
   Completer<void>? writeGate;
   final calls = <String>[];
 
+  void _checkLockKey(String key) {
+    if (key != SecureStorageKeys.yubikeyLock) throw ArgumentError('Unexpected secure-storage key');
+  }
+
   @override
   Future<void> deleteAll() async {
     calls.add('deleteAll');
@@ -40,7 +44,7 @@ class FakeLockStorage extends Fake implements SecureStorageRepository {
 
   @override
   Future<String?> read({required String key}) async {
-    expect(key, SecureStorageKeys.yubikeyLock);
+    _checkLockKey(key);
     onRead?.call();
     reads++;
     calls.add('read');
@@ -51,7 +55,7 @@ class FakeLockStorage extends Fake implements SecureStorageRepository {
 
   @override
   Future<void> write({required String key, required String value}) async {
-    expect(key, SecureStorageKeys.yubikeyLock);
+    _checkLockKey(key);
     if (writeStarted != null && !writeStarted!.isCompleted) writeStarted!.complete();
     if (writeGate != null) await writeGate!.future;
     writes++;
@@ -64,7 +68,7 @@ class FakeLockStorage extends Fake implements SecureStorageRepository {
 
   @override
   Future<void> delete({required String key}) async {
-    expect(key, SecureStorageKeys.yubikeyLock);
+    _checkLockKey(key);
     calls.add('delete');
     if (rejectDelete) throw StateError('not deleted');
     value = null;
@@ -213,10 +217,17 @@ class _FakeOperation {
 
 /// A lock service over [storage]. With [enabled] it is already enrolled with the installed
 /// [FakeYubikeyNative] key, and `code` is its recovery code.
-Future<({YubikeyLockService service, String code})> testLock(FakeLockStorage storage, {bool enabled = true}) async {
+Future<({YubikeyLockService service, String code})> testLock(
+  FakeLockStorage storage, {
+  bool enabled = true,
+  DateTime Function()? now,
+  Duration Function()? monotonicNow,
+}) async {
   final service = YubikeyLockService.forTesting(
     repository: YubikeyLockRepository(storage: storage),
     platform: YubikeyPlatform.withRandom(Random(4)),
+    now: now,
+    monotonicNow: monotonicNow,
   );
   var code = '';
   if (enabled) {

@@ -16,6 +16,14 @@ import 'package:local_auth/local_auth.dart';
 
 import '../constants/secure_keys.dart';
 
+enum PinStored { present, absent, unknown }
+
+enum YubikeyPinAccess { ready, absent, unknown, flagMismatch }
+
+class PinFlagStorageException implements Exception {
+  const PinFlagStorageException();
+}
+
 class AuthProvider extends ChangeNotifier {
   static const MethodChannel _osChannel = MethodChannel('onl.coconut.wallet/os');
 
@@ -47,6 +55,7 @@ class AuthProvider extends ChangeNotifier {
 
   final RealmManager _realmManager;
   Future<void>? _resetting;
+  int _pinRevision = 0;
 
   AuthProvider({required RealmManager realmManager}) : _realmManager = realmManager {
     _isSetBiometrics = _sharedPrefs.getBool(SharedPrefKeys.kIsSetBiometrics);
@@ -143,6 +152,7 @@ class AuthProvider extends ChangeNotifier {
 
   /// 비밀번호 저장
   Future<void> savePinSet(String hashedPin, int pinLength) async {
+    _pinRevision++;
     await _secureStorageService.write(key: kSecureStoragePinKey, value: hashedPin);
     _isSetPin = true;
     _pinLength = pinLength;
@@ -151,8 +161,78 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<PinStored> readPinStored() async {
+    final revision = _pinRevision;
+    try {
+      final pin = await _secureStorageService.read(key: kSecureStoragePinKey);
+      if (revision != _pinRevision || _resetting != null) return PinStored.unknown;
+      return pin == null ? PinStored.absent : PinStored.present;
+    } catch (_) {
+      return PinStored.unknown;
+    }
+  }
+
+  Future<YubikeyPinAccess> readYubikeyPin() async => switch (await readPinStored()) {
+    PinStored.present => isSetPin ? YubikeyPinAccess.ready : YubikeyPinAccess.flagMismatch,
+    PinStored.absent => YubikeyPinAccess.absent,
+    PinStored.unknown => YubikeyPinAccess.unknown,
+  };
+
+  /// The original PIN remains in secure storage. Repair only its local settings.
+  Future<bool> verifyExistingPinAndRestoreFlag(String pin, {required bool Function() isCurrent}) async {
+    final revision = ++_pinRevision;
+    bool latest() => revision == _pinRevision && _resetting == null;
+    final bool matches;
+    try {
+      matches = await verifyPin(pin);
+    } catch (_) {
+      if (!latest() || !isCurrent()) return false;
+      throw const PinFlagStorageException();
+    }
+    if (!matches || !latest() || !isCurrent()) return false;
+    try {
+      // SharedPreferences can cache the new length even if the previous write was refused.
+      if (!await _sharedPrefs.setIntAndConfirm(SharedPrefKeys.kPinLength, pin.length)) {
+        throw const PinFlagStorageException();
+      }
+      if (!latest() || !isCurrent()) return false;
+      if (!await _sharedPrefs.setBoolAndConfirm(SharedPrefKeys.kIsSetPin, true)) {
+        throw const PinFlagStorageException();
+      }
+    } catch (_) {
+      if (!latest() || !isCurrent()) return false;
+      throw const PinFlagStorageException();
+    }
+    if (!latest()) return false;
+    _pinLength = pin.length;
+    _isSetPin = true;
+    notifyListeners();
+    return isCurrent();
+  }
+
+  /// After registered-key entry, reconcile the settings only when the PIN hash is absent.
+  Future<void> reconcileMissingPin({required bool Function() isCurrent}) async {
+    final revision = ++_pinRevision;
+    if (await readPinStored() != PinStored.absent || revision != _pinRevision || !isCurrent()) return;
+    _isSetPin = false;
+    _isSetBiometrics = false;
+    _pinLength = 0;
+    try {
+      await Future.wait([
+        _sharedPrefs.setBoolAndConfirm(SharedPrefKeys.kIsSetPin, false),
+        _sharedPrefs.setBoolAndConfirm(SharedPrefKeys.kIsSetBiometrics, false),
+        _sharedPrefs.deleteSharedPrefsWithKey(SharedPrefKeys.kPinLength),
+      ]);
+    } catch (_) {
+      // The verified storage read remains authoritative for this run.
+    } finally {
+      if (revision == _pinRevision) notifyListeners();
+    }
+  }
+
   /// 비밀번호 삭제
   Future<void> deletePin() async {
+    _pinRevision++;
     await _secureStorageService.delete(key: kSecureStoragePinKey);
     _isSetPin = false;
     _isSetBiometrics = false;
@@ -202,10 +282,15 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _clearPendingWalletReset() =>
-      _resetting ??= YubikeyLockService.instance.clearForWalletReset(afterClear: _finishWalletReset).whenComplete(() {
+  Future<void> _clearPendingWalletReset() {
+    if (_resetting case final pending?) return pending;
+    _pinRevision++;
+    return _resetting = YubikeyLockService.instance.clearForWalletReset(afterClear: _finishWalletReset).whenComplete(
+      () {
         _resetting = null;
-      });
+      },
+    );
+  }
 
   Future<void> _finishWalletReset() async {
     _isSetBiometrics = false;

@@ -4,6 +4,7 @@ import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAp
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/common/loading/loading_indicator.dart';
+import 'package:coconut_wallet/widgets/features/yubikey/yubikey_layout.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_motion.dart';
 import 'package:flutter/material.dart';
 
@@ -34,6 +35,7 @@ class YubikeySetupPage extends StatelessWidget {
       appBar: CoconutAppBar.build(context: context, title: title, onBackPressed: () => Navigator.maybePop(context)),
       body: SafeArea(
         child: AnimatedSwitcher(
+          transitionBuilder: yubikeyFadeTransition,
           duration: yubikeyReduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
@@ -54,7 +56,14 @@ class YubikeySetupPage extends StatelessWidget {
 }
 
 class YubikeySetupForm extends StatelessWidget {
-  const YubikeySetupForm({super.key, required this.content, this.actionLabel, this.onAction, this.hideAction = false});
+  const YubikeySetupForm({
+    super.key,
+    required this.content,
+    this.actionLabel,
+    this.onAction,
+    this.hideAction = false,
+    this.horizontalInset = horizontalPadding,
+  });
 
   static const maxWidth = 460.0;
   static const horizontalPadding = 20.0;
@@ -63,6 +72,7 @@ class YubikeySetupForm extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final bool hideAction;
+  final double horizontalInset;
 
   @override
   Widget build(BuildContext context) {
@@ -75,14 +85,14 @@ class YubikeySetupForm extends StatelessWidget {
           children: [
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(horizontalPadding, 36, horizontalPadding, 24),
+                padding: EdgeInsets.fromLTRB(horizontalInset, 36, horizontalInset, 24),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: content),
               ),
             ),
             if (actionLabel case final label?)
               Padding(
-                padding: const EdgeInsets.fromLTRB(horizontalPadding, 8, horizontalPadding, 16),
-                child: AnimatedOpacity(
+                padding: EdgeInsets.fromLTRB(horizontalInset, 8, horizontalInset, 16),
+                child: YubikeyAnimatedOpacity(
                   opacity: hideAction ? 0 : 1,
                   duration: yubikeyReduceMotion(context) ? Duration.zero : yubikeyRetryNoticeFade,
                   curve: Curves.easeOutCubic,
@@ -112,6 +122,28 @@ class YubikeySetupForm extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Keeps the notice's space while the saved state is being read again.
+class YubikeyReadingNotice extends StatelessWidget {
+  const YubikeyReadingNotice({super.key, required this.reference, required this.style});
+
+  final String reference;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder:
+        (context, constraints) => ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: measureYubikeyText(context, reference, style, constraints.maxWidth).height,
+          ),
+          child: const Align(
+            alignment: AlignmentDirectional.topStart,
+            child: InlineLoadingIndicator(padding: EdgeInsets.zero, radius: 8),
+          ),
+        ),
+  );
 }
 
 class _SetupProgress extends StatefulWidget {
@@ -156,10 +188,9 @@ class _SetupProgressState extends State<_SetupProgress> {
         nextPage == null
             ? kAlwaysCompleteAnimation
             : ReverseAnimation(nextPage.drive(CurveTween(curve: const Interval(.08, .38, curve: Curves.easeOutCubic))));
-    return FadeTransition(
-      opacity: opacity,
+    return yubikeyFadeTransition(
       // Keep the status above the sheet while the registration content fades out.
-      child: Align(
+      Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: YubikeySetupForm.maxWidth),
@@ -183,6 +214,7 @@ class _SetupProgressState extends State<_SetupProgress> {
                     height: 24,
                     child: ExcludeSemantics(
                       child: AnimatedSwitcher(
+                        transitionBuilder: yubikeyFadeTransition,
                         duration: const Duration(milliseconds: 180),
                         switchInCurve: Curves.easeOutCubic,
                         child:
@@ -196,6 +228,7 @@ class _SetupProgressState extends State<_SetupProgress> {
           ),
         ),
       ),
+      opacity,
     );
   }
 }

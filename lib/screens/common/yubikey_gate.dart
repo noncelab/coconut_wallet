@@ -30,8 +30,11 @@ typedef YubikeyLocalStep = ({bool Function() isCurrent, VoidCallback openedSheet
 class YubikeyGate {
   YubikeyGate._();
 
+  static YubikeyLockService _service = YubikeyLockService.instance;
+  static YubikeyLockService get service => _service;
+
   @visibleForTesting
-  static YubikeyLockService service = YubikeyLockService.instance;
+  static set service(YubikeyLockService value) => _service = value;
 
   /// 애플 NFC 시트가 내려가 앱이 돌아오기를 기다리는 상한 (실기기에서 조정)
   @visibleForTesting
@@ -53,6 +56,7 @@ class YubikeyGate {
     Future<void> Function()? beforeKey,
     bool retryingKey = false,
     Future<void>? cancelled,
+    VoidCallback? onConnectionSheetOpened,
   }) async {
     final authenticate = local ?? _appAuthentication(context);
     // 읽는 동안 앱을 나갔다 온 것도 놓치지 않도록 첫 await 전부터 기록한다.
@@ -84,6 +88,7 @@ class YubikeyGate {
           platform: service.platform,
           isCurrent: attempt.alive,
           slowEntrance: retryingKey,
+          onSheetOpened: onConnectionSheetOpened,
           run: (connection) async {
             attempt.connection = connection;
             await attempt.untilResumed();
@@ -134,9 +139,11 @@ class YubikeyGate {
     Future<bool> Function(YubikeyLocalStep step)? local,
     String? recoveryCode,
     bool Function()? isCurrent,
+    Future<void>? cancelled,
+    VoidCallback? onConnectionSheetOpened,
   }) {
     final authenticate = local ?? _appAuthentication(context);
-    final attempt = _GateAttempt(context, isCurrent, null);
+    final attempt = _GateAttempt(context, isCurrent, cancelled);
     return _guarded(attempt, () async {
       Future<bool> authenticateLocal() async {
         final passed = await attempt.runLocal(authenticate);
@@ -161,6 +168,7 @@ class YubikeyGate {
             context,
             platform: service.platform,
             isCurrent: attempt.alive,
+            onSheetOpened: onConnectionSheetOpened,
             run: (connection) async {
               attempt.connection = connection;
               await attempt.untilResumed();

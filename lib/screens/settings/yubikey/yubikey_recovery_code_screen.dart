@@ -1,43 +1,68 @@
 import 'dart:async';
 
-import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutPopup, CoconutTextField;
+import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutPopup;
+import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/routes/route_observer.dart';
+import 'package:coconut_wallet/screens/settings/yubikey/yubikey_completion.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_enabled_screen.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_recovery_export.dart';
 import 'package:coconut_wallet/services/security/yubikey_recovery_code.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutPopup;
-import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
 import 'package:coconut_wallet/widgets/common/buttons/bottom_action_bar.dart';
 import 'package:coconut_wallet/widgets/common/icon/coconut_logo_icon.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_motion.dart';
+import 'package:coconut_wallet/widgets/features/yubikey/yubikey_recovery_input.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_recovery_reveal.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_setup_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+enum YubikeyRecoveryPurpose { enroll, replace }
+
 /// Shows one draft and collects its complete re-entry for the enrollment or replacement caller.
 class YubikeyRecoveryCodeScreen extends StatefulWidget {
   const YubikeyRecoveryCodeScreen({super.key, required this.draft, required this.onConfirmed})
     : _saved = null,
-      _onDone = null;
+      _onDone = null,
+      _purpose = YubikeyRecoveryPurpose.enroll,
+      _onRouteOpened = null,
+      _onNativeShareChanged = null;
 
-  const YubikeyRecoveryCodeScreen._enrollment({
+  const YubikeyRecoveryCodeScreen._route({
     required this.draft,
     required this.onConfirmed,
     required Future<bool>? saved,
     required VoidCallback onDone,
+    required YubikeyRecoveryPurpose purpose,
+    required ValueChanged<Route<dynamic>>? onRouteOpened,
+    required ValueChanged<bool>? onNativeShareChanged,
   }) : _saved = saved,
-       _onDone = onDone;
+       _onDone = onDone,
+       _purpose = purpose,
+       _onRouteOpened = onRouteOpened,
+       _onNativeShareChanged = onNativeShareChanged;
 
   final YubikeyRecoveryCode draft;
   final ValueChanged<String> onConfirmed;
   final Future<bool>? _saved;
   final VoidCallback? _onDone;
+  final YubikeyRecoveryPurpose _purpose;
+  final ValueChanged<Route<dynamic>>? _onRouteOpened;
+  final ValueChanged<bool>? _onNativeShareChanged;
 
-  static Future<String?> show(BuildContext context, YubikeyRecoveryCode draft, {Future<bool>? saved}) {
+  static Future<String?> show(
+    BuildContext context,
+    YubikeyRecoveryCode draft, {
+    Future<bool>? saved,
+    YubikeyRecoveryPurpose purpose = YubikeyRecoveryPurpose.enroll,
+    ValueChanged<Route<dynamic>>? onRouteOpened,
+    ValueChanged<Route<dynamic>>? onCodeSubmitted,
+    ValueChanged<bool>? onNativeShareChanged,
+  }) {
+    if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return Future.value(null);
     final navigator = Navigator.of(context);
     final setup = ModalRoute.of(context);
     final input = Completer<String?>();
@@ -48,34 +73,47 @@ class YubikeyRecoveryCodeScreen extends StatefulWidget {
       result?.complete(value);
     }
 
-    late final MaterialPageRoute<void> route;
-    route = MaterialPageRoute<void>(
-      builder:
-          (_) => YubikeyRecoveryCodeScreen._enrollment(
-            draft: draft,
-            saved: saved,
-            onConfirmed: (value) {
-              if (pending == null) return;
-              deliver(value);
-              if (saved == null) navigator.removeRoute(route);
-            },
-            onDone: () {
-              if (!route.isCurrent) return;
-              if (setup != null && setup.isActive && !setup.isFirst) {
-                navigator.removeRoute(setup);
-                navigator.pop();
-              } else {
-                navigator.removeRoute(route);
-                if (setup?.isCurrent == true) navigator.pop();
-              }
-            },
-          ),
+    late final PageRoute<void> route;
+    Widget buildCode(BuildContext context) => YubikeyRecoveryCodeScreen._route(
+      draft: draft,
+      saved: saved,
+      purpose: purpose,
+      onRouteOpened: onRouteOpened,
+      onNativeShareChanged: onNativeShareChanged,
+      onConfirmed: (value) {
+        if (pending == null) return;
+        onCodeSubmitted?.call(route);
+        deliver(value);
+        if (saved == null) navigator.removeRoute(route);
+      },
+      onDone: () {
+        if (!route.isCurrent) return;
+        if (purpose == YubikeyRecoveryPurpose.replace) {
+          navigator.pop();
+          return;
+        }
+        if (setup != null && setup.isActive && !setup.isFirst) {
+          navigator.removeRoute(setup);
+          navigator.pop();
+        } else {
+          navigator.removeRoute(route);
+          if (setup?.isCurrent == true) navigator.pop();
+        }
+      },
     );
+    route =
+        purpose == YubikeyRecoveryPurpose.replace
+            ? yubikeyFadeRoute<void>(context, background: context.coconutColors.background, builder: buildCode)
+            : MaterialPageRoute<void>(builder: buildCode);
     unawaited(navigator.push(route).then((_) => deliver(null)));
+    onRouteOpened?.call(route);
     if (saved != null) {
       unawaited(
         saved.then((enabled) {
           if (!enabled && route.isActive) navigator.removeRoute(route);
+          if (enabled && purpose == YubikeyRecoveryPurpose.replace && !route.isActive && context.mounted) {
+            showYubikeyCompletionToast(context, t.yubikey_lock.manage.replaced);
+          }
         }),
       );
     }
@@ -102,6 +140,7 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
   Completer<void>? _shareForeground;
   bool _finished = false;
   bool _confirmed = false;
+  bool _showSaved = false;
   String? _error;
 
   @override
@@ -112,6 +151,7 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
         if (state != AppLifecycleState.resumed) _clearConfirmedInput();
         if (state == AppLifecycleState.resumed) {
           _releaseShareForeground();
+          if (_confirmed && !_showSaved) setState(() {});
         } else if (state == AppLifecycleState.detached ||
             (!_presentingNativeShare && (state == AppLifecycleState.hidden || state == AppLifecycleState.paused))) {
           _cancel();
@@ -133,7 +173,8 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
 
   @override
   void didPushNext() {
-    if (_rerollDialog?.isCurrent != true) _cancel();
+    if (_rerollDialog?.isCurrent == true) return;
+    _cancel();
   }
 
   void _cancel() {
@@ -173,7 +214,7 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
     super.dispose();
   }
 
-  bool get _canShowCode => mounted && !_finished && !_reentering;
+  bool get _canShowCode => mounted && !_finished && !_reentering && _route?.isCurrent != false;
 
   Future<void> _reroll() async {
     if (!_canShowCode || _sharing || _rerollDialog != null) return;
@@ -192,7 +233,9 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
           ),
     );
     _rerollDialog = dialog;
-    final confirmed = await Navigator.of(context).push(dialog);
+    final result = Navigator.of(context).push(dialog);
+    widget._onRouteOpened?.call(dialog);
+    final confirmed = await result;
     _rerollDialog = null;
     if (!_canShowCode || confirmed != true) return;
     setState(() {
@@ -234,6 +277,7 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
       throw PlatformException(code: 'RECOVERY_SHARE_UNAVAILABLE');
     }
     _presentingNativeShare = true;
+    widget._onNativeShareChanged?.call(true);
     unawaited(_watchNativeShare());
     try {
       if (_canShowCode) await Future.any([present(), cancelled]);
@@ -247,6 +291,7 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
         if (await _shareVisibility.invokeMethod<bool>('end') != true && _canShowCode) _cancel();
       } finally {
         _presentingNativeShare = false;
+        widget._onNativeShareChanged?.call(false);
       }
     }
   }
@@ -309,6 +354,8 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
 
   @override
   Widget build(BuildContext context) {
+    final replacing = widget._purpose == YubikeyRecoveryPurpose.replace;
+    final copy = t.yubikey_lock;
     if (_finished && (!_confirmed || widget._saved == null)) {
       // Replace the whole input subtree immediately, including during the route's exit animation.
       return YubikeySetupPage(
@@ -316,13 +363,13 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
         content: const [],
         actionLabel: null,
         onAction: null,
-        progressLabel: _confirmed ? t.yubikey_lock.setup_in_progress : null,
+        progressLabel: _confirmed ? (replacing ? copy.manage.replacing : copy.setup_in_progress) : null,
       );
     }
     final colors = context.coconutColors;
     final saved = widget._saved;
     return PopScope<void>(
-      canPop: !_confirmed,
+      canPop: !_confirmed || replacing,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop && !_finished) _discard();
       },
@@ -335,15 +382,24 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
             child: FutureBuilder<bool>(
               future: saved,
               builder: (context, result) {
+                if (result.data == true && !_showSaved) {
+                  final lifecycle = WidgetsBinding.instance.lifecycleState;
+                  _showSaved =
+                      !replacing ||
+                      ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+                          !AppGuard.coverVisibleOf(context, listen: true) &&
+                          ModalRoute.isCurrentOf(context) != false);
+                }
                 final onConfirm =
-                    _confirmed
-                        ? (result.data == true ? widget._onDone : null)
-                        : (_reentering ? _confirm : _continueToInput);
+                    _confirmed ? (_showSaved ? widget._onDone : null) : (_reentering ? _confirm : _continueToInput);
                 return YubikeyEnabledScreen(
                   confirmationForm: _confirmed ? null : _form(context),
                   writingDown: !_reentering,
+                  allowBackAfterSubmit: replacing,
                   onFormHidden: _clearConfirmedInput,
-                  saving: _confirmed && result.data != true,
+                  saving: _confirmed && !_showSaved,
+                  savingMessage: replacing ? copy.manage.replacing : null,
+                  completionMessage: replacing ? copy.manage.replaced : null,
                   onConfirm: _sharing ? null : onConfirm,
                 );
               },
@@ -371,28 +427,10 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
         ),
         const SizedBox(height: 24),
         if (_reentering)
-          CoconutTextField(
+          YubikeyRecoveryInput(
             controller: _input,
             focusNode: _inputFocus,
-            minLines: 2,
-            maxLines: 4,
-            textInputType: TextInputType.multiline,
-            textCapitalization: TextCapitalization.characters,
-            autocorrect: false,
-            enableSuggestions: false,
-            enableIMEPersonalizedLearning: false,
-            enableInteractiveSelection: false,
-            smartDashesType: SmartDashesType.disabled,
-            smartQuotesType: SmartQuotesType.disabled,
-            fontFamily: yubikeyRecoveryCodeStyle.fontFamily!,
-            fontSize: yubikeyRecoveryCodeStyle.fontSize!,
-            fontWeight: yubikeyRecoveryCodeStyle.fontWeight!,
-            letterSpacing: yubikeyRecoveryCodeStyle.letterSpacing,
-            fontFeatures: yubikeyRecoveryCodeStyle.fontFeatures,
-            placeholderText: copy.code_field,
-            errorText: _error,
-            isError: _error != null,
-            isErrorTextMultiline: true,
+            error: _error,
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },

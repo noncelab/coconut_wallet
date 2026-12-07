@@ -2,79 +2,42 @@ import 'dart:async';
 import 'dart:math' show max;
 
 import 'package:coconut_design_system/coconut_design_system.dart';
-import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
-import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
-import 'package:coconut_wallet/providers/wallet_provider.dart';
+import 'package:coconut_wallet/providers/view_model/settings/yubikey_management_view_model.dart';
 import 'package:coconut_wallet/repository/secure_storage/yubikey_lock_repository.dart';
 import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
 import 'package:coconut_wallet/screens/common/yubikey_connection.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_recovery_code_screen.dart';
-import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/screens/settings/yubikey/yubikey_route_attempt.dart';
 import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/security/yubikey_platform.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
+import 'package:coconut_wallet/widgets/common/loading/loading_indicator.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_motion.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_registration_guide.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_setup_page.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 class YubikeyEnableScreen extends StatefulWidget {
   const YubikeyEnableScreen({
     super.key,
     required this.service,
     required this.requirements,
-    required this.authenticateLocal,
+    this.authenticateLocal,
     this.walletsLoaded,
+    this.confirmPinStored,
+    this.management,
   });
 
   final YubikeyLockService service;
   final YubikeyEnrollmentRequirements Function() requirements;
-  final Future<bool> Function(BuildContext context) authenticateLocal;
+  final Future<bool> Function(BuildContext context)? authenticateLocal;
   final bool Function()? walletsLoaded;
-
-  static bool get debugEntryAllowed => kDebugMode && NetworkType.currentNetworkType == NetworkType.regtest;
-
-  static Future<void> openDebug(BuildContext context) async {
-    if (!debugEntryAllowed) return;
-    final auth = context.read<AuthProvider>();
-    final wallets = context.read<WalletProvider>();
-    final premium = context.read<EntitlementService>();
-    bool loaded() => wallets.walletLoadState == WalletLoadState.loadCompleted;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder:
-            (context) => ListenableBuilder(
-              listenable: Listenable.merge([
-                auth,
-                wallets.walletLoadStateNotifier,
-                wallets.walletItemListNotifier,
-                premium.state,
-              ]),
-              builder:
-                  (context, _) => YubikeyEnableScreen(
-                    service: YubikeyLockService.instance,
-                    walletsLoaded: loaded,
-                    requirements:
-                        () => (
-                          subscriptionIsActive: premium.state.value.isActive,
-                          hasPin: auth.isSetPin,
-                          allHotWalletsBackedUp:
-                              loaded() &&
-                              wallets.walletItemList.every(
-                                (wallet) => !wallet.hasLocalKey || wallet.hotWalletMetadata!.backupVerified,
-                              ),
-                        ),
-                    authenticateLocal: (context) => FlutterHotWalletAuthenticator(context).authenticate(),
-                  ),
-            ),
-      ),
-    );
-  }
+  final Future<bool> Function()? confirmPinStored;
+  final YubikeyManagementViewModel? management;
 
   @override
   State<YubikeyEnableScreen> createState() => _YubikeyEnableScreenState();
@@ -116,12 +79,18 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
     }
   }
 
+  bool get _checkingEligibility => widget.management?.reading == true;
+
+  bool get _eligibilityUnreadable =>
+      widget.management?.pin == YubikeyPinAccess.unknown || widget.management?.body == YubikeyLockBody.unreadable;
+
   List<String> _missingRequirements() {
     final copy = t.yubikey_lock;
     final requirements = widget.requirements();
     return [
       if (!requirements.subscriptionIsActive) copy.premium_required,
-      if (!requirements.hasPin) copy.pin_required,
+      if (!_checkingEligibility)
+        if (_eligibilityUnreadable) copy.errors.storage_error else if (!requirements.hasPin) copy.pin_required,
       if (widget.walletsLoaded?.call() == false)
         copy.wallets_loading
       else if (!requirements.allHotWalletsBackedUp)
@@ -144,7 +113,11 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
     });
   }
 
-  Future<bool> _authenticateLocal(_EnableAttempt attempt, YubikeyConnection connection) async {
+  Future<bool> _authenticateLocal(
+    _EnableAttempt attempt,
+    YubikeyConnection connection,
+    YubikeyRouteAttempt origin,
+  ) async {
     setState(() => _localAuthAttempt = attempt);
     try {
       // The existing authenticator checks its context after biometrics. Its PIN sheet and
@@ -156,20 +129,41 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
           localContext == null ||
           !localContext.mounted ||
           !connection.isCurrent() ||
-          ModalRoute.of(context)?.isCurrent == false ||
+          !origin.canOpenRoute() ||
+          _checkingEligibility ||
           _missingRequirements().isNotEmpty) {
         return false;
       }
       vibrateLight();
-      return await Future.any([widget.authenticateLocal(localContext), attempt.localAuthCancelled.future]);
+      return await Future.any([
+        widget.authenticateLocal?.call(localContext) ??
+            FlutterHotWalletAuthenticator(
+              localContext,
+              requireStoredPin: true,
+              isCurrent: () => origin.canOpenRoute() && _isCurrent(attempt),
+            ).authenticate(),
+        attempt.localAuthCancelled.future,
+        origin.cancelled.then((_) => false),
+      ]);
     } finally {
       if (mounted) setState(() => _localAuthAttempt = null);
     }
   }
 
   Future<void> _start() async {
-    if (_attempt != null || _missingRequirements().isNotEmpty || ModalRoute.of(context)?.isCurrent == false) return;
+    if (_attempt != null ||
+        _checkingEligibility ||
+        _missingRequirements().isNotEmpty ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     final attempt = _EnableAttempt(retrying: _error != null);
+    final origin = YubikeyRouteAttempt(context);
+    unawaited(
+      origin.cancelled.then((_) {
+        if (mounted && identical(_attempt, attempt)) _cancel();
+      }),
+    );
     final noticeHeight = _noticeKey?.currentContext?.size?.height ?? 0.0;
     setState(() {
       _attempt = attempt;
@@ -193,46 +187,56 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
       }
       error = switch (failure) {
         YubikeyPlatformException(:final error) => yubikeyErrorMessage(error),
-        YubikeyStorageException() => t.yubikey_lock.errors.storage_error,
+        YubikeyStorageException() =>
+          widget.management != null && service.snapshot.value.unreadable ? null : t.yubikey_lock.errors.storage_error,
         _ => null,
       };
     }
 
     try {
+      if (noticeGone != null) {
+        await noticeGone;
+        if (!origin.canOpenRoute()) return;
+      }
       final existing = await service.read();
-      if (!mounted || !_isCurrent(attempt)) return;
+      if (!mounted || !_isCurrent(attempt) || !origin.canOpenRoute()) return;
       final copy = t.yubikey_lock;
       if (existing.enabledIntent) {
         error = copy.already_enabled;
         return;
       }
-      if (noticeGone != null) {
-        await noticeGone;
-        if (!mounted || !_isCurrent(attempt)) return;
-      }
       enabled = await runYubikeyConnection(
         context,
         platform: service.platform,
-        isCurrent: () => _isCurrent(attempt),
+        isCurrent: () => _isCurrent(attempt) && origin.isCurrent(),
         slowEntrance: attempt.retrying,
         onTerminalFailure: recordFailure,
+        onSheetOpened: origin.ownTopRoute,
         run: (connection) {
           attempt.cancelConnection = connection.cancel;
           return service.enable(
             registration: YubikeyRegisterRequest(ios: connection.ios, onStarted: connection.onStarted),
             requirements: widget.requirements,
+            confirmPinStored: widget.confirmPinStored,
             isCurrent: connection.isCurrent,
             authenticateLocal: () async {
               if (!_isCurrent(attempt)) return false;
               // Put the next step behind the sheet before its dismissal reveals this route.
               setState(() => attempt.finishing = true);
-              return _authenticateLocal(attempt, connection);
+              return _authenticateLocal(attempt, connection, origin);
             },
             reenterCode: (draft) async {
-              if (!mounted || !connection.isCurrent() || ModalRoute.of(context)?.isCurrent == false) return null;
+              if (!mounted || !connection.isCurrent() || !origin.canOpenRoute()) return null;
               attempt.recoveryOpen = true;
               try {
-                final input = await YubikeyRecoveryCodeScreen.show(context, draft, saved: saved.future);
+                final input = await YubikeyRecoveryCodeScreen.show(
+                  context,
+                  draft,
+                  saved: saved.future,
+                  onRouteOpened: origin.own,
+                  onCodeSubmitted: origin.keepOnCancel,
+                  onNativeShareChanged: origin.nativeShareChanged,
+                );
                 final lifecycle = WidgetsBinding.instance.lifecycleState;
                 return lifecycle == null || lifecycle == AppLifecycleState.resumed ? input : null;
               } finally {
@@ -250,6 +254,7 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
     } on YubikeyStorageException catch (failure) {
       recordFailure(failure);
     } finally {
+      origin.dispose();
       if (noticeGone != null) await noticeGone;
       if (mounted) {
         setState(() {
@@ -262,6 +267,17 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
       }
       saved.complete(enabled);
     }
+  }
+
+  Future<void> _retryEligibility() async {
+    final management = widget.management;
+    if (management == null || management.reading) return;
+    setState(() {
+      _error = null;
+      _noticeKey = null;
+      _showCancellation = false;
+    });
+    await management.refresh();
   }
 
   @override
@@ -278,7 +294,9 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
     final missing = _missingRequirements();
     final localAuth = _localAuthAttempt;
     final retrying = _attempt?.retrying == true;
-    final notice = _error ?? (_showCancellation ? copy.setup_cancelled : null);
+    final checking = _checkingEligibility;
+    final retryRead = !checking && _eligibilityUnreadable;
+    final notice = checking || retryRead ? null : _error ?? (_showCancellation ? copy.setup_cancelled : null);
     final reduceMotion = yubikeyReduceMotion(context);
     final fade = reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
     final guideVisible =
@@ -293,8 +311,15 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
         children: [
           YubikeySetupPage(
             title: copy.title,
-            actionLabel: _error != null || retrying ? copy.retry : copy.start,
-            onAction: !guideVisible || missing.isNotEmpty ? null : _start,
+            actionLabel: retryRead || _error != null || retrying ? copy.retry : copy.start,
+            onAction:
+                !guideVisible || checking
+                    ? null
+                    : retryRead
+                    ? _retryEligibility
+                    : missing.isEmpty
+                    ? _start
+                    : null,
             hideAction: retrying,
             progressLabel: _attempt?.finishing == true ? copy.setup_in_progress : null,
             content: [
@@ -303,7 +328,7 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
               Text(copy.setup_description, style: CoconutTypography.body1_16.setColor(colors.secondaryText)),
               const SizedBox(height: 20),
               if (missing.isEmpty)
-                AnimatedOpacity(
+                YubikeyAnimatedOpacity(
                   opacity: guideVisible ? 1 : 0,
                   duration: fade,
                   curve: Curves.easeOutCubic,
@@ -312,6 +337,7 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
                     child: YubikeyRegistrationGuide(key: ValueKey(_guideRevision)),
                   ),
                 ),
+              if (checking) const Center(child: InlineLoadingIndicator(radius: 8)),
               for (final message in missing)
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
@@ -321,6 +347,7 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
                   ),
                 ),
               AnimatedSwitcher(
+                transitionBuilder: yubikeyFadeTransition,
                 duration: reduceMotion ? Duration.zero : yubikeyRetryNoticeFade,
                 switchInCurve: Curves.easeOutCubic,
                 switchOutCurve: Curves.easeInCubic,

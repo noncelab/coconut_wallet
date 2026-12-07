@@ -16,6 +16,7 @@ void main() {
   late FakeYubikeyNative device;
   late YubikeyLockService lock;
   late DateTime now;
+  late Duration elapsed;
   late String code;
   var localCalls = 0;
   bool current() => true;
@@ -28,6 +29,7 @@ void main() {
     repository: YubikeyLockRepository(storage: storage),
     platform: YubikeyPlatform(),
     now: () => now,
+    monotonicNow: () => elapsed,
   );
   const ready = (subscriptionIsActive: true, hasPin: true, allHotWalletsBackedUp: true);
   Future<bool> enable({
@@ -51,7 +53,7 @@ void main() {
   Future<bool> resume({bool active = true, bool pin = true}) =>
       lock.resumeAfterRenewal(subscriptionIsActive: () => active, hasPin: () => pin);
   Future<bool> removePin(Future<void> Function() remove, {Future<bool> Function()? auth}) =>
-      lock.removePin(authenticateLocal: auth ?? local, deletePin: remove, isCurrent: current);
+      lock.removePin(authenticateLocal: auth ?? local, deletePin: (_) => remove(), isCurrent: current);
   Future<bool> checkKey() => lock.authenticateKey(ios: testAlerts, isCurrent: current);
   Matcher recoveryError(YubikeyRecoveryFailure reason, [Duration? wait]) => throwsA(
     isA<YubikeyRecoveryException>()
@@ -63,6 +65,7 @@ void main() {
     storage = FakeLockStorage();
     device = FakeYubikeyNative()..install();
     now = DateTime.utc(2026, 11, 18, 12);
+    elapsed = Duration.zero;
     lock = restart();
     localCalls = 0;
   });
@@ -356,7 +359,7 @@ void main() {
       await expectLater(pause(byCode()), recoveryError(YubikeyRecoveryFailure.throttled, const Duration(seconds: 30)));
       expect(await checkKey(), isTrue);
       expect((await lock.read()).recovery!.failures, 5);
-      now = now.add(const Duration(seconds: 30));
+      elapsed += const Duration(seconds: 30);
       expect(await pause(byCode(code, () async => false)), isFalse);
       expect((await lock.read()).recovery!.failures, 5);
       expect(await pause(byKey()), isTrue);
@@ -368,15 +371,17 @@ void main() {
     },
   );
 
-  test('successively wrong codes double the wait to one hour and a backward clock re-anchors at one hour', () async {
+  test('wrong codes double the wait to one hour and a rollback before restart re-anchors the saved wait', () async {
     await enable();
     for (final seconds in [0, 0, 0, 0, 30, 60, 120, 240, 480, 960, 1920, 3600, 3600]) {
       final wait = Duration(seconds: seconds);
       await expectLater(lock.disable(byCode(wrongCode())), recoveryError(YubikeyRecoveryFailure.incorrect, wait));
       now = now.add(wait);
+      elapsed += wait;
     }
     now = now.subtract(const Duration(days: 2));
     final rollback = now;
+    lock = restart();
     await expectLater(
       lock.disable(byCode()),
       recoveryError(YubikeyRecoveryFailure.throttled, const Duration(hours: 1)),
@@ -386,6 +391,7 @@ void main() {
     await expectLater(pause(byCode()), recoveryError(YubikeyRecoveryFailure.throttled, const Duration(minutes: 1)));
     expect((await lock.read()).recovery!.lastFailureAt, rollback);
     now = now.add(const Duration(minutes: 1));
+    elapsed += const Duration(minutes: 1);
     expect(await lock.disable(byCode()), isTrue);
   });
 
@@ -542,16 +548,17 @@ void main() {
     expect((await restart().read()).credentials.single.signCount, 1);
   });
 
-  test('a new recovery delay under small skew lasts exactly the advertised wall clock interval', () async {
+  test('a new delay has its advertised monotonic duration even when the wall clock changes', () async {
     await enable();
     for (var i = 0; i < 4; i++) {
       await expectLater(lock.disable(byCode(wrongCode())), recoveryError(YubikeyRecoveryFailure.incorrect));
     }
     now = now.subtract(const Duration(seconds: 3));
-    const advertised = Duration(seconds: 33);
+    const advertised = Duration(seconds: 30);
     await expectLater(lock.disable(byCode(wrongCode())), recoveryError(YubikeyRecoveryFailure.incorrect, advertised));
     await expectLater(lock.disable(byCode()), recoveryError(YubikeyRecoveryFailure.throttled, advertised));
     now = now.add(advertised);
+    elapsed += advertised;
     expect(await lock.disable(byCode()), isTrue);
   });
 
@@ -657,17 +664,19 @@ void main() {
     );
   });
 
-  test('five seconds of skew preserves the existing wait and a larger rollback re-anchors it', () async {
+  test('five seconds of skew on restart preserves the wait and larger rollback re-anchors it', () async {
     await enable();
     for (var i = 0; i < 5; i++) {
       await expectLater(lock.disable(byCode(wrongCode())), recoveryError(YubikeyRecoveryFailure.incorrect));
     }
     now = now.subtract(const Duration(seconds: 5));
+    lock = restart();
     await expectLater(
       lock.disable(byCode()),
       recoveryError(YubikeyRecoveryFailure.throttled, const Duration(seconds: 35)),
     );
     now = now.subtract(const Duration(seconds: 1));
+    lock = restart();
     await expectLater(
       lock.disable(byCode()),
       recoveryError(YubikeyRecoveryFailure.throttled, const Duration(hours: 1)),

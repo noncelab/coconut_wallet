@@ -25,6 +25,7 @@ class CoconutAppBar {
     SystemUiOverlayStyle? systemOverlayStyle,
     bool isBottom = false,
     bool isLeadingVisible = true,
+    bool showBackOnRoot = false,
     bool showSubLabel = false,
     bool isBackButton = false,
     bool hasBackDropFilter = false,
@@ -97,7 +98,7 @@ class CoconutAppBar {
       automaticallyImplyLeading: false,
       backgroundColor: backgroundColor ?? Colors.transparent,
       leading: Visibility(
-        visible: isLeadingVisible && Navigator.canPop(context),
+        visible: isLeadingVisible && (showBackOnRoot || Navigator.canPop(context)),
         maintainAnimation: true,
         maintainState: true,
         maintainSize: true,

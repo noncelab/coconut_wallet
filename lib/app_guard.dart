@@ -124,11 +124,29 @@ class AppGuard extends StatefulWidget {
     await WidgetsBinding.instance.endOfFrame;
   }
 
+  /// Whether this navigator is painted behind a privacy cover or a native connection backdrop.
+  static bool coverVisibleOf(BuildContext context, {bool listen = false}) {
+    final cover =
+        listen
+            ? context.dependOnInheritedWidgetOfExactType<_AppGuardCover>()
+            : context.getInheritedWidgetOfExactType<_AppGuardCover>();
+    return cover?.visible ?? false;
+  }
+
   final Widget child;
   const AppGuard({super.key, required this.child});
 
   @override
   State<AppGuard> createState() => _AppGuardState();
+}
+
+class _AppGuardCover extends InheritedWidget {
+  const _AppGuardCover({required this.visible, required super.child});
+
+  final bool visible;
+
+  @override
+  bool updateShouldNotify(_AppGuardCover oldWidget) => visible != oldWidget.visible;
 }
 
 class _AppGuardState extends State<AppGuard> with SingleTickerProviderStateMixin {
@@ -343,27 +361,31 @@ class _AppGuardState extends State<AppGuard> with SingleTickerProviderStateMixin
         final presenting = held || !_nfcCover.isDismissed;
         final contentOpacity = 1 - _nfcFade(const Interval(0, .5).transform(_nfcCover.value));
         final promptOpacity = _nfcFade(const Interval(.5, 1).transform(_nfcCover.value));
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            if (presenting) ColoredBox(color: background),
-            Visibility(
-              key: const ValueKey('app-content'),
-              visible: contentOpacity > 0,
-              maintainState: true,
-              child: Opacity(
-                opacity: contentOpacity,
-                child: ExcludeSemantics(
-                  excluding: presenting,
-                  child: IgnorePointer(ignoring: presenting, child: child!),
+        final privacy =
+            _forceBackgroundCover ||
+            (_isPaused && AppGuard._isPrivacyEnabled && AppGuard._inactivePrivacyBypasses == 0);
+        return _AppGuardCover(
+          visible: privacy || presenting,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (presenting) ColoredBox(color: background),
+              Visibility(
+                key: const ValueKey('app-content'),
+                visible: contentOpacity > 0,
+                maintainState: true,
+                child: Opacity(
+                  opacity: contentOpacity,
+                  child: ExcludeSemantics(
+                    excluding: presenting,
+                    child: IgnorePointer(ignoring: presenting, child: child!),
+                  ),
                 ),
               ),
-            ),
-            if (promptOpacity > 0) Opacity(opacity: promptOpacity, child: const _YubikeyNfcBackdrop()),
-            if (_forceBackgroundCover ||
-                (_isPaused && AppGuard._isPrivacyEnabled && AppGuard._inactivePrivacyBypasses == 0))
-              ColoredBox(color: background, child: const Center(child: CoconutLogoIcon())),
-          ],
+              if (promptOpacity > 0) Opacity(opacity: promptOpacity, child: const _YubikeyNfcBackdrop()),
+              if (privacy) ColoredBox(color: background, child: const Center(child: CoconutLogoIcon())),
+            ],
+          ),
         );
       },
     );

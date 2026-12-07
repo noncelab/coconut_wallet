@@ -273,7 +273,7 @@ class YubikeyConnectSheet extends StatelessWidget {
               curve: fade,
               builder:
                   (_, opacity, child) =>
-                      opacity == 0 ? const SizedBox.shrink() : Opacity(opacity: opacity, child: child),
+                      opacity == 0 ? const SizedBox.shrink() : YubikeyOpacity(opacity: opacity, child: child!),
               child: Center(
                 child: TweenAnimationBuilder<double>(
                   tween: Tween(end: !isNfc && event?.phase == YubikeyPhase.touchRequired ? 1 : 0),
@@ -312,7 +312,7 @@ class YubikeyConnectSheet extends StatelessWidget {
                 curve: Curves.easeOutCubic,
                 builder:
                     (_, opacity, child) =>
-                        opacity == 0 ? const SizedBox.shrink() : Opacity(opacity: opacity, child: child),
+                        opacity == 0 ? const SizedBox.shrink() : YubikeyOpacity(opacity: opacity, child: child!),
                 child: Center(
                   child: VerticalDivider(
                     width: Sizes.size16,
@@ -329,7 +329,7 @@ class YubikeyConnectSheet extends StatelessWidget {
                   duration: duration,
                   curve: const Interval(.5, 1, curve: Curves.easeOutCubic),
                   onEnd: duration == Duration.zero ? null : onVerifiedShown,
-                  builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+                  builder: (_, opacity, child) => YubikeyOpacity(opacity: opacity, child: child!),
                   child: ExcludeSemantics(
                     child: SvgPicture.asset(
                       CommonFormIconPath.circleCheck,

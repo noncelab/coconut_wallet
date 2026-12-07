@@ -38,12 +38,18 @@ Future<void> loadYubikeyRenderFonts() async {
   _fontsLoaded = true;
 }
 
-Future<void> saveYubikeyRender(WidgetTester tester, GlobalKey key, String name, {required String destination}) async {
+Future<void> saveYubikeyRender(
+  WidgetTester tester,
+  GlobalKey key,
+  String name, {
+  required String destination,
+  double pixelRatio = 2,
+}) async {
   expect(tester.takeException(), isNull);
   if (destination.isEmpty) return;
   await tester.runAsync(() async {
     final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final image = await boundary.toImage(pixelRatio: 2);
+    final image = await boundary.toImage(pixelRatio: pixelRatio);
     try {
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       final file = File('$destination/$name.png');

@@ -117,6 +117,7 @@ void main() {
   Completer<void>? writeReply;
   Completer<void>? didWrite;
   Future<void> Function()? onBulk;
+  Future<void> Function()? beforePinReply;
   late Directory documents;
   late RealmManager db;
   Configuration config({bool readOnly = false}) => Configuration.local(
@@ -163,6 +164,7 @@ void main() {
     writeReply = null;
     didWrite = null;
     onBulk = null;
+    beforePinReply = null;
     documents = Directory.systemTemp.createTempSync('coconut-yubikey-delta');
     addTearDown(() => documents.deleteSync(recursive: true));
     db = RealmManager.withRealm(_FaultingRealm(config()));
@@ -209,7 +211,9 @@ void main() {
           await writeReply?.future;
           return null;
         case 'read':
-          return items[item];
+          final value = items[item];
+          if (item == kSecureStoragePinKey) await beforePinReply?.call();
+          return value;
         default:
           throw MissingPluginException();
       }
@@ -258,6 +262,51 @@ void main() {
     expect(calls.where((call) => call.startsWith('delete')), ['deleteAll', 'delete $key']);
     expect((await YubikeyLockService.instance.read()).enabledIntent, isFalse);
     provider.dispose();
+  });
+
+  for (final delete in [false, true]) {
+    test('Round 10: a PIN read overtaken by ${delete ? 'deletion' : 'creation'} is unknown', () async {
+      final auth = AuthProvider(realmManager: db);
+      addTearDown(auth.dispose);
+      if (!delete) items.remove(kSecureStoragePinKey);
+      final started = Completer<void>();
+      final reply = Completer<void>();
+      beforePinReply = () {
+        started.complete();
+        return reply.future;
+      };
+      final pending = auth.readPinStored();
+      await started.future;
+      if (delete) {
+        await auth.deletePin();
+      } else {
+        await auth.savePinSet('new PIN hash', 4);
+      }
+      beforePinReply = null;
+      reply.complete();
+      expect(await pending, PinStored.unknown);
+      expect(await auth.readPinStored(), delete ? PinStored.absent : PinStored.present);
+    });
+  }
+
+  test('Round 10: a PIN read started during wallet reset is unknown', () async {
+    final auth = AuthProvider(realmManager: db);
+    addTearDown(auth.dispose);
+    final started = Completer<void>();
+    final clearStorage = Completer<void>();
+    onBulk = () {
+      started.complete();
+      return clearStorage.future;
+    };
+    final reset = auth.resetPassword();
+    await started.future;
+    try {
+      expect(await auth.readPinStored(), PinStored.unknown);
+    } finally {
+      clearStorage.complete();
+      await reset;
+    }
+    expect(await auth.readPinStored(), PinStored.absent);
   });
   test('a failed first-launch marker is reloaded from disk and a rebuilt provider can retry', () async {
     final backend = _PreferencesBackend()..reject = SharedPrefKeys.kHasLaunchedBefore;

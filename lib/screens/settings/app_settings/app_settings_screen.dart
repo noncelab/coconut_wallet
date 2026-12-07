@@ -23,6 +23,7 @@ import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/view_model/settings/settings_view_model.dart';
 import 'package:coconut_wallet/repository/realm/realm_manager.dart';
 import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
+import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
 import 'package:coconut_wallet/screens/settings/pin_setting_screen.dart';
 import 'package:coconut_wallet/screens/settings/realm_debug_screen.dart';
@@ -30,7 +31,9 @@ import 'package:coconut_wallet/screens/settings/unit_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/language_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/number_format_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/fiat_bottom_sheet.dart';
-import 'package:coconut_wallet/screens/settings/yubikey/yubikey_enable_screen.dart';
+import 'package:coconut_wallet/screens/settings/yubikey/yubikey_lock_screen.dart';
+import 'package:coconut_wallet/screens/settings/yubikey/yubikey_pin_authentication.dart';
+import 'package:coconut_wallet/screens/settings/yubikey/yubikey_route_attempt.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
@@ -210,6 +213,13 @@ class AppSettingsScreen extends StatefulWidget {
 
 class _AppSettingsScreen extends State<AppSettingsScreen> {
   bool _isDisablingAppLock = false;
+  YubikeyRouteAttempt? _pinAttempt;
+
+  @override
+  void dispose() {
+    _pinAttempt?.cancel();
+    super.dispose();
+  }
 
   Widget _focus(AppSettingsTarget target, SingleButton child) =>
       widget.initialTarget == target
@@ -256,11 +266,11 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                             isOn: viewModel.isSetPin,
                             onChanged: (isOn) async {
                               if (isOn) {
-                                _showPinSettingScreen(useBiometrics: true);
+                                await _setAppPin(viewModel);
                                 return;
                               }
 
-                              await _disableAppLock();
+                              await _requestPinRemoval(viewModel);
                             },
                           ),
                         ),
@@ -300,6 +310,7 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                             },
                           ),
                         ),
+                      YubikeyLockSettingsButton(premium: premium),
                     ],
                   ),
 
@@ -505,11 +516,6 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                               },
                             ),
                           ),
-                        if (YubikeyEnableScreen.debugEntryAllowed && premium != null)
-                          _buildAnimatedButton(
-                            title: t.yubikey_lock.title,
-                            onPressed: () => YubikeyEnableScreen.openDebug(context),
-                          ),
                       ],
                     ),
                   ],
@@ -580,6 +586,84 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
     );
   }
 
+  Future<void> _setAppPin(SettingsViewModel model) async {
+    final lock = YubikeyGate.service;
+    if (!model.hasEnrolledLock(lock)) {
+      _showPinSettingScreen(useBiometrics: true);
+      return;
+    }
+    if (_pinAttempt?.isCurrent() == true) return;
+    final attempt = _pinAttempt = YubikeyRouteAttempt(context);
+    try {
+      final setup = await model.pinSetupFor(lock);
+      if (!mounted || !attempt.canOpenRoute()) return;
+      switch (setup) {
+        case AppPinSetup.allowed:
+          _showPinSettingScreen(useBiometrics: true);
+        case AppPinSetup.verifyExisting:
+          await restoreYubikeyPinFlag(context);
+        case AppPinSetup.unreadable:
+          await _pinPopup(t.settings_screen.set_password, t.yubikey_lock.errors.storage_error, t.confirm, attempt);
+        case AppPinSetup.alreadySet:
+          break;
+      }
+    } finally {
+      attempt.dispose();
+      if (identical(_pinAttempt, attempt)) _pinAttempt = null;
+    }
+  }
+
+  Future<void> _requestPinRemoval(SettingsViewModel model) async {
+    if (!mounted ||
+        _isDisablingAppLock ||
+        _pinAttempt?.isCurrent() == true ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
+    final lock = YubikeyGate.service;
+    var attempt = _pinAttempt = YubikeyRouteAttempt(context);
+    try {
+      while (attempt.canOpenRoute()) {
+        final removal = await model.beginPinRemoval(lock);
+        try {
+          if (!attempt.canOpenRoute()) return;
+          switch (removal.block) {
+            case null:
+              await _disableAppLock();
+              return;
+            case AppPinRemovalBlock.enabled:
+              await _showPinBlocked(attempt, active: true);
+              return;
+            case AppPinRemovalBlock.paused:
+              await _showPinBlocked(attempt, active: false);
+              return;
+            case AppPinRemovalBlock.unreadable:
+              final retry = await _pinPopup(
+                t.settings_screen.set_password,
+                t.yubikey_lock.errors.storage_error,
+                t.yubikey_lock.retry,
+                attempt,
+                canCancel: true,
+                dismissOnCancel: false,
+                onConfirm: (route) {
+                  if (!identical(_pinAttempt, attempt)) return;
+                  // Start tracking departure while the error dialog is still on screen.
+                  attempt.dispose();
+                  attempt = _pinAttempt = YubikeyRouteAttempt(context)..own(route, dismissOnCancel: false);
+                },
+              );
+              if (retry != true || !identical(_pinAttempt, attempt)) return;
+          }
+        } finally {
+          removal.release?.call();
+        }
+      }
+    } finally {
+      attempt.dispose();
+      if (identical(_pinAttempt, attempt)) _pinAttempt = null;
+    }
+  }
+
   Future<void> _disableAppLock() async {
     if (_isDisablingAppLock) return;
     _isDisablingAppLock = true;
@@ -612,6 +696,54 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
     } finally {
       _isDisablingAppLock = false;
     }
+  }
+
+  Future<void> _showPinBlocked(YubikeyRouteAttempt attempt, {required bool active}) async {
+    final copy = t.yubikey_lock.manage;
+    final open = await _pinPopup(
+      active ? copy.pin_blocked_title : t.settings_screen.set_password,
+      active ? copy.pin_blocked_description : copy.pin_removal_paused,
+      active ? copy.open_lock : t.confirm,
+      attempt,
+      canCancel: active,
+    );
+    if (mounted && active && open == true && attempt.canOpenRoute()) {
+      unawaited(YubikeyLockScreen.open(context));
+    }
+  }
+
+  Future<bool?> _pinPopup(
+    String title,
+    String description,
+    String action,
+    YubikeyRouteAttempt attempt, {
+    bool canCancel = false,
+    bool dismissOnCancel = true,
+    ValueChanged<Route<bool>>? onConfirm,
+  }) async {
+    if (!attempt.canOpenRoute()) return null;
+    late final DialogRoute<bool> route;
+    route = DialogRoute<bool>(
+      context: context,
+      builder:
+          (dialogContext) => CoconutPopup(
+            languageCode: context.read<PreferenceProvider>().language,
+            title: title,
+            description: description,
+            leftButtonText: canCancel ? t.cancel : null,
+            rightButtonText: action,
+            onTapLeft: canCancel ? () => Navigator.pop(dialogContext, false) : null,
+            onTapRight: () {
+              if (!route.isCurrent) return;
+              onConfirm?.call(route);
+              Navigator.pop(dialogContext, true);
+            },
+          ),
+    );
+    attempt.own(route, dismissOnCancel: dismissOnCancel);
+    final confirmed = await Navigator.of(context).push(route);
+    await route.completed;
+    return confirmed;
   }
 
   Future<bool> _requestPin() async {

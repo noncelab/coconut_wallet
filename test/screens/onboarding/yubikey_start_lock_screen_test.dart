@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:coconut_wallet/app.dart' show AppEntryFlow;
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
@@ -66,6 +67,9 @@ class _Auth extends Fake with ChangeNotifier implements AuthProvider {
 
   @override
   bool get isAuthEnabled => pinSet;
+
+  @override
+  Future<PinStored> readPinStored() async => pinSet ? PinStored.present : PinStored.absent;
 
   @override
   bool get isBiometricsAuthEnabled => false;
@@ -164,7 +168,13 @@ void main() {
         ],
         child: MaterialApp(
           theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
-          home: YubikeyStartLockScreen(onUnlocked: () => unlocked++, onResetFailed: () => resetFailures++),
+          home: YubikeyStartLockScreen(
+            onComplete: (flow) {
+              expectSync(flow, AppEntryFlow.main);
+              unlocked++;
+            },
+            onResetFailed: () => resetFailures++,
+          ),
         ),
       ),
     );

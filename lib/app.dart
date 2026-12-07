@@ -183,7 +183,7 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
                   ),
                 ),
                 AppEntryFlow.yubikey => YubikeyStartLockScreen(
-                  onUnlocked: () => _completeYubikey(AppEntryFlow.main),
+                  onComplete: _completeYubikey,
                   onResetFailed: () => _completeYubikey(AppEntryFlow.yubikey),
                 ),
                 AppEntryFlow.splash => StartScreen(

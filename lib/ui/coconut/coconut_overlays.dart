@@ -43,6 +43,14 @@ enum CoconutToastLevel {
 class CoconutToast {
   static OverlayEntry? _currentToastOverlay;
   static bool _isToastVisible = false;
+  static const _bottomToastKey = ValueKey(#coconutBottomToast);
+  static final _insertions = ValueNotifier(0);
+
+  /// Signals a toast inserted in any overlay, including nested navigators.
+  static Listenable get insertions => _insertions;
+
+  /// Identifies mounted app toast widgets for observers of the overlay.
+  static bool isToastWidget(Widget widget) => widget is _CoconutToastWidget || widget.key == _bottomToastKey;
 
   static void showBottomToast({
     required BuildContext context,
@@ -84,6 +92,7 @@ class CoconutToast {
     overlayEntry = OverlayEntry(
       builder:
           (overlayContext) => Material(
+            key: _bottomToastKey,
             type: MaterialType.transparency,
             child: SafeArea(
               child: FadeTransition(
@@ -128,6 +137,7 @@ class CoconutToast {
     );
 
     Overlay.of(context).insert(overlayEntry);
+    _insertions.value++;
     unawaited(dismiss(isDelay: true));
   }
 
@@ -201,6 +211,7 @@ class CoconutToast {
 
     Overlay.of(context, rootOverlay: true).insert(overlayEntry);
     _currentToastOverlay = overlayEntry;
+    _insertions.value++;
   }
 
   @Deprecated('Use showToast() with level: CoconutToastLevel.warning instead.')

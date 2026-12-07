@@ -31,8 +31,9 @@ Future<T> runYubikeyConnection<T>(
   required Future<T> Function(YubikeyConnection connection) run,
   bool slowEntrance = false,
   void Function(Object failure)? onTerminalFailure,
+  VoidCallback? onSheetOpened,
 }) async {
-  final session = _YubikeyConnectionSession(context, platform, isCurrent, slowEntrance);
+  final session = _YubikeyConnectionSession(context, platform, isCurrent, slowEntrance, onSheetOpened);
   late final T result;
   var closedByCaller = false;
   try {
@@ -73,7 +74,7 @@ Future<T> runYubikeyConnection<T>(
 }
 
 class _YubikeyConnectionSession {
-  _YubikeyConnectionSession(this.context, this.platform, this._callerIsCurrent, this._slowEntrance)
+  _YubikeyConnectionSession(this.context, this.platform, this._callerIsCurrent, this._slowEntrance, this._onSheetOpened)
     : _origin = context.mounted ? ModalRoute.of(context) : null {
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
   }
@@ -82,6 +83,7 @@ class _YubikeyConnectionSession {
   final YubikeyPlatform platform;
   final bool Function() _callerIsCurrent;
   final bool _slowEntrance;
+  final VoidCallback? _onSheetOpened;
   final ModalRoute<dynamic>? _origin;
   final _progress = ValueNotifier<({YubikeyEvent? event, bool verified, VoidCallback? onRetryNfc})>((
     event: null,
@@ -302,6 +304,7 @@ class _YubikeyConnectionSession {
         if (identical(_sheet, sheet) && _closing == null) cancel();
       }),
     );
+    _onSheetOpened?.call();
     await sheet.future;
   }
 

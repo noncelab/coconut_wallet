@@ -7,13 +7,18 @@ import 'package:coconut_wallet/widgets/common/overlays/coconut_loading_overlay.d
 import 'package:flutter/material.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/features/auth/pin/pin_input_pad.dart';
+import 'package:coconut_wallet/widgets/features/auth/pin/pin_length_toggle_button.dart';
 import 'package:provider/provider.dart';
 
 class PinCheckScreen extends StatefulWidget {
   final bool appEntrance;
   final Function? onComplete;
+  final VoidCallback? onResetSucceeded;
   final VoidCallback? onResetFailed;
   final bool allowBiometrics;
+  final bool requireCurrentRoute;
+  final Future<bool> Function(String)? verifyExistingPin;
+  final VoidCallback? onResetDialogOpened;
 
   /// 이 화면을 남겨 둔 채 인증을 여러 번 받는 곳(유비키 시작 잠금)에서 지금의 시도를 가리킨다.
   /// 값이 바뀌면 입력하던 숫자를 비우고, 바뀌기 전에 시작한 PIN·생체 확인의 성공은 [onComplete]로 알리지 않는다.
@@ -23,9 +28,13 @@ class PinCheckScreen extends StatefulWidget {
     super.key,
     this.appEntrance = false,
     this.onComplete,
+    this.onResetSucceeded,
     this.onResetFailed,
     this.allowBiometrics = true,
+    this.requireCurrentRoute = false,
     this.inputScope,
+    this.verifyExistingPin,
+    this.onResetDialogOpened,
   });
 
   @override
@@ -43,6 +52,8 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
   late AuthProvider _authProvider;
   bool _isPause = false;
   bool _isLoading = false;
+  int? _selectedLength;
+  int get _pinLength => _selectedLength ?? _authProvider.pinLength;
 
   @override
   void initState() {
@@ -66,7 +77,11 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
   @override
   void didUpdateWidget(PinCheckScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.inputScope != oldWidget.inputScope) pin = '';
+    if (widget.inputScope != oldWidget.inputScope) {
+      pin = '';
+      _selectedLength = null;
+      _isLoading = false;
+    }
   }
 
   @override
@@ -99,7 +114,7 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
       }
       pinScreen.onComplete?.call();
     } finally {
-      _setLoading(false);
+      if (mounted && pinScreen.inputScope == widget.inputScope) _setLoading(false);
     }
   }
 
@@ -109,13 +124,17 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
     final scope = widget.inputScope;
     var isClosing = false;
     try {
-      final isValid = await _authProvider.verifyPin(inputPin);
-      if (!mounted) return;
+      final verify = widget.verifyExistingPin ?? _authProvider.verifyPin;
+      final isValid = await verify(inputPin);
+      if (!mounted || scope != widget.inputScope) return;
+      if ((widget.requireCurrentRoute || widget.verifyExistingPin != null) &&
+          ModalRoute.isCurrentOf(context) == false) {
+        return;
+      }
 
       if (isValid) {
         _setLoading(false);
         isClosing = true;
-        if (scope != widget.inputScope) return;
         if (!widget.appEntrance) {
           Navigator.pop(context, true);
         }
@@ -139,8 +158,15 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
       }
       pin = '';
       setState(() {});
+    } on PinFlagStorageException {
+      if (mounted && scope == widget.inputScope) {
+        setState(() {
+          pin = '';
+          errorMessage = t.yubikey_lock.manage.pin_removal_flag_unsaved;
+        });
+      }
     } finally {
-      if (mounted && !isClosing) {
+      if (mounted && scope == widget.inputScope && !isClosing) {
         _setLoading(false);
       }
     }
@@ -152,8 +178,8 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
   }
 
   void _onKeyTap(String value) {
-    if (value == 'bio' && widget.allowBiometrics) {
-      _verifyBiometric();
+    if (value == 'bio') {
+      if (widget.allowBiometrics) _verifyBiometric();
       return;
     }
 
@@ -166,13 +192,13 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
         if (pin.isNotEmpty) {
           pin = pin.substring(0, pin.length - 1);
         }
-      } else if (pin.length < _authProvider.pinLength) {
+      } else if (pin.length < _pinLength) {
         pin += value;
         vibrateExtraLight();
       }
     });
 
-    if (pin.length == _authProvider.pinLength) {
+    if (pin.length == _pinLength) {
       _verifyPin();
     }
   }
@@ -180,7 +206,7 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
   void _showResetConfirmDialog() async {
     vibrateMedium();
 
-    await showDialog(
+    final reset = showDialog<void>(
       context: context,
       builder: (BuildContext context) {
         return CoconutPopup(
@@ -188,7 +214,7 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
           title: t.alert.forgot_password.title,
           description: t.alert.forgot_password.description,
           onTapRight: () async {
-            var onResult = widget.onComplete;
+            var onResult = widget.onResetSucceeded ?? widget.onComplete;
             final onFailure = widget.onResetFailed;
             try {
               await _authProvider.resetPassword();
@@ -209,6 +235,8 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
         );
       },
     );
+    widget.onResetDialogOpened?.call();
+    await reset;
   }
 
   @override
@@ -237,7 +265,19 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
                   }
                   : null,
           step: 0,
-          pinLength: _authProvider.pinLength,
+          pinLength: _pinLength,
+          centerWidget:
+              widget.verifyExistingPin == null
+                  ? null
+                  : PinLengthToggleButton(
+                    currentPinLength: _pinLength,
+                    onToggle:
+                        () => setState(() {
+                          _selectedLength = _pinLength == 4 ? 6 : 4;
+                          pin = '';
+                          errorMessage = '';
+                        }),
+                  ),
         ),
         if (_isLoading) const Positioned.fill(child: CoconutLoadingOverlay(applyFullScreen: true)),
       ],

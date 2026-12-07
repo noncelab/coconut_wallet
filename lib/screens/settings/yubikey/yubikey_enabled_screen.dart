@@ -20,6 +20,9 @@ class YubikeyEnabledScreen extends StatefulWidget {
     this.writingDown = false,
     this.onFormHidden,
     this.saving = false,
+    this.savingMessage,
+    this.completionMessage,
+    this.allowBackAfterSubmit = false,
   });
 
   final VoidCallback? onConfirm;
@@ -27,6 +30,9 @@ class YubikeyEnabledScreen extends StatefulWidget {
   final bool writingDown;
   final VoidCallback? onFormHidden;
   final bool saving;
+  final String? savingMessage;
+  final String? completionMessage;
+  final bool allowBackAfterSubmit;
 
   @override
   State<YubikeyEnabledScreen> createState() => _YubikeyEnabledScreenState();
@@ -61,7 +67,7 @@ class _YubikeyEnabledScreenState extends State<YubikeyEnabledScreen> {
     final confirm = t.confirm;
     final form = widget.confirmationForm;
     return PopScope<void>(
-      canPop: form != null,
+      canPop: form != null || widget.allowBackAfterSubmit,
       child: Scaffold(
         backgroundColor: colors.background,
         body: SafeArea(
@@ -170,21 +176,23 @@ class _YubikeyEnabledScreenState extends State<YubikeyEnabledScreen> {
           // Clear only after this frame has painted the outgoing form at zero opacity.
           WidgetsBinding.instance.addPostFrameCallback((_) => widget.onFormHidden?.call());
         }
-        return Opacity(opacity: opacity.value, child: content);
+        return YubikeyOpacity(opacity: opacity.value, child: content!);
       },
     );
   }
 
   Widget _status(BuildContext context, {required bool saving, required bool reduceMotion}) {
     final copy = t.yubikey_lock;
+    final progressMessage = widget.savingMessage ?? copy.setup_in_progress;
+    final completedMessage = widget.completionMessage ?? copy.enabled;
     final colors = context.coconutColors;
     final style = CoconutTypography.heading3_21_Bold.setColor(colors.primaryText);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth - 48;
-        final progressHeight = measureYubikeyText(context, copy.setup_in_progress, style, width).height;
-        final enabledHeight = measureYubikeyText(context, copy.enabled, style, width).height;
+        final progressHeight = measureYubikeyText(context, progressMessage, style, width).height;
+        final enabledHeight = measureYubikeyText(context, completedMessage, style, width).height;
         return CustomScrollView(
           slivers: [
             SliverFillRemaining(
@@ -225,7 +233,7 @@ class _YubikeyEnabledScreenState extends State<YubikeyEnabledScreen> {
                           child: Semantics(
                             liveRegion: true,
                             child: Text(
-                              saving ? copy.setup_in_progress : copy.enabled,
+                              saving ? progressMessage : completedMessage,
                               textAlign: TextAlign.center,
                               style: style,
                             ),

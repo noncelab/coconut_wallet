@@ -6,6 +6,7 @@ import 'package:coconut_wallet/app/bootstrap/platform_channels.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/providers/view_model/settings/yubikey_management_view_model.dart';
 import 'package:coconut_wallet/repository/secure_storage/yubikey_lock_repository.dart';
 import 'package:coconut_wallet/routes/route_observer.dart';
 import 'package:coconut_wallet/screens/common/yubikey_connection.dart';
@@ -53,12 +54,12 @@ void main() {
     }
     LocaleSettings.setLocaleSync(AppLocale.ko);
   });
-  test('the debug entry is available only in regtest', () {
+  test('settings enrollment can start without Premium in regtest only', () {
     final original = NetworkType.currentNetworkType;
     addTearDown(() => NetworkType.setNetworkType(original));
     for (final network in [NetworkType.mainnet, NetworkType.testnet, NetworkType.regtest]) {
       NetworkType.setNetworkType(network);
-      expect(YubikeyEnableScreen.debugEntryAllowed, network == NetworkType.regtest);
+      expect(yubikeySubscriptionOk(null), network == NetworkType.regtest);
     }
   });
 

@@ -19,6 +19,7 @@ import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' as app show CoconutToast;
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/features/wallet/card/wallet_card.dart';
 import 'package:flutter/material.dart';
@@ -364,6 +365,27 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  testWidgets('Round 6: copy and the wallet selector storage error can both appear', (tester) async {
+    await _open(tester, initial: 6, sheet: true);
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    SharedPreferencesStorePlatform.instance = _RejectedLayoutStore(false);
+    final context = tester.element(find.byType(SelectWalletBottomSheet));
+    app.CoconutToast.showBottomToast(context: context, text: t.copied);
+    await tester.pump();
+    await tester.tap(_toggle);
+    await tester.pumpAndSettle();
+    final copied = find.text(t.copied).evaluate().length;
+    final error = find.text(t.errors.storage_write_error).evaluate().length;
+    expect(find.byType(GridView), findsNothing);
+    expect(SharedPrefsRepository().getBool(SharedPrefKeys.kSelectWalletGridView), isFalse);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(copied, 1);
+    expect(error, 1, reason: 'the wallet selector shows its error on the original screen during the copy toast');
+    expect(find.text(t.errors.storage_write_error), findsNothing);
+  });
 
   testWidgets('carousel swipes and confirms the centered wallet', (tester) async {
     int? selected;

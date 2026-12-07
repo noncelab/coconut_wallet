@@ -44,6 +44,7 @@ class SingleButton extends StatelessWidget {
   final Widget? leftElement;
   final SingleButtonPosition buttonPosition;
   final TextStyle? titleStyle;
+  final bool wrapTitle;
   final TextStyle? subtitleStyle;
   final Color? backgroundColor;
   final double? betweenGap;
@@ -64,6 +65,7 @@ class SingleButton extends StatelessWidget {
     this.leftElement,
     this.buttonPosition = SingleButtonPosition.none,
     this.titleStyle,
+    this.wrapTitle = false,
     this.subtitleStyle,
     this.backgroundColor,
     this.betweenGap = 0,
@@ -121,6 +123,10 @@ class SingleButton extends StatelessWidget {
   }
 
   Widget _buildButtonContent(BuildContext context) {
+    final titleText = Text(
+      title,
+      style: titleStyle ?? CoconutTypography.body2_14_Bold.setColor(context.coconutColors.primaryText),
+    );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -132,13 +138,7 @@ class SingleButton extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      title,
-                      style: titleStyle ?? CoconutTypography.body2_14_Bold.setColor(context.coconutColors.primaryText),
-                    ),
-                  ),
+                  if (wrapTitle) titleText else FittedBox(fit: BoxFit.scaleDown, child: titleText),
                   if (showNotificationDot)
                     Positioned(
                       top: -1,

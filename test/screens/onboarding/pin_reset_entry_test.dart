@@ -13,6 +13,7 @@ import 'package:coconut_wallet/repository/realm/realm_manager.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/repository/secure_storage/yubikey_lock_repository.dart';
 import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
+import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/home/home_screen.dart';
 import 'package:coconut_wallet/screens/onboarding/start_screen.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
@@ -26,6 +27,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:realm/realm.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../fixtures/yubikey/yubikey_fakes.dart';
 
 class _Reminders extends Fake implements GoalReminderScheduler {
   @override
@@ -45,7 +48,11 @@ void main() {
   var bulkCalls = 0;
   var verifying = false;
 
-  Future<RealmManager> openPin(WidgetTester tester, {bool cleanupSucceeds = false}) async {
+  Future<RealmManager> openPin(
+    WidgetTester tester, {
+    bool cleanupSucceeds = false,
+    bool retryUnreadableLock = false,
+  }) async {
     final directory = Directory.systemTemp.createTempSync('wallet-entry-test');
     final original = Configuration.defaultRealmPath;
     Configuration.defaultRealmPath = '${directory.path}/entry.realm';
@@ -54,7 +61,10 @@ void main() {
       directory.deleteSync(recursive: true);
     });
     final realm = Realm(Configuration.local(realmAllSchemas, schemaVersion: kRealmVersion));
-    realm.write(() => realm.add(RealmWalletBase(1, 0, 0, 'descriptor', 'wallet', 'singleSignature')));
+    const descriptor =
+        "wpkh([D45AA182/84'/1'/0']"
+        "vpub5YtEovN9MqeUZxWqdpUKngsiaLCPFY34KpWGQVk9Tjq8G5SYcRFj9s5aCKeAQYGunG7LrFkA5obtH8kPJiv92JtWHfRvnir6PDvhd4p93Pp/<0;1>/*)#rcn2hj6y";
+    realm.write(() => realm.add(RealmWalletBase(1, 0, 0, descriptor, 'wallet', 'singleSignature')));
     realm.close();
     SharedPreferences.setMockInitialValues({
       SharedPrefKeys.kHasLaunchedBefore: true,
@@ -120,10 +130,32 @@ void main() {
       }
       return call.method == 'containsKey';
     });
+    final lockStorage = retryUnreadableLock ? (FakeLockStorage()..failReads = true) : null;
+    if (lockStorage != null) {
+      final original = YubikeyGate.service;
+      YubikeyGate.service = (await testLock(lockStorage, enabled: false)).service;
+      addTearDown(() => YubikeyGate.service = original);
+    }
     await tester.pumpWidget(const CoconutWalletApp());
-    tester.widget<StartScreen>(find.byType(StartScreen)).onComplete(AppEntryFlow.pinCheck);
+    tester
+        .widget<StartScreen>(find.byType(StartScreen))
+        .onComplete(retryUnreadableLock ? AppEntryFlow.yubikey : AppEntryFlow.pinCheck);
     await tester.pump();
     await tester.pump(const Duration(seconds: 4));
+    if (lockStorage != null) {
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text(t.yubikey_lock.errors.storage_error), findsOneWidget);
+      lockStorage.failReads = false;
+      biometricReply.complete(false);
+      final retry = find.text(t.yubikey_lock.retry).hitTestable();
+      expect(retry, findsOneWidget);
+      await tester.tap(retry);
+      for (var frame = 0; frame < 12; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
     final pin = find.byType(PinCheckScreen);
     expect(pin, findsOneWidget);
     if (cleanupSucceeds) {
@@ -257,6 +289,42 @@ void main() {
         pinReply.complete(generateHashString('1234'));
       }
       await expectRetry(tester);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  // The cleanup tests above use the process-wide lock queue from their fake clock.
+  for (final retryUnreadableLock in [false, true]) {
+    testWidgets('Round 10: one correct startup PIN after an app switch | storage retry $retryUnreadableLock', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      await openPin(tester, retryUnreadableLock: retryUnreadableLock);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      final pad = tester.widget<PinInputPad>(find.byType(PinInputPad));
+      for (final digit in '1234'.split('')) {
+        pad.onKeyTap(digit);
+      }
+      await tester.pump();
+      expect(verifying, isTrue);
+      pinReply.complete(generateHashString('1234'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(PinCheckScreen), findsNothing);
+      expect(find.text(t.yubikey_lock.retry), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   }

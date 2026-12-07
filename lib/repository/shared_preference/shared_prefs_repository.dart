@@ -164,6 +164,8 @@ class SharedPrefsRepository {
     await _sharedPrefs.setInt(key, value);
   }
 
+  Future<bool> setIntAndConfirm(String key, int value) => _sharedPrefs.setInt(key, value);
+
   String getString(String key) {
     return _sharedPrefs.getString(key) ?? '';
   }

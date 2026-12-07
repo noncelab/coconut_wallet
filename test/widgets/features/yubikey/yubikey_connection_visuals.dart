@@ -71,11 +71,9 @@ void _connectionVisuals() {
         await advance(10);
         final bounds = tester.getRect(sheet);
         expect(bounds.height, YubikeyConnectSheet.height);
-        final setupArtOpacity = find.ancestor(
-          of: find.byType(YubikeyRegistrationGuide),
-          matching: find.byType(AnimatedOpacity),
-        );
-        expect(tester.widget<AnimatedOpacity>(setupArtOpacity).opacity, 0);
+        final setupGuide = find.byType(YubikeyRegistrationGuide);
+        expect(setupGuide, findsOneWidget);
+        expect(_paintedOpacity(setupGuide), 0);
         final cancelBounds = tester.getRect(find.byType(CoconutUnderlinedButton));
         expect(inSheet(copy.connect), findsOneWidget);
         expect(inSheet(copy.nfc_placement), findsOneWidget);

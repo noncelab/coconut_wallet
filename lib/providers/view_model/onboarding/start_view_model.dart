@@ -97,7 +97,18 @@ class StartViewModel extends ChangeNotifier {
   }
 
   /// 기존 생체/PIN 시작 판단. 유비키 시작 화면도 유비키를 통과한 뒤 같은 판단을 쓴다.
-  static Future<AppEntryFlow> determineLocalEntry(VisibilityProvider visibility, AuthProvider auth) async {
+  static Future<AppEntryFlow> determineLocalEntry(
+    VisibilityProvider visibility,
+    AuthProvider auth, {
+    bool Function()? verifiedYubikeyIsCurrent,
+  }) async {
+    if (verifiedYubikeyIsCurrent != null &&
+        auth.isAuthEnabled &&
+        await auth.readPinStored() == PinStored.absent &&
+        verifiedYubikeyIsCurrent()) {
+      await auth.reconcileMissingPin(isCurrent: verifiedYubikeyIsCurrent);
+    }
+    if (verifiedYubikeyIsCurrent?.call() == false) return AppEntryFlow.pinCheck;
     debugPrint(
       'walletCount = ${visibility.walletCount} isAuthEnabled = ${auth.isAuthEnabled} isBiometricsAuthEnabled = ${auth.isBiometricsAuthEnabled}',
     );
