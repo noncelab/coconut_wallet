@@ -335,6 +335,8 @@ transaction_activity_screen:
   filter_organized: "정리"
   pending: "대기 중"
   fee_unknown: "수수료 확인 불가"
+  amount_unknown: "확인 불가"
+  organized_unknown_note: "일부 확인 불가 · 확인 불가 ${count}건\n확인된 금액만 합산했어요."
   transaction_detail: "거래 상세"
   empty_no_transactions: "아직 거래가 없어요"
   empty_period_title: "마지막 거래: ${date}"

@@ -8,6 +8,7 @@ import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/wallet/balance.dart';
+import 'package:coconut_wallet/model/wallet/transaction_address.dart';
 import 'package:coconut_wallet/model/wallet/transaction_record.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
@@ -98,7 +99,8 @@ TransactionRecord _tx(
   double vSize = 100,
   int blockHeight = 10,
   String? memo,
-}) => TransactionRecord(hash, at, blockHeight, type, memo, amount, fee, [], [], vSize, at);
+  List<TransactionAddress> outputs = const [],
+}) => TransactionRecord(hash, at, blockHeight, type, memo, amount, fee, [], outputs, vSize, at);
 
 Future<List<RouteSettings>> _pump(
   WidgetTester tester, {
@@ -146,7 +148,15 @@ void main() {
       _tx('aa11', TransactionType.received, at: DateTime(2026, 12, 3, 18, 42), amount: 200000, memo: '정기 매수'),
       _tx('bb22', TransactionType.sent, at: DateTime(2026, 12, 3, 10, 5), amount: -300000, fee: 1000, memo: '월세'),
       _tx('cc33', TransactionType.sent, at: DateTime(2026, 12, 4, 9, 18), amount: -100000, blockHeight: 0),
-      _tx('dd44', TransactionType.self, at: DateTime(2026, 12, 1, 14, 20), amount: 3000000, fee: 240),
+      // 실제 규칙대로 self의 amount는 -fee, 정리한 금액은 출력(전부 내 지갑) 합이다.
+      _tx(
+        'dd44',
+        TransactionType.self,
+        at: DateTime(2026, 12, 1, 14, 20),
+        amount: -240,
+        fee: 240,
+        outputs: [TransactionAddress('x1', 3000000)],
+      ),
       _tx('ee55', TransactionType.sent, at: DateTime(2026, 11, 30, 9), amount: -50000, fee: 0),
       // 내 지갑 간 이동: 31에서 보내고 32에서 받는다.
       _tx('ff66', TransactionType.sent, at: DateTime(2026, 12, 2, 8), amount: -70000, fee: 500),
@@ -161,6 +171,8 @@ void main() {
     // 확인된 보내기만 센다: bb22, ee55. 대기 중 cc33과 내 지갑 간 이동 ff66은 뺀다.
     expect(_text(tester, const Key('transaction-activity-detail-sent')).startsWith('2회'), isTrue);
     expect(_text(tester, const Key('transaction-activity-detail-internal')).startsWith('1회'), isTrue);
+    // 정리 금액은 수수료(240 sat)가 아니라 정리한 금액이다.
+    expect(_text(tester, const Key('transaction-activity-detail-organized')), '1회 · 0.03 BTC');
     // 수수료: bb22 1000 + dd44 240 + ff66 500, ee55는 확인 불가
     expect(_text(tester, const Key('transaction-activity-detail-fee')), '1,740 sat');
     expect(find.byKey(const Key('transaction-activity-detail-fee-unknown')), findsOneWidget);
@@ -190,6 +202,73 @@ void main() {
       expect(text.contains('-'), isFalse);
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the list header and row time use the local calendar for a UTC timestamp', (tester) async {
+    final utc = DateTime.utc(2026, 11, 30, 16, 30);
+    final local = utc.toLocal();
+    await _pump(
+      tester,
+      wallets: [walletA],
+      records: {
+        31: [_tx('u1', TransactionType.received, at: utc)],
+      },
+    );
+
+    expect(find.text('${local.month}월 ${local.day}일'), findsOneWidget);
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    expect(find.text('$hh:$mm'), findsOneWidget);
+    // 한국 시간대(UTC+9)면 12월 1일 01:30이다.
+    if (local.timeZoneOffset == const Duration(hours: 9)) {
+      expect(find.text('12월 1일'), findsOneWidget);
+      expect(find.text('01:30'), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a self transaction without output info shows unavailable instead of a confirmed 0', (tester) async {
+    await _pump(
+      tester,
+      wallets: [walletA],
+      records: {
+        31: [_tx('old1', TransactionType.self, at: DateTime(2026, 12, 3, 9), amount: -240, fee: 240)],
+      },
+    );
+
+    // 요약: 횟수는 세고 금액은 확인 불가. 0 BTC를 확정으로 보여 주지 않는다.
+    expect(_text(tester, const Key('transaction-activity-detail-organized')), '1회 · 확인 불가');
+    expect(find.byKey(const Key('transaction-activity-detail-organized-unknown')), findsOneWidget);
+    expect(find.textContaining('0 BTC'), findsNothing);
+    // 행도 확인 불가
+    expect(
+      find.descendant(of: find.byKey(const Key('transaction-activity-row-31-old1')), matching: find.text('확인 불가')),
+      findsOneWidget,
+    );
+    // 수수료는 그대로 센다.
+    expect(_text(tester, const Key('transaction-activity-detail-fee')), '240 sat');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a normal self transaction keeps its organized amount and has no unavailable note', (tester) async {
+    await _pump(
+      tester,
+      wallets: [walletA],
+      records: {
+        31: [
+          _tx(
+            'ok1',
+            TransactionType.self,
+            at: DateTime(2026, 12, 3, 9),
+            amount: -240,
+            fee: 240,
+            outputs: [TransactionAddress('x1', 3000000)],
+          ),
+        ],
+      },
+    );
+    expect(_text(tester, const Key('transaction-activity-detail-organized')), '1회 · 0.03 BTC');
+    expect(find.byKey(const Key('transaction-activity-detail-organized-unknown')), findsNothing);
   });
 
   testWidgets('every text is at least 12pt', (tester) async {
