@@ -581,6 +581,7 @@ class _WhatToDoSheet extends StatelessWidget {
                   subWidget: CoconutUnderlinedButton(
                     key: const Key('incident-what-to-do-step-by-step'),
                     text: strings.step_by_step,
+                    wrapLabel: true,
                     defaultColor: colors.secondaryTextStrong,
                     onTap: () => Navigator.pop(context, _WhatToDoChoice.guide),
                   ),

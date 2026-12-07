@@ -12,6 +12,7 @@ import 'package:coconut_wallet/screens/safety/watch_only_verification_screen.dar
 import 'package:coconut_wallet/services/safety/safety_engine.dart';
 import 'package:coconut_wallet/widgets/features/safety/wallet_health_cards.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -143,6 +144,41 @@ void main() {
     await tester.tap(find.byKey(_pendingKey));
     await tester.pumpAndSettle();
     expect(_text(t.wallet_health.section.review_needed).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('W1 German Wallet Health pending link wraps at 320dp and 2x without shrinking', (tester) async {
+    final report = _report(
+      update: AppUpdateStatus.unknown,
+      cert: ServerCertObservation(
+        applicable: true,
+        pinned: 'aa',
+        actual: 'aa',
+        endValidity: f.testNow.subtract(const Duration(days: 1)),
+        caValid: false,
+      ),
+    );
+    await h.pumpWalletHealthApp(
+      tester,
+      const WalletHealthScreen(),
+      report: report,
+      locale: AppLocale.de,
+      width: 320,
+      height: 844,
+      textScale: 2,
+    );
+
+    final link = find.byKey(_pendingKey);
+    await tester.ensureVisible(link);
+    await tester.pumpAndSettle();
+    expect(link.hitTestable(), findsOneWidget);
+    final label = find.descendant(of: link, matching: find.byType(RichText));
+    final paragraph = tester.renderObject<RenderParagraph>(label);
+    final glyphs = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: 0, extentOffset: paragraph.text.toPlainText().length),
+    );
+    expect(tester.getRect(label).width / paragraph.size.width, closeTo(1, 0.001));
+    expect(glyphs.map((glyph) => glyph.top).toSet(), hasLength(greaterThan(1)));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('warning and unknown are both summarized, with review taking navigation priority', (tester) async {

@@ -297,7 +297,8 @@ class _WatchOnlyVerificationScreenState extends State<WatchOnlyVerificationScree
                           ? null
                           : CoconutUnderlinedButton(
                             key: const Key('watch-only-verification-secondary'),
-                            text: mismatch ? copy.confirm_device : copy.compared_manually,
+                            wrapLabel: true,
+                            text: safetyKoText(mismatch ? copy.confirm_device : copy.compared_manually),
                             defaultColor: colors.secondaryTextStrong,
                             isActive: !_busy,
                             onTap: () => _confirm(mismatch: mismatch),

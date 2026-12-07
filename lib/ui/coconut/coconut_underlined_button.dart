@@ -13,6 +13,9 @@ class CoconutUnderlinedButton extends StatefulWidget {
   final bool isActive;
   final bool ellipsize;
 
+  /// Keep the requested text size where a footer can make room for more lines.
+  final bool wrapLabel;
+
   CoconutUnderlinedButton({
     super.key,
     required this.text,
@@ -24,7 +27,9 @@ class CoconutUnderlinedButton extends StatefulWidget {
     this.pressingColor,
     this.isActive = true,
     this.ellipsize = false,
-  }) : textStyle = textStyle ?? CoconutTypography.body2_14_Bold;
+    this.wrapLabel = false,
+  }) : assert(!ellipsize || !wrapLabel),
+       textStyle = textStyle ?? CoconutTypography.body2_14_Bold;
 
   @override
   State<CoconutUnderlinedButton> createState() => _CoconutUnderlinedButtonState();
@@ -40,8 +45,8 @@ class _CoconutUnderlinedButtonState extends State<CoconutUnderlinedButton> {
     final label = Text(
       widget.text,
       textAlign: TextAlign.center,
-      maxLines: 1,
-      softWrap: false,
+      maxLines: widget.wrapLabel ? null : 1,
+      softWrap: widget.wrapLabel,
       overflow: widget.ellipsize ? TextOverflow.ellipsis : null,
       style: widget.textStyle.setColor(color),
     );
@@ -70,7 +75,7 @@ class _CoconutUnderlinedButtonState extends State<CoconutUnderlinedButton> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (widget.ellipsize) label else FittedBox(fit: BoxFit.scaleDown, child: label),
+                if (widget.ellipsize || widget.wrapLabel) label else FittedBox(fit: BoxFit.scaleDown, child: label),
                 Container(width: _getTextWidth(context) + 4, height: widget.lineWidth, color: color),
               ],
             ),

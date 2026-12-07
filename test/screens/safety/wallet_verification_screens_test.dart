@@ -519,19 +519,17 @@ void main() {
     expect(button.surroundingsPadding, EdgeInsets.fromLTRB(16, clearance, 16, 40));
   });
 
-  testWidgets('X1: at 320 dp × 2.0 the fade is opaque behind the link even when the button label wraps', (
-    tester,
-  ) async {
+  testWidgets('X1: at 320 dp × 2.0 the fade stays opaque behind the wrapped link', (tester) async {
     for (final locale in [AppLocale.ko, AppLocale.en]) {
       LocaleSettings.setLocaleSync(locale);
       await tester.pumpWidget(const SizedBox());
       await mount(tester, CoconutThemeVariant.light, const WatchOnlyVerificationScreen(walletId: 1), textScale: 2.0);
-      // 버튼 글이 두 줄 이상(공식 여백만으로는 링크가 반투명 띠에 걸치던 경우)
-      final label = find.descendant(
-        of: find.byKey(const Key('watch-only-verification-primary')),
+      // 보조 링크가 두 줄 이상으로 커져도 아래쪽 배경의 불투명 범위 안에 있어야 한다.
+      final linkLabel = find.descendant(
+        of: find.byKey(const Key('watch-only-verification-secondary')),
         matching: find.byType(RichText),
       );
-      final paragraph = tester.renderObject<RenderParagraph>(label.first);
+      final paragraph = tester.renderObject<RenderParagraph>(linkLabel);
       final lines =
           paragraph
               .getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: paragraph.text.toPlainText().length))

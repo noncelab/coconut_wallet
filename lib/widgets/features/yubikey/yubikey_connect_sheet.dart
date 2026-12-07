@@ -92,6 +92,7 @@ class YubikeyConnectSheet extends StatelessWidget {
             const SizedBox(height: 8),
             CoconutUnderlinedButton(
               text: t.cancel,
+              wrapLabel: true,
               onTap: onCancel,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
             ),

@@ -515,6 +515,7 @@ class WalletHealthHeaderCard extends StatelessWidget {
               CoconutUnderlinedButton(
                 key: const Key('wallet-health-pending-link'),
                 text: pending.join(' · '),
+                wrapLabel: true,
                 onTap: onShowPending!,
                 textStyle: CoconutTypography.body3_12_Bold,
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),

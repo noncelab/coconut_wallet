@@ -324,6 +324,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
                 child: CoconutUnderlinedButton(
                   key: const Key('premium-paywall-restore'),
                   text: t.premium.paywall.restore,
+                  wrapLabel: true,
                   textStyle: CoconutTypography.body3_12_Bold,
                   defaultColor: colors.secondaryTextStrong,
                   padding: _linkPadding,
@@ -369,6 +370,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
         CoconutUnderlinedButton(
           key: const Key('premium-paywall-terms'),
           text: t.app_info_screen.terms_of_service,
+          wrapLabel: true,
           textStyle: style,
           defaultColor: colors.secondaryText,
           padding: _linkPadding,
@@ -377,6 +379,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
         CoconutUnderlinedButton(
           key: const Key('premium-paywall-privacy'),
           text: t.app_info_screen.privacy_policy,
+          wrapLabel: true,
           textStyle: style,
           defaultColor: colors.secondaryText,
           padding: _linkPadding,
@@ -495,6 +498,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
         child: CoconutUnderlinedButton(
           key: const Key('premium-paywall-help'),
           text: t.safety_guide.help_center.open,
+          wrapLabel: true,
           textStyle: CoconutTypography.body3_12_Bold,
           defaultColor: colors.secondaryTextStrong,
           padding: _linkPadding,

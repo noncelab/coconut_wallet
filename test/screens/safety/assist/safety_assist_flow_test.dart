@@ -67,6 +67,7 @@ import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:lottie/lottie.dart';
 import '../../../analytics/screen_view_recorder.dart';
+import '../../../fixtures/yubikey/yubikey_render.dart';
 import '../../../mock/utxo_mock.dart';
 import '../../../repository/realm/test_realm_manager.dart';
 
@@ -1885,8 +1886,8 @@ void main() {
     ];
     const conflicts = [SweepConflict(txid: _attackTxid, fee: 1410, vSize: 141, signalsRbf: true)];
 
-    Future<void> openOptions(WidgetTester tester, double textScale) async {
-      tester.view.physicalSize = const Size(320 * 3, 2400 * 3);
+    Future<void> openOptions(WidgetTester tester, double textScale, {double height = 2400}) async {
+      tester.view.physicalSize = Size(320 * 3, height * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
       final env = await pump(
@@ -1917,6 +1918,22 @@ void main() {
 
     /// 그려진 줄 수
     int lines(WidgetTester tester, Finder text) => glyphBoxes(tester, text).map((b) => b.top.round()).toSet().length;
+
+    testWidgets('W1 German Assist footer wraps at 320dp and 2x without shrinking', (tester) async {
+      final previous = LocaleSettings.currentLocale;
+      LocaleSettings.setLocaleSync(AppLocale.de);
+      addTearDown(() => LocaleSettings.setLocaleSync(previous));
+      await tester.runAsync(loadYubikeyRenderFonts);
+      await openOptions(tester, 2, height: 844);
+
+      final link = find.byKey(const Key('safety-assist-protect-remaining'));
+      expect(link.hitTestable(), findsOneWidget);
+      final label = find.descendant(of: link, matching: find.byType(RichText));
+      final paragraph = tester.renderObject<RenderParagraph>(label);
+      expect(tester.getRect(label).width / paragraph.size.width, closeTo(1, 0.001));
+      expect(lines(tester, label), greaterThan(1));
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('X6: "대응 방법" 요약 값은 1.0·2.0배 모두 상자 오른쪽 끝, 2.0배에서도 이름이 한 줄', (tester) async {
       for (final scale in [1.0, 2.0]) {

@@ -723,6 +723,7 @@ class SafetyStatusBanner extends StatelessWidget {
               alignment: Alignment.centerRight,
               child: CoconutUnderlinedButton(
                 text: linkText!,
+                wrapLabel: true,
                 onTap: onLink!,
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
                 textStyle: CoconutTypography.body3_12_Bold,

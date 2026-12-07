@@ -459,6 +459,7 @@ class _AssistHomeScreenState extends State<_AssistHomeScreen> with SelfLoggedScr
           footer: CoconutUnderlinedButton(
             key: const Key('safety-assist-other-options'),
             text: strings.rescue.other_options,
+            wrapLabel: true,
             onTap: _analyze,
             defaultColor: context.coconutColors.secondaryTextStrong,
           ),
@@ -508,6 +509,7 @@ class _AssistHomeScreenState extends State<_AssistHomeScreen> with SelfLoggedScr
                   ? CoconutUnderlinedButton(
                     key: const Key('safety-assist-protect-remaining'),
                     text: strings.assist.protect_remaining,
+                    wrapLabel: true,
                     onTap: () => _choose(replace: false),
                     defaultColor: context.coconutColors.secondaryTextStrong,
                   )
@@ -1218,6 +1220,7 @@ class _AssistReviewScreenState extends State<AssistReviewScreen> {
             child: CoconutUnderlinedButton(
               key: const Key('safety-assist-review-remaining-only'),
               text: t.premium.assist.move_remaining_only,
+              wrapLabel: true,
               onTap: _moveRemainingOnly,
               defaultColor: colors.secondaryTextStrong,
             ),

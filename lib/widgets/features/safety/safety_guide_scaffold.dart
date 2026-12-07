@@ -313,6 +313,7 @@ class _SafetyGuidePageState extends State<SafetyGuidePage> {
             ? CoconutUnderlinedButton(
               key: const Key('safety-guide-later'),
               text: widget.laterText!,
+              wrapLabel: true,
               onTap: widget.onLater!,
               defaultColor: colors.secondaryTextStrong,
             )

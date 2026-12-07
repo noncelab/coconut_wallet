@@ -437,6 +437,7 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
           Center(
             child: CoconutUnderlinedButton(
               text: t.wallet_health.hero.how_score_works,
+              wrapLabel: true,
               onTap: () => showWalletHealthAboutSheet(context),
               textStyle: CoconutTypography.body3_12_Bold,
               defaultColor: colors.secondaryTextStrong,
@@ -776,6 +777,7 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
           Center(
             child: CoconutUnderlinedButton(
               text: c.more_alerts(n: incidents.length - 1),
+              wrapLabel: true,
               onTap: () => SafetyAlertsScreen.open(context),
               textStyle: CoconutTypography.body3_12_Bold,
               defaultColor: colors.secondaryTextStrong,

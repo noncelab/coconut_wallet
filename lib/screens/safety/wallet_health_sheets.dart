@@ -1133,6 +1133,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
                       child: Center(
                         child: CoconutUnderlinedButton(
                           text: r.more(n: moreRows),
+                          wrapLabel: true,
                           onTap: () => setState(() => _showAll = true),
                           textStyle: CoconutTypography.body3_12_Bold,
                           defaultColor: colors.secondaryTextStrong,
@@ -1150,6 +1151,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
             Center(
               child: CoconutUnderlinedButton(
                 text: secondary,
+                wrapLabel: true,
                 onTap: onSecondary,
                 textStyle: CoconutTypography.body3_12_Bold,
                 defaultColor: colors.secondaryTextStrong,

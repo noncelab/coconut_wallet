@@ -419,6 +419,7 @@ class _Submitted extends StatelessWidget {
               : CoconutUnderlinedButton(
                 key: const Key('safety-guide-back-up-now'),
                 text: strings.back_up_now,
+                wrapLabel: true,
                 defaultColor: colors.secondaryTextStrong,
                 onTap: () => SafetyAssist.openBackup(context, unbacked.id),
               ),
