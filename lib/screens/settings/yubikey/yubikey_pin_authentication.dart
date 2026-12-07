@@ -27,6 +27,30 @@ Future<bool> requireYubikeyLocalAuth(
       onPinSheetCancelled: onPinSheetCancelled,
     ).authenticate();
 
+/// The pause attempt decides whether local authentication may continue after its biometric result.
+Future<bool> confirmYubikeyPausePin(BuildContext context, YubikeyLocalStep step, YubikeyRouteAttempt attempt) async {
+  if (!context.mounted || !step.isCurrent()) return false;
+  ModalRoute<dynamic>? route;
+  final result = CommonBottomSheets.showCustomHeightBottomSheet<bool>(
+    context: context,
+    screenName: AnalyticsScreenNames.hotWalletAuthSheet,
+    heightRatio: 0.9,
+    child: Builder(
+      builder: (context) {
+        route = ModalRoute.of(context);
+        return const PinCheckScreen(allowBiometrics: false, requireCurrentRoute: true);
+      },
+    ),
+  );
+  step.openedSheet();
+  attempt.ownTopRoute();
+  final passed = await result;
+  if (passed == null) attempt.cancel();
+  if (passed != true) return false;
+  await route?.completed;
+  return step.isCurrent();
+}
+
 Future<bool> restoreYubikeyPinFlag(BuildContext context) async {
   final auth = context.read<AuthProvider>();
   final attempt = YubikeyRouteAttempt(context);

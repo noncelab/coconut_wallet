@@ -688,6 +688,39 @@ void main() {
       expect((await finish(tester, localWhenOff: false)).isPassed, isTrue);
       expect(localCalls, 1);
     });
+
+    for (final localWhenOff in [true, false]) {
+      gateTest('M12 a new gate waits for the resume write | local when off $localWhenOff', (tester) async {
+        await service.pauseForExpiry(
+          YubikeyLockConfirmation.recovery(code: code, authenticateLocal: () async => true, isCurrent: () => true),
+          isStillExpired: () => true,
+        );
+        local.complete(true);
+        final before = await finish(tester, localWhenOff: localWhenOff);
+        expect(before.isPassed, isTrue);
+        expect(before.lockOn, isFalse);
+        expect(keyRequests(), 0);
+
+        final writing = storage.writeStarted = Completer<void>();
+        final save = storage.writeGate = Completer<void>();
+        final resuming = service.resume(
+          YubikeyLockConfirmation.key(ios: testAlerts, authenticateLocal: () async => true, isCurrent: () => true),
+          mayResume: () => true,
+          confirmPinStored: () async => true,
+        );
+        await writing.future;
+        final startedDuringSave = await start(tester, localWhenOff: localWhenOff);
+        expect(await startedDuringSave(), isNull);
+        expect(keyRequests(), 1);
+        expect(before.isPassed, isTrue);
+        save.complete();
+        expect(await resuming, isTrue);
+        final after = (await startedDuringSave())!;
+        expect(after.isPassed, isTrue);
+        expect(after.lockOn, isTrue);
+        expect(keysBeforeLocal, 2);
+      });
+    }
   });
 
   group('confirm', () {

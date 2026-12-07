@@ -14,6 +14,7 @@ import 'package:coconut_wallet/constants/secure_keys.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
+import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
@@ -52,8 +53,11 @@ import 'package:coconut_wallet/screens/wallet_detail/wallet_info/mnemonic_backup
 import 'package:coconut_wallet/screens/wallet_detail/wallet_info/mnemonic_backup_confirm_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/premium/iap_entitlement_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_expiry_notice.dart';
 import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/security/yubikey_platform.dart';
+import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/utils/hash_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/bottom_action_bar.dart';
@@ -62,17 +66,20 @@ import 'package:coconut_wallet/widgets/common/icon/coconut_logo_icon.dart';
 import 'package:coconut_wallet/widgets/common/loading/loading_indicator.dart';
 import 'package:coconut_wallet/widgets/features/auth/pin/key_button.dart';
 import 'package:coconut_wallet/widgets/features/auth/pin/pin_length_toggle_button.dart';
+import 'package:coconut_wallet/widgets/features/home/home_app_bar.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/wallet_widget_views.dart' show WalletEmptyCard;
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_connect_sheet.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_recovery_reveal.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_motion.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_setup_page.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
     show RenderAnimatedOpacity, RenderOffstage, RenderOpacity, RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:lottie/lottie.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -80,6 +87,110 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 
 import '../../../fixtures/yubikey/yubikey_fakes.dart';
 import '../../../fixtures/yubikey/yubikey_render.dart';
+
+class _PendingPremium extends FakeEntitlementService implements StoreOwnershipObservationSource {
+  _PendingPremium({super.initial});
+
+  final _starts = StreamController<Future<void>>.broadcast();
+  Future<void>? _lookup;
+
+  set lookup(Future<void>? input) {
+    _lookup = input;
+    if (input == null) return;
+    void finish() {
+      if (identical(_lookup, input)) _lookup = null;
+    }
+
+    unawaited(input.then<void>((_) => finish(), onError: (Object _, StackTrace _) => finish()));
+    _starts.add(input);
+  }
+
+  @override
+  StoreOwnershipObservation observeStoreOwnership() {
+    final initial = _lookup ?? Future<void>.value();
+    if (_lookup == null) lookup = initial;
+    return (
+      starts: _starts.stream,
+      pending: () => _lookup,
+      refresh: () => _lookup ?? restore(),
+      storeState: () => state.value,
+      lastConfirmedStatus: null,
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_starts.close());
+    super.dispose();
+  }
+}
+
+class _PauseStore extends Fake implements InAppPurchase {
+  final _purchases = StreamController<List<PurchaseDetails>>.broadcast();
+  List<PurchaseDetails> owned = [];
+  Completer<void>? restoreGate;
+  InAppPurchaseEntitlementService? entitlement;
+  bool offline = false;
+  int restores = 0;
+
+  @override
+  Stream<List<PurchaseDetails>> get purchaseStream => _purchases.stream;
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<void> restorePurchases({String? applicationUserName}) async {
+    restores++;
+    await restoreGate?.future;
+    if (offline) throw StateError('Store disconnected');
+    _purchases.add([...owned]);
+  }
+
+  void closeOwnership() {
+    entitlement?.dispose();
+    entitlement = null;
+  }
+
+  Future<void> dispose() async {
+    closeOwnership();
+    await _purchases.close();
+  }
+}
+
+PurchaseDetails _activeStorePurchase() => PurchaseDetails(
+  purchaseID: 'expiry-fixture',
+  productID: 'coconut_premium_yearly',
+  verificationData: PurchaseVerificationData(
+    localVerificationData: jsonEncode({
+      'expiresDate': DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch,
+    }),
+    serverVerificationData: 'fixture',
+    source: 'app_store',
+  ),
+  transactionDate: '0',
+  status: PurchaseStatus.restored,
+);
+
+Future<InAppPurchaseEntitlementService> _withExpiredStore(_Harness h, _PauseStore store) async {
+  store.owned = [_activeStorePurchase()];
+  debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+  final premium = store.entitlement = InAppPurchaseEntitlementService(iap: store, debugOverrideAllowed: false);
+  addTearDown(store.dispose);
+  h.watchPremium(premium);
+  try {
+    await h.settle();
+  } finally {
+    debugDefaultTargetPlatformOverride = null;
+  }
+  expect(premium.state.value.status, PremiumStatus.active);
+  store.owned = [];
+  unawaited(premium.restore());
+  await h.settle();
+  expect(premium.state.value.status, PremiumStatus.expired);
+  expect(h.subscription!.check, YubikeyOwnershipCheck.confirmed);
+  return premium;
+}
 
 class _Realm extends Fake implements RealmManager {
   @override
@@ -240,14 +351,19 @@ class _Harness {
   late final AuthProvider auth;
   late final YubikeyLockService service;
   late final String code;
+  YubikeyExpiryNotice? expiry;
+  YubikeySubscription? subscription;
   late String? pinHash;
   int pinDeletes = 0;
+  bool failPinDelete = false;
+  Future<void> Function()? beforePinDelete;
   int unlocked = 0;
   bool failPinRead = false;
   Future<void> Function()? beforePinRead;
   int resetFailures = 0;
   bool biometricAvailable = false;
   int biometricChecks = 0;
+  int biometricStops = 0;
   Completer<bool>? biometricReply;
   DateTime wallTime = DateTime(2026, 12, 3, 13);
 
@@ -299,6 +415,8 @@ class _Harness {
       }
       if (call.method == 'delete') {
         pinDeletes++;
+        await beforePinDelete?.call();
+        if (failPinDelete) throw PlatformException(code: 'DELETE_FAILED');
         pinHash = null;
         return null;
       }
@@ -310,6 +428,10 @@ class _Harness {
     });
     messenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/local_auth'), (call) async {
       if (call.method == 'getAvailableBiometrics') return biometricAvailable ? ['fingerprint'] : <String>[];
+      if (call.method == 'stopAuthentication') {
+        biometricStops++;
+        return true;
+      }
       if (call.method == 'authenticate') {
         biometricChecks++;
         return await biometricReply?.future ?? biometricAvailable;
@@ -331,15 +453,28 @@ class _Harness {
     });
   }
 
+  YubikeySubscription watchPremium(EntitlementService premium) {
+    final current = subscription;
+    if (current != null && identical(current.entitlement, premium)) return current;
+    return subscription = YubikeySubscription(premium);
+  }
+
   Future<void> show({
     bool startup = false,
+    bool home = false,
     bool guarded = false,
     EntitlementService? premium,
+    bool trackExpiry = false,
     CoconutThemeVariant theme = CoconutThemeVariant.dark,
     double scale = 1,
     bool reduceMotion = false,
     Map<String, WidgetBuilder> routes = const {},
   }) async {
+    final observed = premium == null ? null : watchPremium(premium);
+    if (trackExpiry) {
+      final observer = expiry = YubikeyExpiryNotice(snapshot: service.snapshot, subscription: observed!);
+      addTearDown(observer.dispose);
+    }
     if (guarded) {
       AppGuard.enablePrivacyScreen();
       const channel = MethodChannel('screencapture_method');
@@ -356,6 +491,8 @@ class _Harness {
           ChangeNotifierProvider<VisibilityProvider>.value(value: visibility),
           Provider<AnalyticsService>(create: (_) => AnalyticsService(null, true)),
           if (premium != null) Provider<EntitlementService>.value(value: premium),
+          if (observed != null) ChangeNotifierProvider<YubikeySubscription>(lazy: false, create: (_) => observed),
+          if (expiry != null) ChangeNotifierProvider<YubikeyExpiryNotice>.value(value: expiry!),
           if (guarded) ...[
             ChangeNotifierProvider<PriceProvider>(create: (_) => _GuardPrices()),
             ChangeNotifierProvider<NodeProvider>(create: (_) => _GuardNode()),
@@ -385,6 +522,44 @@ class _Harness {
                         unlocked++;
                       },
                       onResetFailed: () => resetFailures++,
+                    )
+                    : home
+                    ? Builder(
+                      builder:
+                          (context) => Scaffold(
+                            body: CustomScrollView(
+                              slivers: [
+                                HomeAppBar(
+                                  networkStatus: NetworkStatus.online,
+                                  showReconnected: false,
+                                  isSyncing: false,
+                                  isArranging: false,
+                                  addWalletButtonLink: LayerLink(),
+                                  onArrangeDone: () {},
+                                  onEdit: () {},
+                                  onAddWallet: () {},
+                                  onSettings:
+                                      () => Navigator.of(
+                                        context,
+                                      ).push(MaterialPageRoute<void>(builder: (_) => const AppSettingsScreen())),
+                                  showYubikeyNotice: context.watch<YubikeyExpiryNotice>().showDot,
+                                ),
+                                SliverPadding(
+                                  padding: const EdgeInsets.all(16),
+                                  sliver: SliverToBoxAdapter(
+                                    child: SizedBox(
+                                      height: 160,
+                                      child: WalletEmptyCard(
+                                        emptyText: t.home_widgets.add_wallet,
+                                        actionText: t.home_widgets.add_wallet,
+                                        onPressed: () {},
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                     )
                     : const AppSettingsScreen(),
           ),
@@ -450,6 +625,20 @@ class _Harness {
     await settle();
   }
 
+  Future<void> confirmExpiryPause({required bool useCode}) async {
+    final copy = t.yubikey_lock.expiry;
+    await tapText(copy.pause);
+    await settle();
+    await tapText(useCode ? copy.verify_recovery : copy.verify_key);
+    await settle();
+    if (useCode) {
+      await tester.enterText(find.byType(EditableText), code);
+      await tester.pump();
+      await tapText(copy.pause);
+      await settle();
+    }
+  }
+
   Future<void> tapPinSwitch() async {
     final row = find.ancestor(of: find.text(t.settings_screen.set_password), matching: find.byType(SingleButton));
     await tester.tap(find.descendant(of: row, matching: find.byType(CoconutSwitch)).hitTestable());
@@ -488,6 +677,16 @@ class _Harness {
       );
       expect(added, isTrue);
     }
+  }
+
+  Future<void> seedPause() async {
+    expect(
+      await service.pauseForExpiry(
+        YubikeyLockConfirmation.key(ios: testAlerts, authenticateLocal: () async => true, isCurrent: () => true),
+        isStillExpired: () => true,
+      ),
+      isTrue,
+    );
   }
 
   void background() {
@@ -3164,7 +3363,8 @@ void main() {
         lock.manage.verify_existing_pin,
         lock.manage.recover_no_pin,
         lock.manage.pin_blocked_description,
-        lock.manage.pin_removal_paused,
+        lock.expiry.pin_erase_description,
+        lock.expiry.pin_delete_failed,
       ]) {
         expect(message.toLowerCase(), contains(password));
         expect(message, isNot(contains('PIN')));
@@ -3524,7 +3724,7 @@ void main() {
     expect(h.storage.writes, 1);
   });
 
-  testWidgets('regtest paused record is read-only and blocks PIN removal without a paywall', (tester) async {
+  testWidgets('PR6-2 regtest shows manual resume for a paused record without expiry or a paywall', (tester) async {
     final h = _Harness(tester);
     await h.setUp();
     expect(
@@ -3534,22 +3734,1079 @@ void main() {
       ),
       isTrue,
     );
-    final snapshot = h.storage.value;
     await h.show();
+    expect(find.text('멈춤'), findsOneWidget);
     await h.manage();
     expect(find.text(t.yubikey_lock.manage.paused_description), findsOneWidget);
     expect(find.byType(PremiumSubscriptionScreen), findsNothing);
     expect(find.byType(CoconutSwitch), findsNothing);
+    expect(find.text('구독을 확인했어요. 유비키 잠금은 아직 멈춰 있어요.'), findsNothing);
+    expect(find.text('잠금 멈추기'), findsNothing);
+    await h.tapText('다시 켜기');
+    await h.settle();
+    await h.enterPin();
+    expect((await h.service.read()).isEnabled, isTrue);
+    expect(find.text('유비키 잠금을 다시 켰어요.'), findsOneWidget);
+  });
+
+  const noticeDot = ValueKey('yubikey-notice-dot');
+  for (final initial in [PremiumStatus.expired, PremiumStatus.active]) {
+    testWidgets('PR6-2 the home and settings dots clear only after seeing the ${initial.name} notice', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      if (initial == PremiumStatus.active) await h.seedPause();
+      final premium = FakeEntitlementService(initial: PremiumState(initial));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium, trackExpiry: true, home: true);
+      await h.settle();
+      expect(find.byKey(noticeDot), findsOneWidget);
+      final semantics = tester.ensureSemantics();
+      expect(
+        tester.getSemantics(find.byKey(const Key('home-settings-button'))).getSemanticsData().hint,
+        contains(t.yubikey_lock.expiry.new_notice),
+      );
+      semantics.dispose();
+      await tester.tap(find.byKey(const Key('home-settings-button')));
+      await h.settle();
+      expect(find.byKey(noticeDot), findsOneWidget);
+      expect(h.expiry!.showDot, isTrue);
+      await h.manage();
+      final copy = t.yubikey_lock.expiry;
+      expect(
+        find.text(initial == PremiumStatus.active ? copy.renewal_description : copy.expired_description),
+        findsOneWidget,
+      );
+      expect(h.expiry!.showDot, isFalse);
+      h.navigator.currentState!.pop();
+      await h.settle();
+      expect(find.byKey(noticeDot), findsNothing);
+      if (initial == PremiumStatus.active) expect(find.text(copy.paused), findsOneWidget);
+      h.navigator.currentState!.pop();
+      await h.settle();
+      expect(find.byKey(noticeDot), findsNothing);
+    });
+  }
+
+  for (final obstruction in ['route', 'viewport', 'privacy', 'unreadable']) {
+    testWidgets('PR6-2 a $obstruction obstruction does not acknowledge the banner', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet, viewport: const Size(390, 560));
+      await h.seedKeys(5);
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium, trackExpiry: true, guarded: obstruction == 'privacy');
+      await h.settle();
+      expect(h.expiry!.showDot, isTrue);
+      if (obstruction == 'unreadable') h.storage.failReads = true;
+      await h.tapText(t.yubikey_lock.title);
+      if (obstruction == 'route') {
+        unawaited(
+          h.navigator.currentState!.push<void>(
+            MaterialPageRoute(builder: (_) => const Scaffold(body: Text('Over the notice'))),
+          ),
+        );
+      } else if (obstruction == 'privacy') {
+        h.background();
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      ScrollPosition? position;
+      if (obstruction == 'viewport') {
+        final scroll = find.descendant(of: find.byType(YubikeyLockScreen), matching: find.byType(Scrollable)).first;
+        position = tester.state<ScrollableState>(scroll).position;
+        expect(position.maxScrollExtent, greaterThan(100));
+        position.jumpTo(position.maxScrollExtent);
+      }
+      await h.settle();
+      expect(SharedPrefsRepository().getBool(SharedPrefKeys.kYubikeyExpirySeen), isFalse);
+      switch (obstruction) {
+        case 'route':
+          h.navigator.currentState!.pop();
+        case 'viewport':
+          position!.jumpTo(0);
+        case 'privacy':
+          h.resume();
+        case 'unreadable':
+          h.storage.failReads = false;
+          await h.tapText(t.yubikey_lock.retry);
+      }
+      await h.settle();
+      expect(SharedPrefsRepository().getBool(SharedPrefKeys.kYubikeyExpirySeen), isTrue);
+      expect(find.text(t.yubikey_lock.expiry.expired_description), findsOneWidget);
+    });
+  }
+
+  testWidgets('PR6-2 a paused row offers the paywall until Premium is confirmed', (tester) async {
+    final h = _Harness(tester);
+    await h.setUp(network: NetworkType.mainnet);
+    await h.seedPause();
+    final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+    addTearDown(premium.dispose);
+    await h.show(premium: premium, trackExpiry: true);
+    await h.settle();
+    expect(find.text(t.yubikey_lock.expiry.paused), findsNothing);
+    expect(find.byKey(noticeDot), findsNothing);
+    await h.tapText(t.yubikey_lock.title);
+    await h.settle();
+    expect(find.byType(PremiumSubscriptionScreen), findsOneWidget);
     h.navigator.currentState!.pop();
     await h.settle();
+    premium.emit(const PremiumState(PremiumStatus.active));
+    await h.settle();
+    expect(find.text(t.yubikey_lock.expiry.paused), findsOneWidget);
+    await h.manage();
+    expect(find.byType(PremiumSubscriptionScreen), findsNothing);
+    expect(find.text(t.yubikey_lock.expiry.resume), findsOneWidget);
+  });
+
+  for (final surface in ['home', 'settings', 'lock screen']) {
+    testWidgets('PR6-2 r5 a paused wallet loses renewal access at the known expiry | $surface', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      await h.seedPause();
+      final premium = _PendingPremium(initial: const PremiumState(PremiumStatus.active));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium, trackExpiry: true, home: surface == 'home');
+      await h.settle();
+      if (surface == 'lock screen') await h.manage();
+      final row = find.byKey(const ValueKey('settings-yubikey-lock'));
+      final paused = find.text(t.yubikey_lock.expiry.paused);
+      final lost = find.text(_Harness.settingsLost);
+      final dot = find.byKey(const ValueKey('yubikey-notice-dot'));
+      final expiresAt = DateTime.now().add(const Duration(seconds: 2));
+      final confirmed = Completer<void>();
+      final recheck = Completer<void>();
+      try {
+        premium.lookup = confirmed.future;
+        premium.emit(PremiumState(PremiumStatus.active, expiresAt: expiresAt));
+        confirmed.complete();
+        await h.settle(5);
+
+        premium.lookup = recheck.future;
+        premium.emit(const PremiumState(PremiumStatus.verifying));
+        await h.settle(5);
+        final activeColor = surface == 'settings' ? tester.widget<SingleButton>(row).titleStyle?.color : null;
+        expect(surface == 'lock screen' ? lost : dot, findsOneWidget);
+        if (surface == 'settings') expect(paused, findsOneWidget);
+        final previousTap = switch (surface) {
+          'settings' => tester.widget<SingleButton>(row).onPressed,
+          'lock screen' => tester.widget<TextButton>(find.widgetWithText(TextButton, _Harness.settingsLost)).onPressed,
+          _ => null,
+        };
+
+        await tester.runAsync(() async {
+          await Future<void>.delayed(expiresAt.difference(DateTime.now()) + const Duration(milliseconds: 30));
+        });
+        await h.settle();
+        expect(h.subscription!.check, YubikeyOwnershipCheck.checking);
+        expect(dot, findsNothing);
+        expect(lost, findsNothing);
+        expect(paused, findsNothing);
+        if (surface == 'settings') {
+          expect(tester.widget<SingleButton>(row).titleStyle?.color, isNot(activeColor));
+          previousTap!();
+          await h.settle();
+          expect(find.byType(PremiumSubscriptionScreen), findsOneWidget);
+          expect(find.byType(YubikeyLockScreen), findsNothing);
+          h.navigator.currentState!.pop();
+          await h.settle();
+        } else if (surface == 'lock screen') {
+          previousTap!();
+          await h.settle();
+          expect(find.byType(YubikeyRecoveryEntry), findsNothing);
+        }
+        expect((await h.service.read()).pausedForExpiry, isTrue);
+
+        premium.emit(const PremiumState(PremiumStatus.active));
+        await h.settle(5);
+        expect(surface == 'lock screen' ? lost : dot, findsNothing);
+        recheck.complete();
+        await h.settle();
+        expect(surface == 'lock screen' ? lost : dot, findsOneWidget);
+        if (surface == 'settings') expect(paused, findsOneWidget);
+      } finally {
+        if (!recheck.isCompleted) recheck.complete();
+        await h.settle();
+      }
+    });
+  }
+
+  testWidgets('PR6-2 the renewal dot preserves the paused row color transition', (tester) async {
+    final h = _Harness(tester);
+    await h.setUp(network: NetworkType.mainnet);
+    await h.seedPause();
+    final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+    addTearDown(premium.dispose);
+    await h.show(premium: premium, trackExpiry: true);
+    await h.settle();
+    final row = find.byKey(const ValueKey('settings-yubikey-lock'));
+    Color? titleColor() => tester.widget<SingleButton>(row).titleStyle?.color;
+    final faded = titleColor();
+    premium.emit(const PremiumState(PremiumStatus.active));
+    await tester.pump();
+    expect(find.byKey(noticeDot), findsOneWidget);
+    expect(titleColor(), faded);
+    await tester.pump(const Duration(milliseconds: 150));
+    final midpoint = titleColor();
+    expect(midpoint, isNot(faded));
+    await h.settle();
+    expect(titleColor(), isNot(midpoint));
+  });
+
+  for (final problem in ['missing', 'flag mismatch', 'unreadable']) {
+    testWidgets('PR6-2 $problem PIN disables resume, and paused recovery never advises reinstall', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet, pinSet: problem != 'flag mismatch', pinPresent: problem != 'missing');
+      await h.seedPause();
+      h.failPinRead = problem == 'unreadable';
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium);
+      await h.manage();
+      final copy = t.yubikey_lock;
+      expect(tester.widget<TextButton>(find.widgetWithText(TextButton, copy.expiry.resume)).onPressed, isNull);
+      expect(
+        find.text(switch (problem) {
+          'missing' => copy.pin_required,
+          'flag mismatch' => copy.manage.pin_flag_mismatch,
+          _ => copy.errors.storage_error,
+        }),
+        findsOneWidget,
+      );
+      await h.scrollTo(copy.manage.lost_all_keys);
+      await h.tapText(copy.manage.lost_all_keys);
+      await h.settle();
+      expect(find.text(copy.manage.recover_no_pin), findsNothing);
+      if (problem == 'missing') expect(find.text(copy.pin_required), findsOneWidget);
+      expect((await h.service.read()).pausedForExpiry, isTrue);
+    });
+  }
+
+  for (final useCode in [false, true]) {
+    testWidgets('PR6-2 expiry pauses by ${useCode ? 'code' : 'key'}, then renews without resuming', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+      addTearDown(premium.dispose);
+      final before = await h.service.read();
+      await h.show(premium: premium);
+      await h.manage();
+      expect(find.text('Premium 구독이 끝났어요. 유비키 잠금은 계속 켜져 있어요.'), findsOneWidget);
+      expect(find.text(t.yubikey_lock.manage.add_key), findsNothing);
+      await h.tapText('잠금 멈추기');
+      await h.settle();
+      final approval = popupWith('유비키 잠금을 멈출까요?');
+      expect(approval, findsOneWidget);
+      expect(
+        tester.widget<CoconutPopup>(approval).descriptionSpan?.toPlainText(),
+        contains('다시 구독해도 저절로 켜지지 않아요. 유비키 잠금 화면에서 직접 다시 켜야 해요.'),
+      );
+      if (useCode) {
+        await h.tapText('복구 코드로 확인');
+        await h.settle();
+        await tester.enterText(find.byType(EditableText), h.code);
+        await tester.pump();
+        await h.tapText('잠금 멈추기');
+      } else {
+        await h.tapText('유비키로 확인');
+      }
+      await h.settle();
+      expect((await h.service.read()).isEnabled, isTrue);
+      await h.enterPin();
+      final paused = await h.service.read();
+      expect(paused.pausedForExpiry, isTrue);
+      expect(paused.recovery!.hash, before.recovery!.hash);
+      expect(paused.credentials.map((c) => c.key.id), before.credentials.map((c) => c.key.id));
+      expect(find.text(t.yubikey_lock.manage.paused_description), findsOneWidget);
+      final notice = tester.getRect(find.text(t.yubikey_lock.manage.paused_description));
+      final toast = tester.getRect(find.text(t.yubikey_lock.expiry.paused_success));
+      expect(notice.overlaps(toast), isFalse);
+      premium.emit(const PremiumState(PremiumStatus.active));
+      await h.settle();
+      expect((await h.service.read()).pausedForExpiry, isTrue);
+      expect(find.text('다시 켜기'), findsOneWidget);
+      await h.scrollTo(_Harness.settingsLost);
+      await h.tapText(_Harness.settingsLost);
+      await h.settle();
+      await h.submit();
+      await h.enterPin();
+      expect((await h.service.read()).enabledIntent, isFalse);
+    });
+  }
+
+  for (final departure in ['cancel', 'renewed', 'left']) {
+    testWidgets('PR6-2 pause makes no transition after $departure during key confirmation', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet, useBiometric: true);
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium);
+      await h.manage();
+      final before = h.storage.value;
+      h.native.hold = Completer<void>();
+      h.native.deliverLateReply = true;
+      final copy = t.yubikey_lock.expiry;
+      await h.tapText(copy.pause);
+      await h.settle();
+      await h.tapText(copy.verify_key);
+      await h.settle();
+      expect(find.byType(YubikeyConnectSheet), findsOneWidget);
+      switch (departure) {
+        case 'cancel':
+          tester.widget<YubikeyConnectSheet>(find.byType(YubikeyConnectSheet)).onCancel();
+        case 'renewed':
+          premium.emit(const PremiumState(PremiumStatus.active));
+        case 'left':
+          h.background();
+          await tester.pump();
+          h.resume();
+      }
+      h.native.hold!.complete();
+      await h.settle();
+      expect(h.storage.value, before);
+      expect(h.biometricChecks, 0);
+      expect(find.text(copy.paused_success), findsNothing);
+    });
+  }
+
+  testWidgets('PR6-2 review closes an idle recovery form when the store confirms renewal', (tester) async {
+    final h = _Harness(tester);
+    await h.setUp(network: NetworkType.mainnet);
+    final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+    addTearDown(premium.dispose);
+    await h.show(premium: premium);
+    await h.manage();
+    final copy = t.yubikey_lock.expiry;
+    await h.tapText(copy.pause);
+    await h.settle();
+    await h.tapText(copy.verify_recovery);
+    await h.settle();
+    await tester.enterText(find.byType(EditableText), h.code);
+    premium.emit(const PremiumState(PremiumStatus.active));
+    await h.settle();
+    expect(find.byType(YubikeyRecoveryEntry), findsNothing);
+    expect(find.text('구독을 확인했어요. 유비키 잠금은 계속 켜져 있어요.'), findsOneWidget);
+    expect((await h.service.read()).isEnabled, isTrue);
+  });
+
+  for (final useCode in [false, true]) {
+    testWidgets('PR6-2 r3 pause rechecks the recovered network without a foreground event | code $useCode', (
+      tester,
+    ) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      final store = _PauseStore();
+      final premium = await _withExpiredStore(h, store);
+      await h.show(premium: premium);
+      await h.manage();
+      store.offline = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      h.resume();
+      await h.settle();
+      expect(h.subscription!.check, YubikeyOwnershipCheck.unavailable);
+      expect(h.subscription!.pending, isNull);
+      store.offline = false;
+      final restores = store.restores;
+      final reply = store.restoreGate = Completer<void>();
+      try {
+        await h.confirmExpiryPause(useCode: useCode);
+        await h.enterPin();
+        expect(store.restores, restores + 1);
+        expect(h.subscription!.check, YubikeyOwnershipCheck.checking);
+        final progress =
+            useCode
+                ? find.descendant(of: find.byType(YubikeyRecoveryEntry), matching: find.byType(InlineLoadingIndicator))
+                : find.byKey(const ValueKey('yubikey-pause-progress'));
+        expect(_painted(progress), isTrue);
+        expect((await h.service.read()).isEnabled, isTrue);
+      } finally {
+        reply.complete();
+        await h.settle();
+      }
+      expect((await h.service.read()).pausedForExpiry, isTrue);
+      expect(find.text(t.yubikey_lock.expiry.paused_success), findsOneWidget);
+    });
+  }
+
+  for (final outcome in ['expired', 'renewed', 'unavailable']) {
+    testWidgets('PR6-2 r3 queued store replies retain the expiry banner and its spinner until $outcome', (
+      tester,
+    ) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      final store = _PauseStore();
+      final premium = await _withExpiredStore(h, store);
+      await h.show(premium: premium, trackExpiry: true);
+      await h.manage();
+      final copy = t.yubikey_lock.expiry;
+      final keys = find.text(t.yubikey_lock.manage.registered_keys);
+      final position = tester.getTopLeft(keys);
+      await h.confirmExpiryPause(useCode: false);
+      final first = store.restoreGate = Completer<void>();
+      final finalReply = Completer<void>();
+      store.owned = [_activeStorePurchase()];
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        for (var index = 0; index < 2; index++) {
+          tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          h.resume();
+          await tester.pump();
+        }
+        await h.enterPin();
+        final progress = find.byKey(const ValueKey('yubikey-pause-progress'));
+        expect(_painted(progress), isTrue);
+        final firstSpinner = tester.element(progress);
+        store.restoreGate = finalReply;
+        first.complete();
+        await tester.pump();
+        for (var frame = 0; frame < 18; frame++) {
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(h.subscription!.check, YubikeyOwnershipCheck.checking);
+          expect(tester.getTopLeft(keys), position);
+          expect(_painted(find.text(copy.expired_description)), isTrue);
+          expect(_painted(progress), isTrue);
+          expect(tester.element(progress), same(firstSpinner));
+        }
+        store.owned = outcome == 'renewed' ? [_activeStorePurchase()] : [];
+        store.offline = outcome == 'unavailable';
+      } finally {
+        if (!first.isCompleted) first.complete();
+        finalReply.complete();
+        await h.settle();
+        debugDefaultTargetPlatformOverride = null;
+      }
+      expect(_painted(find.byKey(const ValueKey('yubikey-pause-progress'))), isFalse);
+      expect((await h.service.read()).pausedForExpiry, outcome == 'expired');
+      expect(
+        find.text(switch (outcome) {
+          'expired' => copy.paused_success,
+          'renewed' => copy.pause_renewed,
+          _ => copy.pause_unconfirmed,
+        }),
+        findsOneWidget,
+      );
+      store.closeOwnership();
+    });
+  }
+
+  for (final home in [false, true]) {
+    testWidgets('PR6-2 r3 an intermediate expiry does not flash a dot | home $home', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      final store = _PauseStore();
+      final premium = await _withExpiredStore(h, store);
+      final lastReply = Completer<void>();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        store.owned = [_activeStorePurchase()];
+        unawaited(premium.restore());
+        await h.settle();
+        expect(premium.state.value.status, PremiumStatus.active);
+        await h.show(premium: premium, trackExpiry: true, home: home);
+        await h.settle();
+        final dot = find.byKey(const ValueKey('yubikey-notice-dot'));
+        expect(dot, findsNothing);
+        final first = store.restoreGate = Completer<void>();
+        store.owned = [];
+        for (var index = 0; index < 2; index++) {
+          tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          h.resume();
+          await tester.pump();
+        }
+        store.restoreGate = lastReply;
+        first.complete();
+        await tester.pump();
+        await h.settle(14);
+        expect(h.subscription!.check, YubikeyOwnershipCheck.checking);
+        expect(dot, findsNothing);
+        store.owned = [_activeStorePurchase()];
+      } finally {
+        lastReply.complete();
+        await h.settle();
+        debugDefaultTargetPlatformOverride = null;
+      }
+      expect(premium.state.value.status, PremiumStatus.active);
+      expect(find.byKey(const ValueKey('yubikey-notice-dot')), findsNothing);
+      store.closeOwnership();
+    });
+  }
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    for (final useCode in [false, true]) {
+      for (final outcome in ['success', 'failure', 'cancel']) {
+        testWidgets('PR6-2 r4 renewal waits for the system biometric $outcome | $platform | code $useCode', (
+          tester,
+        ) async {
+          final h = _Harness(tester);
+          await h.setUp(network: NetworkType.mainnet, useBiometric: true);
+          final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+          addTearDown(premium.dispose);
+          final biometric = h.biometricReply = Completer<bool>();
+          debugDefaultTargetPlatformOverride = platform;
+          final copy = t.yubikey_lock.expiry;
+          final apple = platform == TargetPlatform.iOS;
+          final network = Completer<void>();
+          try {
+            await h.show(premium: premium, guarded: apple);
+            await h.manage();
+            await h.confirmExpiryPause(useCode: useCode);
+            expect(h.biometricChecks, 1);
+            final beforeRenewal = h.storage.value;
+            if (apple) {
+              tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+            }
+            premium.emit(const PremiumState(PremiumStatus.active));
+            await h.settle(60);
+            expect(h.biometricStops, 0);
+            expect(find.text(copy.pause_renewed), findsNothing);
+            if (useCode) expect(find.byType(YubikeyRecoveryEntry), findsOneWidget);
+            expect(find.byType(PinCheckScreen), findsNothing);
+            expect(h.storage.value, beforeRenewal);
+
+            if (outcome == 'cancel') {
+              biometric.completeError(PlatformException(code: 'UserCanceled'));
+            } else {
+              biometric.complete(outcome == 'success');
+            }
+            if (apple) {
+              await tester.pump();
+              expect(find.text(copy.pause_renewed), findsNothing);
+              h.connectivity.resumeGate = network;
+              h.resume();
+              await h.settle(8);
+              expect(find.byType(CoconutLogoIcon), findsOneWidget);
+              expect(find.text(copy.pause_renewed), findsNothing);
+              network.complete();
+            }
+            await h.settle(8);
+            expect(h.biometricStops, 0);
+            expect(h.biometricChecks, 1);
+            expect(find.byType(PinCheckScreen), findsNothing);
+            expect(find.byType(YubikeyRecoveryEntry), findsNothing);
+            expect(find.text(copy.pause_renewed), findsOneWidget);
+            expect(find.text(copy.paused_success), findsNothing);
+            expect(h.storage.value, beforeRenewal);
+          } finally {
+            if (!biometric.isCompleted) biometric.complete(false);
+            if (!network.isCompleted) network.complete();
+            h.resume();
+            await h.settle();
+            debugDefaultTargetPlatformOverride = null;
+          }
+        });
+      }
+    }
+  }
+
+  for (final stage in ['approval', 'connection', 'key PIN', 'recovery PIN']) {
+    testWidgets('PR6-2 r2 confirmed renewal dismisses the $stage without further input', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      final premium = _PendingPremium(initial: const PremiumState(PremiumStatus.expired));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium);
+      await h.manage();
+      final copy = t.yubikey_lock.expiry;
+      final visible = switch (stage) {
+        'approval' => popupWith(copy.pause_title),
+        'connection' => find.byType(YubikeyConnectSheet),
+        _ => find.byType(PinCheckScreen),
+      };
+      if (stage == 'approval' || stage == 'connection') {
+        await h.tapText(copy.pause);
+        await h.settle();
+        if (stage == 'connection') {
+          h.native.hold = Completer<void>();
+          h.native.deliverLateReply = true;
+          await h.tapText(copy.verify_key);
+          await h.settle();
+        }
+      } else {
+        await h.confirmExpiryPause(useCode: stage == 'recovery PIN');
+      }
+      expect(visible.hitTestable(), findsOneWidget);
+      final beforeRenewal = h.storage.value;
+      final receipt = Completer<void>();
+      premium.lookup = receipt.future;
+      premium.emit(const PremiumState(PremiumStatus.active));
+      await h.settle(4);
+      expect(visible.hitTestable(), findsOneWidget);
+      expect(find.text(copy.pause_renewed), findsNothing);
+      receipt.complete();
+      try {
+        await h.settle(6);
+        expect(visible, findsNothing);
+        expect(find.byType(YubikeyRecoveryEntry), findsNothing);
+        expect(find.text(copy.pause_renewed), findsOneWidget);
+        expect(find.text(copy.paused_success), findsNothing);
+      } finally {
+        h.native.hold?.complete();
+        // Release an old implementation's gate even when a red assertion failed.
+        if (find.byType(PinCheckScreen).hitTestable().evaluate().isNotEmpty) {
+          await h.enterPin();
+        } else {
+          await h.settle(4);
+        }
+      }
+      expect(find.byType(PinCheckScreen), findsNothing);
+      expect(h.storage.value, beforeRenewal);
+    });
+  }
+
+  for (final useCode in [false, true]) {
+    testWidgets('PR6-2 r2 a pause already writing settles before notice | code $useCode', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium);
+      await h.manage();
+      await h.confirmExpiryPause(useCode: useCode);
+      final gate = h.storage.writeGate = Completer<void>();
+      final started = h.storage.writeStarted = Completer<void>();
+      final copy = t.yubikey_lock.expiry;
+      try {
+        await h.enterPin();
+        expect(started.isCompleted, isTrue);
+        premium.emit(const PremiumState(PremiumStatus.active));
+        await h.settle(5);
+        expect(find.text(copy.pause_renewed), findsNothing);
+        expect(find.text(copy.paused_success), findsNothing);
+      } finally {
+        gate.complete();
+        await h.settle(6);
+      }
+      expect((await h.service.read()).pausedForExpiry, isTrue);
+      expect(find.text(copy.pause_renewed), findsNothing);
+      expect(find.text(copy.paused_success), findsOneWidget);
+    });
+  }
+
+  testWidgets('PR6-2 r2 foreground store checks keep the expired banner and registered-key position', (tester) async {
+    final h = _Harness(tester);
+    await h.setUp(network: NetworkType.mainnet);
+    final store = _PauseStore();
+    final premium = await _withExpiredStore(h, store);
+    await h.show(premium: premium, trackExpiry: true);
+    await h.manage();
+    final copy = t.yubikey_lock.expiry;
+    final banner = find.text(copy.expired_description);
+    final keys = find.text(t.yubikey_lock.manage.registered_keys);
+    final position = tester.getTopLeft(keys);
+    final restores = store.restores;
+    store.restoreGate = Completer<void>();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    h.resume();
+    // Sample through the interval when the old banner finished collapsing.
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(banner, findsOneWidget, reason: 'during lookup at ${i * 100} ms');
+      expect(tester.getTopLeft(keys), position);
+    }
+    expect(store.restores, greaterThan(restores));
+    expect(h.subscription!.check, YubikeyOwnershipCheck.checking);
+    store.restoreGate!.complete();
+    await h.settle();
+    expect(h.subscription!.check, YubikeyOwnershipCheck.confirmed);
+    expect(tester.getTopLeft(keys), position);
+  });
+
+  for (final home in [false, true]) {
+    testWidgets('PR6-2 r2 the ${home ? 'home' : 'settings'} dot survives a failed foreground re-check', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      final store = _PauseStore();
+      final premium = await _withExpiredStore(h, store);
+      await h.show(premium: premium, trackExpiry: true, home: home);
+      await h.settle();
+      final dot = find.byKey(const ValueKey('yubikey-notice-dot'));
+      expect(dot, findsOneWidget);
+      store.restoreGate = Completer<void>();
+      store.offline = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      h.resume();
+      await h.settle(5);
+      expect(h.subscription!.check, YubikeyOwnershipCheck.checking);
+      expect(dot, findsOneWidget);
+      store.restoreGate!.complete();
+      await h.settle();
+      expect(h.subscription!.check, YubikeyOwnershipCheck.unavailable);
+      expect(dot, findsOneWidget);
+      if (!home) {
+        await h.manage();
+        final copy = t.yubikey_lock.expiry;
+        expect(find.text(copy.expired_description), findsOneWidget);
+        expect(tester.widget<TextButton>(find.widgetWithText(TextButton, copy.pause)).onPressed, isNotNull);
+      }
+    });
+  }
+
+  for (final useCode in [false, true]) {
+    testWidgets('PR6-2 r2 a stuck sequence of store checks releases ${useCode ? 'code' : 'key'} pause', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      final premium = _PendingPremium(initial: const PremiumState(PremiumStatus.expired));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium);
+      await h.manage();
+      final copy = t.yubikey_lock.expiry;
+      final keys = find.text(t.yubikey_lock.manage.registered_keys);
+      final position = tester.getTopLeft(keys);
+      await h.confirmExpiryPause(useCode: useCode);
+      final first = Completer<void>();
+      final later = Completer<void>();
+      premium.lookup = first.future;
+      try {
+        await h.enterPin();
+        if (useCode) {
+          expect(
+            find.descendant(of: find.byType(YubikeyRecoveryEntry), matching: find.byType(InlineLoadingIndicator)),
+            findsOneWidget,
+          );
+        } else {
+          expect(find.byKey(const ValueKey('yubikey-pause-progress')), findsOneWidget);
+          expect(find.text(copy.expired_description), findsOneWidget);
+          expect(tester.getTopLeft(keys), position);
+        }
+
+        await tester.pump(const Duration(seconds: 4));
+        premium.lookup = later.future;
+        first.complete();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 5));
+        await h.settle(8);
+        expect(find.byType(YubikeyRecoveryEntry), findsNothing);
+        expect(find.byKey(const ValueKey('yubikey-pause-progress')), findsNothing);
+        expect(find.text(copy.pause_unconfirmed), findsOneWidget);
+        expect(find.text(copy.expired_description), findsOneWidget);
+        expect(tester.getTopLeft(keys), position);
+        expect(tester.widget<TextButton>(find.widgetWithText(TextButton, copy.pause)).onPressed, isNotNull);
+      } finally {
+        premium.lookup = null;
+        if (!first.isCompleted) first.complete();
+        later.complete();
+        await h.settle();
+      }
+      await h.settle();
+      expect((await h.service.read()).isEnabled, isTrue);
+      expect(find.text(copy.paused_success), findsNothing);
+    });
+  }
+
+  for (final useCode in [false, true]) {
+    for (final outcome in ['still expired', 'renewed', 'offline']) {
+      testWidgets('PR6-2 waits outside the record queue for the store | code $useCode | $outcome', (tester) async {
+        final h = _Harness(tester);
+        await h.setUp(network: NetworkType.mainnet);
+        final premium = _PendingPremium(initial: const PremiumState(PremiumStatus.expired));
+        addTearDown(premium.dispose);
+        await h.show(premium: premium);
+        await h.manage();
+        await h.confirmExpiryPause(useCode: useCode);
+        final reply = Completer<void>();
+        premium.lookup = reply.future;
+        await h.enterPin();
+
+        YubikeyLockState? record;
+        unawaited(h.service.read().then((state) => record = state));
+        await tester.pump();
+        expect(record?.isEnabled, isTrue);
+        expect(find.byType(CoconutPopup), findsNothing);
+        premium.lookup = null;
+        if (outcome == 'renewed') premium.emit(const PremiumState(PremiumStatus.active));
+        if (outcome == 'offline') {
+          reply.completeError(StateError('Store disconnected'));
+        } else {
+          reply.complete();
+        }
+        await h.settle();
+        expect(find.byType(CoconutPopup), findsNothing);
+        expect(find.byType(YubikeyRecoveryEntry), findsNothing);
+        final copy = t.yubikey_lock.expiry;
+        expect(
+          find.text(switch (outcome) {
+            'offline' => copy.pause_unconfirmed,
+            'renewed' => copy.pause_renewed,
+            _ => copy.paused_success,
+          }),
+          findsOneWidget,
+        );
+        expect((await h.service.read()).pausedForExpiry, outcome == 'still expired');
+      });
+    }
+  }
+
+  for (final removingPassword in [false, true]) {
+    testWidgets('PR6-2 review uses the Coconut popup and keeps Korean words together | erase $removingPassword', (
+      tester,
+    ) async {
+      await tester.runAsync(loadYubikeyRenderFonts);
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      if (removingPassword) {
+        await h.seedPause();
+        h.wallets.hotWalletWithBalance = true;
+      }
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium);
+      final copy = t.yubikey_lock.expiry;
+      if (removingPassword) {
+        await h.tapPinSwitch();
+      } else {
+        await h.manage();
+        await h.tapText(copy.pause);
+        await h.settle();
+      }
+      final popup = popupWith(removingPassword ? copy.pin_erase_title : copy.pause_title);
+      expect(popup, findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      final body = find.descendant(
+        of: popup,
+        matching: find.byWidgetPredicate((widget) {
+          if (widget is! RichText) return false;
+          final text = widget.text.toPlainText().replaceAll('\u2060', '');
+          return text.contains(removingPassword ? copy.pin_erase_description : copy.pause_description);
+        }),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(body);
+      final text = paragraph.text.toPlainText(includeSemanticsLabels: false);
+      for (final word in RegExp(r'\S+').allMatches(text)) {
+        if (word.group(0)!.replaceAll('\u2060', '').isEmpty) continue;
+        final boxes = paragraph.getBoxesForSelection(TextSelection(baseOffset: word.start, extentOffset: word.end));
+        expect(boxes.map((box) => box.top).toSet(), hasLength(1), reason: word.group(0));
+      }
+      if (removingPassword) {
+        await h.tapText(copy.pin_erase_action);
+        await h.settle();
+        expect(popupWith(t.settings_screen.disable_app_lock_title), findsOneWidget);
+        expect(find.byType(AlertDialog), findsNothing);
+      }
+    });
+  }
+
+  for (final removingPassword in [false, true]) {
+    testWidgets('PR6-2 review German popup scrolls at 320 dp and 2x | erase $removingPassword', (tester) async {
+      await tester.runAsync(loadYubikeyRenderFonts);
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet, locale: AppLocale.de, viewport: const Size(320, 568));
+      if (removingPassword) await h.seedPause();
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium, scale: 2);
+      final copy = t.yubikey_lock.expiry;
+      if (removingPassword) {
+        await h.tapPinSwitch();
+      } else {
+        await h.manage();
+        await h.tapText(copy.pause);
+        await h.settle();
+        expect(find.text(copy.verify_recovery).hitTestable(), findsOneWidget);
+      }
+      final popup = popupWith(removingPassword ? copy.pin_erase_title : copy.pause_title);
+      expect(popup, findsOneWidget);
+      expect(find.descendant(of: popup, matching: find.byType(ScrollEdgeFade)), findsOneWidget);
+      final body = find.descendant(of: popup, matching: find.byType(Scrollable));
+      final scroll = tester.state<ScrollableState>(body).position;
+      expect(scroll.viewportDimension, greaterThan(100));
+      expect(scroll.maxScrollExtent, greaterThan(0));
+      scroll.jumpTo(scroll.maxScrollExtent);
+      await h.settle(4);
+      expect(scroll.pixels, scroll.maxScrollExtent);
+      for (final label in [
+        t.cancel,
+        if (removingPassword) copy.pin_erase_action else ...[copy.verify_key, copy.verify_recovery],
+      ]) {
+        final paragraph = tester.renderObject<RenderParagraph>(find.text(label));
+        for (final word in RegExp(r'[^\s\u00ad\u200b\u2060-]+').allMatches(label)) {
+          final boxes = paragraph.getBoxesForSelection(TextSelection(baseOffset: word.start, extentOffset: word.end));
+          expect(boxes.map((box) => box.top).toSet(), hasLength(1), reason: word.group(0));
+        }
+      }
+    });
+  }
+
+  for (final outcome in ['ack lost', 'not written', 'unreadable', 'other toast']) {
+    testWidgets('PR6-2 manual resume confirms the saved outcome before announcing | $outcome', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet, useBiometric: true);
+      await h.seedPause();
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium);
+      await h.manage();
+      final copy = t.yubikey_lock.expiry;
+      h.storage.loseWriteReply = outcome != 'other toast';
+      h.storage.rejectWrite = outcome == 'not written';
+      if (outcome == 'unreadable') h.storage.onWrite = () => h.storage.failReads = true;
+      final saving = h.storage.writeStarted = Completer<void>();
+      final save = h.storage.writeGate = Completer<void>();
+      await h.tapText(copy.resume);
+      await h.settle();
+      expect(saving.isCompleted, isTrue);
+      expect(find.byKey(const ValueKey('yubikey-resume-progress')), findsOneWidget);
+      expect(find.text(copy.renewal_description), findsOneWidget);
+      if (outcome == 'other toast') {
+        CoconutToast.showBottomToast(context: tester.element(find.byType(YubikeyLockScreen)), text: 'Other toast');
+        await tester.pump();
+      }
+      save.complete();
+      await h.settle(5);
+      expect(find.byKey(const ValueKey('yubikey-resume-progress')), findsNothing);
+      expect(find.text(copy.resumed_success), outcome == 'ack lost' ? findsOneWidget : findsNothing);
+      switch (outcome) {
+        case 'ack lost':
+        case 'other toast':
+          expect((await h.service.read()).isEnabled, isTrue);
+        case 'not written':
+          expect((await h.service.read()).pausedForExpiry, isTrue);
+        case 'unreadable':
+          expect(h.service.snapshot.value.unreadable, isTrue);
+          h.storage.failReads = false;
+          await h.tapText(t.yubikey_lock.retry);
+          await h.settle();
+          expect((await h.service.read()).isEnabled, isTrue);
+          expect(find.text(copy.resumed_success), findsNothing);
+      }
+      await h.settle();
+    });
+  }
+
+  testWidgets('PR6-2 a PIN changed during the fresh resume read cannot restart protection', (tester) async {
+    final h = _Harness(tester);
+    await h.setUp(network: NetworkType.mainnet, useBiometric: true);
+    await h.seedPause();
+    final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
+    addTearDown(premium.dispose);
+    await h.show(premium: premium);
+    await h.manage();
+    final pinRead = Completer<void>();
+    final hold = Completer<void>();
+    h.beforePinRead = () async {
+      if (h.biometricChecks == 0 || pinRead.isCompleted) return;
+      pinRead.complete();
+      await hold.future;
+    };
+    await h.tapText(t.yubikey_lock.expiry.resume);
+    await h.settle();
+    expect(pinRead.isCompleted, isTrue);
+    await h.auth.savePinSet(generateHashString('9876'), 4);
+    hold.complete();
+    await h.settle();
+    expect((await h.service.read()).pausedForExpiry, isTrue);
+    expect(find.text(t.yubikey_lock.errors.storage_error), findsOneWidget);
+    expect(find.text(t.yubikey_lock.expiry.resumed_success), findsNothing);
+  });
+
+  testWidgets('PR6-2 a resume saved while the erase warning is open blocks PIN removal', (tester) async {
+    final h = _Harness(tester);
+    await h.setUp();
+    await h.seedPause();
+    await h.show();
     await h.tapPinSwitch();
+    final copy = t.yubikey_lock.expiry;
+    expect(popupWith(copy.pin_erase_title), findsOneWidget);
     expect(
-      tester.widget<CoconutPopup>(find.byType(CoconutPopup)).description,
-      t.yubikey_lock.manage.pin_removal_paused,
+      await h.service.resume(
+        YubikeyLockConfirmation.key(ios: testAlerts, authenticateLocal: () async => true, isCurrent: () => true),
+        mayResume: () => true,
+        confirmPinStored: () async => true,
+      ),
+      isTrue,
     );
-    expect(h.storage.value, snapshot);
+    await h.tapText(copy.pin_erase_action);
+    await h.settle();
+    expect(popupWith(t.yubikey_lock.manage.pin_blocked_title), findsOneWidget);
+    expect(find.byType(PinCheckScreen), findsNothing);
     expect(h.pinDeletes, 0);
   });
+
+  for (final outcome in [
+    'success',
+    'unconfirmed record',
+    'PIN delete rejected',
+    'balance covered',
+    'PIN covered',
+    'reset during PIN delete',
+  ]) {
+    testWidgets('PR6-2 paused PIN removal owns its balance and PIN routes | $outcome', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp();
+      await h.seedPause();
+      h.wallets.hotWalletWithBalance = true;
+      final enrolled = h.storage.value;
+      h.storage.rejectWrite = outcome == 'unconfirmed record';
+      h.failPinDelete = outcome == 'PIN delete rejected';
+      final deleting = Completer<void>();
+      final pinReply = outcome == 'reset during PIN delete' ? Completer<void>() : null;
+      h.beforePinDelete = () async {
+        expect(h.service.snapshot.value.state!.enabledIntent, isFalse);
+        deleting.complete();
+        await pinReply?.future;
+      };
+      await h.show();
+      await h.tapPinSwitch();
+      expect(popupWith('멈춘 유비키 잠금도 지워져요'), findsOneWidget);
+      await h.tapText('비밀번호 없애기');
+      await h.settle();
+      expect(popupWith(t.settings_screen.disable_app_lock_title), findsOneWidget);
+      if (outcome == 'balance covered' || outcome == 'PIN covered') {
+        if (outcome == 'PIN covered') {
+          await h.tapText(t.settings_screen.disable_app_lock_confirm);
+          await h.settle();
+          expect(find.byType(PinCheckScreen), findsOneWidget);
+        }
+        h.background();
+        await tester.pump();
+        h.resume();
+        await h.settle();
+        expect(find.byType(PinCheckScreen), findsNothing);
+        expect(popupWith(t.settings_screen.disable_app_lock_title), findsNothing);
+        expect(h.pinDeletes, 0);
+        expect(h.storage.value, enrolled);
+        return;
+      }
+      await h.tapText(t.settings_screen.disable_app_lock_confirm);
+      await h.settle();
+      await h.enterPin();
+      if (pinReply != null) {
+        expect(deleting.isCompleted, isTrue);
+        var resetFinished = false;
+        final reset = h.service.clearForWalletReset().then((_) => resetFinished = true);
+        await h.settle();
+        expect(resetFinished, isFalse);
+        expect(h.storage.calls, isNot(contains('deleteAll')));
+        pinReply.complete();
+        await reset;
+        await h.settle();
+        expect(h.pinDeletes, 1);
+        expect(h.pinHash, isNull);
+        expect(h.storage.value, isNull);
+        return;
+      }
+      final notice = popupWith(t.settings_screen.set_password);
+      if (outcome == 'unconfirmed record') {
+        expect(tester.widget<CoconutPopup>(notice).description, t.yubikey_lock.errors.storage_error);
+        expect(h.pinDeletes, 0);
+        expect(h.storage.value, enrolled);
+      } else if (outcome == 'PIN delete rejected') {
+        expect(tester.widget<CoconutPopup>(notice).description, t.yubikey_lock.expiry.pin_delete_failed);
+        expect(h.pinDeletes, 1);
+        expect(h.pinHash, isNotNull);
+        expect((await h.service.read()).enabledIntent, isFalse);
+        await h.tapText(t.confirm);
+        await h.settle();
+        h.failPinDelete = false;
+        await h.tapPinSwitch();
+        expect(popupWith('멈춘 유비키 잠금도 지워져요'), findsNothing);
+        expect(popupWith(t.settings_screen.disable_app_lock_title), findsOneWidget);
+      } else {
+        expect(h.pinDeletes, 1);
+        expect(h.pinHash, isNull);
+        expect((await h.service.read()).enabledIntent, isFalse);
+        expect(h.pinSwitchOn, isFalse);
+      }
+    });
+  }
 
   testWidgets('locking cannot be enabled in regtest without a PIN or while wallets are still loading', (tester) async {
     final h = _Harness(tester);
@@ -4255,6 +5512,151 @@ void main() {
         await tester.ensureVisible(input);
         await tester.pump();
         expect(input.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  const expiryDestination = String.fromEnvironment('YUBIKEY_PR62_RENDER_DIR');
+  if (expiryDestination.isNotEmpty) {
+    testWidgets('PR6-2 render home, settings, expiry and renewal notices', (tester) async {
+      await tester.runAsync(loadYubikeyRenderFonts);
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium, trackExpiry: true, home: true);
+      await h.settle();
+      await h.paint('home-expiry-dot', expiryDestination);
+      await tester.tap(find.byKey(const Key('home-settings-button')));
+      await h.settle();
+      await h.paint('settings-expiry-dot', expiryDestination);
+      await h.manage();
+      await h.paint('lock-expiry', expiryDestination);
+      h.navigator.currentState!.pop();
+      await h.settle();
+      await h.seedPause();
+      await h.settle();
+      await h.paint('settings-paused-unsubscribed', expiryDestination);
+      premium.emit(const PremiumState(PremiumStatus.active));
+      await h.settle();
+      await h.paint('settings-paused-renewed', expiryDestination);
+      await h.tapPinSwitch();
+      await h.paint('pin-erase', expiryDestination);
+    });
+
+    testWidgets('PR6-2 render the German pause confirmation at 320 dp and 2x text', (tester) async {
+      await tester.runAsync(loadYubikeyRenderFonts);
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet, locale: AppLocale.de, viewport: const Size(320, 780));
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.expired));
+      addTearDown(premium.dispose);
+      await h.show(premium: premium, scale: 2);
+      await h.manage();
+      await h.paint('lock-expiry-de-320-2x', expiryDestination);
+      await h.tapText(t.yubikey_lock.expiry.pause);
+      tester.view.physicalSize = const Size(320, 568);
+      await h.settle();
+      await h.paint('pause-confirm-de-320-2x', expiryDestination);
+    });
+
+    testWidgets('PR6-2 render expiry foreground re-check strip', (tester) async {
+      await tester.runAsync(loadYubikeyRenderFonts);
+      final h = _Harness(tester);
+      await h.setUp(network: NetworkType.mainnet);
+      final store = _PauseStore();
+      final premium = await _withExpiredStore(h, store);
+      await h.show(premium: premium, trackExpiry: true);
+      await h.manage();
+      final keys = find.text(t.yubikey_lock.manage.registered_keys);
+      final position = tester.getTopLeft(keys);
+      Future<void> capture(String name) async {
+        expect(find.text(t.yubikey_lock.expiry.expired_description), findsOneWidget);
+        expect(tester.getTopLeft(keys), position);
+        await h.paint('foreground-recheck/$name', expiryDestination, scale: 1);
+      }
+
+      await capture('0000');
+      store.restoreGate = Completer<void>();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      h.resume();
+      await tester.pump(const Duration(milliseconds: 400));
+      for (final time in ['0400', '0800', '1200']) {
+        expect(h.subscription!.check, YubikeyOwnershipCheck.checking);
+        await capture(time);
+        if (time != '1200') await tester.pump(const Duration(milliseconds: 400));
+      }
+      store.restoreGate!.complete();
+      await h.settle();
+      expect(h.subscription!.check, YubikeyOwnershipCheck.confirmed);
+      await capture('3200');
+    });
+
+    for (final action in ['pause', 'resume', 'recover-paused']) {
+      testWidgets('PR6-2 render $action motion', (tester) async {
+        await tester.runAsync(loadYubikeyRenderFonts);
+        final h = _Harness(tester);
+        await h.setUp(network: NetworkType.mainnet);
+        final pausing = action == 'pause';
+        final recovering = action == 'recover-paused';
+        if (!pausing) await h.seedPause();
+        final premium = _PendingPremium(initial: PremiumState(pausing ? PremiumStatus.expired : PremiumStatus.active));
+        addTearDown(premium.dispose);
+        await h.show(premium: premium, trackExpiry: true);
+        await h.manage();
+        var frame = 0;
+        Future<void> paintFrames(int count) async {
+          for (var i = 0; i < count; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+            await h.paint('frames/$action/${(frame++).toString().padLeft(4, '0')}', expiryDestination, scale: 1);
+          }
+        }
+
+        final copy = t.yubikey_lock.expiry;
+        await paintFrames(6);
+        if (recovering) {
+          await h.scrollTo(t.yubikey_lock.manage.lost_all_keys);
+          await h.tapText(t.yubikey_lock.manage.lost_all_keys);
+          await paintFrames(10);
+          await tester.enterText(find.byType(EditableText), h.code);
+          await tester.pump();
+          await paintFrames(7);
+          await h.tapText(t.yubikey_lock.manage.recover_action);
+        } else {
+          if (pausing) {
+            await h.tapText(copy.pause);
+            await paintFrames(22);
+          }
+          h.native.hold = Completer<void>();
+          await h.tapText(pausing ? copy.verify_key : copy.resume);
+          await paintFrames(22);
+          h.native.hold!.complete();
+        }
+        await paintFrames(22);
+        final storeReply = pausing ? Completer<void>() : null;
+        if (storeReply != null) {
+          premium.lookup = storeReply.future;
+        }
+        for (final digit in _Harness.pin.split('')) {
+          await h.tapText(digit);
+          await paintFrames(2);
+        }
+        if (storeReply != null) {
+          await paintFrames(12);
+          final lastReply = Completer<void>();
+          final spinner = find.byKey(const ValueKey('yubikey-pause-progress'));
+          final element = tester.element(spinner);
+          premium.lookup = lastReply.future;
+          premium.emit(const PremiumState(PremiumStatus.active));
+          storeReply.complete();
+          await paintFrames(12);
+          expect(tester.element(spinner), same(element));
+          expect(_painted(spinner), isTrue);
+          premium.lookup = null;
+          premium.emit(const PremiumState(PremiumStatus.expired));
+          lastReply.complete();
+        }
+        await paintFrames(80);
         expect(tester.takeException(), isNull);
       });
     }

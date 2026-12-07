@@ -163,6 +163,21 @@ void main() {
       expect(enabled.reviewItems, withoutKey.reviewItems);
       expect(enabled.recommended, withoutKey.recommended);
     });
+
+    test('88 stays good after expiry even when withState adds a critical incident', () {
+      final expired = inputs(
+        wallets: [withPrivacyIssues(3, 3)],
+        update: AppUpdateStatus.available,
+        yubikeyLockOn: true,
+        yubikeySubscriptionExpired: true,
+      );
+      final incident = SafetyIncident(walletId: 1, txid: 'x', detectedAt: testNow);
+      final report = SafetyEngine.evaluate(expired.withState(SafetyState(incidents: [incident])));
+      expect((report.score, report.label, report.yubikeyBonus), (88, WalletHealthLabel.good, 0));
+      expect(report.yubikeyBonusBlockedByExpiry, isTrue);
+      expect(report.status, WalletHealthStatus.criticalOverride);
+      expect(report.criticalIncidents, [incident]);
+    });
   });
 
   group('status', () {

@@ -75,13 +75,28 @@ class _PendingPurchase {
   }
 }
 
+typedef StoreOwnershipObservation =
+    ({
+      Stream<Future<void>> starts,
+      Future<void>? Function() pending,
+      Future<void> Function() refresh,
+      PremiumState Function() storeState,
+      PremiumStatus? lastConfirmedStatus,
+    });
+
+abstract interface class StoreOwnershipObservationSource {
+  StoreOwnershipObservation observeStoreOwnership();
+}
+
 /// App Store·Google Play 구독을 in_app_purchase umbrella로 확인한다(iOS·Android 공통). 서버 검증 없음.
 /// 권한은 성공한 소유 조회(restorePurchases) 결과로만 정한다: iOS는 검증된 Transaction.currentEntitlements만 돌려주고
 /// Android는 purchaseState가 purchased인 구매만 인정한다. 스트림의 purchased는 다시 조회하라는 신호일 뿐이다
 /// (StoreKit 직접 구매 이벤트는 검증되지 않은 거래일 수 있다). 조회가 실패하면 열린 쪽으로 가지 않는다(확인 중).
 /// 다시 조회하는 때: 시작, purchased·취소·오류 이벤트, 앱이 다시 앞으로 올 때, iOS 만료 시각, 확인(acknowledge) 재시도.
 /// 캐시는 '써 본 적 있음(만료 표시)'·Android 플랜·승인 대기 구매 기록에만 쓰고 잠금 해제에는 쓰지 않는다.
-class InAppPurchaseEntitlementService with WidgetsBindingObserver implements EntitlementService {
+class InAppPurchaseEntitlementService
+    with WidgetsBindingObserver
+    implements EntitlementService, StoreOwnershipObservationSource {
   InAppPurchaseEntitlementService({
     InAppPurchase? iap,
     AnalyticsService? analytics,
@@ -141,6 +156,7 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   _Attempt? _attempt;
   Future<void>? _querying;
   Future<void>? _queuedQuery;
+  StreamController<Future<void>>? _ownershipObservations;
 
   /// 진행 중인 소유 조회가 받은 거래
   List<PurchaseDetails>? _restoredBatch;
@@ -204,10 +220,27 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
     return _query();
   }
 
+  /// Opt-in status observation. Existing callers keep the same query futures and state updates.
+  @override
+  StoreOwnershipObservation observeStoreOwnership() {
+    final observations = _ownershipObservations ??= StreamController<Future<void>>.broadcast();
+    return (
+      starts: observations.stream,
+      pending: () => _queuedQuery ?? _querying,
+      refresh: () => _queuedQuery ?? _querying ?? _query(),
+      storeState: () => _storeState,
+      lastConfirmedStatus: _cached?.status,
+    );
+  }
+
   /// 조용한 소유 조회(iOS는 currentEntitlements, AppStore.sync 아님). 진행 중이면 끝난 뒤 한 번 더 한다
   Future<void> _query() {
     final running = _querying;
-    if (running == null) return _querying = _queryOwnership().whenComplete(() => _querying = null);
+    if (running == null) {
+      final lookup = _querying = _queryOwnership().whenComplete(() => _querying = null);
+      _ownershipObservations?.add(lookup);
+      return lookup;
+    }
     return _queuedQuery ??= running.then((_) {}, onError: (Object _) {}).then((_) {
       _queuedQuery = null;
       return _query();
@@ -810,5 +843,7 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
     if (_observing) WidgetsBinding.instance.removeObserver(this);
     unawaited(_subscription?.cancel());
     _state.dispose();
+    unawaited(_ownershipObservations?.close());
+    _ownershipObservations = null;
   }
 }

@@ -16,6 +16,7 @@ import 'package:coconut_wallet/repository/shared_preference/safety_store.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/send/send_confirm_screen.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_connect_sheet.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -199,6 +200,62 @@ void main() {
   bool passphraseWasChecked() =>
       findText(t.send_confirm_screen.signing_failed_title).evaluate().isNotEmpty ||
       find.text(t.wallet_home_screen.hot_wallet_setup.passphrase_incorrect).evaluate().isNotEmpty;
+
+  signTest('M12 a new signing attempt waits for resume to save and then requires the key', lockOn: true, (
+    tester,
+  ) async {
+    final lock = YubikeyGate.service;
+    YubikeyLockConfirmation key() =>
+        YubikeyLockConfirmation.key(ios: testAlerts, authenticateLocal: () async => true, isCurrent: () => true);
+    expect(await lock.pauseForExpiry(key(), isStillExpired: () => true), isTrue);
+    hardware.calls.clear();
+    final writing = storage.writeStarted = Completer<void>();
+    final save = storage.writeGate = Completer<void>();
+    final resume = lock.resume(key(), mayResume: () => true, confirmPinStored: () async => true);
+    await writing.future;
+    hardware.hold = Completer<void>();
+    await tapSign(tester);
+    expect(send.txWaitingForSign, isNull);
+    expect(keyRequests(), 1);
+    save.complete();
+    expect(await resume, isTrue);
+    await settle(tester);
+    expect(keyRequests(), 2);
+    expect(find.byType(YubikeyConnectSheet), findsOneWidget);
+    expect(send.txWaitingForSign, isNull);
+    hardware.hold!.complete();
+    await settle(tester);
+    expect(send.txWaitingForSign, isNotNull);
+  });
+
+  signTest('M12 resuming leaves an already authenticated signing attempt running', lockOn: true, pin: true, (
+    tester,
+  ) async {
+    final lock = YubikeyGate.service;
+    YubikeyLockConfirmation key() =>
+        YubikeyLockConfirmation.key(ios: testAlerts, authenticateLocal: () async => true, isCurrent: () => true);
+    expect(await lock.pauseForExpiry(key(), isStillExpired: () => true), isTrue);
+    hardware.calls.clear();
+    await tapSign(tester);
+    expect(auth.biometricCalls, 1);
+    expect(keyRequests(), 0);
+    final writing = storage.writeStarted = Completer<void>();
+    final save = storage.writeGate = Completer<void>();
+    final resuming = lock.resume(key(), mayResume: () => true, confirmPinStored: () async => true);
+    await writing.future;
+    auth.biometrics.complete(true);
+    for (var frame = 0; frame < 12 && send.txWaitingForSign == null; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(send.txWaitingForSign, isNotNull);
+    expect(lock.snapshot.value.state!.pausedForExpiry, isTrue);
+    save.complete();
+    expect(await resuming, isTrue);
+    await settle(tester);
+    // This fixture has no signing secret, so the usual signing failure means the attempt continued.
+    expect(findText(t.send_confirm_screen.signing_failed_title), findsOneWidget);
+    expect(keyRequests(), 1);
+  });
 
   signTest('lock on without a PIN: signing starts only after one passed key on this screen', lockOn: true, (
     tester,

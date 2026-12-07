@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:coconut_design_system/coconut_design_system.dart'
     show CoconutLayout, CoconutTypography, TextColorExtension;
+import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
@@ -110,6 +111,10 @@ class _AboutSheet extends StatelessWidget {
     final colors = context.coconutColors;
     final report = context.watch<SafetyProvider?>()?.report;
     final s = t.wallet_health.about;
+    final yubikeyRule =
+        NetworkType.currentNetworkType == NetworkType.mainnet
+            ? '${s.formula_yubikey_rule} ${s.formula_yubikey_expiry_rule}'
+            : s.formula_yubikey_rule;
     final secondary = CoconutTypography.body3_12.setColor(colors.secondaryText);
     return ListView(
       key: const Key('wallet-health-about-sheet'),
@@ -153,7 +158,11 @@ class _AboutSheet extends StatelessWidget {
           _SheetTitle(s.formula_title),
           _ScoreFormula(report: report),
           CoconutLayout.spacing_300h,
-          Text(safetyKoText(s.formula_note), style: secondary),
+          Text(
+            safetyKoText(s.formula_note(yubikeyRule: yubikeyRule)),
+            key: const Key('wallet-health-formula-note'),
+            style: secondary,
+          ),
           if (report.userConfirmedItems.isNotEmpty) ...[
             CoconutLayout.spacing_200h,
             Text(safetyKoText(s.weight_user_confirmed), style: secondary),

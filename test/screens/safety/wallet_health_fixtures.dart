@@ -329,6 +329,7 @@ Future<FakeSafetyProvider> pumpWalletHealthApp(
   double width = 390,
   double height = 2400,
   double textScale = 1,
+  List<String>? fontFamilyFallback,
   bool reduceMotion = true,
   PremiumState? premium,
   RescueReadyProvider? rescue,
@@ -348,6 +349,7 @@ Future<FakeSafetyProvider> pumpWalletHealthApp(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   final provider = safety ?? FakeSafetyProvider(report, state: state);
+  final theme = buildCoconutThemeData(variant: variant);
   await tester.pumpWidget(
     MultiProvider(
       providers: [
@@ -362,7 +364,10 @@ Future<FakeSafetyProvider> pumpWalletHealthApp(
         ...extra,
       ],
       child: MaterialApp(
-        theme: buildCoconutThemeData(variant: variant),
+        theme:
+            fontFamilyFallback == null
+                ? theme
+                : theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: fontFamilyFallback)),
         navigatorObservers: navigatorObservers,
         builder: (context, child) {
           final app = MediaQuery(

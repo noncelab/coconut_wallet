@@ -12,10 +12,10 @@ import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/services/premium/iap_entitlement_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_android/billing_client_wrappers.dart';
@@ -259,6 +259,129 @@ void main() {
         _iosProduct('coconut_premium_yearly', 'US\$ 29,99'),
         _iosProduct('coconut_premium_monthly', '\$2.99'),
       ];
+    });
+
+    test('Astra M15 keeps confirmed expiry during an offline restart until the store confirms renewal', () async {
+      final network = NetworkType.currentNetworkType;
+      NetworkType.setNetworkType(NetworkType.mainnet);
+      addTearDown(() => NetworkType.setNetworkType(network));
+      final purchase = _sk('coconut_premium_yearly', PurchaseStatus.restored);
+      iap.owned = [purchase];
+      final first = create();
+      final firstSubscription = YubikeySubscription(first);
+      await settle();
+      expect(firstSubscription.lastConfirmedExpiry, isFalse);
+
+      iap.owned = [];
+      await first.restore();
+      await settle();
+      expect(firstSubscription.lastConfirmedExpiry, isTrue);
+      expect(
+        SharedPrefsRepository().getStringOrNull(SharedPrefKeys.kPremiumEntitlementCache),
+        contains('"status":"expired"'),
+      );
+      firstSubscription.dispose();
+      first.dispose();
+      services.remove(first);
+
+      final checking = Completer<void>();
+      final offline =
+          _FakeIap()
+            ..restoreGate = checking
+            ..restoreError = StateError('offline');
+      addTearDown(() {
+        if (!checking.isCompleted) checking.complete();
+      });
+      final restarted = create(store: offline);
+      final subscription = YubikeySubscription(restarted);
+      addTearDown(subscription.dispose);
+      await settle();
+
+      expect(restarted.state.value.status, PremiumStatus.verifying);
+      expect(subscription.check, YubikeyOwnershipCheck.checking);
+      expect(subscription.lastConfirmedExpiry, isTrue);
+      expect(subscription.showsExpiry, isTrue);
+
+      checking.complete();
+      await settle();
+      expect(subscription.check, YubikeyOwnershipCheck.unavailable);
+      expect(subscription.lastConfirmedExpiry, isTrue);
+      expect(subscription.confirmsExpiry, isFalse);
+      expect(subscription.confirmsRenewal, isFalse);
+      expect(subscription.showsExpiry, isTrue);
+
+      offline
+        ..restoreError = null
+        ..owned = [purchase];
+      await subscription.refresh();
+      await settle();
+      expect(subscription.confirmsRenewal, isTrue);
+      expect(subscription.lastConfirmedExpiry, isFalse);
+      expect(
+        SharedPrefsRepository().getStringOrNull(SharedPrefKeys.kPremiumEntitlementCache),
+        contains('"status":"active"'),
+      );
+    });
+
+    test('PR6-2 pausing requires the latest store ownership check even with a cached expired state', () async {
+      final network = NetworkType.currentNetworkType;
+      NetworkType.setNetworkType(NetworkType.mainnet);
+      addTearDown(() => NetworkType.setNetworkType(network));
+      iap.owned = [_sk('coconut_premium_yearly', PurchaseStatus.restored)];
+      final service = create();
+      final subscription = YubikeySubscription(service);
+      addTearDown(subscription.dispose);
+      await settle();
+      expect(service.state.value.status, PremiumStatus.active);
+
+      iap.owned = [];
+      await service.restore();
+      await settle();
+      expect(service.state.value.status, PremiumStatus.expired);
+      expect(subscription.showsExpiry, isTrue);
+      expect(subscription.confirmsExpiry, isTrue);
+      iap.restoreError = StateError('Store disconnected');
+      await expectLater(service.restore(), throwsStateError);
+      await settle();
+      expect(service.state.value.status, PremiumStatus.expired);
+      expect(subscription.showsExpiry, isTrue);
+      expect(subscription.confirmsExpiry, isFalse);
+
+      iap.restoreError = null;
+      final reply = iap.restoreGate = Completer<void>();
+      final refreshing = service.restore();
+      await settle();
+      expect(subscription.showsExpiry, isTrue);
+      expect(subscription.confirmsExpiry, isFalse);
+      reply.complete();
+      await refreshing;
+      await settle();
+      expect(subscription.showsExpiry, isTrue);
+      expect(subscription.confirmsExpiry, isTrue);
+    });
+
+    test('PR6-2 observes store expiry under the debug override without changing Premium state', () async {
+      final network = NetworkType.currentNetworkType;
+      NetworkType.setNetworkType(NetworkType.mainnet);
+      addTearDown(() => NetworkType.setNetworkType(network));
+      iap.owned = [_sk('coconut_premium_yearly', PurchaseStatus.restored)];
+      final service = create(debugOverrideAllowed: true);
+      final subscription = YubikeySubscription(service);
+      addTearDown(subscription.dispose);
+      await settle();
+
+      await service.setDebugOverride(true);
+      iap.owned = [];
+      await service.restore();
+      await settle();
+      expect(service.state.value.isActive, isTrue);
+      expect(subscription.showsExpiry, isFalse);
+
+      await service.setDebugOverride(false);
+      expect(service.state.value.status, PremiumStatus.expired);
+      expect(subscription.showsSubscription, isFalse);
+      expect(subscription.showsExpiry, isTrue);
+      expect(subscription.confirmsExpiry, isTrue);
     });
 
     test('스토어 가격 문자열은 그대로, 연간이 먼저', () async {

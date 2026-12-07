@@ -42,14 +42,19 @@ OverlayState? _availableToastOverlay(BuildContext origin) {
 }
 
 /// Check availability at save time and again after the outgoing page finishes fading.
-Future<void> showYubikeyCompletionToastAfterExit(BuildContext origin, String message, Future<void> exit) async {
+Future<void> showYubikeyCompletionToastAfterExit(
+  BuildContext origin,
+  String message,
+  Future<void> exit, {
+  bool atBottom = false,
+}) async {
   if (_availableToastOverlay(origin) == null) return;
   await exit;
-  if (origin.mounted) showYubikeyCompletionToast(origin, message);
+  if (origin.mounted) showYubikeyCompletionToast(origin, message, atBottom: atBottom);
 }
 
 /// Show a save notice only on its originating screen, without deferring it.
-void showYubikeyCompletionToast(BuildContext origin, String message) {
+void showYubikeyCompletionToast(BuildContext origin, String message, {bool atBottom = false}) {
   final overlay = _availableToastOverlay(origin);
   if (overlay == null) return;
   final route = ModalRoute.of(origin);
@@ -77,8 +82,11 @@ void showYubikeyCompletionToast(BuildContext origin, String message) {
           type: MaterialType.transparency,
           child: SafeArea(
             child: Align(
-              alignment: Alignment.topCenter,
-              child: Semantics(liveRegion: true, child: _YubikeyCompletionToast(message: message, onDismiss: dismiss)),
+              alignment: atBottom ? Alignment.bottomCenter : Alignment.topCenter,
+              child: Semantics(
+                liveRegion: true,
+                child: _YubikeyCompletionToast(message: message, onDismiss: dismiss, atBottom: atBottom),
+              ),
             ),
           ),
         ),
@@ -283,10 +291,11 @@ class _RenderCompletionToastVisibility extends RenderProxyBox {
 
 /// Uses the design-system toast styling with a lifetime owned by the announcement.
 class _YubikeyCompletionToast extends StatefulWidget {
-  const _YubikeyCompletionToast({required this.message, required this.onDismiss});
+  const _YubikeyCompletionToast({required this.message, required this.onDismiss, required this.atBottom});
 
   final String message;
   final VoidCallback onDismiss;
+  final bool atBottom;
 
   @override
   State<_YubikeyCompletionToast> createState() => _YubikeyCompletionToastState();
@@ -318,22 +327,24 @@ class _YubikeyCompletionToastState extends State<_YubikeyCompletionToast> with S
   @override
   Widget build(BuildContext context) {
     final brightness = CoconutTheme.brightness();
+    final direction = widget.atBottom ? -1.0 : 1.0;
     return AnimatedBuilder(
       animation: _curve,
       builder:
           (_, child) => Transform.translate(
-            offset: Offset(0, 12 - 92 * _curve.value),
+            offset: Offset(0, direction * (12 - 92 * _curve.value)),
             child: Opacity(opacity: 1 - .6 * _curve.value, child: child),
           ),
       child: GestureDetector(
         onVerticalDragUpdate: (details) {
-          if ((details.primaryDelta ?? 0) < -5) _fadeOut();
+          if (direction * (details.primaryDelta ?? 0) < -5) _fadeOut();
         },
         child: MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
           child: Container(
             width: double.maxFinite,
-            margin: const EdgeInsets.fromLTRB(12, 24, 12, 12),
+            margin:
+                widget.atBottom ? const EdgeInsets.fromLTRB(12, 12, 12, 80) : const EdgeInsets.fromLTRB(12, 24, 12, 12),
             padding: const EdgeInsets.all(.5),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),

@@ -382,6 +382,37 @@ void main() {
     expect(storage.value, before);
   });
 
+  test('only a wallet reset frees the queue while key addition waits for its PIN read', () async {
+    final checking = Completer<void>();
+    final check = Completer<bool>();
+    final adding = add(
+      1,
+      confirmPinStored: () {
+        checking.complete();
+        return check.future;
+      },
+    );
+    await checking.future;
+    final writes = storage.writes;
+    await lock.cancelPending();
+    var readReturned = false;
+    final queued = lock.read().then((state) {
+      readReturned = true;
+      return state;
+    });
+    await pumpEventQueue();
+    expect(readReturned, isFalse);
+
+    await lock.clearForWalletReset().timeout(const Duration(seconds: 1));
+    expect(await adding, isFalse);
+    expect((await queued).credentials, hasLength(1));
+    expect((await lock.read()).enabledIntent, isFalse);
+    check.complete(true);
+    await pumpEventQueue();
+    expect(storage.writes, writes);
+    expect(storage.value, isNull);
+  });
+
   test('initial enrollment and PIN removal can each win the lock queue without the loser overwriting it', () async {
     await lock.disable(key());
     var actualPin = true;

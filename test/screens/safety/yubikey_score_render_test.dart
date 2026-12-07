@@ -27,26 +27,30 @@ import 'wallet_health_fixtures.dart' as wh;
 
 const _destination = String.fromEnvironment('YUBIKEY_PR63_RENDER_DIR');
 const _frames = String.fromEnvironment('YUBIKEY_PR63_FRAME_DIR');
+const _m15Renders = String.fromEnvironment('YUBIKEY_M15_RENDER_DIR');
+const _japaneseFallback = yubikeyRenderJapaneseFont == '' ? null : ['YubikeyRenderJapanese'];
 const _sheet = Key('wallet-health-about-sheet');
 
-WalletHealthReport _report(bool lockOn, {bool perfect = true}) => SafetyEngine.evaluate(
-  f.inputs(
-    wallets: [
-      f.wallet(
-        1,
-        balance: f.btc,
-        backupVerified: true,
-        txs: [f.tx('received', type: TransactionType.received, height: 900)],
-        reused: perfect ? [] : ['a', 'b', 'c'],
-        dust: perfect ? [] : ['1', '2', '3'],
+WalletHealthReport _report(bool lockOn, {bool perfect = true, bool subscriptionExpired = false}) =>
+    SafetyEngine.evaluate(
+      f.inputs(
+        wallets: [
+          f.wallet(
+            1,
+            balance: f.btc,
+            backupVerified: true,
+            txs: [f.tx('received', type: TransactionType.received, height: 900)],
+            reused: perfect ? [] : ['a', 'b', 'c'],
+            dust: perfect ? [] : ['1', '2', '3'],
+          ),
+        ],
+        state: SafetyState(baselines: {1: f.baseline()}),
+        now: DateTime.now(),
+        yubikeyLockOn: lockOn,
+        yubikeySubscriptionExpired: subscriptionExpired,
+        update: perfect ? AppUpdateStatus.upToDate : AppUpdateStatus.available,
       ),
-    ],
-    state: SafetyState(baselines: {1: f.baseline()}),
-    now: DateTime.now(),
-    yubikeyLockOn: lockOn,
-    update: perfect ? AppUpdateStatus.upToDate : AppUpdateStatus.available,
-  ),
-);
+    );
 
 Finder _text(String value) =>
     find.byWidgetPredicate((widget) => widget is Text && widget.data?.replaceAll('\u2060', '') == value);
@@ -59,6 +63,7 @@ Future<void> _openScore(
   AppLocale locale = AppLocale.ko,
   double width = 390,
   double textScale = 1,
+  PremiumState premium = const PremiumState(PremiumStatus.none),
 }) async {
   await wh.pumpWalletHealthApp(
     tester,
@@ -77,8 +82,9 @@ Future<void> _openScore(
     width: width,
     height: 844,
     textScale: textScale,
+    fontFamilyFallback: locale == AppLocale.ja ? _japaneseFallback : null,
     reduceMotion: reduceMotion,
-    premium: const PremiumState(PremiumStatus.none),
+    premium: premium,
     wallets: [safetyWallet(hot: true, backedUp: true)],
     rescue: wh.FakeRescueReady(),
     renderKey: renderKey,
@@ -112,7 +118,7 @@ Future<void> _openScoreExplanation(WidgetTester tester, GlobalKey key, {bool cap
     }
   }
   await tester.pumpAndSettle();
-  final note = _text(t.wallet_health.about.formula_note);
+  final note = find.byKey(const Key('wallet-health-formula-note'));
   final scrollable = find.descendant(of: find.byKey(_sheet), matching: find.byType(Scrollable));
   await tester.scrollUntilVisible(note, 120, scrollable: scrollable, maxScrolls: 25);
   await Scrollable.ensureVisible(tester.element(note), alignment: 0.83);
@@ -242,6 +248,50 @@ void main() {
     });
   }
 
+  for (final (locale, hint) in [
+    (AppLocale.ko, '유비키 잠금 켜짐 · 구독 만료'),
+    (AppLocale.en, 'YubiKey Lock on · Subscription expired'),
+    (AppLocale.de, 'YubiKey-Sperre an · Abo abgelaufen'),
+    (AppLocale.ja, 'YubiKeyロック オン · サブスクリプション期限切れ'),
+    (AppLocale.es, 'Bloqueo con YubiKey activado · Suscripción vencida'),
+  ]) {
+    testWidgets('M15 confirmed expiry reaches the score, hint, glow and formula in ${locale.name}', (tester) async {
+      final key = GlobalKey();
+      await _openScore(
+        tester,
+        _report(true, subscriptionExpired: true),
+        key,
+        locale: locale,
+        premium: const PremiumState(PremiumStatus.expired),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1600));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 650));
+
+      final gauge = find.byType(HealthGauge);
+      final paint = find.descendant(of: gauge, matching: find.byType(CustomPaint)).first;
+      final dynamic painter = tester.widget<CustomPaint>(paint).painter;
+      final hasGlow = painter.glow != null;
+      if (locale == AppLocale.ko) {
+        await saveYubikeyRender(tester, key, 'glow-ko', destination: _m15Renders);
+      }
+      await tester.pumpAndSettle();
+      final showsScore = find.descendant(of: gauge, matching: find.text('98')).hitTestable().evaluate().isNotEmpty;
+      final showsHint = _text(hint).hitTestable().evaluate().isNotEmpty;
+      await saveYubikeyRender(tester, key, 'score-${locale.name}', destination: _m15Renders);
+
+      await _openScoreExplanation(tester, key);
+      final total = tester.widget<Text>(find.byKey(const Key('wallet-health-formula-final'))).data;
+      final hasBonusRow = find.byKey(const Key('wallet-health-formula-yubikey-bonus')).evaluate().isNotEmpty;
+      final formulaNote = tester.widget<Text>(find.byKey(const Key('wallet-health-formula-note'))).data!;
+      expect(formulaNote.replaceAll('\u2060', ''), contains(t.wallet_health.about.formula_yubikey_expiry_rule));
+      await saveYubikeyRender(tester, key, 'explanation-${locale.name}', destination: _m15Renders);
+      expect((showsScore, showsHint, hasGlow, total, hasBonusRow), (true, true, false, '98', false));
+    });
+  }
+
   for (final (lockOn, reduceMotion) in [(true, false), (true, true), (false, false)]) {
     final shouldGlow = lockOn && !reduceMotion;
     testWidgets('YubiKey gauge moves once with lock on = $lockOn and reduced motion = $reduceMotion', (tester) async {
@@ -338,7 +388,8 @@ void main() {
   });
 
   for (final (locale, width, scale, name) in [
-    (AppLocale.ko, 390.0, 1.0, 'premium-comparison'),
+    for (final locale in AppLocale.values)
+      (locale, 390.0, 1.0, locale == AppLocale.ko ? 'premium-comparison' : 'premium-comparison-${locale.name}'),
     (AppLocale.de, 320.0, 2.0, 'premium-comparison-de-320-2x'),
   ]) {
     testWidgets('Premium comparison shows the full note in ${locale.name}, ${width.toInt()} dp at ${scale}x', (
@@ -349,7 +400,12 @@ void main() {
         products: [
           PremiumProduct(
             config: kPlayStorePremiumProducts.first,
-            price: locale == AppLocale.ko ? '₩39,000' : '29,99 €',
+            price: switch (locale) {
+              AppLocale.ko => '₩39,000',
+              AppLocale.ja => '￥4,000',
+              AppLocale.en => '\$29.99',
+              AppLocale.de || AppLocale.es => '29,99 €',
+            },
           ),
         ],
       );
@@ -371,6 +427,7 @@ void main() {
         width: width,
         height: 844,
         textScale: scale,
+        fontFamilyFallback: locale == AppLocale.ja ? _japaneseFallback : null,
         renderKey: key,
       );
 
@@ -393,7 +450,7 @@ void main() {
       expect(paragraph.top, greaterThan(scrollable.top));
       expect(paragraph.bottom, lessThan(scrollable.bottom));
       expect(note.hitTestable(), findsOneWidget);
-      await saveYubikeyRender(tester, key, name, destination: _destination);
+      await saveYubikeyRender(tester, key, name, destination: _m15Renders.isEmpty ? _destination : _m15Renders);
     });
   }
 }

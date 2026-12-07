@@ -1,14 +1,17 @@
 import 'dart:async';
 
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar, CoconutPopup;
+import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
+import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/security/yubikey_lock_state.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/view_model/settings/yubikey_management_view_model.dart';
+import 'package:coconut_wallet/providers/view_model/settings/yubikey_recovery_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
@@ -16,18 +19,22 @@ import 'package:coconut_wallet/screens/settings/pin_setting_screen.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_add_key_screen.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_completion.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_enable_screen.dart';
+import 'package:coconut_wallet/screens/settings/yubikey/yubikey_expiry_pause.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_pin_authentication.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_recovery_code_screen.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_recovery_entry.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_route_attempt.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_expiry_notice.dart';
 import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutPopup;
 import 'package:coconut_wallet/widgets/common/buttons/single_button.dart';
 import 'package:coconut_wallet/widgets/common/loading/loading_indicator.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:coconut_wallet/widgets/common/overlays/custom_loading_overlay.dart';
+import 'package:coconut_wallet/widgets/features/yubikey/yubikey_expiry_banner.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_layout.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_setup_page.dart' show YubikeyReadingNotice;
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_motion.dart';
@@ -44,49 +51,72 @@ class YubikeyLockSettingsButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final service = YubikeyGate.service;
+    final subscription = context.read<YubikeySubscription?>();
     return ListenableBuilder(
-      listenable: Listenable.merge([service.snapshot, premium?.state]),
+      listenable: Listenable.merge([service.snapshot, subscription ?? premium?.state]),
       builder: (context, _) {
-        final row = yubikeySettingsRow(service.snapshot.value, premium);
+        final snapshot = service.snapshot.value;
+        final row = yubikeySettingsRow(snapshot, premium, subscription: subscription);
         final copy = t.yubikey_lock.manage;
-        return TweenAnimationBuilder<Color?>(
-          tween: ColorTween(end: row.emphasized ? colors.primaryText : colors.tertiaryText),
-          duration: yubikeyReduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300),
-          builder:
-              (context, color, _) => LayoutBuilder(
-                builder:
-                    (context, constraints) => SingleButton(
-                      key: const ValueKey('settings-yubikey-lock'),
-                      title: t.yubikey_lock.title,
-                      wrapTitle: true,
-                      titleStyle: CoconutTypography.body2_14_Bold.copyWith(color: color),
-                      rightElement:
-                          row.on == null
-                              ? null
-                              : ConstrainedBox(
-                                constraints: BoxConstraints(maxWidth: constraints.maxWidth * .4),
-                                child: Padding(
-                                  padding: const EdgeInsetsDirectional.only(start: 8),
-                                  child: Text(
-                                    row.on! ? copy.on : copy.off,
-                                    textAlign: TextAlign.end,
-                                    style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+        final status =
+            row.paused
+                ? t.yubikey_lock.expiry.paused
+                : switch (row.on) {
+                  true => copy.on,
+                  false => copy.off,
+                  null => null,
+                };
+        return YubikeyNoticeDot(
+          show: context.watch<YubikeyExpiryNotice?>()?.showDot ?? false,
+          top: 7,
+          end: 10,
+          child: TweenAnimationBuilder<Color?>(
+            tween: ColorTween(end: row.emphasized ? colors.primaryText : colors.tertiaryText),
+            duration: yubikeyReduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300),
+            builder:
+                (context, color, _) => LayoutBuilder(
+                  builder:
+                      (context, constraints) => SingleButton(
+                        key: const ValueKey('settings-yubikey-lock'),
+                        title: t.yubikey_lock.title,
+                        wrapTitle: true,
+                        titleStyle: CoconutTypography.body2_14_Bold.copyWith(color: color),
+                        rightElement:
+                            status == null
+                                ? null
+                                : ConstrainedBox(
+                                  constraints: BoxConstraints(maxWidth: constraints.maxWidth * .4),
+                                  child: Padding(
+                                    padding: const EdgeInsetsDirectional.only(start: 8),
+                                    child: Text(
+                                      status,
+                                      textAlign: TextAlign.end,
+                                      style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                                    ),
                                   ),
                                 ),
-                              ),
-                      showRightArrowWithRightElement: true,
-                      enableShrinkAnim: true,
-                      animationEndValue: .97,
-                      buttonPosition: SingleButtonPosition.bottom,
-                      onPressed: () {
-                        if (row.openPremium && premium != null) {
-                          PremiumSubscriptionScreen.open(context);
-                        } else {
-                          YubikeyLockScreen.open(context);
-                        }
-                      },
-                    ),
-              ),
+                        showRightArrowWithRightElement: true,
+                        enableShrinkAnim: true,
+                        animationEndValue: .97,
+                        buttonPosition: SingleButtonPosition.bottom,
+                        onPressed: () {
+                          final openPremium =
+                              snapshot.state?.pausedForExpiry == true
+                                  ? yubikeySettingsRow(
+                                    service.snapshot.value,
+                                    premium,
+                                    subscription: subscription,
+                                  ).openPremium
+                                  : row.openPremium;
+                          if (openPremium && premium != null) {
+                            PremiumSubscriptionScreen.open(context);
+                          } else {
+                            YubikeyLockScreen.open(context);
+                          }
+                        },
+                      ),
+                ),
+          ),
         );
       },
     );
@@ -103,12 +133,17 @@ class YubikeyLockScreen extends StatefulWidget {
   State<YubikeyLockScreen> createState() => _YubikeyLockScreenState();
 }
 
+enum _LockApproval { key, recovery }
+
 class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
   late final YubikeyManagementViewModel _model;
   late final AppLifecycleListener _lifecycle;
   YubikeyRouteAttempt? _attempt;
   YubikeyEnrollmentChecklist? _checklistWhileAway;
+  ({String message, YubikeyRouteAttempt route})? _pauseStopNotice;
   bool _busy = false;
+  bool _resuming = false;
+  bool _checkingPause = false;
   bool _wasBackgrounded = false;
 
   Duration get _fade => yubikeyReduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300);
@@ -121,6 +156,7 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
       auth: context.read<AuthProvider>(),
       wallets: context.read<WalletProvider>(),
       premium: context.read<EntitlementService?>(),
+      subscription: context.read<YubikeySubscription?>(),
     );
     _lifecycle = AppLifecycleListener(
       onHide: () => _wasBackgrounded = true,
@@ -135,6 +171,7 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
   @override
   void dispose() {
     _attempt?.cancel();
+    _pauseStopNotice?.route.dispose();
     _lifecycle.dispose();
     _model.dispose();
     super.dispose();
@@ -253,23 +290,40 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
   });
 
   Future<void> _recover() => _routeAction(() async {
+    if (_model.body == YubikeyLockBody.paused && !_model.showSubscribed) return;
+    await _openRecovery(YubikeyRecoveryAction.lostKey);
+  });
+
+  Future<void> _openRecovery(YubikeyRecoveryAction action) async {
+    final pausing = action == YubikeyRecoveryAction.pause;
     late final PageRoute<void> route;
     route = yubikeyFadeRoute<void>(
       context,
       background: context.coconutColors.background,
       builder:
           (_) => YubikeyRecoveryEntry(
+            action: action,
+            pauseSubscription: pausing ? _model.subscription : null,
             onCancel: () => _closeOperationRoute(route),
+            onPauseStopped:
+                pausing
+                    ? (message) async {
+                      _closeOperationRoute(route);
+                      await route.completed;
+                      _announcePauseStop(message);
+                    }
+                    : null,
             onRecovered: () async {
               _closeOperationRoute(route);
               if (!mounted) return;
-              await showYubikeyCompletionToastAfterExit(context, t.yubikey_lock.manage.disabled, route.completed);
+              final message = pausing ? t.yubikey_lock.expiry.paused_success : t.yubikey_lock.manage.disabled;
+              await showYubikeyCompletionToastAfterExit(context, message, route.completed, atBottom: pausing);
             },
           ),
     );
     await Navigator.of(context).push(route);
     await route.completed;
-  });
+  }
 
   void _closeOperationRoute(PageRoute<void> route) {
     if (route.isCurrent) {
@@ -295,66 +349,208 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
   }
 
   Future<void> _manage({
-    required String title,
-    required String description,
-    required String confirmLabel,
-    required bool destructive,
+    String? title,
+    String? description,
+    String? confirmLabel,
+    bool destructive = false,
+    bool Function()? allowed,
     required Future<bool> Function(YubikeyLockConfirmation, YubikeyRouteAttempt) change,
     String? success,
   }) => _routeAction(() async {
-    if (!_model.canManage) return;
+    bool eligible() => allowed?.call() ?? _model.canManage;
+    if (!eligible()) return;
     final attempt = _attempt = YubikeyRouteAttempt(context);
     try {
       if (!attempt.canOpenRoute()) return;
-      final route = DialogRoute<bool>(
-        context: context,
-        builder:
-            (dialogContext) => CoconutPopup(
-              languageCode: LocaleSettings.currentLocale.languageCode,
-              title: title,
-              description: description,
-              leftButtonText: t.cancel,
-              rightButtonText: confirmLabel,
-              rightButtonColor: destructive ? dialogContext.coconutColors.danger : null,
-              onTapLeft: () => Navigator.pop(dialogContext, false),
-              onTapRight: () => Navigator.pop(dialogContext, true),
-            ),
-      );
-      attempt.own(route);
-      final confirmed = await Navigator.of(context).push(route);
-      await route.completed;
-      if (confirmed != true ||
-          !attempt.canOpenRoute() ||
-          !await _model.confirmPinStored() ||
-          !mounted ||
-          !attempt.canOpenRoute()) {
-        return;
-      }
-      final result = await YubikeyGate.confirm(
-        context,
-        change: (confirmation) => change(confirmation, attempt),
-        local:
-            (step) => requireYubikeyLocalAuth(
-              context,
-              step,
-              onPinSheetOpened: attempt.ownTopRoute,
-              onPinSheetCancelled: attempt.cancel,
-            ),
-        isCurrent: attempt.isCurrent,
-        cancelled: attempt.cancelled,
-        onConnectionSheetOpened: attempt.ownTopRoute,
-      );
+      final approval =
+          title == null
+              ? _LockApproval.key
+              : await _askForApproval(attempt, title, description!, confirmLabel!, destructive: destructive);
+      if (approval == null || !attempt.canOpenRoute()) return;
+      if (allowed != null && !eligible()) return;
+      final hasPin = await _model.confirmPinStored();
+      if (!mounted || !attempt.canOpenRoute()) return;
+      if (!hasPin || (allowed != null && !eligible())) return;
+      final result = await _confirmByKey(attempt, (confirmation) => change(confirmation, attempt));
       if (!mounted) return;
       if (result.isPassed) {
         if (success != null) showYubikeyCompletionToast(context, success);
       } else if (attempt.canOpenRoute() && !_model.lock.snapshot.value.unreadable) {
-        await showYubikeyGateFailure(context, result);
+        if (allowed == null || eligible()) await showYubikeyGateFailure(context, result);
       }
     } finally {
       attempt.dispose();
       _attempt = null;
     }
   });
+
+  Future<YubikeyGateResult> _confirmByKey(
+    YubikeyRouteAttempt attempt,
+    Future<bool> Function(YubikeyLockConfirmation) change, {
+    YubikeyExpiryPause? pause,
+  }) => YubikeyGate.confirm(
+    context,
+    change: change,
+    local: (step) {
+      if (pause != null) return pause.authenticateLocal(context, step);
+      return requireYubikeyLocalAuth(
+        context,
+        step,
+        onPinSheetOpened: attempt.ownTopRoute,
+        onPinSheetCancelled: attempt.cancel,
+      );
+    },
+    isCurrent: attempt.isCurrent,
+    cancelled: attempt.cancelled,
+    onConnectionSheetOpened: attempt.ownTopRoute,
+  );
+
+  Future<_LockApproval?> _askForApproval(
+    YubikeyRouteAttempt attempt,
+    String title,
+    String description,
+    String confirmLabel, {
+    bool destructive = false,
+    bool pausing = false,
+  }) async {
+    final route = DialogRoute<_LockApproval>(
+      context: context,
+      builder: (dialogContext) {
+        void close([_LockApproval? approval]) {
+          if (ModalRoute.isCurrentOf(dialogContext) == true && attempt.isCurrent()) {
+            Navigator.pop(dialogContext, approval);
+          }
+        }
+
+        final expiry = t.yubikey_lock.expiry;
+        return CoconutPopup(
+          languageCode: LocaleSettings.currentLocale.languageCode,
+          title: title,
+          description: description,
+          descriptionSpan:
+              pausing
+                  ? TextSpan(
+                    children: [
+                      TextSpan(text: expiry.pause_warning, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      TextSpan(text: '\n\n$description\n\n${expiry.pause_bonus}'),
+                    ],
+                  )
+                  : null,
+          footerAction:
+              pausing
+                  ? TextButton(
+                    onPressed: () => close(_LockApproval.recovery),
+                    style: TextButton.styleFrom(
+                      foregroundColor: dialogContext.coconutColors.secondaryText,
+                      textStyle: CoconutTypography.body2_14_Bold,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    child: Text(expiry.verify_recovery, textAlign: TextAlign.center),
+                  )
+                  : null,
+          stackActionsWhenNeeded: pausing,
+          leftButtonText: t.cancel,
+          rightButtonText: confirmLabel,
+          rightButtonColor: destructive ? dialogContext.coconutColors.danger : null,
+          onTapLeft: close,
+          onTapRight: () => close(_LockApproval.key),
+        );
+      },
+    );
+    attempt.own(route);
+    final approval = await Navigator.of(context).push(route);
+    await route.completed;
+    return approval;
+  }
+
+  Future<void> _pause() => _routeAction(() async {
+    final subscription = _model.subscription;
+    if (subscription == null || !_model.expired || !_model.canManage) return;
+    final attempt = _attempt = YubikeyRouteAttempt(context);
+    final pause = YubikeyExpiryPause(
+      subscription,
+      attempt,
+      onChecking: (value) {
+        if (mounted) setState(() => _checkingPause = value);
+      },
+    );
+    final copy = t.yubikey_lock.expiry;
+    try {
+      if (!attempt.canOpenRoute()) return;
+      final approval = await _askForApproval(
+        attempt,
+        copy.pause_title,
+        copy.pause_description,
+        copy.verify_key,
+        pausing: true,
+      );
+      if (approval == null || !attempt.canOpenRoute()) return;
+      if (approval == _LockApproval.recovery) {
+        pause.dispose();
+        await _openRecovery(YubikeyRecoveryAction.pause);
+        return;
+      }
+      if (await pause.untilStopped(_model.confirmPinStored()) != true || !attempt.canOpenRoute()) return;
+      final result = await pause.untilStopped(
+        _confirmByKey(attempt, (confirmation) => pause.confirm(_model.lock, confirmation), pause: pause),
+      );
+      if (!mounted || result == null) return;
+      if (result.isPassed) {
+        showYubikeyCompletionToast(context, copy.paused_success, atBottom: true);
+      } else if (attempt.canOpenRoute() && !_model.lock.snapshot.value.unreadable) {
+        await showYubikeyGateFailure(context, result);
+      }
+    } finally {
+      final stopped = pause.stopMessage;
+      if (stopped != null) _announcePauseStop(stopped);
+      pause.dispose();
+      attempt.dispose();
+      _attempt = null;
+    }
+  });
+
+  void _announcePauseStop(String message) {
+    if (!mounted || _model.body != YubikeyLockBody.on || ModalRoute.isCurrentOf(context) == false) return;
+    if (!AppGuard.coverVisibleOf(context)) {
+      showYubikeyCompletionToast(context, message);
+      return;
+    }
+    // A completed biometric prompt can return focus before AppGuard removes the cover.
+    _pauseStopNotice?.route.dispose();
+    setState(() => _pauseStopNotice = (message: message, route: YubikeyRouteAttempt(context)));
+  }
+
+  void _showPauseStopAfterCover() {
+    final notice = _pauseStopNotice;
+    if (notice == null || AppGuard.coverVisibleOf(context, listen: true)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pauseStopNotice != notice || AppGuard.coverVisibleOf(context)) return;
+      _pauseStopNotice = null;
+      final current = notice.route.canOpenRoute();
+      notice.route.dispose();
+      if (current && _model.body == YubikeyLockBody.on) {
+        showYubikeyCompletionToast(context, notice.message);
+      }
+    });
+  }
+
+  Future<void> _resume() => _manage(
+    allowed: () => _model.canResume,
+    change: (confirmation, attempt) async {
+      if (!mounted || !attempt.isCurrent()) return false;
+      setState(() => _resuming = true);
+      try {
+        return await _model.lock.resume(
+          confirmation,
+          mayResume: () => _model.subscribed,
+          confirmPinStored: _model.confirmPinStored,
+        );
+      } finally {
+        if (mounted) setState(() => _resuming = false);
+      }
+    },
+    success: t.yubikey_lock.expiry.resumed_success,
+  );
 
   Future<void> _disable([YubikeyCredential? soleKey]) {
     final copy = t.yubikey_lock.manage;
@@ -419,6 +615,7 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _showPauseStopAfterCover();
     final colors = context.coconutColors;
     return Scaffold(
       backgroundColor: colors.background,
@@ -446,7 +643,7 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
             SingleButton(title: t.yubikey_lock.retry, onPressed: _model.unlessReading(_model.refreshLock)),
           ]),
     ),
-    YubikeyLockBody.paused => _list([_message(t.yubikey_lock.manage.paused_description, reading: _model.reading)]),
+    YubikeyLockBody.paused => _paused(),
     YubikeyLockBody.off => _off(),
     YubikeyLockBody.on => _on(),
   };
@@ -674,42 +871,144 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
     final keys = _model.keys;
     final manage = !_busy && _model.canManage;
     final atLimit = keys.length >= YubikeyLockService.maximumKeys;
-    return _list(
-      [
-        _lockSwitch(on: true, change: manage ? _disable : null),
-        ..._pinNotices(),
-        const SizedBox(height: 24),
-        Text(copy.registered_keys, style: CoconutTypography.body1_16_Bold.setColor(context.coconutColors.primaryText)),
-        const SizedBox(height: 10),
-        _YubikeyKeyControls(
-          key: const ValueKey(#keyControls),
-          duration: _fade,
-          items: [
-            for (final key in keys) _keyRow(key, manage),
-            if (atLimit)
-              KeyedSubtree(key: const ValueKey(#keyLimit), child: _message(copy.key_limit))
-            else if (_model.subscribed)
-              Padding(
-                key: const ValueKey(#addKey),
-                padding: const EdgeInsets.only(top: 8),
-                child: SingleButton(title: copy.add_key, onPressed: manage ? _addKey : null),
-              ),
-            if (keys.length == 1) KeyedSubtree(key: const ValueKey(#spareKey), child: _message(copy.spare_key)),
-          ],
-        ),
-        const SizedBox(height: 12),
-        SingleButton(title: copy.replace_code, onPressed: manage ? _replace : null),
-      ],
-      footer: TextButton(
-        onPressed: _model.unlessReading(_busy ? null : _recover),
-        style: TextButton.styleFrom(
-          foregroundColor: context.coconutColors.secondaryText,
-          textStyle: CoconutTypography.body2_14_Bold,
-        ),
-        child: Text(copy.lost_all_keys, textAlign: TextAlign.center),
+    return _list([
+      _lockSwitch(on: true, change: manage ? _disable : null),
+      _noticeSlot(
+        _model.expired || _checkingPause
+            ? YubikeyExpiryNoticeLine(
+              key: const ValueKey(YubikeyExpiryBanner.expired),
+              kind: YubikeyExpiryBanner.expired,
+              message: t.yubikey_lock.expiry.expired_description,
+              actions: [
+                _noticeAction(t.yubikey_lock.expiry.resubscribe, _resubscribe),
+                _noticeAction(
+                  t.yubikey_lock.expiry.pause,
+                  manage ? _pause : null,
+                  primary: false,
+                  status: _pauseProgress(),
+                ),
+              ],
+            )
+            : null,
       ),
-    );
+      ..._pinNotices(),
+      const SizedBox(height: 24),
+      Text(copy.registered_keys, style: CoconutTypography.body1_16_Bold.setColor(context.coconutColors.primaryText)),
+      const SizedBox(height: 10),
+      _YubikeyKeyControls(
+        key: const ValueKey(#keyControls),
+        duration: _fade,
+        items: [
+          for (final key in keys) _keyRow(key, manage),
+          if (atLimit)
+            KeyedSubtree(key: const ValueKey(#keyLimit), child: _message(copy.key_limit))
+          else if (_model.showSubscribed)
+            Padding(
+              key: const ValueKey(#addKey),
+              padding: const EdgeInsets.only(top: 8),
+              child: SingleButton(title: copy.add_key, onPressed: manage && _model.subscribed ? _addKey : null),
+            ),
+          if (keys.length == 1) KeyedSubtree(key: const ValueKey(#spareKey), child: _message(copy.spare_key)),
+        ],
+      ),
+      const SizedBox(height: 12),
+      SingleButton(title: copy.replace_code, onPressed: manage ? _replace : null),
+    ], footer: _lostKeyLink());
   }
+
+  Widget _paused() {
+    final copy = t.yubikey_lock.expiry;
+    final subscribed = _model.showSubscribed;
+    final resume = !_busy && _model.canResume ? _resume : null;
+    return _list([
+      _message(t.yubikey_lock.manage.paused_description),
+      _noticeSlot(
+        !subscribed
+            ? null
+            : NetworkType.currentNetworkType == NetworkType.regtest
+            ? SingleButton(
+              key: const ValueKey(#regtestResume),
+              title: copy.resume,
+              rightElement: _resumeProgress(),
+              onPressed: resume,
+            )
+            : YubikeyExpiryNoticeLine(
+              key: const ValueKey(YubikeyExpiryBanner.renewal),
+              kind: YubikeyExpiryBanner.renewal,
+              message: copy.renewal_description,
+              actions: [_noticeAction(copy.resume, resume, status: _resumeProgress())],
+            ),
+      ),
+      if (subscribed) ..._pinNotices(),
+    ], footer: subscribed ? _lostKeyLink() : null);
+  }
+
+  Widget _noticeSlot(Widget? line) => AnimatedSize(
+    duration: _fade,
+    alignment: Alignment.topCenter,
+    child: YubikeyFadeSwap(
+      duration: _fade,
+      alignment: Alignment.topCenter,
+      child: line ?? const SizedBox.shrink(key: ValueKey(#noExpiryNotice)),
+    ),
+  );
+
+  Widget _pauseProgress() => SizedBox.square(
+    dimension: 16,
+    child: YubikeyFadeSwap(
+      duration: _fade,
+      child:
+          _checkingPause
+              ? const InlineLoadingIndicator(
+                key: ValueKey('yubikey-pause-progress'),
+                radius: 8,
+                padding: EdgeInsets.zero,
+              )
+              : const SizedBox.shrink(key: ValueKey(#noPauseProgress)),
+    ),
+  );
+
+  Widget _resumeProgress() => SizedBox.square(
+    dimension: 16,
+    child:
+        _resuming || _model.reading
+            ? const InlineLoadingIndicator(
+              key: ValueKey('yubikey-resume-progress'),
+              radius: 8,
+              padding: EdgeInsets.zero,
+            )
+            : null,
+  );
+
+  Widget _noticeAction(String label, VoidCallback? action, {bool primary = true, Widget? status}) => TextButton(
+    onPressed: _busy || _model.reading ? null : action,
+    style: TextButton.styleFrom(
+      foregroundColor: primary ? context.coconutColors.primaryText : context.coconutColors.secondaryText,
+      textStyle: CoconutTypography.body2_14_Bold,
+    ),
+    child:
+        status == null
+            ? Text(label, textAlign: TextAlign.center)
+            : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [Flexible(child: Text(label, textAlign: TextAlign.center)), const SizedBox(width: 8), status],
+            ),
+  );
+
+  Future<void> _resubscribe() => _routeAction(() async {
+    if (_model.expired && _model.premium != null && ModalRoute.isCurrentOf(context) != false) {
+      await PremiumSubscriptionScreen.open(context);
+    }
+  });
+
+  Widget _lostKeyLink() => TextButton(
+    onPressed: _model.unlessReading(_busy ? null : _recover),
+    style: TextButton.styleFrom(
+      foregroundColor: context.coconutColors.secondaryText,
+      textStyle: CoconutTypography.body2_14_Bold,
+    ),
+    child: Text(t.yubikey_lock.manage.lost_all_keys, textAlign: TextAlign.center),
+  );
 
   Widget _keyRow(YubikeyCredential key, bool manage) {
     final copy = t.yubikey_lock;

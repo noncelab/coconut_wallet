@@ -8,15 +8,19 @@ import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/security/yubikey_recovery_code.dart';
 import 'package:flutter/foundation.dart';
 
+enum YubikeyRecoveryAction { lostKey, pause }
+
 class YubikeyRecoveryViewModel extends ChangeNotifier with YubikeyReadState {
-  YubikeyRecoveryViewModel(this.lock, this.auth);
+  YubikeyRecoveryViewModel(this.lock, this.auth, {this.action = YubikeyRecoveryAction.lostKey});
 
   final YubikeyLockService lock;
   final AuthProvider auth;
+  final YubikeyRecoveryAction action;
   YubikeyPinAccess? pin;
   int _failures = 0;
   YubikeyRecoveryFailure? error;
-  bool lockEnabled = false;
+  bool hasRecoveryTarget = false;
+  bool _paused = false;
   bool unreadable = false;
   bool submitting = false;
   bool _disposed = false;
@@ -25,9 +29,10 @@ class YubikeyRecoveryViewModel extends ChangeNotifier with YubikeyReadState {
   Timer? _tick;
 
   ({int failures, Duration wait}) get status => (failures: _failures, wait: lock.recoveryWaitRemaining);
-  bool get canEnterCode => lockEnabled && pin == YubikeyPinAccess.ready && !unreadable;
+  bool get canEnterCode => hasRecoveryTarget && pin == YubikeyPinAccess.ready && !unreadable;
   bool get canSubmit => canEnterCode && !submitting && !reading && status.wait == Duration.zero;
   bool get completed => _completed;
+  bool get canRecommendReinstall => action == YubikeyRecoveryAction.lostKey && hasRecoveryTarget && !_paused;
 
   Future<void> refresh() async {
     if (_disposed || !_inForeground || _completed || submitting) return;
@@ -50,7 +55,11 @@ class YubikeyRecoveryViewModel extends ChangeNotifier with YubikeyReadState {
       pin = currentPin;
       _failures = failures;
       unreadable = readFailed || snapshot.unreadable;
-      lockEnabled = !unreadable && snapshot.state?.isEnabled == true;
+      final state = snapshot.state;
+      _paused = !unreadable && state?.pausedForExpiry == true;
+      hasRecoveryTarget =
+          !unreadable &&
+          (action == YubikeyRecoveryAction.lostKey ? state?.enabledIntent == true : state?.isEnabled == true);
       _scheduleCountdown();
     });
   }

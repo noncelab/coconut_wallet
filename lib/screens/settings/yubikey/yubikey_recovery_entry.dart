@@ -8,8 +8,10 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/view_model/settings/yubikey_recovery_view_model.dart';
 import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
+import 'package:coconut_wallet/screens/settings/yubikey/yubikey_expiry_pause.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_pin_authentication.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_route_attempt.dart';
+import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
 import 'package:coconut_wallet/services/security/yubikey_recovery_code.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/common/icon/coconut_logo_icon.dart';
@@ -30,13 +32,19 @@ class YubikeyRecoveryEntry extends StatefulWidget {
     this.onRecoveryNotSaved,
     this.local,
     this.repairPin,
-  });
+    this.action = YubikeyRecoveryAction.lostKey,
+    this.pauseSubscription,
+    this.onPauseStopped,
+  }) : assert(action != YubikeyRecoveryAction.pause || (pauseSubscription != null && onPauseStopped != null));
 
   final VoidCallback onCancel;
   final Future<void> Function() onRecovered;
   final Future<void> Function()? onRecoveryNotSaved;
   final Future<bool> Function(YubikeyLocalStep, VoidCallback onResetDialogOpened)? local;
   final Future<bool> Function()? repairPin;
+  final YubikeyRecoveryAction action;
+  final YubikeySubscription? pauseSubscription;
+  final Future<void> Function(String message)? onPauseStopped;
 
   @override
   State<YubikeyRecoveryEntry> createState() => _YubikeyRecoveryEntryState();
@@ -53,15 +61,18 @@ class _YubikeyRecoveryEntryState extends State<YubikeyRecoveryEntry> {
   bool _backgrounded = false;
   bool _restoreFocus = false;
   bool _restoreKeyboard = false;
+  bool _closingPause = false;
+  bool _pauseCheckScheduled = false;
 
   @override
   void initState() {
     super.initState();
-    _model = YubikeyRecoveryViewModel(YubikeyGate.service, context.read<AuthProvider>());
+    _model = YubikeyRecoveryViewModel(YubikeyGate.service, context.read<AuthProvider>(), action: widget.action);
     final state = WidgetsBinding.instance.lifecycleState;
     _covered = state != null && state != AppLifecycleState.resumed;
     _backgrounded = _isBackgrounded(state);
     _lifecycle = AppLifecycleListener(onStateChange: _visibilityChanged);
+    widget.pauseSubscription?.addListener(_checkIdlePause);
     if (_backgrounded) {
       _model.foregroundChanged(false);
     } else {
@@ -120,6 +131,35 @@ class _YubikeyRecoveryEntryState extends State<YubikeyRecoveryEntry> {
     widget.onCancel();
   }
 
+  void _checkIdlePause() {
+    if (!mounted || _attempt != null || _closingPause || _pauseCheckScheduled || _covered) return;
+    if (widget.pauseSubscription?.confirmsRenewal != true) return;
+    _pauseCheckScheduled = true;
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      _pauseCheckScheduled = false;
+      if (!mounted ||
+          _attempt != null ||
+          _closingPause ||
+          _covered ||
+          AppGuard.coverVisibleOf(context) ||
+          ModalRoute.isCurrentOf(context) == false) {
+        return;
+      }
+      if (widget.pauseSubscription?.confirmsRenewal == true) {
+        unawaited(_closePause(t.yubikey_lock.expiry.pause_renewed));
+      }
+    });
+    binding.ensureVisualUpdate();
+  }
+
+  Future<void> _closePause(String message) async {
+    if (_closingPause) return;
+    _closingPause = true;
+    _forgetInputAndAttempt();
+    await widget.onPauseStopped?.call(message);
+  }
+
   Future<void> _repair() async {
     if (_repairing) return;
     setState(() => _repairing = true);
@@ -134,20 +174,29 @@ class _YubikeyRecoveryEntryState extends State<YubikeyRecoveryEntry> {
   Future<void> _submit() async {
     final code = _input.text;
     if (_attempt != null || code.isEmpty || !_model.canSubmit) return;
+    final subscription = widget.action == YubikeyRecoveryAction.pause ? widget.pauseSubscription : null;
+    if (subscription?.confirmsRenewal == true) {
+      await _closePause(t.yubikey_lock.expiry.pause_renewed);
+      return;
+    }
     _clear();
     final attempt = _attempt = YubikeyRouteAttempt(context);
+    final pause = subscription == null ? null : YubikeyExpiryPause(subscription, attempt);
     final onRecovered = widget.onRecovered;
     final onRecoveryNotSaved = widget.onRecoveryNotSaved;
     try {
-      final result = await _model.submit(
+      final submission = _model.submit(
         code,
         () => YubikeyGate.confirm(
           context,
           recoveryCode: code,
-          change: YubikeyGate.service.disable,
+          change:
+              (confirmation) =>
+                  pause == null ? _model.lock.disable(confirmation) : pause.confirm(_model.lock, confirmation),
           local: (step) {
             final start = widget.local;
             if (start != null) return start(step, () => attempt.ownTopRoute(dismissOnCancel: false));
+            if (pause != null) return pause.authenticateLocal(context, step);
             return requireYubikeyLocalAuth(
               context,
               step,
@@ -159,8 +208,14 @@ class _YubikeyRecoveryEntryState extends State<YubikeyRecoveryEntry> {
           cancelled: attempt.cancelled,
         ),
       );
+      final result = pause == null ? await submission : await pause.untilStopped(submission);
       if (result?.isPassed == true) {
         await onRecovered();
+        return;
+      }
+      final stopped = pause?.stopMessage;
+      if (mounted && stopped != null && ModalRoute.isCurrentOf(context) != false) {
+        await _closePause(stopped);
         return;
       }
       await onRecoveryNotSaved?.call();
@@ -172,14 +227,17 @@ class _YubikeyRecoveryEntryState extends State<YubikeyRecoveryEntry> {
         await showYubikeyGateFailure(context, result);
       }
     } finally {
+      pause?.dispose();
       attempt.dispose();
       _attempt = null;
+      _checkIdlePause();
     }
   }
 
   @override
   void dispose() {
     _attempt?.cancel();
+    widget.pauseSubscription?.removeListener(_checkIdlePause);
     _lifecycle.dispose();
     _model.dispose();
     _input.clear();
@@ -191,6 +249,7 @@ class _YubikeyRecoveryEntryState extends State<YubikeyRecoveryEntry> {
   @override
   Widget build(BuildContext context) {
     _restoreCodeFocus();
+    _checkIdlePause();
     final colors = context.coconutColors;
     final copy = t.yubikey_lock.manage;
     final titleStyle = CoconutTypography.body1_16.setColor(colors.primaryText);
@@ -242,21 +301,23 @@ class _YubikeyRecoveryEntryState extends State<YubikeyRecoveryEntry> {
 
   Widget _buildForm(BuildContext context, Widget? _) {
     final copy = t.yubikey_lock.manage;
+    final expiry = t.yubikey_lock.expiry;
+    final pausing = widget.action == YubikeyRecoveryAction.pause;
     final colors = context.coconutColors;
     final pin = _model.pin;
     final failed = _model.unreadable || pin == YubikeyPinAccess.unknown;
-    final missing = _model.lockEnabled && pin == YubikeyPinAccess.absent;
-    final mismatch = _model.lockEnabled && pin == YubikeyPinAccess.flagMismatch;
+    final missing = _model.hasRecoveryTarget && pin == YubikeyPinAccess.absent;
+    final mismatch = _model.hasRecoveryTarget && pin == YubikeyPinAccess.flagMismatch;
     final message =
         failed
             ? t.yubikey_lock.errors.storage_error
             : missing
-            ? copy.recover_no_pin
+            ? (_model.canRecommendReinstall ? copy.recover_no_pin : t.yubikey_lock.pin_required)
             : mismatch
             ? copy.pin_flag_mismatch
-            : !_model.lockEnabled
+            : !_model.hasRecoveryTarget
             ? copy.off
-            : copy.recover_description;
+            : (pausing ? expiry.pause_recovery_description : copy.recover_description);
     final compactInsets = MediaQuery.sizeOf(context).width < 360 && MediaQuery.textScalerOf(context).scale(16) > 24;
     final messageStyle = CoconutTypography.body1_16.setColor(colors.secondaryText);
     return YubikeySetupForm(
@@ -287,7 +348,7 @@ class _YubikeyRecoveryEntryState extends State<YubikeyRecoveryEntry> {
               : mismatch
               ? copy.verify_existing_pin
               : _model.canEnterCode
-              ? copy.recover_action
+              ? (pausing ? expiry.pause : copy.recover_action)
               : null,
       onAction: _model.unlessReading(
         failed

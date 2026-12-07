@@ -51,7 +51,7 @@ void main() {
   Future<bool> pause(YubikeyLockConfirmation confirmation) =>
       lock.pauseForExpiry(confirmation, isStillExpired: current);
   Future<bool> resume({bool active = true, bool pin = true}) =>
-      lock.resumeAfterRenewal(subscriptionIsActive: () => active, hasPin: () => pin);
+      lock.resume(byKey(), mayResume: () => active, confirmPinStored: () async => pin);
   Future<bool> removePin(Future<void> Function() remove, {Future<bool> Function()? auth}) =>
       lock.removePin(authenticateLocal: auth ?? local, deletePin: (_) => remove(), isCurrent: current);
   Future<bool> checkKey() => lock.authenticateKey(ios: testAlerts, isCurrent: current);
@@ -254,7 +254,7 @@ void main() {
         storage.rejectWrite = false;
         final nativeCalls = device.calls.length;
         expect(await resume(), isTrue);
-        expect(device.calls, hasLength(nativeCalls));
+        expect(device.calls.skip(nativeCalls).map((call) => call.method), ['authenticate']);
         expect((await lock.read()).isEnabled, isTrue);
       },
     );
@@ -319,15 +319,18 @@ void main() {
     await enable();
     await pause(byCode());
     var removed = false;
-    final auth = Completer<bool>();
+    final writing = storage.writeStarted = Completer<void>();
+    final save = storage.writeGate = Completer<void>();
+    final resuming = resume();
+    await writing.future;
     final pending = removePin(() async {
       removed = true;
-    }, auth: () => auth.future);
-    await pumpEventQueue();
-    expect(await resume(), isTrue);
-    auth.complete(true);
+    });
+    save.complete();
+    expect(await resuming, isTrue);
     expect(await pending, isFalse);
     expect(removed, isFalse);
+    storage.writeGate = storage.writeStarted = null;
     await pause(byCode());
     final deletion = Completer<void>();
     final first = removePin(() => deletion.future);
@@ -736,6 +739,131 @@ void main() {
     );
     expect(result, isFalse);
     expect((await lock.read()).pausedForExpiry, isFalse);
+  });
+
+  test('PR6-2 the final queue read requires confirmed expiry even if a new lookup is only pending', () async {
+    await enable();
+    final before = storage.value;
+    var checked = false;
+    var checking = false;
+    storage.onRead = () {
+      if (checked) checking = true;
+    };
+    final result = await lock.pauseForExpiry(
+      byKey(),
+      isStillExpired: () => !checking,
+      expiryCheck: (
+        mayAuthenticate: () => true,
+        confirm: () async {
+          checked = true;
+          return true;
+        },
+      ),
+    );
+    expect(checking, isTrue);
+    expect(result, isFalse);
+    expect(storage.value, before);
+    expect(lock.snapshot.value.state?.isEnabled, isTrue);
+  });
+
+  test('resume requires a registered key, local authentication and a fresh PIN in order', () async {
+    await enable();
+    await pause(byCode());
+    final paused = (await lock.read()).recovery!;
+    final writes = storage.writes;
+    final calls = <String>[];
+    device.onCall = (call) => calls.add(call.method);
+    final confirmation = byKey(() async {
+      calls.add('local');
+      return true;
+    });
+    Future<bool> checkPin() async {
+      calls.add('pin');
+      return true;
+    }
+
+    expect(await lock.resume(byCode(wrongCode()), mayResume: current, confirmPinStored: checkPin), isFalse);
+    expect(calls, isEmpty);
+    expect(storage.writes, writes);
+    expect((await lock.read()).recovery!.failures, paused.failures);
+    expect(await lock.resume(confirmation, mayResume: current, confirmPinStored: checkPin), isTrue);
+    expect(calls, ['authenticate', 'local', 'pin']);
+    expect((await lock.read()).isEnabled, isTrue);
+  });
+
+  for (final loseSubscription in [false, true]) {
+    test('resume rechecks ${loseSubscription ? 'subscription' : 'departure'} after the last PIN read', () async {
+      await enable();
+      await pause(byCode());
+      final reading = Completer<void>();
+      final pin = Completer<bool>();
+      var eligible = true;
+      var present = true;
+      final pending = lock.resume(
+        YubikeyLockConfirmation.key(ios: testAlerts, authenticateLocal: local, isCurrent: () => present),
+        mayResume: () => eligible,
+        confirmPinStored: () {
+          reading.complete();
+          return pin.future;
+        },
+      );
+      await reading.future;
+      if (loseSubscription) {
+        eligible = false;
+      } else {
+        present = false;
+      }
+      pin.complete(true);
+      expect(await pending, isFalse);
+      expect((await lock.read()).pausedForExpiry, isTrue);
+    });
+  }
+
+  test('a reset releases the stalled resume PIN read and its late reply cannot restore enrollment', () async {
+    await enable();
+    await pause(byCode());
+    final reading = Completer<void>();
+    final pin = Completer<bool>();
+    final pending = lock.resume(
+      byKey(),
+      mayResume: current,
+      confirmPinStored: () {
+        reading.complete();
+        return pin.future;
+      },
+    );
+    await reading.future;
+    final writes = storage.writes;
+    await lock.clearForWalletReset().timeout(const Duration(seconds: 1));
+    expect(await pending, isFalse);
+    expect((await lock.read()).enabledIntent, isFalse);
+    pin.complete(true);
+    await pumpEventQueue();
+    expect(storage.writes, writes);
+    expect(storage.value, isNull);
+  });
+
+  test('reset waits for a paused PIN deletion already sent to storage', () async {
+    await enable();
+    await pause(byCode());
+    final deleting = Completer<void>();
+    final deleted = Completer<void>();
+    final removal = removePin(() async {
+      deleting.complete();
+      expect(lock.snapshot.value.state!.enabledIntent, isFalse);
+      await deleted.future;
+    });
+    await deleting.future;
+    var cleared = false;
+    final reset = lock.clearForWalletReset().then((_) => cleared = true);
+    await pumpEventQueue();
+    expect(cleared, isFalse);
+    expect(storage.calls, isNot(contains('deleteAll')));
+    deleted.complete();
+    expect(await removal, isFalse); // Reset supersedes the completed removal.
+    await reset;
+    expect(cleared, isTrue);
+    expect(storage.value, isNull);
   });
 
   test('S5 a confirmed record that vanishes while running is a protection error, not a fresh install', () async {

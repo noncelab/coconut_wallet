@@ -1,4 +1,5 @@
 import 'package:coconut_design_system/coconut_design_system.dart';
+import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/safety/safety_check.dart';
@@ -105,19 +106,19 @@ void main() {
   tearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
   for (final (locale, comparison) in [
-    (AppLocale.ko, '위험 안내는 무료와 Premium이 같아요. 점수는 유비키 잠금을 켰을 때만 2점이 더해져요.'),
+    (AppLocale.ko, '위험 안내는 무료와 Premium이 같아요. 구독 중에 유비키 잠금을 켜면 점수에 2점이 더해져요.'),
     (
       AppLocale.en,
-      'Risk alerts are the same on Free and Premium. The score gets 2 extra points only when YubiKey Lock is on.',
+      'Risk alerts are the same on Free and Premium. With an active subscription, turning on YubiKey Lock adds 2 points to the score.',
     ),
     (
       AppLocale.de,
-      'Risikohinweise sind in der kostenlosen Version und bei Premium gleich. Die Bewertung steigt nur bei aktiver YubiKey-Sperre um 2 Punkte.',
+      'Risikohinweise sind in der kostenlosen Version und bei Premium gleich. Bei aktivem Abo und aktiver YubiKey-Sperre kommen 2 Punkte zur Bewertung hinzu.',
     ),
-    (AppLocale.ja, 'リスクの案内は無料とPremiumで同じです。YubiKeyロックをオンにしたときだけ、スコアに2点加算されます。'),
+    (AppLocale.ja, 'リスクの案内は無料とPremiumで同じです。有効なサブスクリプションでYubiKeyロックをオンにすると、スコアに2点加算されます。'),
     (
       AppLocale.es,
-      'Los avisos de riesgo son iguales en Gratis y Premium. La puntuación solo suma 2 puntos si está activado el bloqueo con YubiKey.',
+      'Los avisos de riesgo son iguales en Gratis y Premium. Con una suscripción activa y el bloqueo con YubiKey activado, la puntuación suma 2 puntos.',
     ),
   ]) {
     test('explains which setting earns the bonus in ${locale.name}', () {
@@ -242,10 +243,19 @@ void main() {
   });
 
   group('M14 score formula', () {
-    final formulaNote = find.descendant(
-      of: find.byKey(const Key('wallet-health-about-sheet')),
-      matching: find.byWidgetPredicate((w) => w is Text && _plain(w) == t.wallet_health.about.formula_note),
-    );
+    final formulaNote = find.byKey(const Key('wallet-health-formula-note'));
+
+    testWidgets('regtest keeps the two-point lock rule without subscription copy', (tester) async {
+      final network = NetworkType.currentNetworkType;
+      addTearDown(() => NetworkType.setNetworkType(network));
+      NetworkType.setNetworkType(NetworkType.regtest);
+      await _openFormula(tester, _twoWallets(hotSats: 17040000, watchSats: 82960000, yubikeyLockOn: true));
+      expect(_resultOf(tester, 'wallet-health-formula-yubikey-bonus'), '+2');
+      await _scrollAboutTo(tester, formulaNote);
+      final note = _plain(tester.widget<Text>(formulaNote.hitTestable()));
+      expect(note, contains(t.wallet_health.about.formula_yubikey_rule));
+      expect(note, isNot(contains(t.wallet_health.about.formula_yubikey_expiry_rule)));
+    });
 
     // Astra 반례: 비중 17.556%는 17.6%, 기여 14.0448은 14.0으로 보이지만 80 × 17.6% = 14.08. 마지막 줄은 엔진의 최종 점수
     testWidgets('shows the weight with one decimal and ends with the final score', (tester) async {

@@ -211,17 +211,28 @@ class YubikeyLockService {
     });
   });
 
-  Future<bool> pauseForExpiry(YubikeyLockConfirmation confirmation, {required bool Function() isStillExpired}) =>
-      _confirmChange(
-        confirmation,
-        allowed: (state) => state.isEnabled && isStillExpired(),
-        prepare:
-            (_, _) =>
-                (YubikeyLockState latest) => latest.updated(
-                  pausedForExpiry: true,
-                  recovery: confirmation.code == null ? latest.recovery : latest.recovery!.withAttempts(),
-                ),
-      );
+  Future<bool> pauseForExpiry(
+    YubikeyLockConfirmation confirmation, {
+    required bool Function() isStillExpired,
+    ({bool Function() mayAuthenticate, Future<bool> Function() confirm})? expiryCheck,
+    void Function()? onSaving,
+  }) => _confirmChange(
+    confirmation,
+    allowed: (state) => state.isEnabled && (expiryCheck?.mayAuthenticate() ?? isStillExpired()),
+    canSave: expiryCheck == null ? null : isStillExpired,
+    prepare: (_, _) async {
+      // NFC/biometrics can resume the app and start a store lookup. Wait outside the record queue.
+      if (expiryCheck != null && !await expiryCheck.confirm()) return null;
+      return (YubikeyLockState latest) {
+        final paused = latest.updated(
+          pausedForExpiry: true,
+          recovery: confirmation.code == null ? latest.recovery : latest.recovery!.withAttempts(),
+        );
+        onSaving?.call();
+        return paused;
+      };
+    },
+  );
 
   /// A lost-key recovery and a user disable both erase the enrollment.
   Future<bool> disable(YubikeyLockConfirmation confirmation, {String? onlyIfSoleKey}) => _confirmChange(
@@ -311,6 +322,7 @@ class YubikeyLockService {
     required FutureOr<_LockUpdate?> Function(_LockAttempt, YubikeyLockState) prepare,
     bool keyOnly = false,
     Future<bool> Function()? confirmPinStored,
+    bool Function()? canSave,
     void Function(YubikeyLockState)? onSaved,
   }) async {
     final code = confirmation.code;
@@ -350,7 +362,12 @@ class YubikeyLockService {
       return _serialized(() async {
         final latest = await _readLatest();
         if (!current() || latest.revision != verified.revision || !allowed(latest)) return false;
-        if (confirmPinStored != null && (!await confirmPinStored() || !current() || !allowed(latest))) return false;
+        if (confirmPinStored != null) {
+          // Reset may release a pending read. Ordinary cancellation, writes and deletes still own the queue.
+          final hasPin = await Future.any([attempt.reset, confirmPinStored()]);
+          if (!hasPin || !current() || !allowed(latest)) return false;
+        }
+        if (canSave?.call() == false) return false;
         final next = update(latest);
         await _saveConfirmed(next);
         attempt.committed = true;
@@ -482,13 +499,17 @@ class YubikeyLockService {
     });
   }
 
-  Future<bool> resumeAfterRenewal({required bool Function() subscriptionIsActive, required bool Function() hasPin}) =>
-      _serialized(() async {
-        final latest = await _readLatest();
-        if (!latest.pausedForExpiry || !subscriptionIsActive() || !hasPin()) return false;
-        await _saveConfirmed(latest.updated(pausedForExpiry: false));
-        return true;
-      });
+  Future<bool> resume(
+    YubikeyLockConfirmation confirmation, {
+    required bool Function() mayResume,
+    required Future<bool> Function() confirmPinStored,
+  }) => _confirmChange(
+    confirmation,
+    keyOnly: true,
+    allowed: (state) => state.pausedForExpiry && mayResume(),
+    prepare: (_, _) => (YubikeyLockState latest) => latest.updated(pausedForExpiry: false),
+    confirmPinStored: confirmPinStored,
+  );
 
   /// While paused, erase before removing the PIN. A PIN deletion failure cannot resurrect the old lock.
   Future<bool> removePin({
@@ -552,7 +573,7 @@ class YubikeyLockService {
 
   String? _discardAttempts({bool walletReset = false}) {
     for (final attempt in _attempts) {
-      if (walletReset) attempt.invalidatedByReset = true;
+      if (walletReset) attempt.invalidateByReset();
       attempt.cancel();
     }
     _localAuthOwner = null;
@@ -577,8 +598,15 @@ enum _CleanupStage { installErase, installMarker, pinReset }
 class _LockAttempt {
   bool cancelled = false;
   bool committed = false;
-  bool invalidatedByReset = false;
+  final _reset = Completer<bool>();
+  bool get invalidatedByReset => _reset.isCompleted;
+  Future<bool> get reset => _reset.future;
   YubikeyRecoveryCode? draft;
+
+  void invalidateByReset() {
+    if (!invalidatedByReset) _reset.complete(false);
+  }
+
   void cancel() {
     cancelled = true;
     draft?.dispose();

@@ -723,6 +723,8 @@ class CoconutPopup extends StatefulWidget {
     this.titlePadding,
     this.descriptionPadding,
     this.insetPadding,
+    this.stackActionsWhenNeeded = false,
+    this.footerAction,
   });
 
   final String title;
@@ -756,6 +758,8 @@ class CoconutPopup extends StatefulWidget {
   final EdgeInsets? titlePadding;
   final EdgeInsets? descriptionPadding;
   final EdgeInsets? insetPadding;
+  final bool stackActionsWhenNeeded;
+  final Widget? footerAction;
   final String languageCode;
 
   @override
@@ -767,9 +771,27 @@ class _CoconutPopupState extends State<CoconutPopup> {
   bool _isLeftButtonPressing = false;
   bool _isRightButtonPressing = false;
 
+  bool _compactSpacing(BuildContext context) =>
+      widget.stackActionsWhenNeeded &&
+      !widget.useFixedFontSize &&
+      MediaQuery.sizeOf(context).width <= 360 &&
+      MediaQuery.textScalerOf(context).scale(16) > 24;
+
+  bool _fitsAction(BuildContext context, String label, TextStyle style, double width) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final fits = painter.width <= width;
+    painter.dispose();
+    return fits;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
+    final compact = _compactSpacing(context);
     final titleStyle =
         widget.titleTextStyle?.setColor(widget.titleColor ?? colors.primaryText) ??
         CoconutTypography.heading4_18_Bold.setColor(widget.titleColor ?? colors.primaryText);
@@ -777,7 +799,8 @@ class _CoconutPopupState extends State<CoconutPopup> {
         widget.descriptionTextStyle?.setColor(widget.descriptionColor ?? colors.primaryText) ??
         CoconutTypography.body1_16.setColor(widget.descriptionColor ?? colors.primaryText);
     final descriptionPadding =
-        widget.descriptionPadding ?? const EdgeInsets.only(left: 24, right: 24, top: 12, bottom: 12);
+        widget.descriptionPadding ??
+        (compact ? const EdgeInsets.fromLTRB(16, 6, 16, 6) : const EdgeInsets.fromLTRB(24, 12, 24, 12));
     final checkboxTextStyle = widget.checkboxTextStyle ?? CoconutTypography.body3_12;
     final checkboxTextColor = checkboxTextStyle.color ?? colors.secondaryTextStrong;
     final checkboxTextPressingColor =
@@ -793,7 +816,9 @@ class _CoconutPopupState extends State<CoconutPopup> {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            padding: widget.titlePadding ?? const EdgeInsets.only(top: 24, bottom: 12),
+            padding:
+                widget.titlePadding ??
+                (compact ? const EdgeInsets.fromLTRB(8, 12, 8, 6) : const EdgeInsets.only(top: 24, bottom: 12)),
             child:
                 widget.wrapTitleByWords
                     ? Semantics(
@@ -908,65 +933,14 @@ class _CoconutPopupState extends State<CoconutPopup> {
               ),
             ),
           if (widget.checkboxText != null && widget.checkboxNote != null) _buildCheckboxNote(context),
-          Row(
-            children: [
-              if (widget.onTapLeft != null)
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() => _isLeftButtonPressing = false);
-                      widget.onTapLeft?.call();
-                    },
-                    onTapCancel: () => setState(() => _isLeftButtonPressing = false),
-                    onTapDown: (_) => setState(() => _isLeftButtonPressing = true),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      color:
-                          _isLeftButtonPressing
-                              ? colors.surfacePressOverlay.withValues(alpha: colors.surfacePressOverlayOpacity)
-                              : Colors.transparent,
-                      alignment: Alignment.center,
-                      child: Text(
-                        widget.leftButtonText ?? _getLeftButtonText(),
-                        style:
-                            widget.leftButtonTextStyle?.setColor(widget.leftButtonColor ?? colors.primaryText) ??
-                            CoconutTypography.body1_16_Bold.setColor(widget.leftButtonColor ?? colors.primaryText),
-                      ),
-                    ),
-                  ),
-                ),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    setState(() => _isRightButtonPressing = false);
-                    widget.onTapRight.call();
-                  },
-                  onTapCancel: () => setState(() => _isRightButtonPressing = false),
-                  onTapDown: (_) => setState(() => _isRightButtonPressing = true),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    color:
-                        _isRightButtonPressing
-                            ? colors.surfacePressOverlay.withValues(alpha: colors.surfacePressOverlayOpacity)
-                            : Colors.transparent,
-                    alignment: Alignment.center,
-                    child: Text(
-                      widget.rightButtonText ?? _getRightButtonText(),
-                      style:
-                          widget.rightButtonTextStyle?.setColor(widget.rightButtonColor ?? colors.primaryText) ??
-                          CoconutTypography.body1_16_Bold.setColor(widget.rightButtonColor ?? colors.primaryText),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          if (widget.footerAction != null) widget.footerAction!,
+          _buildActions(context, compact),
         ],
       ),
     );
 
     return Dialog(
-      insetPadding: widget.insetPadding,
+      insetPadding: widget.insetPadding ?? (compact ? const EdgeInsets.all(16) : null),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
       backgroundColor: Theme.of(context).dialogTheme.backgroundColor,
       child: ClipRRect(
@@ -979,6 +953,64 @@ class _CoconutPopupState extends State<CoconutPopup> {
                 )
                 : content,
       ),
+    );
+  }
+
+  Widget _buildActions(BuildContext context, bool compact) {
+    final colors = context.coconutColors;
+    final leftLabel = widget.leftButtonText ?? _getLeftButtonText();
+    final rightLabel = widget.rightButtonText ?? _getRightButtonText();
+    final leftStyle = (widget.leftButtonTextStyle ?? CoconutTypography.body1_16_Bold).setColor(
+      widget.leftButtonColor ?? colors.primaryText,
+    );
+    final rightStyle = (widget.rightButtonTextStyle ?? CoconutTypography.body1_16_Bold).setColor(
+      widget.rightButtonColor ?? colors.primaryText,
+    );
+    Widget button(String label, TextStyle style, {required bool left}) {
+      void press(bool value) => setState(() {
+        if (left) {
+          _isLeftButtonPressing = value;
+        } else {
+          _isRightButtonPressing = value;
+        }
+      });
+      final pressed = left ? _isLeftButtonPressing : _isRightButtonPressing;
+      return GestureDetector(
+        onTap: () {
+          press(false);
+          if (left) {
+            widget.onTapLeft?.call();
+          } else {
+            widget.onTapRight.call();
+          }
+        },
+        onTapCancel: () => press(false),
+        onTapDown: (_) => press(true),
+        child: Container(
+          padding: EdgeInsets.symmetric(vertical: compact ? 8 : 16),
+          color:
+              pressed
+                  ? colors.surfacePressOverlay.withValues(alpha: colors.surfacePressOverlayOpacity)
+                  : Colors.transparent,
+          alignment: Alignment.center,
+          child: Text(label, style: style, textAlign: widget.stackActionsWhenNeeded ? TextAlign.center : null),
+        ),
+      );
+    }
+
+    final actions = [
+      if (widget.onTapLeft != null) button(leftLabel, leftStyle, left: true),
+      button(rightLabel, rightStyle, left: false),
+    ];
+    final row = Row(children: [for (final action in actions) Expanded(child: action)]);
+    if (!widget.stackActionsWhenNeeded || actions.length == 1) return row;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth / 2;
+        return _fitsAction(context, leftLabel, leftStyle, width) && _fitsAction(context, rightLabel, rightStyle, width)
+            ? row
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: actions);
+      },
     );
   }
 

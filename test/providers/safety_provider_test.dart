@@ -19,11 +19,14 @@ import 'package:coconut_wallet/model/wallet/multisig_wallet_item.dart';
 import 'package:coconut_wallet/model/wallet/wallet_lifecycle_event.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
 import 'package:coconut_wallet/providers/safety_provider.dart';
-import 'package:coconut_wallet/providers/view_model/settings/yubikey_management_view_model.dart';
 import 'package:coconut_wallet/repository/secure_storage/yubikey_lock_repository.dart';
+import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/premium/iap_entitlement_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_expiry_notice.dart';
 import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/security/yubikey_platform.dart';
+import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
 import 'package:coconut_wallet/repository/shared_preference/safety_store.dart';
 import 'package:coconut_wallet/services/safety/safety_assist.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
@@ -33,6 +36,7 @@ import 'package:coconut_wallet/services/safety/safety_inputs_collector.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:coconut_wallet/screens/safety/safety_alerts_screen.dart';
 import 'package:coconut_wallet/screens/safety/security_guide_screen.dart';
 
@@ -71,6 +75,7 @@ class _Provider extends SafetyProvider {
     super.checkAppUpdate,
     super.probeServerCert,
     super.yubikeyLock,
+    super.yubikeySubscription,
   });
   int vibrations = 0;
   bool isDisposed = false;
@@ -79,6 +84,45 @@ class _Provider extends SafetyProvider {
   @override
   void dispose() {
     isDisposed = true;
+    super.dispose();
+  }
+}
+
+class _ObservedPremium extends FakeEntitlementService implements StoreOwnershipObservationSource {
+  _ObservedPremium({this.lastConfirmedStatus});
+
+  final PremiumStatus? lastConfirmedStatus;
+  final _starts = StreamController<Future<void>>.broadcast();
+  Completer<void>? _lookup;
+
+  void beginLookup(PremiumStatus status) {
+    final lookup = _lookup = Completer<void>();
+    _starts.add(lookup.future);
+    emit(PremiumState(status));
+  }
+
+  void finishLookup({bool offline = false}) {
+    final lookup = _lookup!;
+    _lookup = null;
+    if (offline) {
+      lookup.completeError(StateError('Store is offline'));
+    } else {
+      lookup.complete();
+    }
+  }
+
+  @override
+  StoreOwnershipObservation observeStoreOwnership() => (
+    starts: _starts.stream,
+    pending: () => _lookup?.future,
+    refresh: () => _lookup?.future ?? restore(),
+    storeState: () => state.value,
+    lastConfirmedStatus: lastConfirmedStatus,
+  );
+
+  @override
+  void dispose() {
+    unawaited(_starts.close());
     super.dispose();
   }
 }
@@ -118,6 +162,7 @@ void main() {
     Future<AppUpdateStatus> Function()? update,
     SafetyStore? safetyStore,
     ValueListenable<YubikeyLockSnapshot>? yubikeyLock,
+    YubikeySubscription? yubikeySubscription,
   }) {
     provider = _Provider(
       walletProvider: wallets,
@@ -128,6 +173,7 @@ void main() {
       analytics: analytics,
       store: safetyStore ?? store,
       yubikeyLock: yubikeyLock,
+      yubikeySubscription: yubikeySubscription,
       now: () => tester.binding.clock.now(),
       checkAppUpdate:
           update ??
@@ -247,6 +293,216 @@ void main() {
     provider.dispose();
     create(tester, yubikeyLock: lock.snapshot);
     await settle(tester);
+    expect(provider.report!.score, 100);
+  });
+
+  testWidgets('M15 mainnet score follows only confirmed expiry and renewal with the lock still on', (tester) async {
+    NetworkType.setNetworkType(NetworkType.mainnet);
+    SharedPreferences.setMockInitialValues({});
+    await SharedPrefsRepository().init();
+    FakeYubikeyNative().install();
+    useBackedUpHotWallet();
+    final storage = FakeLockStorage();
+    final lock = (await testLock(storage)).service;
+    final writes = storage.writes;
+    final premium = _ObservedPremium();
+    addTearDown(premium.dispose);
+    final subscription = YubikeySubscription(premium);
+    addTearDown(subscription.dispose);
+    final notice = YubikeyExpiryNotice(snapshot: lock.snapshot, subscription: subscription);
+    addTearDown(notice.dispose);
+    create(tester, yubikeyLock: lock.snapshot, yubikeySubscription: subscription);
+
+    void expectScore(int score, int bonus) => expect(
+      (provider.report!.score, provider.report!.yubikeyBonus, provider.report!.yubikeyBonusBlockedByExpiry),
+      (score, bonus, bonus == 0),
+    );
+
+    premium.beginLookup(PremiumStatus.active);
+    await settle(tester);
+    premium.finishLookup();
+    await settle(tester);
+    expect(subscription.confirmsRenewal, isTrue);
+    expectScore(100, 2);
+    final activeCollections = wallets.collections;
+
+    premium.beginLookup(PremiumStatus.expired);
+    await settle(tester);
+    expect(subscription.check, YubikeyOwnershipCheck.checking);
+    expect(notice.banner, isNull);
+    expectScore(100, 2);
+    expect(wallets.collections, activeCollections);
+    premium.finishLookup();
+    await settle(tester);
+    expect(subscription.confirmsExpiry, isTrue);
+    expect(notice.banner, YubikeyExpiryBanner.expired);
+    expectScore(98, 0);
+    expect(wallets.collections, activeCollections + 1);
+    final expiredCollections = wallets.collections;
+
+    premium.beginLookup(PremiumStatus.verifying);
+    await settle(tester);
+    expectScore(98, 0);
+    premium.finishLookup(offline: true);
+    await settle(tester);
+    expect(subscription.check, YubikeyOwnershipCheck.unavailable);
+    expect(notice.banner, YubikeyExpiryBanner.expired);
+    expectScore(98, 0);
+
+    premium.beginLookup(PremiumStatus.verifying);
+    await settle(tester);
+    premium.finishLookup();
+    await settle(tester);
+    expect(subscription.confirmsExpiry, isFalse);
+    expect(subscription.confirmsRenewal, isFalse);
+    expectScore(98, 0);
+
+    premium.beginLookup(PremiumStatus.pending);
+    await settle(tester);
+    premium.finishLookup();
+    await settle(tester);
+    expect(subscription.check, YubikeyOwnershipCheck.confirmed);
+    expect(subscription.confirmsExpiry, isFalse);
+    expect(subscription.confirmsRenewal, isFalse);
+    expect(notice.banner, YubikeyExpiryBanner.expired);
+    expectScore(98, 0);
+    expect(wallets.collections, expiredCollections);
+
+    premium.beginLookup(PremiumStatus.active);
+    await settle(tester);
+    expectScore(98, 0);
+    expect(wallets.collections, expiredCollections);
+    premium.finishLookup();
+    await settle(tester);
+    expect(subscription.confirmsRenewal, isTrue);
+    expectScore(100, 2);
+    expect(wallets.collections, expiredCollections + 1);
+    final renewedCollections = wallets.collections;
+
+    premium.beginLookup(PremiumStatus.verifying);
+    await settle(tester);
+    expectScore(100, 2);
+    premium.finishLookup(offline: true);
+    await settle(tester);
+    expectScore(100, 2);
+    expect(wallets.collections, renewedCollections);
+    expect(premium.restoreCount, 0);
+    expect(storage.writes, writes);
+    expect(lock.snapshot.value.state?.isEnabled, isTrue);
+  });
+
+  testWidgets('M15 publishes 98 on startup with cached expiry while offline', (tester) async {
+    NetworkType.setNetworkType(NetworkType.mainnet);
+    SharedPreferences.setMockInitialValues({});
+    await SharedPrefsRepository().init();
+    FakeYubikeyNative().install();
+    useBackedUpHotWallet();
+    final lock = (await testLock(FakeLockStorage())).service;
+    final premium = _ObservedPremium(lastConfirmedStatus: PremiumStatus.expired);
+    addTearDown(premium.dispose);
+    premium.beginLookup(PremiumStatus.verifying);
+    final subscription = YubikeySubscription(premium);
+    addTearDown(subscription.dispose);
+    final notice = YubikeyExpiryNotice(snapshot: lock.snapshot, subscription: subscription);
+    addTearDown(notice.dispose);
+    create(tester, yubikeyLock: lock.snapshot, yubikeySubscription: subscription);
+    final scores = <int>{};
+    provider.addListener(() {
+      final score = provider.report?.score;
+      if (score != null) scores.add(score);
+    });
+
+    await settle(tester);
+    expect(subscription.check, YubikeyOwnershipCheck.checking);
+    expect(provider.report!.score, 98);
+    expect(notice.banner, YubikeyExpiryBanner.expired);
+
+    premium.finishLookup(offline: true);
+    await settle(tester);
+    expect(provider.report!.score, 98);
+    expect(notice.banner, YubikeyExpiryBanner.expired);
+    expect(scores, {98});
+  });
+
+  testWidgets('M15 regtest keeps the lock bonus without an active subscription', (tester) async {
+    NetworkType.setNetworkType(NetworkType.regtest);
+    FakeYubikeyNative().install();
+    useBackedUpHotWallet();
+    final lock = (await testLock(FakeLockStorage())).service;
+    final premium = FakeEntitlementService();
+    addTearDown(premium.dispose);
+    final subscription = YubikeySubscription(premium);
+    addTearDown(subscription.dispose);
+    create(tester, yubikeyLock: lock.snapshot, yubikeySubscription: subscription);
+    await settle(tester);
+    final collections = wallets.collections;
+    for (final status in [PremiumStatus.none, PremiumStatus.expired, PremiumStatus.verifying]) {
+      premium.emit(PremiumState(status));
+      await settle(tester);
+      expect(subscription.confirmsExpiry, isFalse);
+      expect((provider.report!.score, provider.report!.yubikeyBonus), (100, 2));
+      expect(wallets.collections, collections);
+    }
+    expect(premium.restoreCount, 0);
+  });
+
+  testWidgets('M10 renewing a paused lock does not restore the bonus until manual resume', (tester) async {
+    final network = NetworkType.currentNetworkType;
+    NetworkType.setNetworkType(NetworkType.mainnet);
+    addTearDown(() => NetworkType.setNetworkType(network));
+    SharedPreferences.setMockInitialValues({});
+    await SharedPrefsRepository().init();
+    FakeYubikeyNative().install();
+    useBackedUpHotWallet();
+    final fixture = await testLock(FakeLockStorage());
+    final lock = fixture.service;
+    final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
+    addTearDown(premium.dispose);
+    final subscription = YubikeySubscription(premium);
+    addTearDown(subscription.dispose);
+    final notice = YubikeyExpiryNotice(snapshot: lock.snapshot, subscription: subscription);
+    addTearDown(notice.dispose);
+    create(tester, yubikeyLock: lock.snapshot, yubikeySubscription: subscription);
+    await settle(tester);
+    expect(provider.report!.score, 100);
+    expect(notice.banner, isNull);
+    final expiredCollections = wallets.collections;
+    premium.emit(const PremiumState(PremiumStatus.expired));
+    await settle(tester);
+    expect(notice.banner, YubikeyExpiryBanner.expired);
+    expect(wallets.collections, expiredCollections + 1);
+    expect(provider.report!.score, 98);
+
+    expect(
+      await lock.pauseForExpiry(
+        YubikeyLockConfirmation.recovery(
+          code: fixture.code,
+          authenticateLocal: () async => true,
+          isCurrent: () => true,
+        ),
+        isStillExpired: () => subscription.confirmsExpiry,
+      ),
+      isTrue,
+    );
+    await settle(tester);
+    expect(provider.report!.score, 98);
+    expect(provider.report!.yubikeyBonusBlockedByExpiry, isFalse);
+    final pausedCollections = wallets.collections;
+    premium.emit(const PremiumState(PremiumStatus.active));
+    await settle(tester);
+    expect(notice.banner, YubikeyExpiryBanner.renewal);
+    expect(wallets.collections, pausedCollections);
+    expect(provider.report!.score, 98);
+    expect(
+      await lock.resume(
+        YubikeyLockConfirmation.key(ios: testAlerts, authenticateLocal: () async => true, isCurrent: () => true),
+        mayResume: () => premium.state.value.isActive,
+        confirmPinStored: () async => true,
+      ),
+      isTrue,
+    );
+    await settle(tester);
+    expect(wallets.collections, pausedCollections + 1);
     expect(provider.report!.score, 100);
   });
 

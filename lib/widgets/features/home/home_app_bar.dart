@@ -9,6 +9,7 @@ import 'package:coconut_wallet/services/safety/home_safety_status_resolver.dart'
 import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/features/home/home_connection_status_indicator.dart';
 import 'package:coconut_wallet/widgets/features/safety/home_safety_status_chip.dart';
+import 'package:coconut_wallet/widgets/features/yubikey/yubikey_expiry_banner.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show Material, MaterialType;
 import 'package:flutter/rendering.dart';
@@ -28,6 +29,7 @@ class HomeAppBar extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onAddWallet;
   final VoidCallback onSettings;
+  final bool showYubikeyNotice;
 
   /// 지갑 상태 칩. 없으면 기존 연결 상태 표시를 그린다.
   final HomeSafetyStatus? safetyStatus;
@@ -49,6 +51,7 @@ class HomeAppBar extends StatelessWidget {
     required this.onEdit,
     required this.onAddWallet,
     required this.onSettings,
+    this.showYubikeyNotice = false,
     this.safetyStatus,
     this.onStatusTap,
     this.statusChipLink,
@@ -133,17 +136,20 @@ class HomeAppBar extends StatelessWidget {
           ),
           Material(
             type: MaterialType.transparency,
-            child: CoconutAppBarActionButton(
-              buttonKey: const Key('home-settings-button'),
-              width: actionButtonWidth,
-              tooltip: t.settings,
-              icon: SvgPicture.asset(
-                FeatureSettingsIconPath.settings,
-                colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
+            child: YubikeyNoticeDot(
+              show: showYubikeyNotice,
+              child: CoconutAppBarActionButton(
+                buttonKey: const Key('home-settings-button'),
+                width: actionButtonWidth,
+                tooltip: t.settings,
+                icon: SvgPicture.asset(
+                  FeatureSettingsIconPath.settings,
+                  colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
+                ),
+                onPressed: onSettings,
+                color: iconColor,
+                highlightColor: pressedIconBackground,
               ),
-              onPressed: onSettings,
-              color: iconColor,
-              highlightColor: pressedIconBackground,
             ),
           ),
           const SizedBox(width: 4),

@@ -32,6 +32,7 @@ import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/send/broadcasting_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_fee_bumping_screen.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_tween_button.dart';
 import 'package:coconut_wallet/widgets/features/send/tag_inheritance_dialog.dart';
@@ -675,6 +676,51 @@ void main() {
       await finish(tester);
       expect(keyRequests(), 3);
       expect(navigated, [AppRouteNames.broadcastingComplete]);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('M12 a watch-only send begun during resume waits for the write and requires the key', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      final hardware = FakeYubikeyNative()..install();
+      final storage = FakeLockStorage();
+      final fixture = await testLock(storage);
+      final lock = fixture.service;
+      await lock.pauseForExpiry(
+        YubikeyLockConfirmation.recovery(
+          code: fixture.code,
+          authenticateLocal: () async => true,
+          isCurrent: () => true,
+        ),
+        isStillExpired: () => true,
+      );
+      await open(tester, count: 0);
+      YubikeyGate.service = lock;
+      final writing = storage.writeStarted = Completer<void>();
+      final save = storage.writeGate = Completer<void>();
+      final resuming = lock.resume(
+        YubikeyLockConfirmation.key(ios: testAlerts, authenticateLocal: () async => true, isCurrent: () => true),
+        mayResume: () => true,
+        confirmPinStored: () async => true,
+      );
+      await writing.future;
+      hardware.hold = Completer<void>();
+      await tapSend(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(node.broadcasts, 0);
+      expect(find.byType(YubikeyConnectSheet), findsNothing);
+      save.complete();
+      expect(await resuming, isTrue);
+      for (var frame = 0; frame < 12; frame++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byType(YubikeyConnectSheet), findsOneWidget);
+      expect(node.broadcasts, 0);
+      hardware.hold!.complete();
+      await finish(tester);
+      expect(node.broadcasts, 1);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

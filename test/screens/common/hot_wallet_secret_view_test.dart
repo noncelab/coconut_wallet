@@ -189,6 +189,7 @@ void main() {
   late _Auth auth;
   late _Secrets secrets;
   late YubikeyLockService lock;
+  late FakeLockStorage lockStorage;
   late _Wallets wallets;
   late String recoveryCode;
 
@@ -224,7 +225,8 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       hardware = FakeYubikeyNative()..install();
-      final enrolled = await testLock(FakeLockStorage(), enabled: lockOn);
+      lockStorage = FakeLockStorage();
+      final enrolled = await testLock(lockStorage, enabled: lockOn);
       lock = enrolled.service;
       recoveryCode = enrolled.code;
       hardware.calls.clear();
@@ -417,6 +419,79 @@ void main() {
       await settle(tester);
       expect(secretScreen, findsOneWidget);
       expect(hardware.calls, isEmpty);
+    });
+
+    secretTest('M12 resuming leaves the open secret alone and the next view asks for a key', entry, (tester) async {
+      expect(
+        await lock.pauseForExpiry(
+          YubikeyLockConfirmation.recovery(
+            code: recoveryCode,
+            authenticateLocal: () async => true,
+            isCurrent: () => true,
+          ),
+          isStillExpired: () => true,
+        ),
+        isTrue,
+      );
+      await open(tester);
+      expect(keyRequests(), 0);
+      expect(
+        await lock.resume(
+          YubikeyLockConfirmation.key(ios: testAlerts, authenticateLocal: () async => true, isCurrent: () => true),
+          mayResume: () => true,
+          confirmPinStored: () async => true,
+        ),
+        isTrue,
+      );
+      await settle(tester);
+      expect(secretScreen, findsOneWidget);
+      expect(secrets.allWiped, isFalse);
+      navigator(tester).pop();
+      await settle(tester);
+      hardware.hold = Completer<void>();
+      await tapEntry(tester, entry);
+      expect(keyRequests(), 2);
+      expect(find.byType(YubikeyConnectSheet), findsOneWidget);
+      expect(secrets.handed, hasLength(1));
+      hardware.hold!.complete();
+      await settle(tester);
+      expect(secretScreen, findsOneWidget);
+    });
+
+    secretTest('M12 a new secret request waits behind the resume save before asking for the key', entry, (
+      tester,
+    ) async {
+      await lock.pauseForExpiry(
+        YubikeyLockConfirmation.recovery(
+          code: recoveryCode,
+          authenticateLocal: () async => true,
+          isCurrent: () => true,
+        ),
+        isStillExpired: () => true,
+      );
+      auth.biometrics.complete(true);
+      final writing = lockStorage.writeStarted = Completer<void>();
+      final save = lockStorage.writeGate = Completer<void>();
+      final resuming = lock.resume(
+        YubikeyLockConfirmation.key(ios: testAlerts, authenticateLocal: () async => true, isCurrent: () => true),
+        mayResume: () => true,
+        confirmPinStored: () async => true,
+      );
+      await writing.future;
+      hardware.hold = Completer<void>();
+      await tapEntry(tester, entry);
+      expect(find.byType(YubikeyConnectSheet), findsNothing);
+      expect(keyRequests(), 1);
+      expect(secrets.handed, isEmpty);
+      save.complete();
+      expect(await resuming, isTrue);
+      await settle(tester);
+      expect(keyRequests(), 2);
+      expect(find.byType(YubikeyConnectSheet), findsOneWidget);
+      expect(secrets.handed, isEmpty);
+      hardware.hold!.complete();
+      await settle(tester);
+      expect(secretScreen, findsOneWidget);
     });
 
     secretTest('lock on closes the secret in the real background and asks again', entry, (tester) async {

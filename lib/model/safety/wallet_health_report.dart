@@ -132,6 +132,7 @@ class WalletHealthReport extends Equatable {
     this.scoreCap,
     this.baseScoreCap,
     this.yubikeyBonus = 0,
+    this.yubikeyBonusBlockedByExpiry = false,
     this.categories = const {},
     this.recovery = const [],
     this.criticalIncidents = const [],
@@ -161,6 +162,9 @@ class WalletHealthReport extends Equatable {
 
   /// Points added for the confirmed YubiKey lock, before the app-lock cap.
   final int yubikeyBonus;
+
+  /// The lock is on and confirmed subscription expiry removed its bonus.
+  final bool yubikeyBonusBlockedByExpiry;
   final Map<SafetyCategory, CategoryScore> categories;
   final List<WalletRecoveryContribution> recovery;
 
@@ -207,6 +211,7 @@ class WalletHealthReport extends Equatable {
     scoreCap,
     baseScoreCap,
     yubikeyBonus,
+    yubikeyBonusBlockedByExpiry,
     categories,
     recovery,
     criticalIncidents,

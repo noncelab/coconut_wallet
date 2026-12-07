@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/model/security/yubikey_lock_state.dart';
 import 'package:coconut_wallet/model/wallet/hot_wallet_metadata.dart';
@@ -11,12 +10,10 @@ import 'package:coconut_wallet/providers/view_model/settings/yubikey_read_state.
 import 'package:coconut_wallet/repository/secure_storage/yubikey_lock_repository.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
 import 'package:flutter/foundation.dart';
 
-bool get _regtest => NetworkType.currentNetworkType == NetworkType.regtest;
-
-bool yubikeySubscriptionOk(EntitlementService? premium) =>
-    _regtest || (premium != null && !premium.debugOverride && premium.state.value.isActive);
+export 'package:coconut_wallet/services/security/yubikey_subscription.dart' show yubikeySubscriptionOk;
 
 enum YubikeyLockBody { loading, off, on, unreadable, paused }
 
@@ -25,22 +22,35 @@ enum YubikeyAddKeyBlock { checking, storage, off, paused, pinRequired, pinMismat
 typedef YubikeyEnrollmentWallet = ({int id, String name, bool backedUp});
 typedef YubikeyEnrollmentChecklist = ({List<YubikeyEnrollmentWallet> wallets, bool needsPin});
 
-typedef YubikeySettingsRow = ({bool emphasized, bool? on, bool openPremium});
+typedef YubikeySettingsRow = ({bool emphasized, bool? on, bool paused, bool openPremium});
 
-YubikeySettingsRow yubikeySettingsRow(YubikeyLockSnapshot snapshot, EntitlementService? premium) {
+YubikeySettingsRow yubikeySettingsRow(
+  YubikeyLockSnapshot snapshot,
+  EntitlementService? premium, {
+  YubikeySubscription? subscription,
+}) {
   final state = snapshot.state;
-  if (snapshot.unreadable) return (emphasized: true, on: null, openPremium: false);
-  if (state?.pausedForExpiry == true) return (emphasized: _regtest, on: null, openPremium: !_regtest);
-  if (state?.isEnabled == true) return (emphasized: true, on: true, openPremium: false);
+  if (snapshot.unreadable) return (emphasized: true, on: null, paused: false, openPremium: false);
+  if (state?.isEnabled == true) return (emphasized: true, on: true, paused: false, openPremium: false);
   final subscribed = yubikeySubscriptionOk(premium);
-  if (state == null) return (emphasized: subscribed, on: null, openPremium: false);
+  if (state?.pausedForExpiry == true) {
+    final showSubscribed = subscription?.showsSubscription ?? subscribed;
+    return (emphasized: showSubscribed, on: null, paused: showSubscribed, openPremium: !showSubscribed);
+  }
+  if (state == null) return (emphasized: subscribed, on: null, paused: false, openPremium: false);
   final status = premium?.state.value.status;
   final unsubscribed = !subscribed && (status == PremiumStatus.none || status == PremiumStatus.expired);
-  return (emphasized: subscribed, on: subscribed ? false : null, openPremium: unsubscribed);
+  return (emphasized: subscribed, on: subscribed ? false : null, paused: false, openPremium: unsubscribed);
 }
 
 class YubikeyManagementViewModel extends ChangeNotifier with YubikeyReadState {
-  YubikeyManagementViewModel({required this.lock, required this.auth, required this.wallets, required this.premium}) {
+  YubikeyManagementViewModel({
+    required this.lock,
+    required this.auth,
+    required this.wallets,
+    required this.premium,
+    this.subscription,
+  }) {
     _state.addListener(notifyListeners);
     _pinFlag = auth.isSetPin;
     auth.addListener(_pinFlagChanged);
@@ -51,11 +61,12 @@ class YubikeyManagementViewModel extends ChangeNotifier with YubikeyReadState {
   final AuthProvider auth;
   final WalletProvider wallets;
   final EntitlementService? premium;
+  final YubikeySubscription? subscription;
   late final _state = Listenable.merge([
     lock.snapshot,
     wallets.walletLoadStateNotifier,
     wallets.walletItemListNotifier,
-    premium?.state,
+    subscription ?? premium?.state,
   ]);
 
   YubikeyPinAccess? pin;
@@ -75,8 +86,11 @@ class YubikeyManagementViewModel extends ChangeNotifier with YubikeyReadState {
       [...?lock.snapshot.value.state?.credentials]..sort((a, b) => a.displayNumber.compareTo(b.displayNumber));
   bool get walletsLoaded => wallets.walletLoadState == WalletLoadState.loadCompleted;
   bool get subscribed => yubikeySubscriptionOk(premium);
+  bool get showSubscribed => subscription?.showsSubscription ?? subscribed;
+  bool get expired => subscription?.showsExpiry ?? false;
   bool get canEnrollKey => subscribed && auth.isSetPin;
   bool get canManage => !reading && body == YubikeyLockBody.on && pin == YubikeyPinAccess.ready;
+  bool get canResume => !reading && body == YubikeyLockBody.paused && subscribed && pin == YubikeyPinAccess.ready;
 
   YubikeyAddKeyBlock? get addKeyBlock {
     if (reading) return YubikeyAddKeyBlock.checking;

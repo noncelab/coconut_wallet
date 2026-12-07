@@ -397,6 +397,12 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
     final waiting = noWallet || status == WalletHealthStatus.notEnoughData;
     final hasYubikeyBonus = (report?.yubikeyBonus ?? 0) > 0;
     final hero = t.wallet_health.hero;
+    final yubikeyHint = switch (report) {
+      _ when hasYubikeyBonus => hero.yubikey_bonus_active,
+      WalletHealthReport(yubikeyBonusBlockedByExpiry: true) => hero.yubikey_bonus_expired,
+      _ when NetworkType.currentNetworkType == NetworkType.regtest => hero.yubikey_bonus_offer,
+      _ => '${hero.yubikey_bonus_offer} · ${t.premium.badge}',
+    };
     final s = t.wallet_health.section;
     final colors = context.coconutColors;
     final notIncluded = _waitingChecks(report, waiting: waiting);
@@ -414,13 +420,7 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
           child: Text(
-            safetyKoText(
-              hasYubikeyBonus
-                  ? hero.yubikey_bonus_active
-                  : NetworkType.currentNetworkType == NetworkType.regtest
-                  ? hero.yubikey_bonus_offer
-                  : '${hero.yubikey_bonus_offer} · ${t.premium.badge}',
-            ),
+            safetyKoText(yubikeyHint),
             textAlign: TextAlign.center,
             style: CoconutTypography.body3_12.setColor(hasYubikeyBonus ? colors.premiumText : colors.secondaryText),
           ),

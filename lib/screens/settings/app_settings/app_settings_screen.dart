@@ -22,6 +22,7 @@ import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/view_model/settings/settings_view_model.dart';
 import 'package:coconut_wallet/repository/realm/realm_manager.dart';
+import 'package:coconut_wallet/repository/secure_storage/yubikey_lock_repository.dart';
 import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
 import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
@@ -35,6 +36,7 @@ import 'package:coconut_wallet/screens/settings/yubikey/yubikey_lock_screen.dart
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_pin_authentication.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_route_attempt.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
 import 'package:coconut_wallet/widgets/common/overlays/custom_loading_overlay.dart';
@@ -632,10 +634,10 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
               await _disableAppLock();
               return;
             case AppPinRemovalBlock.enabled:
-              await _showPinBlocked(attempt, active: true);
+              await _showPinBlocked(attempt);
               return;
             case AppPinRemovalBlock.paused:
-              await _showPinBlocked(attempt, active: false);
+              await _removePausedPin(lock, attempt);
               return;
             case AppPinRemovalBlock.unreadable:
               final retry = await _pinPopup(
@@ -698,16 +700,76 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
     }
   }
 
-  Future<void> _showPinBlocked(YubikeyRouteAttempt attempt, {required bool active}) async {
+  Future<void> _removePausedPin(YubikeyLockService lock, YubikeyRouteAttempt attempt) async {
+    final copy = t.yubikey_lock.expiry;
+    final confirmed = await _pinPopup(
+      copy.pin_erase_title,
+      copy.pin_erase_description,
+      copy.pin_erase_action,
+      attempt,
+      canCancel: true,
+      destructive: true,
+      adaptiveActions: true,
+    );
+    if (!mounted || confirmed != true || !attempt.canOpenRoute()) return;
+    if (context.read<WalletProvider>().hasHotWalletWithBalance) {
+      final accepted = await _pinPopup(
+        t.settings_screen.disable_app_lock_title,
+        t.settings_screen.disable_app_lock_description,
+        t.settings_screen.disable_app_lock_confirm,
+        attempt,
+        canCancel: true,
+        adaptiveActions: true,
+      );
+      if (!mounted || accepted != true || !attempt.canOpenRoute()) return;
+    }
+
+    final auth = context.read<AuthProvider>();
+    var pinDeleteFailed = false;
+    try {
+      final removed = await lock.removePin(
+        authenticateLocal: () async {
+          if (!attempt.canOpenRoute()) return false;
+          final biometricVerified = await auth.isBiometricsAuthValid();
+          if (!attempt.canOpenRoute()) return false;
+          return biometricVerified || await _requestPin(attempt: attempt);
+        },
+        deletePin: (_) async {
+          try {
+            await auth.deletePin();
+          } catch (_) {
+            pinDeleteFailed = true;
+            rethrow;
+          }
+        },
+        isCurrent: attempt.isCurrent,
+      );
+      if (!removed && attempt.canOpenRoute()) {
+        final snapshot = lock.snapshot.value;
+        if (!snapshot.unreadable && snapshot.state?.isEnabled == true) await _showPinBlocked(attempt);
+      }
+    } catch (error) {
+      if (!pinDeleteFailed && error is! YubikeyStorageException) rethrow;
+      if (!attempt.canOpenRoute()) return;
+      await _pinPopup(
+        t.settings_screen.set_password,
+        pinDeleteFailed ? copy.pin_delete_failed : t.yubikey_lock.errors.storage_error,
+        t.confirm,
+        attempt,
+      );
+    }
+  }
+
+  Future<void> _showPinBlocked(YubikeyRouteAttempt attempt) async {
     final copy = t.yubikey_lock.manage;
     final open = await _pinPopup(
-      active ? copy.pin_blocked_title : t.settings_screen.set_password,
-      active ? copy.pin_blocked_description : copy.pin_removal_paused,
-      active ? copy.open_lock : t.confirm,
+      copy.pin_blocked_title,
+      copy.pin_blocked_description,
+      copy.open_lock,
       attempt,
-      canCancel: active,
+      canCancel: true,
     );
-    if (mounted && active && open == true && attempt.canOpenRoute()) {
+    if (mounted && open == true && attempt.canOpenRoute()) {
       unawaited(YubikeyLockScreen.open(context));
     }
   }
@@ -719,26 +781,34 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
     YubikeyRouteAttempt attempt, {
     bool canCancel = false,
     bool dismissOnCancel = true,
+    bool destructive = false,
+    bool adaptiveActions = false,
     ValueChanged<Route<bool>>? onConfirm,
   }) async {
     if (!attempt.canOpenRoute()) return null;
     late final DialogRoute<bool> route;
     route = DialogRoute<bool>(
       context: context,
-      builder:
-          (dialogContext) => CoconutPopup(
-            languageCode: context.read<PreferenceProvider>().language,
-            title: title,
-            description: description,
-            leftButtonText: canCancel ? t.cancel : null,
-            rightButtonText: action,
-            onTapLeft: canCancel ? () => Navigator.pop(dialogContext, false) : null,
-            onTapRight: () {
-              if (!route.isCurrent) return;
-              onConfirm?.call(route);
-              Navigator.pop(dialogContext, true);
-            },
-          ),
+      builder: (dialogContext) {
+        void cancel() => Navigator.pop(dialogContext, false);
+        void confirm() {
+          if (!route.isCurrent) return;
+          onConfirm?.call(route);
+          Navigator.pop(dialogContext, true);
+        }
+
+        return CoconutPopup(
+          languageCode: context.read<PreferenceProvider>().language,
+          title: title,
+          description: description,
+          leftButtonText: canCancel ? t.cancel : null,
+          rightButtonText: action,
+          rightButtonColor: destructive ? dialogContext.coconutColors.danger : null,
+          stackActionsWhenNeeded: adaptiveActions,
+          onTapLeft: canCancel ? cancel : null,
+          onTapRight: confirm,
+        );
+      },
     );
     attempt.own(route, dismissOnCancel: dismissOnCancel);
     final confirmed = await Navigator.of(context).push(route);
@@ -746,14 +816,15 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
     return confirmed;
   }
 
-  Future<bool> _requestPin() async {
-    return await CommonBottomSheets.showCustomHeightBottomSheet<bool>(
-          context: context,
-          screenName: AnalyticsScreenNames.appSettingsPinCheckSheet,
-          heightRatio: 0.9,
-          child: const CustomLoadingOverlay(child: PinCheckScreen(allowBiometrics: false)),
-        ) ??
-        false;
+  Future<bool> _requestPin({YubikeyRouteAttempt? attempt}) async {
+    final sheet = CommonBottomSheets.showCustomHeightBottomSheet<bool>(
+      context: context,
+      screenName: AnalyticsScreenNames.appSettingsPinCheckSheet,
+      heightRatio: 0.9,
+      child: CustomLoadingOverlay(child: PinCheckScreen(allowBiometrics: false, requireCurrentRoute: attempt != null)),
+    );
+    attempt?.ownTopRoute();
+    return await sheet == true;
   }
 
   String _getCurrentLanguageDisplayName(String language) {
