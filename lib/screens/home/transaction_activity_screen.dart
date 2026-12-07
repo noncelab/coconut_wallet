@@ -64,20 +64,45 @@ class TransactionActivityScreen extends StatefulWidget {
 class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   final _scrollController = ScrollController();
   final Map<DateTime, GlobalKey> _dateKeys = {};
+
+  /// 거래 행(`지갑-해시-순번`)의 위치 확인용 키. 지연 생성되므로 만들어진 행만 context 가 있다.
+  final Map<String, GlobalKey> _rowKeys = {};
+
+  /// 날짜 머리글·거래 행의 목록 항목 번호. 화면 밖 항목까지 번호로 찾아가기 위해 build 마다 새로 채운다.
+  final Map<DateTime, int> _headerItemIndex = {};
+  final Map<String, int> _rowItemIndex = {};
+
+  /// 지금 만들어져 있는(화면 안과 그 근처) 목록 항목들
+  final Set<_ItemMarkerState> _markers = {};
+  int _itemCount = 0;
   _ActivityFilter _filter = _ActivityFilter.all;
   int? _selectedBar;
+
+  /// 기간 변경처럼 목록 내용이 바뀌는 것이 당연한 갱신에서는 읽던 위치를 붙잡지 않는다.
+  bool _suppressAnchor = false;
+  int _anchorToken = 0;
 
   HodlInsightsViewModel get vm => widget.viewModel;
 
   @override
+  void initState() {
+    super.initState();
+    // 목록을 다시 그리기 전(ListenableBuilder 보다 먼저)에 읽던 행을 기억한다.
+    vm.addListener(_rememberAnchor);
+  }
+
+  @override
   void dispose() {
+    vm.removeListener(_rememberAnchor);
     _scrollController.dispose();
     super.dispose();
   }
 
   void _selectPeriod(HomeWidgetPeriod period) {
     setState(() => _selectedBar = null);
+    _suppressAnchor = true;
     vm.selectActivityPeriod(period);
+    _suppressAnchor = false;
   }
 
   void _openTransaction(ActivityEntry entry) {
@@ -102,17 +127,114 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     if (next == null) return;
     final target = visible.where((entry) => ActivityDetailMath.barIndexOf(structure, entry.time) == index);
     if (target.isEmpty) return;
-    final key = _dateKeys[ActivityDetailMath.dayOf(target.first.time)];
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final keyContext = key?.currentContext;
-      if (keyContext == null || !mounted) return;
-      Scrollable.ensureVisible(
-        keyContext,
-        alignment: 0.1,
-        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
+    final day = ActivityDetailMath.dayOf(target.first.time);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToDay(day));
+  }
+
+  /// 날짜 머리글이 있는 곳으로 스크롤한다. 화면 밖 항목은 지연 생성되므로 항목 번호를 기준으로 먼저 그 근처를 만든다.
+  /// 머리글에 닿으면 true, 닿지 못하면 false(성공으로 보지 않는다).
+  Future<bool> _scrollToDay(DateTime day) async {
+    final key = _dateKeys[day];
+    final index = _headerItemIndex[day];
+    if (key == null || index == null) return false;
+    final instant = MediaQuery.disableAnimationsOf(context);
+    if (!await _buildItem(index, key)) return false;
+    final keyContext = key.currentContext;
+    if (keyContext == null || !keyContext.mounted) return false;
+    await Scrollable.ensureVisible(
+      keyContext,
+      alignment: 0.1,
+      duration: instant ? Duration.zero : const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+    );
+    return true;
+  }
+
+  /// 목록 항목 [index]([key]를 가진 항목)가 만들어질 때까지 목록을 옮긴다.
+  /// 지금 만들어진 항목 번호 범위와 목표 번호를 비교해 위·아래 어느 쪽이든 옮기고, 추정이 빗나가면 반대로도 돌아온다.
+  /// 평균 항목 높이는 목록이 아는 전체 길이를 항목 수로 나눠 추정한다(날짜별 거래 수 편차와 무관).
+  Future<bool> _buildItem(int index, GlobalKey key) async {
+    for (var attempt = 0; attempt < 400; attempt++) {
+      if (!mounted || !_scrollController.hasClients) return false;
+      if (key.currentContext != null) return true;
+      final position = _scrollController.position;
+      final indexes = [for (final marker in _markers) marker.widget.index];
+      if (indexes.isEmpty || _itemCount == 0) {
+        await WidgetsBinding.instance.endOfFrame;
+        continue;
+      }
+      final low = indexes.reduce(math.min);
+      final high = indexes.reduce(math.max);
+      if (index >= low && index <= high) {
+        // 범위 안인데 아직 없다면 이번 프레임에 만들어지는 중이다.
+        await WidgetsBinding.instance.endOfFrame;
+        continue;
+      }
+      final average = math.max(24.0, (position.maxScrollExtent + position.viewportDimension) / _itemCount);
+      final distance = (index < low ? low - index : index - high) * average;
+      // 한 번에 너무 작게 움직이지 않고, 오래 걸리면 오차를 줄이도록 절반씩 움직인다.
+      var step = math.max(distance, position.viewportDimension * 0.5);
+      if (attempt > 40) step *= 0.5;
+      final target = (position.pixels + (index < low ? -step : step)).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
       );
-    });
+      if (target == position.pixels) return false;
+      position.jumpTo(target);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    return false;
+  }
+
+  /// 읽던 위치 기억: 화면 맨 위(잘리지 않은)에 보이는 첫 거래 행과 그 행의 화면 안 위치.
+  ({String id, double dy})? _pendingAnchor;
+
+  void _rememberAnchor() {
+    if (_suppressAnchor || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    // 맨 위에 있으면 새 거래가 위에 보이는 기존 동작을 유지한다.
+    if (position.pixels <= 1) return;
+    final viewBox = position.context.storageContext.findRenderObject();
+    if (viewBox is! RenderBox || !viewBox.attached) return;
+    final viewTop = viewBox.localToGlobal(Offset.zero).dy;
+    String? bestId;
+    double? bestDy;
+    for (final entry in _rowKeys.entries) {
+      final box = entry.value.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached) continue;
+      final dy = box.localToGlobal(Offset.zero).dy - viewTop;
+      if (dy < 0) continue;
+      if (bestDy == null || dy < bestDy) {
+        bestDy = dy;
+        bestId = entry.key;
+      }
+    }
+    if (bestId == null || bestDy == null) return;
+    _pendingAnchor = (id: bestId, dy: bestDy);
+    final token = ++_anchorToken;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreAnchor(token));
+  }
+
+  /// 갱신으로 목록이 바뀐 뒤, 기억한 행이 화면 안에서 같은 위치에 오도록 스크롤을 보정한다.
+  Future<void> _restoreAnchor(int token) async {
+    final anchor = _pendingAnchor;
+    if (anchor == null || token != _anchorToken || !mounted) return;
+    final key = _rowKeys[anchor.id];
+    final index = _rowItemIndex[anchor.id];
+    if (key == null || index == null) return; // 필터 등으로 행이 사라졌다.
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final viewBox = position.context.storageContext.findRenderObject();
+    if (!await _buildItem(index, key)) return;
+    if (token != _anchorToken || !mounted || !_scrollController.hasClients) return;
+    final box = key.currentContext?.findRenderObject();
+    if (box is! RenderBox || viewBox is! RenderBox || !box.attached || !viewBox.attached) return;
+    final dy = box.localToGlobal(Offset.zero).dy - viewBox.localToGlobal(Offset.zero).dy;
+    final delta = dy - anchor.dy;
+    if (delta.abs() > 0.5) {
+      position.jumpTo((position.pixels + delta).clamp(position.minScrollExtent, position.maxScrollExtent));
+    }
+    _pendingAnchor = null;
   }
 
   String _text(int sats) => vm.data.unit.displayBitcoinAmount(sats, withUnit: true);
@@ -167,58 +289,64 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
         final visible = inPeriod.where(_matches).toList();
 
         final scope = '${_scopeLabel(wallets)} · ${formatHomeShortDate(start)} ~ ${formatHomeShortDate(now)}';
+        // 화면 밖 행은 만들지 않도록 항목을 빌더 목록으로 둔다. 거래 목록 카드는 항목마다 카드 조각을 그려 이어 붙인다.
+        _headerItemIndex.clear();
+        _rowItemIndex.clear();
+        final items = <WidgetBuilder>[
+          (context) => Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+            child: Text(
+              scope,
+              key: const Key('transaction-activity-detail-scope'),
+              style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
+            ),
+          ),
+          (context) => Hero(
+            tag: widget.heroTag,
+            flightShuttleBuilder: walletBalanceHistoryFlight,
+            child: Material(
+              key: const Key('transaction-activity-detail-chart-card'),
+              color: colors.homeSurface,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: _ChartCard(
+                  period: period,
+                  onPeriod: _selectPeriod,
+                  bars: bars,
+                  monthly: structure.monthly,
+                  rangeEnd: now,
+                  selected: _selectedBar,
+                  onBarTap: (index) => _onBarTap(index, structure.bars, visible),
+                ),
+              ),
+            ),
+          ),
+          (context) => CoconutLayout.spacing_400h,
+          ..._body(
+            loading: vm.isLoading,
+            period: period,
+            all: all,
+            inPeriod: inPeriod,
+            visible: visible,
+            totals: totals,
+            multiWallet: wallets.length > 1,
+          ),
+        ];
+        _itemCount = items.length;
         return Scaffold(
           backgroundColor: colors.homeBackground,
           appBar: appBar,
           body: SafeArea(
             top: false,
             bottom: false,
-            child: ListView(
+            child: ListView.builder(
               key: const Key('transaction-activity-detail-list'),
               controller: _scrollController,
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
-                  child: Text(
-                    scope,
-                    key: const Key('transaction-activity-detail-scope'),
-                    style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-                  ),
-                ),
-                Hero(
-                  tag: widget.heroTag,
-                  flightShuttleBuilder: walletBalanceHistoryFlight,
-                  child: Material(
-                    key: const Key('transaction-activity-detail-chart-card'),
-                    color: colors.homeSurface,
-                    borderRadius: BorderRadius.circular(20),
-                    clipBehavior: Clip.antiAlias,
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: _ChartCard(
-                        period: period,
-                        onPeriod: _selectPeriod,
-                        bars: bars,
-                        monthly: structure.monthly,
-                        rangeEnd: now,
-                        selected: _selectedBar,
-                        onBarTap: (index) => _onBarTap(index, structure.bars, visible),
-                      ),
-                    ),
-                  ),
-                ),
-                CoconutLayout.spacing_400h,
-                ..._body(
-                  loading: vm.isLoading,
-                  period: period,
-                  all: all,
-                  inPeriod: inPeriod,
-                  visible: visible,
-                  totals: totals,
-                  multiWallet: wallets.length > 1,
-                ),
-              ],
+              itemCount: items.length,
+              itemBuilder: (context, index) => _ItemMarker(index: index, owner: _markers, child: items[index](context)),
             ),
           ),
         );
@@ -226,7 +354,8 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     );
   }
 
-  List<Widget> _body({
+  /// 본문 카드들을 항목 빌더로 돌려준다. 거래 목록은 날짜 머리글과 행이 각각 한 항목이다.
+  List<WidgetBuilder> _body({
     required bool loading,
     required HomeWidgetPeriod period,
     required List<ActivityEntry> all,
@@ -238,12 +367,12 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     final copy = t.transaction_activity_screen;
     if (loading) {
       return [
-        _Card(
+        (context) => _Card(
           cardKey: const Key('transaction-activity-detail-loading-summary'),
           child: _SkeletonBlock(title: copy.summary_title, lines: 5),
         ),
-        CoconutLayout.spacing_400h,
-        _Card(
+        (context) => CoconutLayout.spacing_400h,
+        (context) => _Card(
           cardKey: const Key('transaction-activity-detail-loading-list'),
           child: _SkeletonBlock(title: copy.list_title, lines: 4),
         ),
@@ -251,7 +380,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     }
     if (all.isEmpty) {
       return [
-        _Card(
+        (context) => _Card(
           cardKey: const Key('transaction-activity-detail-empty-wallets'),
           child: _EmptyMessage(title: copy.empty_no_transactions),
         ),
@@ -262,7 +391,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
       final last = all.first;
       final canWiden = period != HomeWidgetPeriod.all;
       return [
-        _Card(
+        (context) => _Card(
           cardKey: const Key('transaction-activity-detail-empty-period'),
           child: Column(
             children: [
@@ -284,21 +413,26 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
       ];
     }
     final groups = ActivityDetailMath.groupByDay(visible);
-    return [
-      _Card(
+    final colors = context.coconutColors;
+    // 머리글은 지연 생성되므로 스크롤 대상이 될 키는 미리 만들어 둔다.
+    for (final group in groups) {
+      _dateKeys.putIfAbsent(group.day, GlobalKey.new);
+    }
+    final result = <WidgetBuilder>[
+      (context) => _Card(
         cardKey: const Key('transaction-activity-detail-summary'),
         child: _SummaryCard(totals: totals, textOf: _text, dateLabelOf: _dateLabel, onOpen: _openTransaction),
       ),
-      CoconutLayout.spacing_400h,
-      _Card(
-        cardKey: const Key('transaction-activity-detail-list-card'),
+      (context) => CoconutLayout.spacing_400h,
+      // 거래 목록 카드: 위쪽 조각(제목·필터) → 날짜 머리글·행 조각 → 마지막 조각이 아래 모서리를 둥글게 한다.
+      (context) => _CardSegment(
+        key: const Key('transaction-activity-detail-list-card'),
+        top: true,
+        bottom: groups.isEmpty,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              copy.list_title,
-              style: CoconutTypography.body1_16_Bold.copyWith(color: context.coconutColors.primaryText),
-            ),
+            Text(copy.list_title, style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText)),
             CoconutLayout.spacing_300h,
             _FilterRow(selected: _filter, onSelected: (filter) => setState(() => _filter = filter)),
             CoconutLayout.spacing_200h,
@@ -309,27 +443,78 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
                   child: Text(
                     copy.empty_filter(type: _filterLabel(_filter)),
                     key: const Key('transaction-activity-detail-empty-filter'),
-                    style: CoconutTypography.body3_12.copyWith(color: context.coconutColors.secondaryText),
+                    style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText),
                   ),
                 ),
               ),
-            for (final group in groups) ...[
-              Padding(
-                key: _dateKeys.putIfAbsent(group.day, GlobalKey.new),
-                padding: const EdgeInsets.fromLTRB(0, 12, 0, 4),
-                child: Text(
-                  _dateLabel(group.day),
-                  style: CoconutTypography.body3_12.copyWith(color: context.coconutColors.secondaryText),
-                ),
-              ),
-              for (final entry in group.entries)
-                _EntryRow(entry: entry, showWallet: multiWallet, textOf: _text, onTap: () => _openTransaction(entry)),
-            ],
           ],
         ),
       ),
     ];
+    // 항목 번호: 앞쪽 고정 항목 3개 + 본문 항목. 날짜 머리글·행의 번호를 기록해 번호로 찾아갈 수 있게 한다.
+    const fixedItems = 3;
+    final rowCounts = <String, int>{};
+    for (final (groupIndex, group) in groups.indexed) {
+      _headerItemIndex[group.day] = fixedItems + result.length;
+      result.add(
+        (context) => _CardSegment(
+          key: _dateKeys[group.day],
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 12, 0, 4),
+            child: Text(_dateLabel(group.day), style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText)),
+          ),
+        ),
+      );
+      for (final (rowIndex, entry) in group.entries.indexed) {
+        // 같은 지갑에 같은 해시가 겹쳐도 키가 겹치지 않도록 순번을 붙인다.
+        final base = '${entry.walletId}-${entry.tx.transactionHash}';
+        final id = '$base-${rowCounts[base] = (rowCounts[base] ?? -1) + 1}';
+        _rowItemIndex[id] = fixedItems + result.length;
+        result.add(
+          (context) => _CardSegment(
+            key: _rowKeys.putIfAbsent(id, GlobalKey.new),
+            bottom: groupIndex == groups.length - 1 && rowIndex == group.entries.length - 1,
+            child: _EntryRow(
+              entry: entry,
+              showWallet: multiWallet,
+              textOf: _text,
+              onTap: () => _openTransaction(entry),
+            ),
+          ),
+        );
+      }
+    }
+    return result;
   }
+}
+
+/// 목록 항목 하나가 만들어져 있는지 추적한다. 화면 밖 항목까지 번호로 이동할 때 현재 만들어진 번호 범위를 알려 준다.
+class _ItemMarker extends StatefulWidget {
+  final int index;
+  final Set<_ItemMarkerState> owner;
+  final Widget child;
+
+  const _ItemMarker({required this.index, required this.owner, required this.child});
+
+  @override
+  State<_ItemMarker> createState() => _ItemMarkerState();
+}
+
+class _ItemMarkerState extends State<_ItemMarker> {
+  @override
+  void initState() {
+    super.initState();
+    widget.owner.add(this);
+  }
+
+  @override
+  void dispose() {
+    widget.owner.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 String _filterLabel(_ActivityFilter filter) => switch (filter) {
@@ -358,6 +543,27 @@ class _Card extends StatelessWidget {
     width: double.infinity,
     padding: const EdgeInsets.all(20),
     decoration: BoxDecoration(color: context.coconutColors.homeSurface, borderRadius: BorderRadius.circular(20)),
+    child: child,
+  );
+}
+
+/// 하나의 둥근 카드를 항목 여러 개로 나눠 그릴 때의 한 조각.
+/// 위·아래 조각만 모서리와 안쪽 여백을 갖고, 가운데 조각은 이어 붙어 한 카드처럼 보인다.
+class _CardSegment extends StatelessWidget {
+  final Widget child;
+  final bool top;
+  final bool bottom;
+
+  const _CardSegment({super.key, required this.child, this.top = false, this.bottom = false});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: EdgeInsets.fromLTRB(20, top ? 20 : 0, 20, bottom ? 20 : 0),
+    decoration: BoxDecoration(
+      color: context.coconutColors.homeSurface,
+      borderRadius: BorderRadius.vertical(top: Radius.circular(top ? 20 : 0), bottom: Radius.circular(bottom ? 20 : 0)),
+    ),
     child: child,
   );
 }
@@ -480,9 +686,9 @@ class _ChartCard extends StatelessWidget {
     final sentColor = colors.sendingColor;
     final organizedColor = colors.secondaryText;
 
-    Widget bar(int count, Color color, Key key) => Container(
+    Widget bar(int count, Color color, Key key, double width) => Container(
       key: key,
-      width: _barWidth,
+      width: width,
       height: count == 0 ? 0 : math.max(4.0, chartHeight * count / maxCount),
       decoration: BoxDecoration(color: color, borderRadius: const BorderRadius.vertical(top: Radius.circular(3))),
     );
@@ -493,9 +699,11 @@ class _ChartCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          // 12pt 칸을 쓰는 칩. 인사이트의 기간 칩(10pt)은 쓰지 않는다.
+        // 12pt 칸을 쓰는 칩. 좁은 화면·큰 글씨에서는 글자를 줄이지 않고 가로로 스크롤한다.
+        // 공용 HomeSegmentChips는 고치지 않고 이 화면에서만 감싼다.
+        SingleChildScrollView(
+          key: const Key('transaction-activity-detail-periods-scroll'),
+          scrollDirection: Axis.horizontal,
           child: HomeSegmentChips(
             selected: period.index,
             items: [
@@ -526,16 +734,32 @@ class _ChartCard extends StatelessWidget {
                           color: selected == index ? colors.homeBackground : Colors.transparent,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            bar(day.received, receivedColor, Key('transaction-activity-detail-bar-$index-received')),
-                            const SizedBox(width: 2),
-                            bar(day.sent, sentColor, Key('transaction-activity-detail-bar-$index-sent')),
-                            const SizedBox(width: 2),
-                            bar(day.organized, organizedColor, Key('transaction-activity-detail-bar-$index-organized')),
-                          ],
+                        // 칸이 좁으면(막대 12개·좁은 화면) 막대 폭을 줄여 넘치지 않게 한다.
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final width = ((constraints.maxWidth - 4) / 3).clamp(2.0, _barWidth);
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                bar(
+                                  day.received,
+                                  receivedColor,
+                                  Key('transaction-activity-detail-bar-$index-received'),
+                                  width,
+                                ),
+                                const SizedBox(width: 2),
+                                bar(day.sent, sentColor, Key('transaction-activity-detail-bar-$index-sent'), width),
+                                const SizedBox(width: 2),
+                                bar(
+                                  day.organized,
+                                  organizedColor,
+                                  Key('transaction-activity-detail-bar-$index-organized'),
+                                  width,
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -549,15 +773,23 @@ class _ChartCard extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            for (final day in labelDays)
-              Text(_label(day), style: CoconutTypography.body3_12_Number.copyWith(color: colors.tertiaryText)),
-            if (lastLabel != null)
-              Text(_label(lastLabel), style: CoconutTypography.body3_12_Number.copyWith(color: colors.tertiaryText)),
+            for (final label in [for (final day in labelDays) _label(day), if (lastLabel != null) _label(lastLabel)])
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: CoconutTypography.body3_12_Number.copyWith(color: colors.tertiaryText),
+                ),
+              ),
           ],
         ),
         CoconutLayout.spacing_400h,
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        // 큰 글씨에서는 줄바꿈한다.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 12,
+          runSpacing: 8,
           children: [
             _LegendDot(color: receivedColor, label: t.home_widgets.received),
             _LegendDot(color: sentColor, label: t.home_widgets.sent),
@@ -581,7 +813,9 @@ class _LegendDot extends StatelessWidget {
     children: [
       Container(width: 9, height: 9, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
       const SizedBox(width: 6),
-      Text(label, style: CoconutTypography.body3_12.copyWith(color: context.coconutColors.secondaryText)),
+      Flexible(
+        child: Text(label, style: CoconutTypography.body3_12.copyWith(color: context.coconutColors.secondaryText)),
+      ),
     ],
   );
 }
@@ -604,7 +838,8 @@ class _SummaryCard extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          label,
+          // 긴 번역·큰 글씨에서는 라벨도 줄바꿈한다.
+          Flexible(child: label),
           const SizedBox(width: 8),
           Flexible(
             child: Text(
@@ -646,9 +881,22 @@ class _SummaryCard extends StatelessWidget {
         divider(),
         line(
           label: kindLabel(colors.secondaryText, copy.filter_organized),
-          value: countAmount(totals.organizedCount, totals.organizedSats),
+          value:
+              // 금액을 하나도 알 수 없으면 0이 아니라 확인 불가로 보여 준다.
+              totals.organizedUnknownCount > 0 && totals.organizedSats == 0
+                  ? copy.count_amount(count: totals.organizedCount, amount: copy.amount_unknown)
+                  : countAmount(totals.organizedCount, totals.organizedSats),
           valueKey: const Key('transaction-activity-detail-organized'),
         ),
+        if (totals.organizedUnknownCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              copy.organized_unknown_note(count: totals.organizedUnknownCount),
+              key: const Key('transaction-activity-detail-organized-unknown'),
+              style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText),
+            ),
+          ),
         if (totals.internalCount > 0) ...[
           divider(),
           line(
@@ -737,7 +985,7 @@ class _LargestRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText)),
+            Flexible(child: Text(label, style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText))),
             const SizedBox(width: 8),
             Flexible(
               child: Column(
@@ -818,7 +1066,7 @@ class _EntryRow extends StatelessWidget {
     final amount = switch (entry.kind) {
       ActivityKind.received => '+ ${textOf(entry.sats)}',
       ActivityKind.sent => '- ${textOf(entry.sats)}',
-      _ => textOf(entry.sats),
+      _ => entry.isAmountUnknown ? copy.amount_unknown : textOf(entry.sats),
     };
     final time = DateFormat('HH:mm').format(entry.time);
     final memo = entry.tx.memo;
@@ -900,7 +1148,15 @@ class _EntryRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(amount, style: CoconutTypography.body2_14_Number.copyWith(color: colors.primaryText)),
+            // 큰 금액은 행 폭의 절반까지만 쓰고 넘으면 줄바꿈한다.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.45),
+              child: Text(
+                amount,
+                textAlign: TextAlign.right,
+                style: CoconutTypography.body2_14_Number.copyWith(color: colors.primaryText),
+              ),
+            ),
           ],
         ),
       ),

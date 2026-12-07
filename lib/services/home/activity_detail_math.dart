@@ -44,11 +44,22 @@ class ActivityEntry {
 
   const ActivityEntry({required this.walletId, required this.walletName, required this.tx, required this.kind});
 
+  /// 정리 금액을 복원할 수 없는 과거 거래(출력 정보가 비어 있다). 0으로 확정해 보이지 않고 확인 불가로 둔다.
+  bool get isAmountUnknown => kind == ActivityKind.organized && tx.outputAddressList.isEmpty;
+
   /// 아직 블록에 들어가지 않은 거래
   bool get isPending => tx.blockHeight <= 0;
 
-  DateTime get time => tx.timestamp;
-  int get sats => tx.amount.abs();
+  /// 날짜 묶음·행 시간·막대 분류가 모두 같은 현지 시간 기준이 되도록 항상 현지 시간으로 읽는다.
+  /// 저장된 timestamp는 UTC일 수 있다.
+  DateTime get time => tx.timestamp.toLocal();
+
+  /// 거래 금액. 정리는 거래 자체의 amount가 -수수료라서 그 값을 쓰지 않고,
+  /// 정리한 금액(전부 내 지갑으로 돌아온 출력의 합)을 쓴다. 낸 수수료는 [ActivityEntry.tx]의 fee로 따로 센다.
+  int get sats =>
+      kind == ActivityKind.organized
+          ? tx.outputAddressList.fold(0, (sum, output) => sum + output.amount)
+          : tx.amount.abs();
 
   /// 낸 수수료가 있는 거래인지. 받기는 내가 내지 않았다.
   bool get paysFee => kind != ActivityKind.received;
@@ -64,6 +75,9 @@ class ActivityDetailTotals {
   final int sentSats;
   final int organizedCount;
   final int organizedSats;
+
+  /// 정리 금액을 알 수 없는 정리 거래 수. 횟수에는 들어가고 금액 합계에서는 빠진다.
+  final int organizedUnknownCount;
   final int internalCount;
   final int internalSats;
   final int feeSats;
@@ -79,6 +93,7 @@ class ActivityDetailTotals {
     this.sentSats = 0,
     this.organizedCount = 0,
     this.organizedSats = 0,
+    this.organizedUnknownCount = 0,
     this.internalCount = 0,
     this.internalSats = 0,
     this.feeSats = 0,
@@ -101,27 +116,18 @@ class ActivityDetailMath {
     required DateTime end,
     ActivityDetailPolicy policy = ActivityDetailPolicy.current,
   }) {
-    // 같은 거래가 범위 안 다른 지갑에서 보내기·받기로 함께 잡히면 내 지갑 간 이동이다.
-    final sentWallets = <String, Set<int>>{};
-    final receivedWallets = <String, Set<int>>{};
+    // 같은 거래(hash)가 범위 안 여러 지갑에서 잡히는 경우를 hash 단위로 정리한다.
+    // 보낸 사본은 지갑 순서상 첫 지갑을 대표로 하고, 범위 안 다른 지갑이 받았으면 내 지갑 간 이동이다.
+    final sentWallets = <String, List<int>>{};
+    final receivedWallets = <String, List<int>>{};
     for (final wallet in wallets) {
       for (final tx in records[wallet.id] ?? const <TransactionRecord>[]) {
         if (tx.transactionType == TransactionType.sent) {
-          (sentWallets[tx.transactionHash] ??= {}).add(wallet.id);
+          (sentWallets[tx.transactionHash] ??= []).add(wallet.id);
         } else if (tx.transactionType == TransactionType.received) {
-          (receivedWallets[tx.transactionHash] ??= {}).add(wallet.id);
+          (receivedWallets[tx.transactionHash] ??= []).add(wallet.id);
         }
       }
-    }
-
-    bool isInternal(String hash, int walletId, TransactionType type) {
-      final senders = sentWallets[hash] ?? const <int>{};
-      final receivers = receivedWallets[hash] ?? const <int>{};
-      return switch (type) {
-        TransactionType.sent => receivers.any((id) => id != walletId),
-        TransactionType.received => senders.any((id) => id != walletId),
-        _ => false,
-      };
     }
 
     final result = <ActivityEntry>[];
@@ -136,10 +142,19 @@ class ActivityDetailMath {
           TransactionType.sent => ActivityKind.sent,
           _ => ActivityKind.organized,
         };
-        if (policy.countInternalTransferOnce && isInternal(tx.transactionHash, wallet.id, tx.transactionType)) {
-          // 보낸 쪽 한 줄만 남긴다. 받은 쪽 사본은 버린다.
-          if (tx.transactionType == TransactionType.received) continue;
-          kind = ActivityKind.internalTransfer;
+        if (policy.countInternalTransferOnce) {
+          final hash = tx.transactionHash;
+          final senders = sentWallets[hash] ?? const <int>[];
+          final receivers = receivedWallets[hash] ?? const <int>[];
+          if (tx.transactionType == TransactionType.received && senders.any((id) => id != wallet.id)) {
+            // 보낸 쪽이 범위 안에 있으면 받은 쪽 사본은 센 것으로 본다.
+            continue;
+          }
+          if (tx.transactionType == TransactionType.sent) {
+            // 같은 거래의 보낸 사본은 하나만 센다. 금액·수수료도 대표 사본에서만 가져온다.
+            if (senders.first != wallet.id) continue;
+            if (receivers.any((id) => id != wallet.id)) kind = ActivityKind.internalTransfer;
+          }
         }
         result.add(ActivityEntry(walletId: wallet.id, walletName: wallet.name, tx: tx, kind: kind));
       }
@@ -160,7 +175,7 @@ class ActivityDetailMath {
     ActivityDetailPolicy policy = ActivityDetailPolicy.current,
   }) {
     var receivedCount = 0, receivedSats = 0, sentCount = 0, sentSats = 0;
-    var organizedCount = 0, organizedSats = 0, internalCount = 0, internalSats = 0;
+    var organizedCount = 0, organizedSats = 0, organizedUnknown = 0, internalCount = 0, internalSats = 0;
     var feeSats = 0, unknownFee = 0, feeCount = 0;
     var vSizeSum = 0.0, rateSum = 0.0;
     ActivityEntry? largestReceived, largestSent;
@@ -177,7 +192,11 @@ class ActivityDetailMath {
           if (largestSent == null || entry.sats > largestSent.sats) largestSent = entry;
         case ActivityKind.organized:
           organizedCount++;
-          organizedSats += entry.sats;
+          if (entry.isAmountUnknown) {
+            organizedUnknown++;
+          } else {
+            organizedSats += entry.sats;
+          }
         case ActivityKind.internalTransfer:
           internalCount++;
           internalSats += entry.sats;
@@ -206,6 +225,7 @@ class ActivityDetailMath {
       sentSats: sentSats,
       organizedCount: organizedCount,
       organizedSats: organizedSats,
+      organizedUnknownCount: organizedUnknown,
       internalCount: internalCount,
       internalSats: internalSats,
       feeSats: feeSats,
@@ -254,7 +274,11 @@ class ActivityDetailMath {
     return null;
   }
 
-  static DateTime dayOf(DateTime time) => DateTime(time.year, time.month, time.day);
+  /// 현지 달력의 날짜. UTC로 저장된 시각도 현지 날짜로 묶는다.
+  static DateTime dayOf(DateTime time) {
+    final local = time.toLocal();
+    return DateTime(local.year, local.month, local.day);
+  }
 
   /// 날짜별 묶음. 입력 순서를 지킨다.
   static List<({DateTime day, List<ActivityEntry> entries})> groupByDay(Iterable<ActivityEntry> entries) {
