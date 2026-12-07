@@ -44,6 +44,7 @@ class SingleButton extends StatelessWidget {
   final Widget? leftElement;
   final SingleButtonPosition buttonPosition;
   final TextStyle? titleStyle;
+  final bool wrapTitle;
   final TextStyle? subtitleStyle;
   final Color? backgroundColor;
   final double? betweenGap;
@@ -68,6 +69,7 @@ class SingleButton extends StatelessWidget {
     this.leftElement,
     this.buttonPosition = SingleButtonPosition.none,
     this.titleStyle,
+    this.wrapTitle = false,
     this.subtitleStyle,
     this.backgroundColor,
     this.betweenGap = 0,
@@ -87,25 +89,25 @@ class SingleButton extends StatelessWidget {
 
     return enableShrinkAnim
         ? ShrinkAnimationButton(
-          onPressed: onPressed ?? () {},
-          defaultColor: resolvedBackgroundColor,
-          pressedOverlayColor: colors.surfacePressOverlay,
-          borderRadius: 24,
-          animationEndValue: animationEndValue,
-          child: Container(
-            decoration: BoxDecoration(borderRadius: buttonPosition.radius),
-            padding: getPadding(),
-            child: buttonContent,
-          ),
-        )
+            onPressed: onPressed ?? () {},
+            defaultColor: resolvedBackgroundColor,
+            pressedOverlayColor: colors.surfacePressOverlay,
+            borderRadius: 24,
+            animationEndValue: animationEndValue,
+            child: Container(
+              decoration: BoxDecoration(borderRadius: buttonPosition.radius),
+              padding: getPadding(),
+              child: buttonContent,
+            ),
+          )
         : GestureDetector(
-          onTap: onPressed,
-          child: Container(
-            decoration: BoxDecoration(color: resolvedBackgroundColor, borderRadius: buttonPosition.radius),
-            padding: getPadding(),
-            child: buttonContent,
-          ),
-        );
+            onTap: onPressed,
+            child: Container(
+              decoration: BoxDecoration(color: resolvedBackgroundColor, borderRadius: buttonPosition.radius),
+              padding: getPadding(),
+              child: buttonContent,
+            ),
+          );
   }
 
   /// padding을 계산하는 메서드 - 하위 클래스에서 오버라이드 가능
@@ -114,14 +116,13 @@ class SingleButton extends StatelessWidget {
   }
 
   TextStyle _resolvedSubtitleStyle(BuildContext context) {
-    final baseStyle =
-        subtitleStyle != null
-            ? subtitle != null && subtitle!.containsCJK
-                ? subtitleStyle!.copyWith(height: 1.3)
-                : subtitleStyle!
-            : subtitle != null && subtitle!.containsCJK
-            ? CoconutTypography.body3_12.copyWith(height: 1.3)
-            : CoconutTypography.body3_12_Number;
+    final baseStyle = subtitleStyle != null
+        ? subtitle != null && subtitle!.containsCJK
+              ? subtitleStyle!.copyWith(height: 1.3)
+              : subtitleStyle!
+        : subtitle != null && subtitle!.containsCJK
+        ? CoconutTypography.body3_12.copyWith(height: 1.3)
+        : CoconutTypography.body3_12_Number;
     return baseStyle.setColor(subtitleStyle?.color ?? context.coconutColors.tertiaryText);
   }
 
@@ -172,7 +173,7 @@ class SingleButton extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  if (isVerticalSubtitle && verticalSubtitleWhenNarrow)
+                  if (wrapTitle || (isVerticalSubtitle && verticalSubtitleWhenNarrow))
                     titleText
                   else
                     FittedBox(fit: BoxFit.scaleDown, child: titleText),
@@ -190,13 +191,19 @@ class SingleButton extends StatelessWidget {
               ),
               if (isVerticalSubtitle) ...{
                 SizedBox(height: betweenGap),
-                FittedBox(fit: BoxFit.scaleDown, child: Text(subtitle!, style: _resolvedSubtitleStyle(context))),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(subtitle!, style: _resolvedSubtitleStyle(context)),
+                ),
               },
             ],
           ),
         ),
         if (subtitle != null && !isVerticalSubtitle)
-          FittedBox(fit: BoxFit.scaleDown, child: Text(subtitle!, style: _resolvedSubtitleStyle(context))),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(subtitle!, style: _resolvedSubtitleStyle(context)),
+          ),
         if (rightElement != null) ...[
           rightElement!,
           if (showRightArrowWithRightElement) ...[CoconutLayout.spacing_200w, _rightArrow(context)],

@@ -12,10 +12,16 @@ import 'package:coconut_wallet/providers/safety_provider.dart';
 import 'package:coconut_wallet/providers/visibility_provider.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/app_version_service.dart';
+import 'package:coconut_wallet/repository/secure_storage/yubikey_lock_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+
+class StartupCleanupException implements Exception {
+  const StartupCleanupException();
+}
 
 class StartViewModel extends ChangeNotifier {
   /// Common variables ---------------------------------------------------------
@@ -25,6 +31,7 @@ class StartViewModel extends ChangeNotifier {
 
   final SharedPrefsRepository _sharedPrefs = SharedPrefsRepository();
   final AppVersion _appVersionRepository;
+  final YubikeyLockService _lockService;
 
   late PackageInfo _packageInfo;
   final Completer<void> _versionCheckCompleter = Completer<void>();
@@ -38,7 +45,9 @@ class StartViewModel extends ChangeNotifier {
     this._authProvider,
     this._analyticsService, {
     AppVersion? appVersionRepository,
-  }) : _appVersionRepository = appVersionRepository ?? AppVersion() {
+    YubikeyLockService? lockService,
+  }) : _appVersionRepository = appVersionRepository ?? AppVersion(),
+       _lockService = lockService ?? YubikeyLockService.instance {
     _initialize();
   }
 
@@ -49,22 +58,65 @@ class StartViewModel extends ChangeNotifier {
   int get walletCount => _visibilityProvider.walletCount;
 
   /// 시작 화면 결정
-  Future<AppEntryFlow> determineStartScreen() async {
-    // Splash 보여주기 위한 딜레이
-    await Future.delayed(const Duration(seconds: 1));
+  Future<AppEntryFlow> determineStartScreen({Future<void>? walletReset}) async {
+    if (walletReset != null) {
+      try {
+        await walletReset;
+      } catch (_) {
+        throw const StartupCleanupException();
+      }
+      _visibilityProvider.reloadWalletCount();
+    } else {
+      await Future.delayed(const Duration(seconds: 1));
+    }
+    await ensureVersionChecked();
     await _recordAppLaunch();
-    if (!hasLaunchedBefore) {
-      await _visibilityProvider.setHasLaunchedBefore();
+    try {
+      await _sharedPrefs.sharedPrefs.reload();
+      if (await _authProvider.resumePendingWalletReset()) _visibilityProvider.reloadWalletCount();
+      if (hasLaunchedBefore) {
+        await _lockService.confirmFirstLaunchMarker();
+      } else {
+        await _visibilityProvider.setHasLaunchedBefore();
+      }
+    } catch (_) {
+      throw const StartupCleanupException();
     }
 
+    // 유비키 잠금은 설치 정리 뒤, 지갑 0개·PIN 없음 단축보다 먼저 본다. 읽지 못해도 main으로 보내지 않는다.
+    if (await _mayNeedYubikey()) return AppEntryFlow.yubikey;
+    return determineLocalEntry(_visibilityProvider, _authProvider);
+  }
+
+  Future<bool> _mayNeedYubikey() async {
+    try {
+      return (await _lockService.read()).isEnabled;
+    } on YubikeyStorageException {
+      return true;
+    }
+  }
+
+  /// 기존 생체/PIN 시작 판단. 유비키 시작 화면도 유비키를 통과한 뒤 같은 판단을 쓴다.
+  static Future<AppEntryFlow> determineLocalEntry(
+    VisibilityProvider visibility,
+    AuthProvider auth, {
+    bool Function()? verifiedYubikeyIsCurrent,
+  }) async {
+    if (verifiedYubikeyIsCurrent != null &&
+        auth.isAuthEnabled &&
+        await auth.readPinStored() == PinStored.absent &&
+        verifiedYubikeyIsCurrent()) {
+      await auth.reconcileMissingPin(isCurrent: verifiedYubikeyIsCurrent);
+    }
+    if (verifiedYubikeyIsCurrent?.call() == false) return AppEntryFlow.pinCheck;
     debugPrint(
-      'walletCount = ${_visibilityProvider.walletCount} isAuthEnabled = ${_authProvider.isAuthEnabled} isBiometricsAuthEnabled = ${_authProvider.isBiometricsAuthEnabled}',
+      'walletCount = ${visibility.walletCount} isAuthEnabled = ${auth.isAuthEnabled} isBiometricsAuthEnabled = ${auth.isBiometricsAuthEnabled}',
     );
-    if (_visibilityProvider.walletCount == 0 || !_authProvider.isAuthEnabled) {
+    if (visibility.walletCount == 0 || !auth.isAuthEnabled) {
       return AppEntryFlow.main;
     }
 
-    if (await _authProvider.isBiometricsAuthValid()) {
+    if (await auth.isBiometricsAuthValid()) {
       return AppEntryFlow.main;
     }
     return AppEntryFlow.pinCheck;

@@ -141,6 +141,17 @@ class SharedPrefsRepository {
   /// [setBool]과 같지만, 기기 저장소가 저장을 확인했는지(true) 거절했는지(false)를 돌려준다.
   Future<bool> setBoolAndConfirm(String key, bool value) => _sharedPrefs.setBool(key, value);
 
+  /// SharedPreferences updates its cache before the OS acknowledges the write.
+  Future<void> persistBool(String key, bool value) async {
+    try {
+      if (await _sharedPrefs.setBool(key, value)) return;
+    } catch (_) {
+      // A lost acknowledgement may still have persisted the marker.
+    }
+    await _sharedPrefs.reload();
+    if (_sharedPrefs.getBool(key) != value) throw StateError('Preference write is unconfirmed');
+  }
+
   int getInt(String key) {
     return _sharedPrefs.getInt(key) ?? 0;
   }
@@ -152,6 +163,8 @@ class SharedPrefsRepository {
   Future setInt(String key, int value) async {
     await _sharedPrefs.setInt(key, value);
   }
+
+  Future<bool> setIntAndConfirm(String key, int value) => _sharedPrefs.setInt(key, value);
 
   String getString(String key) {
     return _sharedPrefs.getString(key) ?? '';
@@ -180,10 +193,14 @@ class SharedPrefsRepository {
   }
 
   /// Delete multiple keys at once
-  Future<void> deleteMultipleKeys(List<String> keys) async {
+  Future<void> deleteMultipleKeys(List<String> keys, {bool confirm = false}) async {
     for (final key in keys) {
       _removed(key);
-      await _sharedPrefs.remove(key);
+      final removed = await _sharedPrefs.remove(key);
+      if (confirm && !removed) {
+        await _sharedPrefs.reload();
+        if (_sharedPrefs.containsKey(key)) throw StateError('Preference deletion is unconfirmed');
+      }
     }
   }
 

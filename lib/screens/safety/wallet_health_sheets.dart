@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:coconut_design_system/coconut_design_system.dart'
     show CoconutLayout, CoconutTypography, TextColorExtension;
+import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
@@ -110,6 +111,10 @@ class _AboutSheet extends StatelessWidget {
     final colors = context.coconutColors;
     final report = context.watch<SafetyProvider?>()?.report;
     final s = t.wallet_health.about;
+    final yubikeyRule =
+        NetworkType.currentNetworkType == NetworkType.mainnet
+            ? '${s.formula_yubikey_rule} ${s.formula_yubikey_expiry_rule}'
+            : s.formula_yubikey_rule;
     final secondary = CoconutTypography.body3_12.setColor(colors.secondaryText);
     return ListView(
       key: const Key('wallet-health-about-sheet'),
@@ -153,7 +158,11 @@ class _AboutSheet extends StatelessWidget {
           _SheetTitle(s.formula_title),
           _ScoreFormula(report: report),
           CoconutLayout.spacing_300h,
-          Text(safetyKoText(s.formula_note), style: secondary),
+          Text(
+            safetyKoText(s.formula_note(yubikeyRule: yubikeyRule)),
+            key: const Key('wallet-health-formula-note'),
+            style: secondary,
+          ),
           if (report.userConfirmedItems.isNotEmpty) ...[
             CoconutLayout.spacing_200h,
             Text(safetyKoText(s.weight_user_confirmed), style: secondary),
@@ -501,7 +510,15 @@ class _ScoreFormula extends StatelessWidget {
                     (c.score! * c.weightPercent / 100).toStringAsFixed(1),
                   ),
           Divider(color: colors.divider, height: 16),
-          // 비중·기여는 반올림해 보여 주는 근삿값이라 더해 보지 않고, 마지막 줄에 엔진의 최종 점수를 그대로 둔다(상한은 따로)
+          if (report.baseScoreCap case final baseCap?)
+            row(s.formula_base_cap, '', '$baseCap', key: const Key('wallet-health-formula-base-cap')),
+          if (report.yubikeyBonus > 0)
+            row(
+              s.formula_yubikey_bonus,
+              '',
+              '+${report.yubikeyBonus}',
+              key: const Key('wallet-health-formula-yubikey-bonus'),
+            ),
           if (cap != null) row(s.formula_cap, '', '$cap', key: const Key('wallet-health-formula-cap')),
           row(
             s.formula_total,

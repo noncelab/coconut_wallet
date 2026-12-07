@@ -32,7 +32,14 @@ class RealmManager {
   @visibleForTesting
   RealmManager.withRealm(this._realm);
 
-  void reset() {
+  bool get hasPendingWalletReset => realm.find<RealmWalletReset>(0) != null;
+
+  bool get hasWalletData =>
+      realm.all<RealmWalletBase>().isNotEmpty ||
+      realm.all<RealmHotWalletMetadata>().isNotEmpty ||
+      realm.all<RealmTransactionDraft>().isNotEmpty;
+
+  void reset({bool pendingSecureCleanup = false}) {
     realm.write(() {
       realm.deleteAll<RealmWalletBase>();
       realm.deleteAll<RealmMultisigWallet>();
@@ -53,6 +60,11 @@ class RealmManager {
       realm.deleteAll<RealmTransactionMemo>();
       realm.deleteAll<RealmWalletPreferences>();
       realm.deleteAll<RealmTransactionDraft>();
+      if (pendingSecureCleanup) {
+        realm.add(RealmWalletReset(0));
+      } else {
+        realm.deleteAll<RealmWalletReset>();
+      }
     });
   }
 

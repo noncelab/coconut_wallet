@@ -89,6 +89,7 @@ abstract final class CommonNavigationIconPath {
 }
 
 abstract final class CommonSecurityIconPath {
+  static const String yubikey = 'assets/svg/common/security/yubikey.svg';
   static const String faceId = 'assets/svg/common/security/face-id.svg';
   static const String fingerprint = 'assets/svg/common/security/fingerprint.svg';
   static const String lock = 'assets/svg/common/security/lock_simple.svg';

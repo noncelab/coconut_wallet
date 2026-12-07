@@ -23,7 +23,6 @@ import 'package:coconut_design_system/coconut_design_system.dart'
         CoconutPopup;
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/analytics/wallet_detail_analytics.dart';
-import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
@@ -48,8 +47,7 @@ import 'package:coconut_wallet/widgets/features/safety/wallet_health_cards.dart'
     show safetyFailedResultText, safetyPassedText;
 import 'package:coconut_wallet/screens/safety/watch_only_verification_screen.dart';
 import 'package:coconut_wallet/widgets/features/safety/wallet_safety_status_row.dart';
-import 'package:coconut_wallet/services/security/hot_wallet_unlock_service.dart';
-import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
+import 'package:coconut_wallet/screens/common/hot_wallet_secret_view.dart';
 import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
 import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/wallet_add_mfp_input_bottom_sheet.dart';
@@ -1090,27 +1088,19 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
     if (metadata == null || !metadata.enterPassphraseWhenSigning) return;
 
     try {
-      final plaintext = await AppGuard.runWithoutPrivacyScreen(
-        () => HotWalletUnlockService(
-          authenticator: FlutterHotWalletAuthenticator(context),
-        ).unlock(metadata.secureStorageKey),
+      final verified = await HotWalletSecretView.open(
+        context,
+        storageKey: metadata.secureStorageKey,
+        show:
+            (plaintext) => Navigator.pushNamed(
+              context,
+              AppRouteNames.hotWalletPassphraseCheck,
+              arguments: HotWalletPassphraseCheckRouteArgs(
+                mnemonic: plaintext.mnemonic,
+                descriptor: viewModel.walletItemBase.descriptor,
+              ),
+            ),
       );
-      if (plaintext == null) return;
-      Object? verified;
-      try {
-        // 인증 중 화면이 닫혀도 반환된 평문은 반드시 지운다.
-        if (!mounted) return;
-        verified = await Navigator.pushNamed(
-          context,
-          AppRouteNames.hotWalletPassphraseCheck,
-          arguments: HotWalletPassphraseCheckRouteArgs(
-            mnemonic: plaintext.mnemonic,
-            descriptor: viewModel.walletItemBase.descriptor,
-          ),
-        );
-      } finally {
-        plaintext.wipe();
-      }
       if (mounted && verified == true) {
         final provider = context.read<SafetyProvider?>();
         await safetySaved(context, () => provider?.recordPassphraseVerified(widget.id));

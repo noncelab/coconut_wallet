@@ -35,6 +35,7 @@ import 'package:coconut_wallet/screens/home/home_fake_balance_search.dart';
 import 'package:coconut_wallet/screens/home/home_item_configure_sheets.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_expiry_notice.dart';
 import 'package:coconut_wallet/services/home/home_grid_geometry.dart';
 import 'package:coconut_wallet/services/feature/feature_launcher.dart';
 import 'package:coconut_wallet/services/feature/feature_registry.dart';
@@ -532,6 +533,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onEdit: () => _openHomeEdit(context),
       onAddWallet: () => _openAddWallet(context),
       onSettings: () => _openAppSettings(context),
+      showYubikeyNotice: context.watch<YubikeyExpiryNotice?>()?.showDot ?? false,
       safetyStatus:
           safety == null
               ? null

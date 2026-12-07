@@ -2,9 +2,11 @@ import 'dart:math';
 
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/repository/realm/realm_manager.dart';
 import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/wallet/wallet_background_photo_store.dart';
 import 'package:coconut_wallet/utils/hash_util.dart';
 import 'package:coconut_wallet/utils/logger.dart';
@@ -13,6 +15,14 @@ import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../constants/secure_keys.dart';
+
+enum PinStored { present, absent, unknown }
+
+enum YubikeyPinAccess { ready, absent, unknown, flagMismatch }
+
+class PinFlagStorageException implements Exception {
+  const PinFlagStorageException();
+}
 
 class AuthProvider extends ChangeNotifier {
   static const MethodChannel _osChannel = MethodChannel('onl.coconut.wallet/os');
@@ -43,7 +53,11 @@ class AuthProvider extends ChangeNotifier {
   /// 생체인식 인증 활성화 여부
   bool get isBiometricsAuthEnabled => _canCheckBiometrics && _isSetBiometrics;
 
-  AuthProvider() {
+  final RealmManager _realmManager;
+  Future<void>? _resetting;
+  int _pinRevision = 0;
+
+  AuthProvider({required RealmManager realmManager}) : _realmManager = realmManager {
     _isSetBiometrics = _sharedPrefs.getBool(SharedPrefKeys.kIsSetBiometrics);
     _canCheckBiometrics = _sharedPrefs.getBool(SharedPrefKeys.kCanCheckBiometrics);
     _isSetPin = _sharedPrefs.getBool(SharedPrefKeys.kIsSetPin);
@@ -138,6 +152,7 @@ class AuthProvider extends ChangeNotifier {
 
   /// 비밀번호 저장
   Future<void> savePinSet(String hashedPin, int pinLength) async {
+    _pinRevision++;
     await _secureStorageService.write(key: kSecureStoragePinKey, value: hashedPin);
     _isSetPin = true;
     _pinLength = pinLength;
@@ -146,8 +161,78 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<PinStored> readPinStored() async {
+    final revision = _pinRevision;
+    try {
+      final pin = await _secureStorageService.read(key: kSecureStoragePinKey);
+      if (revision != _pinRevision || _resetting != null) return PinStored.unknown;
+      return pin == null ? PinStored.absent : PinStored.present;
+    } catch (_) {
+      return PinStored.unknown;
+    }
+  }
+
+  Future<YubikeyPinAccess> readYubikeyPin() async => switch (await readPinStored()) {
+    PinStored.present => isSetPin ? YubikeyPinAccess.ready : YubikeyPinAccess.flagMismatch,
+    PinStored.absent => YubikeyPinAccess.absent,
+    PinStored.unknown => YubikeyPinAccess.unknown,
+  };
+
+  /// The original PIN remains in secure storage. Repair only its local settings.
+  Future<bool> verifyExistingPinAndRestoreFlag(String pin, {required bool Function() isCurrent}) async {
+    final revision = ++_pinRevision;
+    bool latest() => revision == _pinRevision && _resetting == null;
+    final bool matches;
+    try {
+      matches = await verifyPin(pin);
+    } catch (_) {
+      if (!latest() || !isCurrent()) return false;
+      throw const PinFlagStorageException();
+    }
+    if (!matches || !latest() || !isCurrent()) return false;
+    try {
+      // SharedPreferences can cache the new length even if the previous write was refused.
+      if (!await _sharedPrefs.setIntAndConfirm(SharedPrefKeys.kPinLength, pin.length)) {
+        throw const PinFlagStorageException();
+      }
+      if (!latest() || !isCurrent()) return false;
+      if (!await _sharedPrefs.setBoolAndConfirm(SharedPrefKeys.kIsSetPin, true)) {
+        throw const PinFlagStorageException();
+      }
+    } catch (_) {
+      if (!latest() || !isCurrent()) return false;
+      throw const PinFlagStorageException();
+    }
+    if (!latest()) return false;
+    _pinLength = pin.length;
+    _isSetPin = true;
+    notifyListeners();
+    return isCurrent();
+  }
+
+  /// After registered-key entry, reconcile the settings only when the PIN hash is absent.
+  Future<void> reconcileMissingPin({required bool Function() isCurrent}) async {
+    final revision = ++_pinRevision;
+    if (await readPinStored() != PinStored.absent || revision != _pinRevision || !isCurrent()) return;
+    _isSetPin = false;
+    _isSetBiometrics = false;
+    _pinLength = 0;
+    try {
+      await Future.wait([
+        _sharedPrefs.setBoolAndConfirm(SharedPrefKeys.kIsSetPin, false),
+        _sharedPrefs.setBoolAndConfirm(SharedPrefKeys.kIsSetBiometrics, false),
+        _sharedPrefs.deleteSharedPrefsWithKey(SharedPrefKeys.kPinLength),
+      ]);
+    } catch (_) {
+      // The verified storage read remains authoritative for this run.
+    } finally {
+      if (revision == _pinRevision) notifyListeners();
+    }
+  }
+
   /// 비밀번호 삭제
   Future<void> deletePin() async {
+    _pinRevision++;
     await _secureStorageService.delete(key: kSecureStoragePinKey);
     _isSetPin = false;
     _isSetBiometrics = false;
@@ -167,18 +252,58 @@ class AuthProvider extends ChangeNotifier {
 
   /// 비밀번호 분실
   Future<void> resetPassword() async {
+    if (_resetting == null && !_realmManager.hasPendingWalletReset) {
+      _commitWalletReset(pending: true);
+    }
+    await _clearPendingWalletReset();
+  }
+
+  /// A missing receipt with no active reset means S5 already finished before the splash mounted.
+  Future<void>? get walletResetCompletion {
+    try {
+      return _resetting ?? (_realmManager.hasPendingWalletReset ? null : Future<void>.value());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> resumePendingWalletReset() async {
+    if (_resetting == null && !_realmManager.hasPendingWalletReset) return false;
+    await _clearPendingWalletReset();
+    return true;
+  }
+
+  void _commitWalletReset({required bool pending}) {
+    try {
+      _realmManager.reset(pendingSecureCleanup: pending);
+    } catch (_) {
+      // The marker and wallet rows commit together, even when the acknowledgement is lost.
+      if (_realmManager.hasPendingWalletReset != pending) rethrow;
+    }
+  }
+
+  Future<void> _clearPendingWalletReset() {
+    if (_resetting case final pending?) return pending;
+    _pinRevision++;
+    return _resetting = YubikeyLockService.instance.clearForWalletReset(afterClear: _finishWalletReset).whenComplete(
+      () {
+        _resetting = null;
+      },
+    );
+  }
+
+  Future<void> _finishWalletReset() async {
     _isSetBiometrics = false;
     _canCheckBiometrics = false;
     _isSetPin = false;
     _pinLength = 0;
 
-    await _secureStorageService.deleteAll();
     // 모으기 알림 설정 키만 지우면 기기에 예약한 알림이 남는다(B⑥ 버그 #2). 키를 지우기 전에 새 맞춤을 막고 '다음 실행에
     // 다시 지움' 표시를 남겨, 진행 중인 예약을 기다리다 앱이 꺼져도 다음 실행이 지운다(R3). 예약이 끝나면 마지막으로 지우고,
     // 지우지 못하면 다음 실행에서 다시 지운다. 키 지우기가 실패해도 막아 둔 알림은 풀고, 초기화는 이어 간다
     await GoalReminderController.beginAppReset();
     try {
-      await _sharedPrefs.deleteMultipleKeys(SharedPrefKeys.keysToReset);
+      await _sharedPrefs.deleteMultipleKeys(SharedPrefKeys.keysToReset, confirm: true);
     } finally {
       try {
         await GoalReminderController.resetForAppReset();
@@ -188,6 +313,7 @@ class AuthProvider extends ChangeNotifier {
     }
     await WalletBackgroundPhotoStore().deleteAll();
     await checkDeviceBiometrics();
+    _commitWalletReset(pending: false);
   }
 
   List<String> getShuffledNumberPad({bool isSettings = false}) {

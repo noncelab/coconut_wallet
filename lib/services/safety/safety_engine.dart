@@ -276,10 +276,13 @@ abstract final class SafetyEngine {
     final weighted = _roundScore(
       scores.entries.fold<double>(0, (sum, e) => sum + (e.value ?? 0) * weights.weightOf(e.key)) / totalWeight,
     );
+    final baseScore = math.min(weighted, 98);
+    final yubikeyBonus = inputs.yubikeyLockOn && !inputs.yubikeySubscriptionExpired ? 2 : 0;
+    final total = baseScore + yubikeyBonus;
     // 앱 잠금 상한. 비중만으로는 잠금이 꺼져도 최대 76점('양호')까지 나올 수 있고, 콜드 자산이 많으면 거의 감점되지 않는다.
     // 그래서 핫월렛에 10만 sats 이상 있는데 앱 잠금이 꺼져 있으면, 전체 자산 중 몫과 관계없이 총점을 74 이하로 묶는다.
-    final capped = !inputs.appLockEnabled && hotSats >= hotExposureFullSats && weighted > appLockOffScoreCap;
-    final overall = capped ? appLockOffScoreCap : weighted;
+    final capped = !inputs.appLockEnabled && hotSats >= hotExposureFullSats && total > appLockOffScoreCap;
+    final overall = capped ? appLockOffScoreCap : total;
 
     // 상태: 지갑 0 → 위급 → (자금 || 사용 이력) && 점수 카테고리 ≥ 2 → 데이터 부족
     final enoughData = wallets.any(active) && scores.values.where((s) => s != null).length >= 2;
@@ -299,6 +302,9 @@ abstract final class SafetyEngine {
       score: score,
       label: score == null ? null : WalletHealthLabel.of(score),
       scoreCap: score != null && capped ? appLockOffScoreCap : null,
+      baseScoreCap: score != null && baseScore < weighted ? baseScore : null,
+      yubikeyBonus: score == null ? 0 : yubikeyBonus,
+      yubikeyBonusBlockedByExpiry: score != null && inputs.yubikeyLockOn && inputs.yubikeySubscriptionExpired,
       categories: categories,
       recovery: recovery,
       criticalIncidents: criticalIncidents,

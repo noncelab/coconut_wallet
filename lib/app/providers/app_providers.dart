@@ -30,6 +30,9 @@ import 'package:coconut_wallet/repository/shared_preference/wallet_appearance_re
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder_sync.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_expiry_notice.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
 import 'package:coconut_wallet/services/wallet/wallet_background_photo_store.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/widgets.dart';
@@ -44,9 +47,9 @@ List<SingleChildWidget> buildAppProviders({
   String? iosRegionCode,
 }) {
   return [
-    ChangeNotifierProvider(create: (_) => VisibilityProvider()),
+    ChangeNotifierProvider(create: (_) => VisibilityProvider(realmManager)),
     ChangeNotifierProvider(create: (_) => ConnectivityProvider()),
-    ChangeNotifierProvider(create: (_) => AuthProvider()),
+    ChangeNotifierProvider(create: (_) => AuthProvider(realmManager: realmManager)),
     ChangeNotifierProvider(create: (_) => FeatureSettingsProvider()),
     Provider.value(value: realmManager),
     Provider<AnalyticsService>(
@@ -132,6 +135,18 @@ List<SingleChildWidget> buildAppProviders({
         create: (context) => createEntitlementService(analytics: context.read<AnalyticsService>()),
         dispose: (_, service) => service.dispose(),
       ),
+      ChangeNotifierProvider<YubikeySubscription>(
+        lazy: false,
+        create: (context) => YubikeySubscription(context.read<EntitlementService>()),
+      ),
+      ChangeNotifierProvider<YubikeyExpiryNotice>(
+        lazy: false,
+        create:
+            (context) => YubikeyExpiryNotice(
+              snapshot: YubikeyLockService.instance.snapshot,
+              subscription: context.read<YubikeySubscription>(),
+            ),
+      ),
       ChangeNotifierProvider<SafetyProvider>(
         lazy: false,
         create:
@@ -142,6 +157,8 @@ List<SingleChildWidget> buildAppProviders({
               connectivityProvider: context.read<ConnectivityProvider>(),
               realmManager: context.read<RealmManager>(),
               analytics: context.read<AnalyticsService>(),
+              yubikeyLock: YubikeyLockService.instance.snapshot,
+              yubikeySubscription: context.read<YubikeySubscription>(),
             ),
       ),
       ChangeNotifierProvider<RescueReadyProvider>(

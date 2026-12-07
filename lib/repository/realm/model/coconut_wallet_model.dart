@@ -12,6 +12,7 @@ part 'coconut_wallet_model.realm.dart'; // dart run realm generate
 
 final realmAllSchemas = [
   RealmWalletBase.schema,
+  RealmWalletReset.schema,
   RealmMultisigWallet.schema,
   RealmExternalWallet.schema,
   RealmTaprootWallet.schema,
@@ -31,6 +32,13 @@ final realmAllSchemas = [
   RealmWalletPreferences.schema,
   RealmTransactionDraft.schema,
 ];
+
+/// Exists from the first wallet erasure until the other stores are clean.
+@RealmModel()
+class _RealmWalletReset {
+  @PrimaryKey()
+  late int id;
+}
 
 @RealmModel()
 class _RealmWalletBase {

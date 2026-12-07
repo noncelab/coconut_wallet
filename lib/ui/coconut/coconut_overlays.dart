@@ -44,6 +44,14 @@ enum CoconutToastLevel {
 class CoconutToast {
   static OverlayEntry? _currentToastOverlay;
   static bool _isToastVisible = false;
+  static const _bottomToastKey = ValueKey(#coconutBottomToast);
+  static final _insertions = ValueNotifier(0);
+
+  /// Signals a toast inserted in any overlay, including nested navigators.
+  static Listenable get insertions => _insertions;
+
+  /// Identifies mounted app toast widgets for observers of the overlay.
+  static bool isToastWidget(Widget widget) => widget is _CoconutToastWidget || widget.key == _bottomToastKey;
 
   static void showBottomToast({
     required BuildContext context,
@@ -62,10 +70,12 @@ class CoconutToast {
       duration: const Duration(milliseconds: 300),
     );
 
-    final fadeAnimation = Tween<double>(
-      begin: 1.0,
-      end: 0.0,
-    ).animate(CurvedAnimation(parent: fadeController, curve: const Interval(0.5, 1.0, curve: Curves.easeIn)));
+    final fadeAnimation = Tween<double>(begin: 1.0, end: 0.0).animate(
+      CurvedAnimation(
+        parent: fadeController,
+        curve: const Interval(0.5, 1.0, curve: Curves.easeIn),
+      ),
+    );
 
     late OverlayEntry overlayEntry;
 
@@ -83,42 +93,36 @@ class CoconutToast {
     }
 
     overlayEntry = OverlayEntry(
-      builder:
-          (overlayContext) => Material(
-            type: MaterialType.transparency,
-            child: SafeArea(
-              child: FadeTransition(
-                opacity: fadeAnimation,
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: GestureDetector(
-                    onVerticalDragUpdate: (details) {
-                      if ((details.primaryDelta ?? 0) > 5) {
-                        dismiss();
-                      }
-                    },
-                    child: MediaQuery(
-                      data: MediaQuery.of(overlayContext).copyWith(textScaler: TextScaler.noScaling),
-                      child: Container(
-                        margin: EdgeInsets.only(
-                          left: 16,
-                          right: 16,
-                          bottom: MediaQuery.sizeOf(overlayContext).height / 13,
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: backgroundColor ?? colors.primaryText,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: borderColor ?? colors.border, width: 0.5),
-                        ),
-                        child: Text(
-                          text,
-                          overflow: TextOverflow.ellipsis,
-                          style: CoconutTypography.body2_14.copyWith(
-                            decoration: TextDecoration.none,
-                            color: textColor ?? colors.background,
-                          ),
-                        ),
+      builder: (overlayContext) => Material(
+        key: _bottomToastKey,
+        type: MaterialType.transparency,
+        child: SafeArea(
+          child: FadeTransition(
+            opacity: fadeAnimation,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: GestureDetector(
+                onVerticalDragUpdate: (details) {
+                  if ((details.primaryDelta ?? 0) > 5) {
+                    dismiss();
+                  }
+                },
+                child: MediaQuery(
+                  data: MediaQuery.of(overlayContext).copyWith(textScaler: TextScaler.noScaling),
+                  child: Container(
+                    margin: EdgeInsets.only(left: 16, right: 16, bottom: MediaQuery.sizeOf(overlayContext).height / 13),
+                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: backgroundColor ?? colors.primaryText,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: borderColor ?? colors.border, width: 0.5),
+                    ),
+                    child: Text(
+                      text,
+                      overflow: TextOverflow.ellipsis,
+                      style: CoconutTypography.body2_14.copyWith(
+                        decoration: TextDecoration.none,
+                        color: textColor ?? colors.background,
                       ),
                     ),
                   ),
@@ -126,9 +130,12 @@ class CoconutToast {
               ),
             ),
           ),
+        ),
+      ),
     );
 
     Overlay.of(context).insert(overlayEntry);
+    _insertions.value++;
     unawaited(dismiss(isDelay: true));
   }
 
@@ -163,45 +170,45 @@ class CoconutToast {
     _isToastVisible = true;
     late OverlayEntry overlayEntry;
     overlayEntry = OverlayEntry(
-      builder:
-          (overlayContext) => Material(
-            type: MaterialType.transparency,
-            child: SafeArea(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: _CoconutToastWidget(
-                  context: overlayContext,
-                  text: text,
-                  isVisibleIcon: isVisibleIcon,
-                  backgroundColor: backgroundColor,
-                  borderColor: borderColor,
-                  textColor: textColor,
-                  iconColor:
-                      borderColor ??
-                      (level == CoconutToastLevel.info
-                          ? textColor ?? overlayContext.coconutColors.primaryText
-                          : level.borderColor(overlayContext)),
-                  iconPath: iconPath,
-                  iconSize: iconSize,
-                  iconRightPadding: iconRightPadding,
-                  textStyle: textStyle,
-                  textPadding: textPadding,
-                  level: level,
-                  actionText: actionText,
-                  onAction: onAction,
-                  onDismiss: () {
-                    overlayEntry.remove();
-                    _currentToastOverlay = null;
-                  },
-                  duration: seconds <= 5 ? seconds : 5,
-                ),
-              ),
+      builder: (overlayContext) => Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: _CoconutToastWidget(
+              context: overlayContext,
+              text: text,
+              isVisibleIcon: isVisibleIcon,
+              backgroundColor: backgroundColor,
+              borderColor: borderColor,
+              textColor: textColor,
+              iconColor:
+                  borderColor ??
+                  (level == CoconutToastLevel.info
+                      ? textColor ?? overlayContext.coconutColors.primaryText
+                      : level.borderColor(overlayContext)),
+              iconPath: iconPath,
+              iconSize: iconSize,
+              iconRightPadding: iconRightPadding,
+              textStyle: textStyle,
+              textPadding: textPadding,
+              level: level,
+              actionText: actionText,
+              onAction: onAction,
+              onDismiss: () {
+                overlayEntry.remove();
+                _currentToastOverlay = null;
+              },
+              duration: seconds <= 5 ? seconds : 5,
             ),
           ),
+        ),
+      ),
     );
 
     Overlay.of(context, rootOverlay: true).insert(overlayEntry);
     _currentToastOverlay = overlayEntry;
+    _insertions.value++;
   }
 
   @Deprecated('Use showToast() with level: CoconutToastLevel.warning instead.')
@@ -328,11 +335,10 @@ class _CoconutToastWidgetState extends State<_CoconutToastWidget> with SingleTic
 
     return AnimatedBuilder(
       animation: _controller,
-      builder:
-          (context, child) => Transform.translate(
-            offset: Offset(0, _slideAnimation.value),
-            child: Opacity(opacity: _fadeAnimation.value, child: child),
-          ),
+      builder: (context, child) => Transform.translate(
+        offset: Offset(0, _slideAnimation.value),
+        child: Opacity(opacity: _fadeAnimation.value, child: child),
+      ),
       child: GestureDetector(
         onVerticalDragUpdate: (details) {
           if ((details.primaryDelta ?? 0) < -5) {
@@ -600,16 +606,18 @@ class _CoconutToolTipState extends State<CoconutToolTip> {
             child: GestureDetector(
               onTap: widget.onTapRemove,
               child: ClipPath(
-                clipper:
-                    widget.isBubbleClipperCentered
-                        ? CenterTriangleBubbleClipper(arrowPosition: widget.bubbleArrowPosition)
-                        : widget.isBubbleClipperSideLeft
-                        ? LeftTriangleBubbleClipper()
-                        : RightTriangleBubbleClipper(arrowPosition: widget.bubbleArrowPosition),
+                clipper: widget.isBubbleClipperCentered
+                    ? CenterTriangleBubbleClipper(arrowPosition: widget.bubbleArrowPosition)
+                    : widget.isBubbleClipperSideLeft
+                    ? LeftTriangleBubbleClipper()
+                    : RightTriangleBubbleClipper(arrowPosition: widget.bubbleArrowPosition),
                 child: Container(
                   padding: _padding,
                   color: _backgroundColor,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: widget.richText)]),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [Flexible(child: widget.richText)],
+                  ),
                 ),
               ),
             ),
@@ -649,32 +657,31 @@ class _CoconutToolTipState extends State<CoconutToolTip> {
         );
       case CoconutTooltipType.fixedClosable:
         return LayoutBuilder(
-          builder:
-              (context, constraints) => Container(
-                constraints: BoxConstraints(minHeight: Sizes.size60, minWidth: widget.width ?? constraints.maxWidth),
-                decoration: BoxDecoration(
-                  color: _backgroundColor,
-                  borderRadius: BorderRadius.circular(widget.borderRadius ?? CoconutStyles.radius_250),
-                  border: Border.all(width: 1, color: _borderColor),
-                ),
-                child: Stack(
-                  children: [
-                    Padding(padding: _padding, child: widget.richText),
-                    Positioned(
-                      right: 0,
-                      top: 0,
-                      child: CoconutIconButton(
-                        iconSize: 16,
-                        onPressed: widget.onTapRemove,
-                        icon: SvgPicture.asset(
-                          'packages/coconut_design_system/assets/svg/close.svg',
-                          colorFilter: ColorFilter.mode(colors.popoverText, BlendMode.srcIn),
-                        ),
-                      ),
+          builder: (context, constraints) => Container(
+            constraints: BoxConstraints(minHeight: Sizes.size60, minWidth: widget.width ?? constraints.maxWidth),
+            decoration: BoxDecoration(
+              color: _backgroundColor,
+              borderRadius: BorderRadius.circular(widget.borderRadius ?? CoconutStyles.radius_250),
+              border: Border.all(width: 1, color: _borderColor),
+            ),
+            child: Stack(
+              children: [
+                Padding(padding: _padding, child: widget.richText),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: CoconutIconButton(
+                    iconSize: 16,
+                    onPressed: widget.onTapRemove,
+                    icon: SvgPicture.asset(
+                      'packages/coconut_design_system/assets/svg/close.svg',
+                      colorFilter: ColorFilter.mode(colors.popoverText, BlendMode.srcIn),
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
+            ),
+          ),
         );
     }
   }
@@ -713,6 +720,8 @@ class CoconutPopup extends StatefulWidget {
     this.titlePadding,
     this.descriptionPadding,
     this.insetPadding,
+    this.stackActionsWhenNeeded = false,
+    this.footerAction,
   });
 
   final String title;
@@ -746,6 +755,8 @@ class CoconutPopup extends StatefulWidget {
   final EdgeInsets? titlePadding;
   final EdgeInsets? descriptionPadding;
   final EdgeInsets? insetPadding;
+  final bool stackActionsWhenNeeded;
+  final Widget? footerAction;
   final String languageCode;
 
   @override
@@ -757,9 +768,27 @@ class _CoconutPopupState extends State<CoconutPopup> {
   bool _isLeftButtonPressing = false;
   bool _isRightButtonPressing = false;
 
+  bool _compactSpacing(BuildContext context) =>
+      widget.stackActionsWhenNeeded &&
+      !widget.useFixedFontSize &&
+      MediaQuery.sizeOf(context).width <= 360 &&
+      MediaQuery.textScalerOf(context).scale(16) > 24;
+
+  bool _fitsAction(BuildContext context, String label, TextStyle style, double width) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final fits = painter.width <= width;
+    painter.dispose();
+    return fits;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
+    final compact = _compactSpacing(context);
     final titleStyle =
         widget.titleTextStyle?.setColor(widget.titleColor ?? colors.primaryText) ??
         CoconutTypography.heading4_18_Bold.setColor(widget.titleColor ?? colors.primaryText);
@@ -767,7 +796,8 @@ class _CoconutPopupState extends State<CoconutPopup> {
         widget.descriptionTextStyle?.setColor(widget.descriptionColor ?? colors.primaryText) ??
         CoconutTypography.body1_16.setColor(widget.descriptionColor ?? colors.primaryText);
     final descriptionPadding =
-        widget.descriptionPadding ?? const EdgeInsets.only(left: 24, right: 24, top: 12, bottom: 12);
+        widget.descriptionPadding ??
+        (compact ? const EdgeInsets.fromLTRB(16, 6, 16, 6) : const EdgeInsets.fromLTRB(24, 12, 24, 12));
     final checkboxTextStyle = widget.checkboxTextStyle ?? CoconutTypography.body3_12;
     final checkboxTextColor = checkboxTextStyle.color ?? colors.secondaryTextStrong;
     final checkboxTextPressingColor =
@@ -783,28 +813,29 @@ class _CoconutPopupState extends State<CoconutPopup> {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            padding: widget.titlePadding ?? const EdgeInsets.only(top: 24, bottom: 12),
-            child:
-                widget.wrapTitleByWords
-                    ? Semantics(
-                      label: widget.title,
-                      container: true,
-                      child: ExcludeSemantics(
-                        child: Wrap(
-                          alignment: widget.centerTitle ? WrapAlignment.center : WrapAlignment.start,
-                          spacing: (titleStyle.fontSize ?? 18) * 0.25,
-                          children: [
-                            for (final word in widget.title.split(RegExp(r'\s+'))) Text(word, style: titleStyle),
-                          ],
-                        ),
+            padding:
+                widget.titlePadding ??
+                (compact ? const EdgeInsets.fromLTRB(8, 12, 8, 6) : const EdgeInsets.only(top: 24, bottom: 12)),
+            child: widget.wrapTitleByWords
+                ? Semantics(
+                    label: widget.title,
+                    container: true,
+                    child: ExcludeSemantics(
+                      child: Wrap(
+                        alignment: widget.centerTitle ? WrapAlignment.center : WrapAlignment.start,
+                        spacing: (titleStyle.fontSize ?? 18) * 0.25,
+                        children: [
+                          for (final word in widget.title.split(RegExp(r'\s+'))) Text(word, style: titleStyle),
+                        ],
                       ),
-                    )
-                    : Text(
-                      _keepWords(widget.title),
-                      semanticsLabel: widget.title,
-                      style: titleStyle,
-                      textAlign: widget.centerTitle ? TextAlign.center : null,
                     ),
+                  )
+                : Text(
+                    _keepWords(widget.title),
+                    semanticsLabel: widget.title,
+                    style: titleStyle,
+                    textAlign: widget.centerTitle ? TextAlign.center : null,
+                  ),
           ),
           // 설명이 길어도 제목과 버튼은 고정하고 설명 영역만 스크롤한다
           // 위아래 패딩은 스크롤 밖에 두어, 스크롤 중에도 제목·체크박스와의 간격을 유지한다
@@ -820,40 +851,38 @@ class _CoconutPopupState extends State<CoconutPopup> {
                     constraints: BoxConstraints(minHeight: max(0, 66 - descriptionPadding.vertical)),
                     child: Align(
                       alignment: Alignment.topCenter,
-                      child:
-                          widget.descriptionSpan != null
-                              ? RichText(
-                                text: TextSpan(
-                                  style: descriptionStyle,
-                                  children: [_keepWordsInSpan(widget.descriptionSpan!)],
-                                ),
-                                textAlign: widget.centerDescription ? TextAlign.center : TextAlign.start,
-                                textScaler:
-                                    widget.useFixedFontSize
-                                        ? const TextScaler.linear(1)
-                                        : MediaQuery.textScalerOf(context),
-                              )
-                              : widget.wrapDescriptionByWords
-                              ? Semantics(
-                                label: widget.description,
-                                container: true,
-                                child: ExcludeSemantics(
-                                  child: Wrap(
-                                    alignment: widget.centerDescription ? WrapAlignment.center : WrapAlignment.start,
-                                    spacing: (descriptionStyle.fontSize ?? 16) * 0.25,
-                                    children: [
-                                      for (final word in widget.description.split(RegExp(r'\s+')))
-                                        Text(word, style: descriptionStyle),
-                                    ],
-                                  ),
-                                ),
-                              )
-                              : Text(
-                                _keepWords(widget.description),
-                                semanticsLabel: widget.description,
-                                textAlign: widget.centerDescription ? TextAlign.center : null,
+                      child: widget.descriptionSpan != null
+                          ? RichText(
+                              text: TextSpan(
                                 style: descriptionStyle,
+                                children: [_keepWordsInSpan(widget.descriptionSpan!)],
                               ),
+                              textAlign: widget.centerDescription ? TextAlign.center : TextAlign.start,
+                              textScaler: widget.useFixedFontSize
+                                  ? const TextScaler.linear(1)
+                                  : MediaQuery.textScalerOf(context),
+                            )
+                          : widget.wrapDescriptionByWords
+                          ? Semantics(
+                              label: widget.description,
+                              container: true,
+                              child: ExcludeSemantics(
+                                child: Wrap(
+                                  alignment: widget.centerDescription ? WrapAlignment.center : WrapAlignment.start,
+                                  spacing: (descriptionStyle.fontSize ?? 16) * 0.25,
+                                  children: [
+                                    for (final word in widget.description.split(RegExp(r'\s+')))
+                                      Text(word, style: descriptionStyle),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : Text(
+                              _keepWords(widget.description),
+                              semanticsLabel: widget.description,
+                              textAlign: widget.centerDescription ? TextAlign.center : null,
+                              style: descriptionStyle,
+                            ),
                     ),
                   ),
                 ),
@@ -898,77 +927,82 @@ class _CoconutPopupState extends State<CoconutPopup> {
               ),
             ),
           if (widget.checkboxText != null && widget.checkboxNote != null) _buildCheckboxNote(context),
-          Row(
-            children: [
-              if (widget.onTapLeft != null)
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() => _isLeftButtonPressing = false);
-                      widget.onTapLeft?.call();
-                    },
-                    onTapCancel: () => setState(() => _isLeftButtonPressing = false),
-                    onTapDown: (_) => setState(() => _isLeftButtonPressing = true),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      color:
-                          _isLeftButtonPressing
-                              ? colors.surfacePressOverlay.withValues(alpha: colors.surfacePressOverlayOpacity)
-                              : Colors.transparent,
-                      alignment: Alignment.center,
-                      child: Text(
-                        widget.leftButtonText ?? t.cancel,
-                        style:
-                            widget.leftButtonTextStyle?.setColor(widget.leftButtonColor ?? colors.primaryText) ??
-                            CoconutTypography.body1_16_Bold.setColor(widget.leftButtonColor ?? colors.primaryText),
-                      ),
-                    ),
-                  ),
-                ),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    setState(() => _isRightButtonPressing = false);
-                    widget.onTapRight.call();
-                  },
-                  onTapCancel: () => setState(() => _isRightButtonPressing = false),
-                  onTapDown: (_) => setState(() => _isRightButtonPressing = true),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    color:
-                        _isRightButtonPressing
-                            ? colors.surfacePressOverlay.withValues(alpha: colors.surfacePressOverlayOpacity)
-                            : Colors.transparent,
-                    alignment: Alignment.center,
-                    child: Text(
-                      widget.rightButtonText ?? t.OK,
-                      style:
-                          widget.rightButtonTextStyle?.setColor(widget.rightButtonColor ?? colors.primaryText) ??
-                          CoconutTypography.body1_16_Bold.setColor(widget.rightButtonColor ?? colors.primaryText),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          if (widget.footerAction != null) widget.footerAction!,
+          _buildActions(context, compact),
         ],
       ),
     );
 
     return Dialog(
-      insetPadding: widget.insetPadding,
+      insetPadding: widget.insetPadding ?? (compact ? const EdgeInsets.all(16) : null),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
       backgroundColor: Theme.of(context).dialogTheme.backgroundColor,
       child: ClipRRect(
         borderRadius: const BorderRadius.all(Radius.circular(16)),
-        child:
-            widget.useFixedFontSize
-                ? MediaQuery(
-                  data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1)),
-                  child: content,
-                )
-                : content,
+        child: widget.useFixedFontSize
+            ? MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1)),
+                child: content,
+              )
+            : content,
       ),
+    );
+  }
+
+  Widget _buildActions(BuildContext context, bool compact) {
+    final colors = context.coconutColors;
+    final leftLabel = widget.leftButtonText ?? t.cancel;
+    final rightLabel = widget.rightButtonText ?? t.OK;
+    final leftStyle = (widget.leftButtonTextStyle ?? CoconutTypography.body1_16_Bold).setColor(
+      widget.leftButtonColor ?? colors.primaryText,
+    );
+    final rightStyle = (widget.rightButtonTextStyle ?? CoconutTypography.body1_16_Bold).setColor(
+      widget.rightButtonColor ?? colors.primaryText,
+    );
+    Widget button(String label, TextStyle style, {required bool left}) {
+      void press(bool value) => setState(() {
+        if (left) {
+          _isLeftButtonPressing = value;
+        } else {
+          _isRightButtonPressing = value;
+        }
+      });
+      final pressed = left ? _isLeftButtonPressing : _isRightButtonPressing;
+      return GestureDetector(
+        onTap: () {
+          press(false);
+          if (left) {
+            widget.onTapLeft?.call();
+          } else {
+            widget.onTapRight.call();
+          }
+        },
+        onTapCancel: () => press(false),
+        onTapDown: (_) => press(true),
+        child: Container(
+          padding: EdgeInsets.symmetric(vertical: compact ? 8 : 16),
+          color: pressed
+              ? colors.surfacePressOverlay.withValues(alpha: colors.surfacePressOverlayOpacity)
+              : Colors.transparent,
+          alignment: Alignment.center,
+          child: Text(label, style: style, textAlign: widget.stackActionsWhenNeeded ? TextAlign.center : null),
+        ),
+      );
+    }
+
+    final actions = [
+      if (widget.onTapLeft != null) button(leftLabel, leftStyle, left: true),
+      button(rightLabel, rightStyle, left: false),
+    ];
+    final row = Row(children: [for (final action in actions) Expanded(child: action)]);
+    if (!widget.stackActionsWhenNeeded || actions.length == 1) return row;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth / 2;
+        return _fitsAction(context, leftLabel, leftStyle, width) && _fitsAction(context, rightLabel, rightStyle, width)
+            ? row
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: actions);
+      },
     );
   }
 
@@ -986,23 +1020,21 @@ class _CoconutPopupState extends State<CoconutPopup> {
       tween: Tween<double>(begin: 0, end: widget.isCheckboxSelected ? 1 : 0),
       duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
-      builder:
-          (context, value, child) =>
-              value == 0
-                  ? const SizedBox.shrink()
-                  : Flexible(
-                    child: ScrollEdgeFade(
-                      child: SingleChildScrollView(
-                        child: ClipRect(
-                          child: Align(
-                            alignment: Alignment.topCenter,
-                            heightFactor: value,
-                            child: Opacity(opacity: value, child: child),
-                          ),
-                        ),
-                      ),
+      builder: (context, value, child) => value == 0
+          ? const SizedBox.shrink()
+          : Flexible(
+              child: ScrollEdgeFade(
+                child: SingleChildScrollView(
+                  child: ClipRect(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      heightFactor: value,
+                      child: Opacity(opacity: value, child: child),
                     ),
                   ),
+                ),
+              ),
+            ),
       child: Padding(
         padding: const EdgeInsets.only(left: 24, right: 24, bottom: 12),
         child: Semantics(

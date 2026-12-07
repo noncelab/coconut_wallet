@@ -15,6 +15,7 @@ import 'package:coconut_wallet/providers/price_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/widgets/common/icon/coconut_logo_icon.dart';
+import 'package:coconut_wallet/widgets/features/yubikey/yubikey_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:screen_capture_event/screen_capture_event.dart';
@@ -51,32 +52,85 @@ class BackgroundResumePolicy {
 // 앱 root 화면(HomeScreen)의 부모 위젯으로 설정하여 항상 활성화 된 위젯으로 유지
 class AppGuard extends StatefulWidget {
   static bool _isPrivacyEnabled = true;
+  static int _inactivePrivacyBypasses = 0;
+
+  /// 진행 중인 [runWithoutPrivacyScreen] 수와, 그 작업들이 모두 끝나면 화면보호기를 다시 켤지.
+  /// 겹친 작업 중 먼저 끝난 쪽이 아직 진행 중인 쪽의 예외까지 풀지 않게 합니다.
+  static int _privacyBypasses = 0;
+  static bool _enablePrivacyAfterBypasses = false;
 
   /// 화면보호기 활성화 여부를 반환합니다.
   static bool get isPrivacyEnabled => _isPrivacyEnabled;
 
-  /// 화면보호기를 활성화합니다.
+  /// 화면보호기를 활성화합니다. 진행 중인 작업이 있어도 바로 적용됩니다.
   static void enablePrivacyScreen() {
     _isPrivacyEnabled = true;
+    _enablePrivacyAfterBypasses = false;
   }
 
   /// 화면보호기를 비활성화합니다.
   static void disablePrivacyScreen() {
     _isPrivacyEnabled = false;
+    _enablePrivacyAfterBypasses = false;
   }
 
   /// 생체인증처럼 앱이 일시적으로 inactive 상태가 되는 작업 동안 화면보호기를
   /// 비활성화하고, 성공·취소·예외 여부와 관계없이 이전 상태로 복원합니다.
-  static Future<T> runWithoutPrivacyScreen<T>(Future<T> Function() action) async {
-    final wasPrivacyEnabled = _isPrivacyEnabled;
-    disablePrivacyScreen();
+  /// keepCoveredInBackground는 NFC 시스템 시트의 inactive 가림만 건너뜁니다.
+  /// hidden부터는 프레임이 중단돼 가림은 다음 프레임에 그려집니다. NFC 호출 전에
+  /// [holdYubikeyNfcBackdrop]으로 안전한 프레임을 준비해야 합니다.
+  static Future<T> runWithoutPrivacyScreen<T>(
+    Future<T> Function() action, {
+    bool keepCoveredInBackground = false,
+  }) async {
+    if (keepCoveredInBackground) {
+      _inactivePrivacyBypasses++;
+      try {
+        return await action();
+      } finally {
+        _inactivePrivacyBypasses--;
+      }
+    }
+    // 먼저 끝난 작업이 미뤄 둔 '다시 켜기'는 새 작업이 이어받습니다.
+    final wasPrivacyEnabled = _isPrivacyEnabled || _enablePrivacyAfterBypasses;
+    _enablePrivacyAfterBypasses = false;
+    _privacyBypasses++;
+    _isPrivacyEnabled = false;
     try {
       return await action();
     } finally {
-      if (wasPrivacyEnabled) {
-        enablePrivacyScreen();
-      }
+      _privacyBypasses--;
+      if (wasPrivacyEnabled) _enablePrivacyAfterBypasses = true;
+      if (_privacyBypasses == 0 && _enablePrivacyAfterBypasses) enablePrivacyScreen();
     }
+  }
+
+  static final _nfcBackdrops = ValueNotifier(0);
+
+  /// Holds a safe connection prompt under the Apple NFC sheet and in the last Flutter frame.
+  /// The caller waits for [waitForYubikeyNfcBackdrop] before starting the native request.
+  static VoidCallback holdYubikeyNfcBackdrop() {
+    _nfcBackdrops.value++;
+    var released = false;
+    return () {
+      if (released) return;
+      released = true;
+      _nfcBackdrops.value--;
+    };
+  }
+
+  static Future<void> waitForYubikeyNfcBackdrop(BuildContext context) async {
+    await context.findAncestorStateOfType<_AppGuardState>()?._nfcTransition;
+    await WidgetsBinding.instance.endOfFrame;
+  }
+
+  /// Whether this navigator is painted behind a privacy cover or a native connection backdrop.
+  static bool coverVisibleOf(BuildContext context, {bool listen = false}) {
+    final cover =
+        listen
+            ? context.dependOnInheritedWidgetOfExactType<_AppGuardCover>()
+            : context.getInheritedWidgetOfExactType<_AppGuardCover>();
+    return cover?.visible ?? false;
   }
 
   final Widget child;
@@ -86,7 +140,16 @@ class AppGuard extends StatefulWidget {
   State<AppGuard> createState() => _AppGuardState();
 }
 
-class _AppGuardState extends State<AppGuard> {
+class _AppGuardCover extends InheritedWidget {
+  const _AppGuardCover({required this.visible, required super.child});
+
+  final bool visible;
+
+  @override
+  bool updateShouldNotify(_AppGuardCover oldWidget) => visible != oldWidget.visible;
+}
+
+class _AppGuardState extends State<AppGuard> with SingleTickerProviderStateMixin {
   late PriceProvider _priceProvider;
   late AuthProvider _authProvider;
   late NodeProvider _nodeProvider;
@@ -94,9 +157,13 @@ class _AppGuardState extends State<AppGuard> {
   late ConnectivityProvider _connectivityProvider;
   final ScreenCaptureEvent _screenListener = ScreenCaptureEvent();
   bool _isPaused = false;
+  bool _forceBackgroundCover = false;
   final BackgroundResumePolicy _resumePolicy = BackgroundResumePolicy();
   int _lifecycleGeneration = 0;
   late final AppLifecycleListener _lifecycleListener;
+  late final _nfcCover = AnimationController(vsync: this, duration: const Duration(milliseconds: 400));
+  late final _nfcChanges = Listenable.merge([AppGuard._nfcBackdrops, _nfcCover]);
+  Future<void> _nfcTransition = Future<void>.value();
 
   /// 안드로이드에서 앱 실행 시 홈화면 시작 후, inactive -> resume이 항상 한번 실행되면서 PrivacyScreen이 보이는 문제
   bool _isFirstInactiveSkipped = false;
@@ -112,6 +179,7 @@ class _AppGuardState extends State<AppGuard> {
     _connectivityProvider = Provider.of<ConnectivityProvider>(context, listen: false);
 
     _lifecycleListener = AppLifecycleListener(onStateChange: _handleAppLifecycleState);
+    AppGuard._nfcBackdrops.addListener(_updateNfcCover);
 
     _screenListener.addScreenShotListener((_) {
       CoconutToast.showToast(
@@ -126,8 +194,33 @@ class _AppGuardState extends State<AppGuard> {
     _screenListener.watch();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _updateNfcCover();
+  }
+
+  void _updateNfcCover() {
+    final held = AppGuard._nfcBackdrops.value > 0;
+    if (yubikeyReduceMotion(context) || !TickerMode.of(context)) {
+      _nfcCover.value = held ? 1 : 0;
+      _nfcTransition = Future<void>.value();
+    } else if (held && !_nfcCover.isForwardOrCompleted) {
+      _nfcTransition = _nfcCover.forward().orCancel.onError<TickerCanceled>((_, _) {});
+    } else if (!held && _nfcCover.isForwardOrCompleted) {
+      _nfcTransition = _nfcCover.reverse().orCancel.onError<TickerCanceled>((_, _) {});
+    }
+  }
+
   Future<void> _handleAppLifecycleState(AppLifecycleState state) async {
     final generation = ++_lifecycleGeneration;
+    if ((AppGuard._inactivePrivacyBypasses > 0 || AppGuard._nfcBackdrops.value > 0) &&
+        !_forceBackgroundCover &&
+        (state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused ||
+            state == AppLifecycleState.detached)) {
+      setState(() => _forceBackgroundCover = true);
+    }
 
     /// 안드로이드에서 앱 실행 시 홈화면 시작 후, inactive -> resume이 항상 한번 실행되면서 PrivacyScreen이 보이는 문제
     if (Platform.isAndroid && !_isFirstInactiveSkipped) {
@@ -140,9 +233,10 @@ class _AppGuardState extends State<AppGuard> {
         await _connectivityProvider.refreshConnectivity();
         if (!mounted || generation != _lifecycleGeneration) return;
         final resumeCheck = _resumePolicy.onResumed();
-        if (_isPaused) {
+        if (_isPaused || _forceBackgroundCover) {
           setState(() {
             _isPaused = false;
+            _forceBackgroundCover = false;
           });
           _authProvider.checkDeviceBiometrics();
           _priceProvider.resumePriceSources(force: true);
@@ -258,20 +352,77 @@ class _AppGuardState extends State<AppGuard> {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      alignment: Alignment.topLeft,
-      children: [
-        widget.child,
-        if (_isPaused && AppGuard._isPrivacyEnabled)
-          ColoredBox(color: context.coconutColors.background, child: const Center(child: CoconutLogoIcon())),
-      ],
+    final background = context.coconutColors.background;
+    return AnimatedBuilder(
+      animation: _nfcChanges,
+      child: widget.child,
+      builder: (context, child) {
+        final held = AppGuard._nfcBackdrops.value > 0;
+        final presenting = held || !_nfcCover.isDismissed;
+        final contentOpacity = 1 - _nfcFade(const Interval(0, .5).transform(_nfcCover.value));
+        final promptOpacity = _nfcFade(const Interval(.5, 1).transform(_nfcCover.value));
+        final privacy =
+            _forceBackgroundCover ||
+            (_isPaused && AppGuard._isPrivacyEnabled && AppGuard._inactivePrivacyBypasses == 0);
+        return _AppGuardCover(
+          visible: privacy || presenting,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (presenting) ColoredBox(color: background),
+              Visibility(
+                key: const ValueKey('app-content'),
+                visible: contentOpacity > 0,
+                maintainState: true,
+                child: Opacity(
+                  opacity: contentOpacity,
+                  child: ExcludeSemantics(
+                    excluding: presenting,
+                    child: IgnorePointer(ignoring: presenting, child: child!),
+                  ),
+                ),
+              ),
+              if (promptOpacity > 0) Opacity(opacity: promptOpacity, child: const _YubikeyNfcBackdrop()),
+              if (privacy) ColoredBox(color: background, child: const Center(child: CoconutLogoIcon())),
+            ],
+          ),
+        );
+      },
     );
   }
 
+  // Keep the app's easing subtle enough that a 40ms step covers at most a quarter of the fade.
+  static double _nfcFade(double progress) => .9 * progress + .1 * Curves.easeInOutCubic.transform(progress);
+
   @override
   void dispose() {
+    AppGuard._nfcBackdrops.removeListener(_updateNfcCover);
+    _nfcCover.dispose();
     _lifecycleListener.dispose();
     _screenListener.dispose();
     super.dispose();
   }
+}
+
+class _YubikeyNfcBackdrop extends StatelessWidget {
+  const _YubikeyNfcBackdrop();
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Semantics(
+          liveRegion: true,
+          child: Text(
+            t.yubikey_lock.connect,
+            textAlign: TextAlign.center,
+            style: CoconutTypography.body1_16_Bold
+                .setColor(context.coconutColors.primaryText)
+                .copyWith(decoration: TextDecoration.none),
+          ),
+        ),
+      ),
+    ),
+  );
 }

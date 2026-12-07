@@ -26,10 +26,12 @@ class CommonBottomSheets {
     bool showCloseButton = false,
     bool showDragHandle = false,
     bool ignoreTextScaling = false,
+    double? height,
     bool adjustForKeyboardInset = true,
     double keyboardBottomPadding = 20,
     Duration keyboardInsetAnimationDuration = const Duration(milliseconds: 280),
     Color? backgroundColor,
+    AnimationStyle? sheetAnimationStyle,
     EdgeInsetsGeometry titlePadding = const EdgeInsets.symmetric(vertical: 20, horizontal: 20),
   }) {
     final resolvedBackgroundColor = backgroundColor ?? context.coconutColors.surfaceBottomSheet;
@@ -128,14 +130,19 @@ class CommonBottomSheets {
             ],
           ),
         );
-        if (!ignoreTextScaling) return sheet;
-        return MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1)), child: sheet);
+        final content = height == null ? sheet : SizedBox(height: height, child: sheet);
+        if (!ignoreTextScaling) return content;
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1)),
+          child: content,
+        );
       },
       backgroundColor: resolvedBackgroundColor,
       isDismissible: isDismissible,
       isScrollControlled: true,
       enableDrag: enableDrag,
       useSafeArea: true,
+      sheetAnimationStyle: sheetAnimationStyle,
     );
   }
 

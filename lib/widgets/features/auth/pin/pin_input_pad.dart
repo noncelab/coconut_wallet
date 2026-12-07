@@ -94,7 +94,7 @@ class PinInputPadState extends State<PinInputPad> {
         mainAxisAlignment: MainAxisAlignment.start,
         children: [
           // initOptionVisible: 앱진입 핀체크 화면(true), 핀 설정 화면(false)
-          // centerWidget: 앱진입 핀체크 화면(null), 핀 설정 화면(notNull)
+          // 기존 PIN의 길이를 복원할 때는 앱 진입 화면에도 선택기를 표시한다.
           if (widget.initOptionVisible) const SizedBox(height: 60),
           Text(
             widget.title,
@@ -128,7 +128,7 @@ class PinInputPadState extends State<PinInputPad> {
               ),
             ),
           ),
-          if (!widget.initOptionVisible)
+          if (!widget.initOptionVisible || widget.centerWidget != null)
             Visibility(
               visible: widget.centerWidget != null,
               maintainSize: true,

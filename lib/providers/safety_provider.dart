@@ -24,6 +24,8 @@ import 'package:coconut_wallet/services/safety/safety_engine.dart';
 import 'package:coconut_wallet/services/safety/safety_inputs_collector.dart';
 import 'package:coconut_wallet/services/safety/server_cert_probe.dart';
 import 'package:coconut_wallet/services/safety/wallet_verification.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -39,6 +41,8 @@ class SafetyProvider extends ChangeNotifier {
     required RealmManager realmManager,
     required AnalyticsService analytics,
     SafetyStore? store,
+    ValueListenable<YubikeyLockSnapshot>? yubikeyLock,
+    YubikeySubscription? yubikeySubscription,
     Future<AppUpdateStatus> Function()? checkAppUpdate,
     Future<ServerCertObservation?> Function(NodeProvider)? probeServerCert,
     DateTime Function()? now,
@@ -46,6 +50,8 @@ class SafetyProvider extends ChangeNotifier {
   }) : _wallets = walletProvider,
        _node = nodeProvider,
        _auth = authProvider,
+       _yubikeyLock = yubikeyLock,
+       _yubikeySubscription = yubikeySubscription,
        _connectivity = connectivityProvider,
        _analytics = analytics,
        _store = store ?? SafetyStore(SharedPrefsRepository()),
@@ -81,6 +87,9 @@ class SafetyProvider extends ChangeNotifier {
     walletProvider.walletItemListNotifier.addListener(_schedule);
     walletProvider.addListener(_schedule);
     authProvider.addListener(_schedule);
+    _lastYubikeyScoreState = _yubikeyScoreState;
+    _yubikeyLock?.addListener(_onYubikeyScoreChanged);
+    _yubikeySubscription?.addListener(_onYubikeyScoreChanged);
     connectivityProvider.addListener(_onConnectionChanged);
     nodeProvider.addListener(_onNodeChanged);
     nodeProvider.currentBlockNotifier.addListener(_schedule);
@@ -95,6 +104,8 @@ class SafetyProvider extends ChangeNotifier {
     : _wallets = null,
       _node = null,
       _auth = null,
+      _yubikeyLock = null,
+      _yubikeySubscription = null,
       _connectivity = null,
       _analytics = null,
       _store = null,
@@ -110,6 +121,8 @@ class SafetyProvider extends ChangeNotifier {
   final WalletProvider? _wallets;
   final NodeProvider? _node;
   final AuthProvider? _auth;
+  final ValueListenable<YubikeyLockSnapshot>? _yubikeyLock;
+  final YubikeySubscription? _yubikeySubscription;
   final ConnectivityProvider? _connectivity;
   final AnalyticsService? _analytics;
   final SafetyStore? _store;
@@ -122,6 +135,7 @@ class SafetyProvider extends ChangeNotifier {
   late SafetyState _state;
   WalletHealthReport? _report;
   bool _isChecking = false;
+  late (bool, bool) _lastYubikeyScoreState;
   bool _disposed = false;
   bool _refreshPending = false;
   Timer? _timer;
@@ -176,6 +190,19 @@ class SafetyProvider extends ChangeNotifier {
       if (incident.walletId == walletId && incident.txid == txid) return incident;
     }
     return null;
+  }
+
+  (bool, bool) get _yubikeyScoreState {
+    // An unreadable snapshot keeps the last confirmed record. A null record has no bonus.
+    final lockOn = _yubikeyLock?.value.state?.isEnabled ?? false;
+    return (lockOn, lockOn && _yubikeySubscription?.lastConfirmedExpiry == true);
+  }
+
+  void _onYubikeyScoreChanged() {
+    final state = _yubikeyScoreState;
+    if (state == _lastYubikeyScoreState) return;
+    _lastYubikeyScoreState = state;
+    _schedule();
   }
 
   void _schedule() {
@@ -287,7 +314,15 @@ class SafetyProvider extends ChangeNotifier {
         }
         if (_disposed) return;
         _state = _store!.load();
-        var inputs = _collector!.collect(state: _state, now: _now(), appUpdate: _appUpdate, serverCert: _serverCert);
+        final (yubikeyLockOn, yubikeySubscriptionExpired) = _yubikeyScoreState;
+        var inputs = _collector!.collect(
+          state: _state,
+          now: _now(),
+          appUpdate: _appUpdate,
+          serverCert: _serverCert,
+          yubikeyLockOn: yubikeyLockOn,
+          yubikeySubscriptionExpired: yubikeySubscriptionExpired,
+        );
         final delta = IncidentDetector.detect(inputs);
         final incidentsBefore = _state.incidents;
         if (!delta.isEmpty) {
@@ -626,6 +661,8 @@ class SafetyProvider extends ChangeNotifier {
     _wallets?.walletItemListNotifier.removeListener(_schedule);
     _wallets?.removeListener(_schedule);
     _auth?.removeListener(_schedule);
+    _yubikeyLock?.removeListener(_onYubikeyScoreChanged);
+    _yubikeySubscription?.removeListener(_onYubikeyScoreChanged);
     _connectivity?.removeListener(_onConnectionChanged);
     _node?.removeListener(_onNodeChanged);
     _node?.currentBlockNotifier.removeListener(_schedule);

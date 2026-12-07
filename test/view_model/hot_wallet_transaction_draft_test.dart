@@ -11,6 +11,7 @@ import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/send_info_provider.dart';
 import 'package:coconut_wallet/providers/transaction_provider.dart';
 import 'package:coconut_wallet/providers/utxo_tag_provider.dart';
+import 'package:coconut_wallet/model/security/yubikey_gate_result.dart';
 import 'package:coconut_wallet/providers/view_model/send/broadcasting_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/send/send_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/transaction_draft/transaction_draft_view_model.dart';
@@ -167,6 +168,7 @@ void main() {
       _DraftRepository(signed: [_draft(1, 1, signed: true)]),
       _Utxos(),
       1,
+      authorizeDispatch: (_) async => const YubikeyGateResult.passed(),
     );
     expect(vm.canUseTransactionDrafts, false);
     await expectLater(vm.saveTransactionDraft(), throwsStateError);
@@ -186,6 +188,7 @@ void main() {
       _DraftRepository(),
       _Utxos(),
       null,
+      authorizeDispatch: (_) async => const YubikeyGateResult.passed(),
     );
     expect(vm.canUseTransactionDrafts, true);
   });

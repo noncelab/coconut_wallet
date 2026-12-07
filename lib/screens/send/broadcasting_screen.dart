@@ -28,6 +28,7 @@ import 'package:coconut_wallet/providers/view_model/send/broadcasting_view_model
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
+import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/send/broadcasting_complete_screen.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/utils/result.dart';
@@ -55,12 +56,16 @@ class BroadcastingScreen extends StatefulWidget {
   final bool animateHotWalletEntry;
   final int? initialAmount;
   final int? initialTotalAmount;
+
+  /// 로컬 서명 화면이 방금 서명해 넘기는 지갑과 서명 결과. 이 값과 같은 핫월렛 거래만 전송 전 유비키를 건너뛴다.
+  final ({int walletId, String signedPsbt})? locallySigned;
   const BroadcastingScreen({
     super.key,
     this.signedTransactionDraftId,
     this.animateHotWalletEntry = false,
     this.initialAmount,
     this.initialTotalAmount,
+    this.locallySigned,
   });
 
   @override
@@ -145,6 +150,13 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
         _restoreAfterBroadcastFailure();
         if (_viewModel.isTransactionAccepted) {
           _goToBroadcastingCompleteIfAccepted();
+          return;
+        }
+        // 유비키를 묻는 동안 다른 화면이 덮었으면 그 화면 위에 사유를 띄우지 않는다. 화면은 위에서 이미 되돌렸다.
+        if (_viewModel.isStoppedAtAuthorization && ModalRoute.of(context)?.isCurrent == false) return;
+        if (_viewModel.isOriginalConfirmed) {
+          // 보내기 전에 확정을 알았을 때와 같은 안내(거래 자세히 보기)를 쓴다.
+          await TransactionUtil.showTransactionConfirmedDialog(context);
           return;
         }
         vibrateMedium();
@@ -593,6 +605,8 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
       Provider.of<TransactionDraftRepository>(context, listen: false),
       Provider.of<UtxoRepository>(context, listen: false),
       widget.signedTransactionDraftId,
+      authorizeDispatch: _authorizeDispatch,
+      locallySigned: widget.locallySigned,
     )..addListener(_goToBroadcastingCompleteIfAccepted);
 
     WidgetsBinding.instance.addPostFrameCallback((duration) async {
@@ -688,6 +702,10 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
       _setOverlayLoading(false);
     });
   }
+
+  /// 유비키 잠금이 켜져 있을 때만 유비키 → 기존 생체/PIN을 묻는다. 꺼져 있으면 지금처럼 묻지 않는다.
+  Future<YubikeyGateResult> _authorizeDispatch(Future<void> cancelled) =>
+      YubikeyGate.run(context, localWhenOff: false, cancelled: cancelled);
 
   void _goToBroadcastingCompleteIfAccepted() {
     if (!mounted || !_viewModel.isTransactionAccepted) return;

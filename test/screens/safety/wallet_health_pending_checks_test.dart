@@ -109,7 +109,7 @@ void main() {
 
   testWidgets('unknown update keeps the calculated score but never claims the app checks are clear', (tester) async {
     final report = _report(update: AppUpdateStatus.unknown);
-    expect(report.score, 100);
+    expect(report.score, 98);
     await h.pumpWalletHealthApp(tester, const WalletHealthScreen(), report: report, height: 844);
     expect(find.descendant(of: find.byKey(_appKey), matching: _text('확인 전 1건')), findsOneWidget);
     expect(
@@ -134,7 +134,7 @@ void main() {
         caValid: false,
       ),
     );
-    expect(report.score, 100);
+    expect(report.score, 98);
     await h.pumpWalletHealthApp(tester, const WalletHealthScreen(), report: report, height: 844);
     expect(
       find.descendant(of: find.byKey(_pendingKey), matching: _text(t.wallet_health.status_chip.attention(n: 1))),
@@ -232,7 +232,7 @@ void main() {
 
   testWidgets('healthy and QR-verified reports do not gain pending UI or excluded N/A checks', (tester) async {
     for (final report in [_report(), _report(watchMethod: VerificationMethod.qr)]) {
-      expect(report.score, 100);
+      expect(report.score, 98);
       await h.pumpWalletHealthApp(tester, const WalletHealthScreen(), report: report);
       expect(find.byKey(_pendingKey), findsNothing);
       expect(_text(t.wallet_health.section.not_included_yet), findsNothing);
@@ -245,7 +245,7 @@ void main() {
       cert: const ServerCertObservation(applicable: true, pinned: 'aa', caValid: false),
     );
     await h.pumpWalletHealthApp(tester, const WalletHealthScreen(), report: report);
-    expect(report.score, 100);
+    expect(report.score, 98);
     expect(_text('확인 전 2건'), findsOneWidget);
     expect(_text(t.wallet_health.about.excluded_sync_pending), findsOneWidget);
     expect(

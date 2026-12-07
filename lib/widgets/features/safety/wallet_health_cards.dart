@@ -429,6 +429,7 @@ class WalletHealthHeaderCard extends StatelessWidget {
     required this.onAddWallet,
     this.offlineCause,
     this.onShowPending,
+    this.claimScoreEntry,
   });
 
   final WalletHealthReport? report;
@@ -436,6 +437,7 @@ class WalletHealthHeaderCard extends StatelessWidget {
   final VoidCallback onCheckAgain;
   final VoidCallback onAddWallet;
   final VoidCallback? onShowPending;
+  final bool Function()? claimScoreEntry;
 
   /// 오프라인일 때 그 원인(홈 상태칩과 같은 말: 네트워크 끊김·VPN 확인·연결 실패, C46)
   final String? offlineCause;
@@ -456,7 +458,7 @@ class WalletHealthHeaderCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
       child: Column(
         children: [
-          HealthGauge(report: report, isChecking: isChecking),
+          HealthGauge(report: report, isChecking: isChecking, claimScoreEntry: claimScoreEntry),
           // 다시 점검하기는 누름 여백(위 6·아래 8)이 이 간격을 대신한다(T3-04)
           if (noWallet) CoconutLayout.spacing_150h,
           noWallet

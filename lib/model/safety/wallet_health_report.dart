@@ -130,6 +130,9 @@ class WalletHealthReport extends Equatable {
     this.score,
     this.label,
     this.scoreCap,
+    this.baseScoreCap,
+    this.yubikeyBonus = 0,
+    this.yubikeyBonusBlockedByExpiry = false,
     this.categories = const {},
     this.recovery = const [],
     this.criticalIncidents = const [],
@@ -153,6 +156,15 @@ class WalletHealthReport extends Equatable {
 
   /// 상한이 점수를 낮췄을 때 그 상한(핫월렛 잔액이 있는데 앱 잠금이 꺼짐)
   final int? scoreCap;
+
+  /// The base cap appears in the calculation only when it lowered the weighted score.
+  final int? baseScoreCap;
+
+  /// Points added for the confirmed YubiKey lock, before the app-lock cap.
+  final int yubikeyBonus;
+
+  /// The lock is on and confirmed subscription expiry removed its bonus.
+  final bool yubikeyBonusBlockedByExpiry;
   final Map<SafetyCategory, CategoryScore> categories;
   final List<WalletRecoveryContribution> recovery;
 
@@ -197,6 +209,9 @@ class WalletHealthReport extends Equatable {
     score,
     label,
     scoreCap,
+    baseScoreCap,
+    yubikeyBonus,
+    yubikeyBonusBlockedByExpiry,
     categories,
     recovery,
     criticalIncidents,

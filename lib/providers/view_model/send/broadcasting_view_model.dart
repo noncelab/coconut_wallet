@@ -8,6 +8,7 @@ import 'package:coconut_wallet/constants/network_constants.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/model/error/app_error.dart';
+import 'package:coconut_wallet/model/security/yubikey_gate_result.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/utxo/utxo_tag.dart';
 import 'package:coconut_wallet/model/wallet/taproot_wallet_item.dart';
@@ -63,6 +64,13 @@ class BroadcastingViewModel extends ChangeNotifier {
   late final TransactionDraftRepository _txDraftRepository;
   late final UtxoRepository _utxoRepository;
   late final int? _signedDraftId;
+
+  /// 유비키 잠금이 켜져 있으면 노드에 넘기기 직전에 묻는다. 인자는 이 전송이 취소됐다는 신호다.
+  final Future<YubikeyGateResult> Function(Future<void> cancelled) _authorizeDispatch;
+
+  /// 로컬 서명 화면이 방금 서명해 넘긴 지갑과 서명 결과. 다른 길로 들어온 화면에는 없다.
+  final ({int walletId, String signedPsbt})? _locallySigned;
+  bool _isLocallySignedResult = false;
   WalletBase? _walletBase;
   int? _walletId;
   String? _safetyIncidentId;
@@ -87,6 +95,8 @@ class BroadcastingViewModel extends ChangeNotifier {
   bool _tagInheritanceFailed = false;
   bool _isBroadcastDispatched = false;
   bool _isBroadcastResultUnknown = false;
+  bool _isOriginalConfirmed = false;
+  bool _isStoppedAtAuthorization = false;
   bool _isTransactionAccepted = false;
   bool _isDisposed = false;
   Completer<void>? _pendingBroadcastCancel;
@@ -102,8 +112,11 @@ class BroadcastingViewModel extends ChangeNotifier {
     this._txProvider,
     this._txDraftRepository,
     this._utxoRepository,
-    this._signedDraftId,
-  );
+    this._signedDraftId, {
+    required Future<YubikeyGateResult> Function(Future<void> cancelled) authorizeDispatch,
+    ({int walletId, String signedPsbt})? locallySigned,
+  }) : _authorizeDispatch = authorizeDispatch,
+       _locallySigned = locallySigned;
 
   List<String> get recipientAddresses => UnmodifiableListView(_recipientAddresses);
 
@@ -142,6 +155,12 @@ class BroadcastingViewModel extends ChangeNotifier {
 
   /// 마지막 송금이 노드에 들어갔는지 끝내 확인하지 못함
   bool get isBroadcastResultUnknown => _isBroadcastResultUnknown;
+
+  /// 마지막 송금을 보내지 않은 이유: 수수료를 올리던 원래 거래가 유비키를 묻는 동안 확정됨
+  bool get isOriginalConfirmed => _isOriginalConfirmed;
+
+  /// 마지막 송금을 노드에 넘기기 전에 유비키 확인 단계에서 멈췄다. 화면은 자기가 맨 위일 때만 사유를 알린다.
+  bool get isStoppedAtAuthorization => _isStoppedAtAuthorization;
 
   /// 노드가 받은 것으로 확인된 거래 (결과 확인 필요 안내 뒤 늦게 확인된 경우 포함)
   bool get isTransactionAccepted => _isTransactionAccepted;
@@ -229,11 +248,17 @@ class BroadcastingViewModel extends ChangeNotifier {
 
     _tagInheritanceFailed = false;
     _isBroadcastResultUnknown = false;
+    _isOriginalConfirmed = false;
+    _isStoppedAtAuthorization = false;
     final unsignedDraftId = _sendInfoProvider.unsignedDraftId;
+    // 유비키를 묻는 동안 바뀔 수 있는 공유 값은 여기서 잡아 두고, 보낼 때는 이 값만 쓴다.
+    final signedTx = _signedTx!;
+    final originalTxid = feeBumpingType == null ? null : _txProvider.transaction?.transactionHash;
+    final recheckInputs = isFromSignedDraft || feeBumpingType == null;
     Future<void> finalize() => _finalizeAcceptedTransaction(selectedIds, unsignedDraftId);
     // 메모리 기록 후 디스크는 최대 500ms만 기다리며 실패해도 전송한다.
     await SafetyStore(SharedPrefsRepository())
-        .recordAppCreatedTxid(_walletId!, _signedTx!.transactionHash)
+        .recordAppCreatedTxid(_walletId!, signedTx.transactionHash)
         .timeout(const Duration(milliseconds: 500))
         .catchError((_) {});
     final connectionWaitLimit =
@@ -250,11 +275,33 @@ class BroadcastingViewModel extends ChangeNotifier {
       );
     }
 
+    // 방금 이 기기에서 서명한 핫월렛 거래는 서명 앞에서 이미 물었다. 그 밖의 전송은 노드에 넘기기 직전에 묻는다.
+    if (!_sendsLocalHotWalletSignature()) {
+      final gate = await unlessCancelled(_authorizeDispatch(cancel.future));
+      if (gate == null || cancel.isCompleted || gate.outcome == YubikeyGateOutcome.cancelled) return null;
+      // 노드에 넘기지 않았으므로 결과 불명확 코드가 아닌 전송 실패로, 사유만 그대로 알린다.
+      Result<String> notSent(String reason) {
+        _isStoppedAtAuthorization = true;
+        return Result.failure(AppError(ErrorCodes.broadcastError.code, reason));
+      }
+
+      if (!gate.isPassed) return notSent(gate.message ?? t.send_confirm_screen.authentication_failed_description);
+      // 유비키를 묻는 동안 달라진 것을 다시 본다. 여기서 노드에 넘길 때까지 await가 없다.
+      if (gate.lockOn) {
+        if (originalTxid != null && _txProvider.hasTransactionConfirmed(_walletId!, originalTxid)) {
+          _isOriginalConfirmed = true;
+          return notSent(t.transaction_fee_bumping_screen.dialog.confirmed_alert_description);
+        }
+        final blocked = recheckInputs ? _blockedInput(signedTx) : null;
+        if (blocked != null) return notSent(blocked);
+      }
+    }
+
     _isBroadcastDispatched = true;
     notifyListeners();
-    var result = await _nodeProvider.broadcast(_signedTx!);
+    var result = await _nodeProvider.broadcast(signedTx);
     if (result.isFailure && _isUnknownOutcome(result.error)) {
-      result = await _confirmUnansweredBroadcast(connectionWaitLimit, onLateSuccess: finalize);
+      result = await _confirmUnansweredBroadcast(connectionWaitLimit, signedTx, onLateSuccess: finalize);
       _isBroadcastResultUnknown = result.isFailure && _isUnknownOutcome(result.error);
     }
     if (result.isFailure) {
@@ -265,6 +312,27 @@ class BroadcastingViewModel extends ChangeNotifier {
 
     await finalize();
     return result;
+  }
+
+  /// 면제 조건: 로컬 서명 화면이 넘긴 바로 그 서명을 보내고, 그 지갑이 지금도 핫월렛이다.
+  bool _sendsLocalHotWalletSignature() {
+    if (!_isLocallySignedResult) return false;
+    try {
+      return _walletProvider.getWalletById(_walletId!).hasLocalKey;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 유비키를 묻는 동안 입력이 잠기거나 쓰였으면 그 사유. 화면이 처음 검사한 것과 같은 검사다.
+  String? _blockedInput(Transaction signedTx) {
+    final inputIds = signedTx.inputs.map((input) => getUtxoId(input.transactionHash, input.index)).toList();
+    final (_, excluded) = _utxoRepository.getValidatedSelectedUtxoList(_walletId!, inputIds);
+    return switch (excluded) {
+      null => null,
+      SelectedUtxoExcludedStatus.used => t.alert.error_send.used_utxo_included,
+      SelectedUtxoExcludedStatus.locked => t.alert.error_send.locked_utxo_included,
+    };
   }
 
   /// 노드가 받은 거래의 후처리: 입력 표시, 태그 상속, 관련 임시저장 삭제
@@ -306,8 +374,12 @@ class BroadcastingViewModel extends ChangeNotifier {
       error.code == ErrorCodes.nodeIsolateError.code || error.code == ErrorCodes.nodeUnknown.code;
 
   /// 노드에 들어갔는지 조회하고, 없으면 같은 거래를 한 번 더 보냄 (같은 txid라 중복 전송 없음)
-  Future<Result<String>> _confirmUnansweredBroadcast(Duration limit, {required Future<void> Function() onLateSuccess}) {
-    final txid = _signedTx!.transactionHash;
+  Future<Result<String>> _confirmUnansweredBroadcast(
+    Duration limit,
+    Transaction signedTx, {
+    required Future<void> Function() onLateSuccess,
+  }) {
+    final txid = signedTx.transactionHash;
     final unknown = Result<String>.failure(
       AppError(ErrorCodes.nodeIsolateError.code, t.broadcasting_screen.dialog.result_unknown),
     );
@@ -316,7 +388,7 @@ class BroadcastingViewModel extends ChangeNotifier {
       if (!await _waitForConnection() || expired) return unknown;
       if ((await _nodeProvider.getTransaction(txid)).isSuccess) return Result.success(txid);
       if (expired || _isDisposed) return unknown;
-      final resent = await _nodeProvider.broadcast(_signedTx!);
+      final resent = await _nodeProvider.broadcast(signedTx);
       return resent.isFailure && _isUnknownOutcome(resent.error) ? unknown : resent;
     }
 
@@ -398,6 +470,11 @@ class BroadcastingViewModel extends ChangeNotifier {
 
     _walletBase = _walletProvider.getWalletById(_sendInfoProvider.walletId!).walletBase;
     _walletId = _sendInfoProvider.walletId!;
+    // 넘겨받은 지갑·서명 결과가 지금 읽는 값과 같을 때만 이 화면이 그 서명을 보낸다고 본다.
+    // 아래에서 서명 거래를 만들 때까지 await가 없어 같은 값을 읽는다.
+    final handed = _locallySigned;
+    _isLocallySignedResult =
+        handed != null && handed.walletId == _walletId && handed.signedPsbt == _sendInfoProvider.signedResult;
     // 늦은 성공 응답도 이 전송에 연결한다(화면 종료 뒤 SendInfo가 비워지거나 재사용될 수 있음).
     _safetyIncidentId = _sendInfoProvider.safetyIncidentId;
 

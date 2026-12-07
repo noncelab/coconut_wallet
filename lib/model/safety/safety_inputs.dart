@@ -92,13 +92,15 @@ class SafetyWalletSnapshot {
   final bool hasReceiveHistory, hasUtxoHistory;
 }
 
-/// `SafetyEngine.evaluate`·`IncidentDetector.detect`의 입력 전부. Premium 여부는 없다(SPEC §7.2).
+/// `SafetyEngine.evaluate`·`IncidentDetector.detect`의 입력. 구독 만료는 유비키 잠금 가산점에만 쓰인다.
 class SafetyInputs {
   const SafetyInputs({
     required this.now,
     required this.wallets,
     required this.state,
     required this.appLockEnabled,
+    this.yubikeyLockOn = false,
+    this.yubikeySubscriptionExpired = false,
     required this.appUpdate,
     this.serverCert,
     required this.isConnected,
@@ -111,6 +113,8 @@ class SafetyInputs {
   final List<SafetyWalletSnapshot> wallets;
   final SafetyState state;
   final bool appLockEnabled;
+  final bool yubikeyLockOn;
+  final bool yubikeySubscriptionExpired;
   final AppUpdateStatus appUpdate;
   final ServerCertObservation? serverCert;
   final bool isConnected;
@@ -125,6 +129,8 @@ class SafetyInputs {
     wallets: wallets,
     state: state,
     appLockEnabled: appLockEnabled,
+    yubikeyLockOn: yubikeyLockOn,
+    yubikeySubscriptionExpired: yubikeySubscriptionExpired,
     appUpdate: appUpdate,
     serverCert: serverCert,
     isConnected: isConnected,

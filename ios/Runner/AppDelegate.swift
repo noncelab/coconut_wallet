@@ -12,6 +12,10 @@ import LocalAuthentication
     private let deviceDekKeystore = DeviceDekKeystore()
     private let deviceDekQueue = DispatchQueue(label: "onl.coconut.wallet.device-dek")
     private var trezorHandler: TrezorMethodHandler?
+    private var recoveryShareBackground: NSObjectProtocol?
+    private var recoveryShareDisconnect: NSObjectProtocol?
+    private var recoveryShareLeft = false
+    private var recoveryShareWaiting: FlutterResult?
 
   override func application(
     _ application: UIApplication,
@@ -171,6 +175,55 @@ import LocalAuthentication
 
     bitbox02Handler = Bitbox02MethodHandler(messenger: messenger)
     trezorHandler = TrezorMethodHandler(messenger: messenger)
+
+    FlutterMethodChannel(
+      name: "onl.coconut.wallet/yubikey/recovery-share",
+      binaryMessenger: messenger
+    ).setMethodCallHandler { [weak self] call, result in
+      guard let self else { result(false); return }
+      switch call.method {
+      case "begin":
+        guard self.recoveryShareBackground == nil,
+              let scene = self.window?.windowScene,
+              scene.activationState == .foregroundActive else {
+          result(false)
+          return
+        }
+        self.recoveryShareLeft = false
+        self.recoveryShareBackground = NotificationCenter.default.addObserver(
+          forName: UIScene.didEnterBackgroundNotification, object: scene, queue: .main
+        ) { [weak self] _ in self?.leaveRecoveryShare() }
+        self.recoveryShareDisconnect = NotificationCenter.default.addObserver(
+          forName: UIScene.didDisconnectNotification, object: scene, queue: .main
+        ) { [weak self] _ in self?.leaveRecoveryShare() }
+        result(true)
+      case "didLeave":
+        if self.recoveryShareBackground == nil || self.recoveryShareLeft {
+          result(true)
+        } else if self.recoveryShareWaiting != nil {
+          result(FlutterError(code: "BUSY", message: nil, details: nil))
+        } else {
+          self.recoveryShareWaiting = result
+        }
+      case "end":
+        let stayed = self.recoveryShareBackground != nil && !self.recoveryShareLeft
+        if let observer = self.recoveryShareBackground { NotificationCenter.default.removeObserver(observer) }
+        if let observer = self.recoveryShareDisconnect { NotificationCenter.default.removeObserver(observer) }
+        self.recoveryShareBackground = nil
+        self.recoveryShareDisconnect = nil
+        self.recoveryShareWaiting?(!stayed)
+        self.recoveryShareWaiting = nil
+        result(stayed)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func leaveRecoveryShare() {
+    recoveryShareLeft = true
+    recoveryShareWaiting?(true)
+    recoveryShareWaiting = nil
   }
 
   override func application(

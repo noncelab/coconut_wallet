@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:coconut_wallet/app.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/analytics/analytics_parameter_names.dart';
 import 'package:coconut_wallet/providers/view_model/onboarding/start_view_model.dart';
@@ -6,9 +9,12 @@ import 'package:coconut_wallet/repository/shared_preference/shared_prefs_reposit
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/app_version_service.dart';
 import 'package:coconut_wallet/services/model/response/app_version_response.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../fixtures/yubikey/yubikey_fakes.dart';
 
 class FakeAppVersion extends Fake implements AppVersion {
   FakeAppVersion({required this.delay, this.response, this.shouldThrow = false});
@@ -38,6 +44,9 @@ class CohortVisibilityProvider extends Fake implements VisibilityProvider {
   int firstLaunchWrites = 0;
   int versionWrites = 0;
 
+  /// 첫 실행 정리(지갑·유비키 잠금 삭제)가 끝나는 때
+  Completer<void>? cleanup;
+
   @override
   bool get hasLaunchedBefore => launched;
   @override
@@ -47,6 +56,7 @@ class CohortVisibilityProvider extends Fake implements VisibilityProvider {
   @override
   Future<void> setHasLaunchedBefore() async {
     firstLaunchWrites++;
+    await cleanup?.future;
     launched = true;
   }
 
@@ -58,6 +68,9 @@ class CohortVisibilityProvider extends Fake implements VisibilityProvider {
 }
 
 class CohortAuthProvider extends Fake implements AuthProvider {
+  @override
+  Future<bool> resumePendingWalletReset() async => false;
+
   @override
   bool get isAuthEnabled => false;
   @override
@@ -200,6 +213,76 @@ void main() {
       expect(visibility.firstLaunchWrites, 0);
       expect(visibility.version, '1.0.0');
       viewModel.dispose();
+    });
+  });
+
+  group('StartViewModel YubiKey lock', () {
+    late FakeLockStorage storage;
+
+    Future<StartViewModel> start(YubikeyLockService lock, {bool launched = true, Completer<void>? cleanup}) async {
+      final viewModel = StartViewModel(
+        CohortVisibilityProvider(launched: launched, count: 0)..cleanup = cleanup,
+        CohortAuthProvider(),
+        AnalyticsService(null, true),
+        appVersionRepository: FakeAppVersion(delay: Duration.zero),
+        lockService: lock,
+      );
+      addTearDown(viewModel.dispose);
+      await viewModel.ensureVersionChecked();
+      return viewModel;
+    }
+
+    setUp(() {
+      storage = FakeLockStorage();
+      FakeYubikeyNative().install();
+    });
+
+    test('an enabled lock opens the YubiKey screen even with no wallet and no PIN', () async {
+      final lock = await testLock(storage);
+      expect(await (await start(lock.service)).determineStartScreen(), AppEntryFlow.yubikey);
+    });
+
+    test('an unreadable lock record never opens main', () async {
+      final lock = await testLock(storage, enabled: false);
+      storage.failReads = true;
+      expect(await (await start(lock.service)).determineStartScreen(), AppEntryFlow.yubikey);
+    });
+
+    test('a lock that is off or paused for expiry keeps the existing decision', () async {
+      final off = await testLock(FakeLockStorage(), enabled: false);
+      expect(await (await start(off.service)).determineStartScreen(), AppEntryFlow.main);
+
+      final paused = await testLock(storage);
+      expect(
+        await paused.service.pauseForExpiry(
+          YubikeyLockConfirmation.recovery(
+            code: paused.code,
+            authenticateLocal: () async => true,
+            isCurrent: () => true,
+          ),
+          isStillExpired: () => true,
+        ),
+        isTrue,
+      );
+      expect(await (await start(paused.service)).determineStartScreen(), AppEntryFlow.main);
+    });
+
+    test('the lock is read only after the first-launch cleanup has finished', () async {
+      final lock = await testLock(storage);
+      final cleanup = Completer<void>();
+      final viewModel = await start(lock.service, launched: false, cleanup: cleanup);
+      final readsBefore = storage.reads;
+
+      AppEntryFlow? next;
+      viewModel.determineStartScreen().then((flow) => next = flow);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(storage.reads, readsBefore);
+      expect(next, isNull);
+
+      cleanup.complete();
+      await pumpEventQueue();
+      expect(storage.reads, readsBefore + 1);
+      expect(next, AppEntryFlow.yubikey);
     });
   });
 }

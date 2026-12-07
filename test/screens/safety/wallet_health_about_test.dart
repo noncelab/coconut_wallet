@@ -1,4 +1,5 @@
 import 'package:coconut_design_system/coconut_design_system.dart';
+import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/safety/safety_check.dart';
@@ -20,6 +21,7 @@ WalletHealthReport _twoWallets({
   required int hotSats,
   required int watchSats,
   bool appLock = true,
+  bool yubikeyLockOn = false,
   AppUpdateStatus update = AppUpdateStatus.available,
 }) {
   final received = f.tx('r', type: TransactionType.received, height: 900);
@@ -41,6 +43,7 @@ WalletHealthReport _twoWallets({
         },
       ),
       appLock: appLock,
+      yubikeyLockOn: yubikeyLockOn,
       update: update,
     ),
   );
@@ -102,6 +105,96 @@ List<Text> _rowTexts(WidgetTester tester, String key) => [
 void main() {
   tearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
+  for (final (locale, comparison) in [
+    (AppLocale.ko, '위험 안내는 무료와 Premium이 같아요. 구독 중에 유비키 잠금을 켜면 점수에 2점이 더해져요.'),
+    (
+      AppLocale.en,
+      'Risk alerts are the same on Free and Premium. With an active subscription, turning on YubiKey Lock adds 2 points to the score.',
+    ),
+    (
+      AppLocale.de,
+      'Risikohinweise sind in der kostenlosen Version und bei Premium gleich. Bei aktivem Abo und aktiver YubiKey-Sperre kommen 2 Punkte zur Bewertung hinzu.',
+    ),
+    (AppLocale.ja, 'リスクの案内は無料とPremiumで同じです。有効なサブスクリプションでYubiKeyロックをオンにすると、スコアに2点加算されます。'),
+    (
+      AppLocale.es,
+      'Los avisos de riesgo son iguales en Gratis y Premium. Con una suscripción activa y el bloqueo con YubiKey activado, la puntuación suma 2 puntos.',
+    ),
+  ]) {
+    test('explains which setting earns the bonus in ${locale.name}', () {
+      LocaleSettings.setLocaleSync(locale);
+      expect(t.premium.paywall.compare_note, startsWith(comparison));
+      if (locale == AppLocale.ja) {
+        expect(t.wallet_health.about.weight_not_scored, isNot(contains('。 ')));
+        expect(t.premium.paywall.compare_note, isNot(contains('。 ')));
+      }
+    });
+  }
+
+  testWidgets('the score explanation omits the retired recommended-checks note', (tester) async {
+    await _openFormula(tester, _twoWallets(hotSats: 17040000, watchSats: 82960000));
+    final note = find.descendant(
+      of: find.byKey(const Key('wallet-health-about-sheet')),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Text && _plain(widget) == t.wallet_health.about.weight_not_scored,
+      ),
+    );
+    await _scrollAboutTo(tester, note);
+    expect(note, findsNothing);
+  });
+
+  for (final (lockOn, perfect, cap, bonus, score) in [
+    (false, true, '98', null, '98'),
+    (true, true, '98', '+2', '100'),
+    (true, false, null, '+2', '90'),
+  ]) {
+    testWidgets('score explanation itemizes the base cap and lock bonus for $score', (tester) async {
+      final report = SafetyEngine.evaluate(
+        f.inputs(
+          wallets: [
+            f.wallet(
+              1,
+              balance: f.btc,
+              backupVerified: true,
+              txs: [f.tx('received', type: TransactionType.received, height: 900)],
+              reused: perfect ? [] : ['a', 'b', 'c'],
+              dust: perfect ? [] : ['1', '2', '3'],
+            ),
+          ],
+          update: perfect ? AppUpdateStatus.upToDate : AppUpdateStatus.available,
+          yubikeyLockOn: lockOn,
+        ),
+      );
+      await _openFormula(tester, report);
+      const baseKey = 'wallet-health-formula-base-cap';
+      const bonusKey = 'wallet-health-formula-yubikey-bonus';
+      const finalKey = 'wallet-health-formula-final';
+      expect(_resultOf(tester, baseKey), cap);
+      expect(_resultOf(tester, bonusKey), bonus);
+      expect(_resultOf(tester, finalKey), score);
+      double rowTop(String key) => tester.getTopLeft(find.byKey(Key(key))).dy;
+      if (cap != null) {
+        expect(_plain(_rowTexts(tester, baseKey).first), '기본 점수 최대');
+        expect(rowTop(baseKey), lessThan(rowTop(bonus == null ? finalKey : bonusKey)));
+      }
+      if (bonus != null) {
+        expect(_plain(_rowTexts(tester, bonusKey).first), '유비키 잠금');
+        expect(rowTop(bonusKey), lessThan(rowTop(finalKey)));
+      }
+    });
+  }
+
+  testWidgets('score explanation applies the 74-point app-lock cap after the YubiKey bonus', (tester) async {
+    final report = _twoWallets(hotSats: 17040000, watchSats: 82960000, appLock: false, yubikeyLockOn: true);
+    await _openFormula(tester, report);
+    expect(_resultOf(tester, 'wallet-health-formula-yubikey-bonus'), '+2');
+    expect(_resultOf(tester, 'wallet-health-formula-cap'), '74');
+    expect(_resultOf(tester, 'wallet-health-formula-final'), '74');
+    double rowTop(String key) => tester.getTopLeft(find.byKey(Key(key))).dy;
+    expect(rowTop('wallet-health-formula-yubikey-bonus'), lessThan(rowTop('wallet-health-formula-cap')));
+    expect(rowTop('wallet-health-formula-cap'), lessThan(rowTop('wallet-health-formula-final')));
+  });
+
   group('M12 "not enough data" note', () {
     // 자금·사용 기록이 없는 보기 전용 지갑은 점수 있는 영역이 2개여도 총점이 없다(엔진 조건: 활동 && 2개 이상)
     test('a fresh watch-only wallet has two scored categories but no score yet', () {
@@ -150,6 +243,20 @@ void main() {
   });
 
   group('M14 score formula', () {
+    final formulaNote = find.byKey(const Key('wallet-health-formula-note'));
+
+    testWidgets('regtest keeps the two-point lock rule without subscription copy', (tester) async {
+      final network = NetworkType.currentNetworkType;
+      addTearDown(() => NetworkType.setNetworkType(network));
+      NetworkType.setNetworkType(NetworkType.regtest);
+      await _openFormula(tester, _twoWallets(hotSats: 17040000, watchSats: 82960000, yubikeyLockOn: true));
+      expect(_resultOf(tester, 'wallet-health-formula-yubikey-bonus'), '+2');
+      await _scrollAboutTo(tester, formulaNote);
+      final note = _plain(tester.widget<Text>(formulaNote.hitTestable()));
+      expect(note, contains(t.wallet_health.about.formula_yubikey_rule));
+      expect(note, isNot(contains(t.wallet_health.about.formula_yubikey_expiry_rule)));
+    });
+
     // Astra 반례: 비중 17.556%는 17.6%, 기여 14.0448은 14.0으로 보이지만 80 × 17.6% = 14.08. 마지막 줄은 엔진의 최종 점수
     testWidgets('shows the weight with one decimal and ends with the final score', (tester) async {
       final report = _twoWallets(hotSats: 17040000, watchSats: 82960000);
@@ -161,13 +268,23 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Codex 반례: 정확한 합계 96.4999. 예전 표는 합계 96.5와 머리 점수 96을 같이 보여 서로 어긋나 보였다
-    testWidgets('no longer shows a rounded sum that disagrees with the header score', (tester) async {
-      final report = _twoWallets(hotSats: 16670000, watchSats: 83330000);
-      expect(report.score, 96);
+    // Codex 반례: 화면에 보이는 기여 합계 96.5, 정수 반올림 전 실제 합계 96.4999.
+    testWidgets('explains why displayed contributions totaling 96.5 yield 96 with the YubiKey lock off', (
+      tester,
+    ) async {
+      final report = _twoWallets(hotSats: 16670000, watchSats: 83330000, yubikeyLockOn: false);
+      expect((report.score, report.baseScoreCap, report.yubikeyBonus, report.scoreCap), (96, null, 0, null));
       await _openFormula(tester, report);
+      for (final contribution in ['45.0', '23.4', '14.0', '14.1']) {
+        expect(_inAbout(contribution), findsOneWidget);
+      }
       expect(_inAbout('96.5'), findsNothing);
       expect(_resultOf(tester, 'wallet-health-formula-final'), '96');
+      await _scrollAboutTo(tester, formulaNote);
+      expect(
+        _plain(tester.widget<Text>(formulaNote.hitTestable())),
+        stringContainsInOrder(['반올림해 보여 주는 근삿값', '반올림 전 값으로 계산한 최종 점수']),
+      );
     });
 
     // 앱 잠금이 꺼져 있고 핫월렛에 10만 sats 이상이면 총점은 74로 묶인다: 상한 줄과 최종 점수를 따로 보인다
@@ -201,23 +318,54 @@ void main() {
       expect([last.first.style?.fontWeight, last.last.style?.fontWeight], [bold.fontWeight, bold.fontWeight]);
     });
 
-    // Astra N1: 마지막 줄 이름과 반올림 안내를 언어마다 글자로 고정한다(예전 "합계"로 되돌리거나 안내를 빼면 잡힌다)
+    // Astra N1: 마지막 줄 이름과 표시값이 근삿값이라는 안내를 언어마다 확인한다.
     for (final (locale, last, note) in [
-      (AppLocale.ko, '최종 점수', ['반올림해 보여 주는 근삿값', '반올림 전 값으로 계산한 최종 점수']),
-      (AppLocale.en, 'Final score', ['rounded for display', 'final score, which uses the unrounded values']),
-      (AppLocale.ja, '最終スコア', ['四捨五入した概算値', '四捨五入前の値で計算する最終スコア']),
-      (AppLocale.es, 'Puntuación final', ['se muestran redondeados', 'que usa los valores sin redondear']),
-      (AppLocale.de, 'Endbewertung', ['gerundet angezeigt', 'mit den ungerundeten Werten berechnet']),
+      (AppLocale.ko, '최종 점수', ['최대 98점', '유비키 잠금이 켜져 있으면 2점', '74점', '반올림해 보여 주는 근삿값', '반올림 전 값으로 계산한 최종 점수']),
+      (
+        AppLocale.en,
+        'Final score',
+        [
+          'The app multiplies each category score',
+          'capped at 98',
+          'If YubiKey Lock is on, the app adds 2 points',
+          '74',
+          'rounded for display',
+          'final score, which uses the unrounded values',
+        ],
+      ),
+      (AppLocale.ja, '最終スコア', ['上限は98点', 'YubiKeyロックがオンなら2点', '74点', '四捨五入した概算値', '四捨五入前の値で計算する最終スコア']),
+      (
+        AppLocale.es,
+        'Puntuación final',
+        [
+          'La app multiplica la puntuación',
+          'máximo de 98',
+          'Si el bloqueo con YubiKey está activado, se suman 2 puntos',
+          '74',
+          'se muestran redondeados',
+          'que usa los valores sin redondear',
+        ],
+      ),
+      (
+        AppLocale.de,
+        'Endbewertung',
+        [
+          'Die App multipliziert jede Kategoriebewertung',
+          'höchstens 98',
+          'Bei aktiver YubiKey-Sperre kommen 2 Punkte dazu',
+          '74',
+          'gerundet angezeigt',
+          'mit den ungerundeten Werten berechnet',
+        ],
+      ),
     ]) {
-      testWidgets('the last row is "$last" and the note says weights are rounded (${locale.name})', (tester) async {
+      testWidgets('formula note explains the adjustments and displayed approximations in ${locale.name}', (
+        tester,
+      ) async {
         await _openFormula(tester, _twoWallets(hotSats: 17040000, watchSats: 82960000), locale: locale);
         expect(_plain(_rowTexts(tester, 'wallet-health-formula-final').first), last);
-        final noteText = find.descendant(
-          of: find.byKey(const Key('wallet-health-about-sheet')),
-          matching: find.byWidgetPredicate((w) => w is Text && _plain(w).contains(note.first)),
-        );
-        await _scrollAboutTo(tester, noteText);
-        expect(_plain(tester.widget<Text>(noteText)), stringContainsInOrder(note));
+        await _scrollAboutTo(tester, formulaNote);
+        expect(_plain(tester.widget<Text>(formulaNote.hitTestable())), stringContainsInOrder(note));
       });
     }
 
