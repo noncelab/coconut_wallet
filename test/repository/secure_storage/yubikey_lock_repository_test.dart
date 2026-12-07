@@ -56,9 +56,16 @@ void main() {
   );
 
   test('the free display number is rendered in the selected wallet language', () {
+    const translated = {
+      AppLocale.ko: '유비키 2',
+      AppLocale.en: 'YubiKey 2',
+      AppLocale.de: 'YubiKey 2',
+      AppLocale.es: 'YubiKey 2',
+      AppLocale.ja: 'YubiKey 2',
+    };
     for (final locale in AppLocale.values) {
       final label = locale.buildSync().yubikey_lock.key_name(number: enrolled.nextDisplayNumber);
-      expect(label, locale == AppLocale.ko ? '유비키 2' : 'YubiKey 2');
+      expect(label, translated[locale] ?? contains('2'), reason: locale.languageCode);
     }
   });
 

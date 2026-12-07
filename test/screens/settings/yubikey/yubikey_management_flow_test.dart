@@ -3156,7 +3156,16 @@ void main() {
     expect(find.text(t.yubikey_lock.premium_required), findsNothing);
   });
 
-  for (final locale in AppLocale.values) {
+  // The wording checks cover the authored YubiKey translations. Thai and Indonesian
+  // use the base fallback until their YubiKey copy is available.
+  const attemptsCopy = {
+    AppLocale.ko: ('1번', '2번'),
+    AppLocale.en: ('1 more incorrect attempt.', '2 more incorrect attempts.'),
+    AppLocale.de: ('1 weiteren Fehlversuch ', '2 weiteren Fehlversuchen '),
+    AppLocale.es: ('1 intento fallido más', '2 intentos fallidos más'),
+    AppLocale.ja: ('1回', '2回'),
+  };
+  for (final MapEntry(key: locale, value: (one, many)) in attemptsCopy.entries) {
     test('Astra P3 ${locale.languageCode} key and attempt copy works with different numbers', () {
       final strings = locale.translations.yubikey_lock;
       final copy = strings.manage;
@@ -3167,13 +3176,6 @@ void main() {
           if (locale == AppLocale.ko) expect(label, isNot(contains('$key를')));
         }
       }
-      final (one, many) = switch (locale) {
-        AppLocale.ko => ('1번', '2번'),
-        AppLocale.en => ('1 more incorrect attempt.', '2 more incorrect attempts.'),
-        AppLocale.de => ('1 weiteren Fehlversuch ', '2 weiteren Fehlversuchen '),
-        AppLocale.es => ('1 intento fallido más', '2 intentos fallidos más'),
-        AppLocale.ja => ('1回', '2回'),
-      };
       expect(copy.recover_incorrect(count: 1), contains(one));
       expect(copy.recover_incorrect(count: 2), contains(many));
     });
@@ -3344,16 +3346,16 @@ void main() {
     expect(remaining().style?.color, neutralColor);
   });
 
-  for (final locale in AppLocale.values) {
+  const lockPasswordCopy = {
+    AppLocale.ko: ('비밀번호 설정하기', '비밀번호 바꾸기', '비밀번호'),
+    AppLocale.en: ('Set Password', 'Change Password', 'password'),
+    AppLocale.ja: ('パスワード設定', 'パスワード変更', 'パスワード'),
+    AppLocale.es: ('Establecer contraseña', 'Cambiar contraseña', 'contraseña'),
+    AppLocale.de: ('Passwort festlegen', 'Passwort ändern', 'passwort'),
+  };
+  for (final MapEntry(key: locale, value: (set, change, password)) in lockPasswordCopy.entries) {
     test('Opus 6 ${locale.languageCode} uses the existing app password terminology', () {
       final copy = locale.translations;
-      final (set, change, password) = switch (locale) {
-        AppLocale.ko => ('비밀번호 설정하기', '비밀번호 바꾸기', '비밀번호'),
-        AppLocale.en => ('Set Password', 'Change Password', 'password'),
-        AppLocale.ja => ('パスワード設定', 'パスワード変更', 'パスワード'),
-        AppLocale.es => ('Establecer contraseña', 'Cambiar contraseña', 'contraseña'),
-        AppLocale.de => ('Passwort festlegen', 'Passwort ändern', 'passwort'),
-      };
       expect(copy.settings_screen.set_password, set);
       expect(copy.settings_screen.change_password, change);
       final lock = copy.yubikey_lock;

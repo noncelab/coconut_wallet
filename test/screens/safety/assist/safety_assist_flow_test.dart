@@ -1943,7 +1943,11 @@ void main() {
 
     /// 대응 방법 → 대체 거래 준비 → 받는 지갑 → 검토
     Future<void> openReviewFromOptions(WidgetTester tester) async {
-      await tester.tap(find.byKey(const Key('safety-guide-button'))); // 대체 거래 준비
+      final prepare = find.descendant(
+        of: find.byKey(const Key('safety-guide-button')),
+        matching: find.text(t.premium.assist.prepare_replacement),
+      );
+      await tester.tap(prepare.hitTestable());
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('safety-assist-destination-wallet-2')));
       await tester.pumpAndSettle();

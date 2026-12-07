@@ -721,9 +721,9 @@ void main() {
       final hardware = await useLockedGate(tester);
       final auth = _Auth()..pinSet = true;
       final sheet = find.byType(HotWalletPassphraseInputSheet);
-      // 패스프레이즈 검증까지 갔는가: 비밀이 없어서 검증은 서명 실패 안내나 '틀림' 재입력으로 끝난다.
+      // 패스프레이즈 검증까지 갔는가: 비밀이 없으면 복원 안내가 나오고, 검증이 틀리면 재입력으로 돌아간다.
       bool passphraseWasChecked() =>
-          findText(t.send_confirm_screen.signing_failed_title).evaluate().isNotEmpty ||
+          findText(t.wallet_home_screen.hot_wallet_restore.secret_unavailable_title).evaluate().isNotEmpty ||
           find.text(t.wallet_home_screen.hot_wallet_setup.passphrase_incorrect).evaluate().isNotEmpty;
       Future<void> submitPassphrase() async {
         await tapSign(tester);
