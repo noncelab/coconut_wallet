@@ -53,6 +53,9 @@ enum PaywallSource {
 
   /// 설정의 구독 화면
   subscription,
+
+  /// 거래 기록 내보내기의 PDF 리포트 미리 보기
+  report,
 }
 
 /// Coconut Premium 페이월(PA1 소개 → PA2 무료와 비교 → PA3 플랜을 한 화면에). Premium 카드·칩·설정에서만 연다

@@ -24,8 +24,8 @@ class PriceHistoryStore {
   Future<void>? _inFlight;
   int? _requestDay;
 
-  /// Entitlement changes can warm the local view, but cannot start HTTP.
-  void select(FiatCode? fiat) {
+  /// Load the selected currency's saved quotes without starting HTTP.
+  void select(FiatCode fiat) {
     if (_cache.selected == fiat) return;
     _selection?.cancel();
     _request?.cancel();
@@ -33,7 +33,7 @@ class PriceHistoryStore {
     _cache.select(fiat);
     _readFailed.clear();
     final token = _selection = CancelToken();
-    _loading = fiat == null ? null : _load(seriesFor(fiat), token);
+    _loading = _load(seriesFor(fiat), token);
   }
 
   Future<void> _load(Iterable<HistorySeries> seriesList, CancelToken token) async {

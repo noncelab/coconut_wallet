@@ -79,6 +79,14 @@ class LabelExportViewModel extends ChangeNotifier {
     return LabelExportResult(xFile: xFile);
   }
 
+  /// 파일을 만들지 않고 라벨 내용(JSONL)만 돌려준다. 내보낼 것이 없으면 null.
+  /// 부른 쪽이 공유를 마친 뒤 [markExported]를 불러야 백업 기록이 남는다.
+  ({String content, void Function() markExported})? buildLabelsForWallets(List<int> walletIds) {
+    final records = [for (final walletId in walletIds) ..._getRecordsForWallet(walletId)];
+    if (records.isEmpty) return null;
+    return (content: _converter.encodeToJsonL(records), markExported: () => _recordMetadataExport(walletIds, records));
+  }
+
   /// 메모·태그 백업 기준(Wallet Health 점검)은 라벨이 있는 지갑을 모두 내보냈을 때만 남긴다.
   /// 점검은 모든 지갑의 라벨 수와 비교하므로, 일부만 내보내면 이전 기록을 그대로 둔다
   void _recordMetadataExport(List<int> exportedWalletIds, List<Bip329Record> records) {

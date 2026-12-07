@@ -22,7 +22,14 @@ class TransactionRepository extends BaseRepository {
   bool hasTransactionHistory(int walletId) => realm.query<RealmTransaction>('walletId == $walletId').isNotEmpty;
 
   /// walletId 로 트랜잭션 목록 조회, rbf/cpfp 내역 미포함
-  List<TransactionRecord> getTransactionRecordList(int walletId) {
+  List<TransactionRecord> getTransactionRecordList(int walletId) => _transactionRecordList(walletId);
+
+  /// 목록 전체에 블록 시각 검증 여부를 붙인다(내보내기용). 높이별 블록 시각을 한 번에 읽고,
+  /// 판정은 [getTransactionRecord]와 같은 변환기가 한다.
+  List<TransactionRecord> getTransactionRecordListWithBlockTimes(int walletId) =>
+      _transactionRecordList(walletId, withBlockTimes: true);
+
+  List<TransactionRecord> _transactionRecordList(int walletId, {bool withBlockTimes = false}) {
     final transactions = realm.query<RealmTransaction>(
       'walletId == $walletId AND replaceByTransactionHash == null SORT(timestamp DESC)',
     );
@@ -37,11 +44,27 @@ class TransactionRepository extends BaseRepository {
     final transactionMemos = realm.query<RealmTransactionMemo>('walletId == $walletId');
     final transactionMemoMap = {for (var txMemo in transactionMemos) txMemo.transactionHash: txMemo.memo};
 
+    final blockTimes =
+        withBlockTimes
+            ? {
+              for (final block in realm.query<RealmBlockTimestamp>(r'blockHeight IN $0', [
+                confirmed.map((t) => t.blockHeight).toSet(),
+              ]))
+                block.blockHeight: block.timestamp,
+            }
+            : const <int, DateTime>{};
+
     for (var t in unconfirmed) {
       result.add(mapRealmTransactionToTransaction(t, memo: transactionMemoMap[t.transactionHash]));
     }
     for (var t in confirmed) {
-      result.add(mapRealmTransactionToTransaction(t, memo: transactionMemoMap[t.transactionHash]));
+      result.add(
+        mapRealmTransactionToTransaction(
+          t,
+          memo: transactionMemoMap[t.transactionHash],
+          verifiedBlockTime: blockTimes[t.blockHeight],
+        ),
+      );
     }
 
     return result;

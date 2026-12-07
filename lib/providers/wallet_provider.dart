@@ -1199,6 +1199,16 @@ class WalletProvider extends ChangeNotifier {
     return _transactionRepository.getTransactionRecordList(walletId);
   }
 
+  /// 거래마다 블록 시각 검증 여부까지 붙인 목록(거래 기록 내보내기용)
+  List<TransactionRecord> getTransactionRecordListWithBlockTimes(int walletId) {
+    return _transactionRepository.getTransactionRecordListWithBlockTimes(walletId);
+  }
+
+  /// [addresses] 가운데 이 지갑의 주소만
+  Set<String> filterOwnedAddresses(int walletId, Set<String> addresses) {
+    return _addressRepository.filterOwnedAddresses(walletId, addresses);
+  }
+
   Map<int, List<TransactionRecord>> getPendingAndDaysAgoTransactions(List<int> walletIds, int days) {
     Map<int, List<TransactionRecord>> result = {};
 

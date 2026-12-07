@@ -19,7 +19,6 @@ import 'package:coconut_wallet/repository/realm/transaction_repository.dart';
 import 'package:coconut_wallet/services/electrum_service.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:coconut_wallet/services/network/socket/socket_manager.dart';
-import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -115,7 +114,6 @@ void main() {
   late TransactionRepository transactions;
   late _Node node;
   late _Socket socket;
-  late FakeEntitlementService entitlement;
   final firstSeen = DateTime.utc(2024, 1, 1);
   final headerTime = DateTime.fromMillisecondsSinceEpoch(1700000000000, isUtc: true);
 
@@ -132,11 +130,9 @@ void main() {
     node = _Node(
       IsolateController(unused, unused, unused, ElectrumService(socketManager: socket), unused, unused, manager),
     );
-    entitlement = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
   });
   tearDown(() async {
     await node.sync.close();
-    entitlement.dispose();
     manager.dispose();
   });
 
@@ -150,7 +146,7 @@ void main() {
       ),
   ]);
   BlockTimestampBackfill observe({bool mainnet = true}) {
-    final service = BlockTimestampBackfill(transactions, node, entitlement, mainnet: mainnet, walletIds: () => {1, 2});
+    final service = BlockTimestampBackfill(transactions, node, mainnet: mainnet, walletIds: () => {1, 2});
     addTearDown(service.dispose);
     return service;
   }
@@ -271,22 +267,20 @@ void main() {
   });
 
   for (final mainnet in [true, false]) {
-    test('node requests follow the active entitlement on mainnet=$mainnet, even during a batch', () async {
-      await seed(1, {for (var height = 1; height <= 51; height++) 'tx-$height': height});
-      entitlement.emit(const PremiumState(PremiumStatus.none));
-      node.isConnected = true;
+    test('wallet sync backfills missing headers on mainnet=$mainnet without a subscription', () async {
+      const height = 700000;
+      await seed(1, {'legacy': height});
       final service = observe(mainnet: mainnet);
-      node.sync.add(NodeSyncState.completed);
-      entitlement.emit(const PremiumState(PremiumStatus.verifying));
       expect(node.batches, isEmpty);
-      entitlement.emit(const PremiumState(PremiumStatus.active));
-      expect(node.batches.length, mainnet ? 1 : 0);
-      entitlement.emit(const PremiumState(PremiumStatus.expired));
+      node.isConnected = true;
+      node.sync.add(NodeSyncState.completed);
+      expect(service.isPending(height), mainnet);
+      expect(node.batches, hasLength(mainnet ? 1 : 0));
       socket.release.complete();
-      await Future<void>.delayed(Duration.zero);
-      expect(service.isPending(1), isFalse);
-      expect(transactions.missingBlockTimestampHeights({1}), hasLength(51));
-      expect(node.batches.length, mainnet ? 1 : 0);
+      await settled(service, height);
+      expect(transactions.getTransactionRecord(1, 'legacy')!.hasVerifiedBlockTime, mainnet);
+      node.sync.add(NodeSyncState.completed);
+      expect(socket.requests, hasLength(mainnet ? 1 : 0));
     });
   }
 }
