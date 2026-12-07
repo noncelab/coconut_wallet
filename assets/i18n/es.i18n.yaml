@@ -1980,7 +1980,7 @@ alert:
     btn_view: "Ir al tutorial"
   forgot_password:
     title: "¿Olvidaste tu contraseña?"
-    description: "Puedes restablecer tu contraseña pulsando [Restablecer]. Cambiar la contraseña restablecerá la lista de billeteras sincronizadas."  
+    description: "Comprueba que tienes copia de tu mnemónico y, si la usaste, de tu frase de contraseña original. Se borrarán las claves de las billeteras calientes de este teléfono, el registro de YubiKey y la lista de billeteras sincronizadas."
     btn_reset: "Restablecer"
   wallet_add:
     update_failed: "Fallo al actualizar"

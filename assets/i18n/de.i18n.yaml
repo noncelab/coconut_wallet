@@ -1912,7 +1912,7 @@ alert:
     btn_view: "Zur Anleitung gehen"
   forgot_password:
     title: "Passwort vergessen?"
-    description: "Sie können Ihr Passwort zurücksetzen, indem Sie auf [Zurücksetzen] drücken. Das Ändern des Passworts setzt die synchronisierte Wallet-Liste zurück."
+    description: "Prüfen Sie vorher, ob Ihre Mnemonik und, falls verwendet, Ihre ursprüngliche Passphrase gesichert sind. Beim Zurücksetzen werden die Hot-Wallet-Schlüssel auf diesem Gerät, die YubiKey-Registrierung und die synchronisierte Wallet-Liste gelöscht."
     btn_reset: "Zurücksetzen"
   wallet_add:
     update_failed: "Update fehlgeschlagen"

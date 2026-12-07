@@ -1979,7 +1979,7 @@ alert:
     btn_view: "Go to Tutorial"
   forgot_password:
     title: "Forgot your password?"
-    description: "You can reset your password by pressing [Reset]. Changing the password will reset the synchronized wallet list."
+    description: "Before resetting, check that you have backed up your mnemonic and, if you used one, your original passphrase. Resetting your password deletes hot wallet keys on this phone, your YubiKey registration, and the synced wallet list."
     btn_reset: "Reset"
   wallet_add:
     update_failed: "Update Failed"

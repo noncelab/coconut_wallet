@@ -213,6 +213,7 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
           languageCode: context.read<PreferenceProvider>().language,
           title: t.alert.forgot_password.title,
           description: t.alert.forgot_password.description,
+          stackActionsWhenNeeded: true,
           onTapRight: () async {
             var onResult = widget.onResetSucceeded ?? widget.onComplete;
             final onFailure = widget.onResetFailed;

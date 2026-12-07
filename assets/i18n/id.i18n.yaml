@@ -1913,7 +1913,7 @@ alert:
     btn_view: "Lihat tutorial"
   forgot_password:
     title: "Lupa PIN?"
-    description: "Ketuk [Atur ulang] untuk mengatur ulang PIN. Mengubah PIN juga akan mengatur ulang daftar dompet yang sudah disinkronkan."
+    description: "Sebelum mengatur ulang, pastikan seed phrase dan passphrase asli, jika digunakan, sudah dicadangkan. Mengatur ulang PIN akan menghapus kunci hot wallet di ponsel ini, pendaftaran YubiKey, dan daftar dompet yang telah disinkronkan."
     btn_reset: "Atur ulang"
   wallet_add:
     update_failed: "Pembaruan gagal"
