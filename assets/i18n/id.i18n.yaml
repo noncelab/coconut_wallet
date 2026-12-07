@@ -3054,6 +3054,7 @@ premium:
       one: "Uji coba gratis 1 hari"
       other: "Uji coba gratis ${n} hari"
     subscribe: "Berlangganan"
+    check_purchase: "Cek pembelian"
     start_trial: "Mulai uji coba gratis"
     restore: "Pulihkan pembelian"
     platform_note: "Langganan tidak dapat dialihkan antara iOS dan Android."
@@ -3090,9 +3091,13 @@ premium:
   toast:
     restored: "Pembelian telah dipulihkan"
     nothing_to_restore: "Tidak ada pembelian untuk dipulihkan"
+    restore_pending: "Pembayaran menanti persetujuan"
+    restore_verifying: "Gagal memverifikasi langganan.\nCoba lagi."
     restore_failed: "Gagal memulihkan pembelian. Coba lagi nanti"
+    restore_sync_pending: "App Store masih memeriksa langganan Anda.\nLangganan otomatis dipulihkan saat dikonfirmasi."
     manage_failed: "Gagal membuka pengelolaan langganan. Coba lagi nanti"
     failed: "Pembayaran gagal"
+    purchase_verifying: "Memeriksa pembayaran"
     already_subscribed: "Anda sudah berlangganan"
   assist:
     analyzing_title: "Memeriksa opsi penanganan"
