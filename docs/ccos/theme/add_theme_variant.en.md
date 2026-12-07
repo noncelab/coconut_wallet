@@ -140,6 +140,8 @@ In the current CCOS example, `*_feature_copy.dart` manages these locales togethe
 - `ja`
 - `es`
 - `de`
+- `th`
+- `id`
 
 After adding shared labels:
 

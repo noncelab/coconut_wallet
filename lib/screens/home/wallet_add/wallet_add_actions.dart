@@ -55,6 +55,11 @@ abstract final class WalletAddActions {
   /// 핫월렛 만들기·복원 전에 기기 비밀번호를 확인한다. 진행할 수 있으면 true
   static Future<bool> prepareHotWallet(BuildContext context, {required bool restore}) async {
     context.read<AnalyticsService>().logHotWalletActionSelected(isRestore: restore);
+    return ensureDevicePasscode(context);
+  }
+
+  /// 기기 비밀번호가 없으면 설정 안내를 띄우고 false
+  static Future<bool> ensureDevicePasscode(BuildContext context) async {
     final authProvider = context.read<AuthProvider>();
     final isDevicePasscodeSet = await authProvider.isDevicePasscodeSet();
     // 확인하는 사이 사용자가 이 화면을 떠났으면 안내를 띄우거나 이어 가지 않는다. 닫히는 전환 동안은 mounted라 맨 위인지도 본다

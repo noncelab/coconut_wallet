@@ -167,7 +167,6 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
                         ],
                         CoconutLayout.spacing_300h,
                         _buildTxInputOutputDetail(context, tx, viewModel),
-                        CoconutLayout.spacing_800h,
                         _buildTxId(tx, viewModel),
                         _buildFeeRate(tx),
                         _buildTxMemo(context, txMemo, viewModel),
@@ -859,6 +858,7 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
 
   Widget _buildTxId(TransactionRecord tx, TransactionDetailViewModel viewModel) {
     return UnderlineButtonItemCard(
+      isFirst: true,
       label: t.tx_id,
       underlineButtonLabel: t.view_mempool,
       onTapUnderlineButton: () {

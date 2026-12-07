@@ -23,30 +23,17 @@ String _deriveDescriptor(({Uint8List mnemonic, Uint8List passphrase, String netw
   }
 }
 
-String _deriveMasterFingerprint(({Uint8List mnemonic, Uint8List passphrase, String networkType}) input) {
-  Seed? seed;
-  try {
-    NetworkType.setNetworkType(NetworkType.getNetworkType(input.networkType));
-    seed = Seed.fromMnemonic(input.mnemonic, passphrase: input.passphrase);
-    final vault = SingleSignatureVault.fromSeed(seed);
-    try {
-      return vault.keyStore.masterFingerprint;
-    } finally {
-      vault.keyStore.wipeSeed();
-    }
-  } finally {
-    seed?.wipe();
-    input.mnemonic.fillRange(0, input.mnemonic.length, 0);
-    input.passphrase.fillRange(0, input.passphrase.length, 0);
-  }
-}
+enum HotWalletReconnectResult { noTarget, reconnected, otherWalletMnemonic }
 
 class HotWalletRestoreViewModel extends ChangeNotifier {
-  HotWalletRestoreViewModel({HotWalletSecretRepository? secretRepository})
+  HotWalletRestoreViewModel({HotWalletSecretRepository? secretRepository, this.targetHotWalletId})
     : _secretRepository = secretRepository ?? HotWalletSecretRepository(),
       _words = List.filled(12, '');
 
   final HotWalletSecretRepository _secretRepository;
+
+  /// 니모닉 없음 팝업에서 연 복원이면 그 지갑 ID, 이 지갑의 니모닉만 받음
+  final int? targetHotWalletId;
   int _wordCount = 12;
   List<String> _words;
   int? _activeWordIndex;
@@ -54,8 +41,6 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
   bool _enterPassphraseWhenSigning = true;
   String _passphrase = '';
   bool _isRestoring = false;
-  Uint8List? _scannedMnemonic;
-  int? _scannedMnemonicWordCount;
   bool _disposed = false;
   String? _validatedDescriptor;
   int _inputRevision = 0;
@@ -98,23 +83,15 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
   bool get enterPassphraseWhenSigning => _enterPassphraseWhenSigning;
   String get passphrase => _passphrase;
   bool get isRestoring => _isRestoring;
-  bool get hasScannedMnemonic => _scannedMnemonic != null;
-  int? get scannedMnemonicWordCount => _scannedMnemonicWordCount;
+
+  /// 기존 핫월렛에 다시 연결하는 복원이면 true, 지갑 이름을 받지 않음
+  bool get isReconnecting => targetHotWalletId != null;
 
   bool isKnownWord(int index) => _words[index].isEmpty || WalletUtility.isInMnemonicWordList(_words[index]);
 
   bool get areAllWordsFilled => _words.every((word) => word.isNotEmpty);
 
   bool get isMnemonicValid {
-    final scannedMnemonic = _scannedMnemonic;
-    if (scannedMnemonic != null) {
-      final bytes = Uint8List.fromList(scannedMnemonic);
-      try {
-        return WalletUtility.validateMnemonic(bytes);
-      } finally {
-        bytes.fillRange(0, bytes.length, 0);
-      }
-    }
     if (!areAllWordsFilled || _words.any((word) => !WalletUtility.isInMnemonicWordList(word))) {
       return false;
     }
@@ -183,28 +160,16 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
     _notifySafely();
   }
 
-  void setScannedMnemonic(Uint8List mnemonic, int wordCount) {
-    clearScannedMnemonic(notify: false);
-    _scannedMnemonic = Uint8List.fromList(mnemonic);
-    _scannedMnemonicWordCount = wordCount;
+  void setScannedWords(List<String> values) {
+    if (values.length != 12 && values.length != 24) return;
+    _invalidateDescriptor();
+    _wordCount = values.length;
+    _words = values.map((value) => value.trim().toLowerCase()).toList();
     _activeWordIndex = null;
     _notifySafely();
   }
 
-  void clearScannedMnemonic({bool notify = true}) {
-    _invalidateDescriptor();
-    _scannedMnemonic?.fillRange(0, _scannedMnemonic!.length, 0);
-    _scannedMnemonic = null;
-    _scannedMnemonicWordCount = null;
-    if (notify) _notifySafely();
-  }
-
-  Uint8List _copyMnemonic() {
-    final scannedMnemonic = _scannedMnemonic;
-    return scannedMnemonic != null
-        ? Uint8List.fromList(scannedMnemonic)
-        : Uint8List.fromList(utf8.encode(_words.join(' ')));
-  }
+  Uint8List _copyMnemonic() => Uint8List.fromList(utf8.encode(_words.join(' ')));
 
   void setUsePassphrase(bool value) {
     _invalidateDescriptor();
@@ -229,6 +194,48 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
 
   Future<String> deriveDescriptor() async {
     final revision = _inputRevision;
+    final descriptor = await _computeDescriptor();
+    if (revision != _inputRevision || _disposed) {
+      throw StateError('Restore input changed during derivation');
+    }
+    if (_validatedDescriptor != descriptor) _nameValidationSnapshot = null;
+    _validatedDescriptor = descriptor;
+    _notifySafely();
+    return descriptor;
+  }
+
+  /// 니모닉 없음 팝업에서 연 복원이거나 [walletId]를 주면 그 지갑에 다시 연결하고 지갑 ID 반환
+  ///
+  /// 그 지갑과 descriptor가 다르면 저장하지 않음.
+  Future<({HotWalletReconnectResult result, int? walletId})> reconnectToExistingHotWallet(
+    WalletProvider walletProvider,
+    String descriptor, {
+    int? walletId,
+  }) async {
+    walletId ??= targetHotWalletId;
+    if (walletId == null) return (result: HotWalletReconnectResult.noTarget, walletId: null);
+    if (!walletProvider.isHotWalletWithDescriptor(walletId, descriptor)) {
+      return (result: HotWalletReconnectResult.otherWalletMnemonic, walletId: null);
+    }
+    await restore(
+      walletProvider: walletProvider,
+      walletName: '',
+      derivedDescriptor: descriptor,
+      hotWalletIdToReconnect: walletId,
+    );
+    return (result: HotWalletReconnectResult.reconnected, walletId: walletId);
+  }
+
+  /// 일반 복원에서 같은 지갑이 이미 있을 때, 그 지갑의 니모닉을 이 기기에서 쓸 수 없으면 다시 연결을 권함
+  Future<bool> canReconnectDuplicate(WalletProvider walletProvider, int walletId) =>
+      walletProvider.isHotWalletSecretUnavailable(walletId);
+
+  Future<String> deriveMasterFingerprint() async {
+    final descriptor = await _computeDescriptor();
+    return SingleSignatureWallet.fromDescriptor(descriptor).keyStore.masterFingerprint;
+  }
+
+  Future<String> _computeDescriptor() async {
     if (!isMnemonicValid || !isPassphraseValid) {
       throw StateError('Invalid restore input');
     }
@@ -236,33 +243,7 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
     var passphrase = Uint8List(0);
     try {
       passphrase = NfkdUtil.encodeNfkd(_usePassphrase ? _passphrase : '');
-      final descriptor = await compute(_deriveDescriptor, (
-        mnemonic: mnemonic,
-        passphrase: passphrase,
-        networkType: NetworkType.currentNetworkType.toString(),
-      ));
-      if (revision != _inputRevision || _disposed) {
-        throw StateError('Restore input changed during derivation');
-      }
-      if (_validatedDescriptor != descriptor) _nameValidationSnapshot = null;
-      _validatedDescriptor = descriptor;
-      _notifySafely();
-      return descriptor;
-    } finally {
-      mnemonic.fillRange(0, mnemonic.length, 0);
-      passphrase.fillRange(0, passphrase.length, 0);
-    }
-  }
-
-  Future<String> deriveMasterFingerprint() async {
-    if (!hasScannedMnemonic || !isPassphraseValid) {
-      throw StateError('Invalid Seed QR input');
-    }
-    final mnemonic = _copyMnemonic();
-    var passphrase = Uint8List(0);
-    try {
-      passphrase = NfkdUtil.encodeNfkd(_usePassphrase ? _passphrase : '');
-      return await compute(_deriveMasterFingerprint, (
+      return await compute(_deriveDescriptor, (
         mnemonic: mnemonic,
         passphrase: passphrase,
         networkType: NetworkType.currentNetworkType.toString(),
@@ -280,6 +261,7 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
     int iconIndex = 0,
     String? derivedDescriptor,
     int? watchOnlyWalletIdToConvert,
+    int? hotWalletIdToReconnect,
   }) async {
     if (!isMnemonicValid || !isPassphraseValid || _isRestoring) {
       throw StateError('Invalid restore input');
@@ -331,6 +313,14 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
           } finally {
             passphraseToStore.fillRange(0, passphraseToStore.length, 0);
           }
+          if (hotWalletIdToReconnect != null) {
+            return await walletProvider.replaceHotWalletSecret(
+              hotWalletIdToReconnect,
+              descriptor: descriptor,
+              secureStorageKey: storageKey,
+              enterPassphraseWhenSigning: enterPassphraseWhenSigning,
+            );
+          }
           return await walletProvider.addHotWallet(
             wallet,
             secureStorageKey: storageKey,
@@ -365,7 +355,6 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    clearScannedMnemonic(notify: false);
     super.dispose();
   }
 }

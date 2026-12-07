@@ -208,6 +208,11 @@ class MnemonicBackupCompleteRouteArgs {
   const MnemonicBackupCompleteRouteArgs({this.walletId, this.continueToAppLockGuide = false});
 }
 
+class HotWalletRestoreRouteArgs {
+  final int hotWalletIdToReplaceSecret;
+  const HotWalletRestoreRouteArgs({required this.hotWalletIdToReplaceSecret});
+}
+
 class HotWalletPassphraseCheckRouteArgs {
   final Uint8List mnemonic;
   final String descriptor;

@@ -557,6 +557,7 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
     return SingleButton(
       enableShrinkAnim: true,
       isVerticalSubtitle: isVerticalSubtitle,
+      verticalSubtitleWhenNarrow: subtitle != null && !isVerticalSubtitle,
       animationEndValue: 0.97,
       title: title,
       subtitle: subtitle,
@@ -630,6 +631,10 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
         return t.settings_screen.locales.english;
       case AppLanguage.de:
         return t.settings_screen.locales.german;
+      case AppLanguage.th:
+        return t.settings_screen.locales.thai;
+      case AppLanguage.id:
+        return t.settings_screen.locales.indonesian;
     }
   }
 

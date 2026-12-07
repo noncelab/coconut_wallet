@@ -1,14 +1,16 @@
 import 'dart:ui';
 
 import 'package:coconut_wallet/constants/app_language.dart';
+import 'package:coconut_wallet/constants/external_links.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 
 /// 시스템 언어를 감지하여 앱 내부 언어 코드로 반환합니다.
-String getSystemLanguageCode() {
-  final Locale systemLocale = PlatformDispatcher.instance.locale;
+/// [locale]은 테스트에서 기기 언어를 고정할 때만 넘깁니다. 없으면 기기 언어를 씁니다.
+String getSystemLanguageCode([Locale? locale]) {
+  final Locale systemLocale = locale ?? PlatformDispatcher.instance.locale;
   final String systemLanguageCode = systemLocale.languageCode.toLowerCase();
 
   return AppLanguage.fromCode(systemLanguageCode).code;
@@ -89,7 +91,7 @@ const Map<FiatCode, List<String>> _localFiatRegions = {
 
 /// 기본 통화를 locale로 정합니다. 지역(countryCode)을 먼저 보고, 지역이 없으면 언어로 정합니다.
 /// 지역: KR→KRW, JP→JPY, 유로 사용 지역→EUR, 지원하는 그 지역의 통화(TH→THB 등), 그 밖→USD
-/// 언어: ko→KRW, ja→JPY, de→EUR, 그 밖→USD
+/// 언어: ko→KRW, ja→JPY, de→EUR, th→THB, id→IDR, 그 밖→USD
 FiatCode defaultFiatForLocale(Locale locale) {
   final region = locale.countryCode?.toUpperCase() ?? '';
   if (region.isEmpty) {
@@ -97,6 +99,8 @@ FiatCode defaultFiatForLocale(Locale locale) {
       AppLanguage.ko => FiatCode.KRW,
       AppLanguage.ja => FiatCode.JPY,
       AppLanguage.de => FiatCode.EUR,
+      AppLanguage.th => FiatCode.THB,
+      AppLanguage.id => FiatCode.IDR,
       AppLanguage.en || AppLanguage.es => FiatCode.USD,
     };
   }
@@ -125,8 +129,18 @@ AppLocale resolveAppLocale(String languageCode) {
     AppLanguage.ja => AppLocale.ja,
     AppLanguage.es => AppLocale.es,
     AppLanguage.de => AppLocale.de,
+    AppLanguage.th => AppLocale.th,
+    AppLanguage.id => AppLocale.id,
   };
 }
+
+/// 약관·개인정보 페이지는 한국어(기본 주소)와 영어(/en)만 있습니다. 기본 주소는 요청 언어와 상관없이 한국어라,
+/// 한국어가 아닌 언어는 영어 페이지를 엽니다.
+String termsOfServiceUrlFor(AppLocale locale) =>
+    locale == AppLocale.ko ? TERMS_OF_SERVICE_URL : TERMS_OF_SERVICE_URL_EN;
+
+/// 개인정보 처리방침 주소. 한국어가 아닌 언어는 영어 페이지를 엽니다.
+String privacyPolicyUrlFor(AppLocale locale) => locale == AppLocale.ko ? PRIVACY_POLICY_URL : PRIVACY_POLICY_URL_EN;
 
 /// SharedPrefs에서 저장된 언어 코드를 읽어 반환합니다.
 /// 저장된 값이 없으면 시스템 언어를 반환합니다.
@@ -137,3 +151,5 @@ String resolvePersistedLanguageCode() {
   }
   return getSystemLanguageCode();
 }
+
+String tutorialUrlFor(AppLocale locale) => '$TUTORIAL_URL/${locale == AppLocale.ko ? 'ko' : 'en'}/';

@@ -203,6 +203,7 @@ class WalletProvider extends ChangeNotifier {
   }
 
   Future<bool> _reconcileHotWalletLifecycle() async {
+    if (!await _isHotWalletStorageReadable()) return false;
     final metadataList = _walletRepository.getHotWalletMetadataList();
     var walletListChanged = false;
     Set<String>? indexedKeys;
@@ -266,6 +267,15 @@ class WalletProvider extends ChangeNotifier {
     await _cleanupOrphanHardwareAliasesIgnoringFailure(referencedKeys);
 
     return walletListChanged;
+  }
+
+  Future<bool> _isHotWalletStorageReadable() async {
+    try {
+      return await _hotWalletSecretRepository.isStorageReadable();
+    } catch (error) {
+      Logger.error('Failed to check hot wallet storage availability: $error');
+      return false;
+    }
   }
 
   Future<bool?> _containsHotWalletSecret(String storageKey) async {
@@ -342,6 +352,21 @@ class WalletProvider extends ChangeNotifier {
     return _walletItemList.whereType<SinglesigWalletItem>().firstWhereOrNull(
       (wallet) => wallet.hasLocalKey == hasLocalKey && wallet.walletBase.getAddress(0) == address,
     );
+  }
+
+  bool isHotWalletWithDescriptor(int walletId, String descriptor) =>
+      _walletRepository.hasSameHotWalletDescriptor(walletId, descriptor);
+
+  /// 이 기기에서 니모닉을 풀 수 없다고 확인되면 true, 확인할 수 없으면 false
+  Future<bool> isHotWalletSecretUnavailable(int walletId) async {
+    final metadata = _walletRepository.getHotWalletMetadata(walletId);
+    if (metadata == null || !await _isHotWalletStorageReadable()) return false;
+    try {
+      return await _hotWalletSecretRepository.isUnavailable(metadata.secureStorageKey);
+    } catch (error) {
+      Logger.error('Failed to check hot wallet secret availability $walletId: $error');
+      return false;
+    }
   }
 
   Set<int> get walletIdsWithUnacknowledgedOlderToAfterBackupUpdate =>
@@ -649,6 +674,43 @@ class WalletProvider extends ChangeNotifier {
         watchOnlyWalletIdToConvert: watchOnlyWalletIdToConvert,
       ),
     );
+  }
+
+  /// [runHotWalletLifecycleOperation] 안에서 호출
+  Future<SinglesigWalletItem> replaceHotWalletSecret(
+    int walletId, {
+    required String descriptor,
+    required String secureStorageKey,
+    required bool enterPassphraseWhenSigning,
+  }) async {
+    final previousMetadata = _walletRepository.getHotWalletMetadata(walletId);
+    if (previousMetadata == null) {
+      throw StateError('Hot wallet metadata not found: $walletId');
+    }
+    final replacedWallet = await _walletRepository.replaceHotWalletSecret(
+      walletId,
+      expectedDescriptor: descriptor,
+      secureStorageKey: secureStorageKey,
+      enterPassphraseWhenSigning: enterPassphraseWhenSigning,
+      replacedAt: DateTime.now(),
+    );
+    await _deleteHotWalletSecretIgnoringFailure(previousMetadata.secureStorageKey);
+
+    // Realm에 새 secret을 기록한 뒤에는 실패를 던지지 않음(호출자가 새 secret을 지우지 않도록)
+    final index = _walletItemList.indexWhere((item) => item.id == walletId);
+    if (index != -1) {
+      final updatedWallets = List<WalletItemBase>.of(_walletItemList);
+      updatedWallets[index] = replacedWallet;
+      _setWalletItemList(updatedWallets);
+    } else {
+      try {
+        _setWalletItemList(await _fetchWalletListFromDB());
+      } catch (error) {
+        Logger.error('Failed to reload wallets after replacing hot wallet secret: $error');
+      }
+    }
+    notifyListeners();
+    return replacedWallet;
   }
 
   Future<SinglesigWalletItem> _addHotWallet(

@@ -1,6 +1,7 @@
 import 'package:coconut_design_system/coconut_design_system.dart';
 // ignore: implementation_imports
 import 'package:coconut_design_system/src/animation/transition_animation.dart';
+import 'package:coconut_wallet/widgets/common/animation/word_wrapped_character_fade.dart';
 import 'package:flutter/material.dart';
 
 extension WidgetAnimationExtensions on Widget {
@@ -354,7 +355,8 @@ extension StringAnimationExtensions on String {
     VoidCallback? onCompleted,
     Duration delay = Duration.zero,
   }) {
-    return CoconutCharacterFadeInAnimation(
+    return WordWrappedCharacterFade(
+      fadeOut: false,
       key: key,
       text: this,
       textStyle: textStyle,
@@ -387,7 +389,8 @@ extension StringAnimationExtensions on String {
     double slideOffset = 8,
     VoidCallback? onCompleted,
   }) {
-    return CoconutCharacterFadeOutAnimation(
+    return WordWrappedCharacterFade(
+      fadeOut: true,
       key: key,
       text: this,
       textStyle: textStyle,

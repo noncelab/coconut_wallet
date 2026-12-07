@@ -602,6 +602,7 @@ utxo_order_enums:
   amt_asc: "Low"
   time_desc: "New"
   time_asc: "Old"
+  address_index_asc: "Address index"
 
 # lib/screens/common
 pin_check_screen:
@@ -688,13 +689,16 @@ wallet_home_screen:
     scan_seed_qr: "Scan Seed QR"
     enter_mnemonic: "Enter mnemonic"
     seed_qr_guide: "Scan your Seed QR code. (21x21 or 25x25)"
-    seed_qr_scanned: "Seed QR scanned"
-    seed_qr_word_count(count): "$count words"
-    rescan_seed_qr: "Scan again"
     seed_qr_invalid_title: "Check Seed QR"
     seed_qr_invalid: "This isn't a valid Seed QR code."
-    switch_to_mnemonic_title: "Switch to manual entry"
-    switch_to_mnemonic_description: "Clear the scanned data and enter the mnemonic manually?"
+    secret_unavailable_title: "Mnemonic not found"
+    secret_unavailable_description: "This device doesn't have this wallet's mnemonic. Please restore it again."
+    secret_unavailable_restore: "Restore"
+    duplicate_wallet_sentence_end: "."
+    duplicate_wallet_secret_unavailable: "This device doesn't have this wallet's mnemonic."
+    reconnect: "Reconnect"
+    descriptor_mismatch_title: "Different wallet's mnemonic"
+    descriptor_mismatch_description: "Enter this wallet's mnemonic."
   hot_wallet_setup:
     wallet_created_title: "Your new hot wallet\nis ready!"
     backup_title: "Back up mnemonic"
@@ -1275,6 +1279,14 @@ settings_screen:
   export_all_labels_description: "Notes recorded in Coconut Wallet can be applied\nthe same way on other devices.\n\nDo you want to proceed with the export?"
   export_labels_failed: "Memo Export Failed"
   utxo_tier_theme: "Coin Color"
+  locales:
+    korean: "한국어"
+    english: "English"
+    japanese: "日本語"
+    spanish: "Español"
+    german: "Deutsch"
+    thai: "ไทย"
+    indonesian: "Bahasa Indonesia"
   electrum_server:
     title: "Electrum Server Settings"
     server_address: "Server Address"
@@ -1404,7 +1416,7 @@ wallet_detail_screen:
   vault_sync_required_description: "We cannot confirm this vault’s transaction history and receiving address yet. Check your connection and sync status, then select it again once syncing is complete."
   vault_select_receiving_wallet: "Select a receiving vault"
   vault_connect_watch_only_wallet: "Connect a vault monitoring wallet"
-  vault_watch_only_description: "Add a “vault monitoring (watch-only) wallet” to the app. You can safely check your Bitcoin in real time without turning on your dedicated device each time."
+  vault_watch_only_description: "Add a watch-only wallet.\nYou can check your vault’s bitcoin balance in the app without exposing your keys."
   vault_watch_only_title: "Keep your device offline and check your assets easily in the app!"
   vault_no_balance_title: "You don’t have any Bitcoin to send right now"
   vault_no_balance_description: "Please try again after receiving Bitcoin"
@@ -2105,6 +2117,8 @@ language_bottom_sheet:
   japanese: "日本語"
   spanish: "Español"
   german: "Deutsch"
+  thai: "ไทย"
+  indonesian: "Bahasa Indonesia"
 
 number_format_bottom_sheet:
   title: "Number Format"

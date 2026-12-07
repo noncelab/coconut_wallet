@@ -602,6 +602,7 @@ utxo_order_enums:
   amt_asc: "Niedrig"
   time_desc: "Neu"
   time_asc: "Alt"
+  address_index_asc: "Adressindex"
 
 # lib/screens/common
 pin_check_screen:
@@ -688,13 +689,16 @@ wallet_home_screen:
     scan_seed_qr: "Seed QR scannen"
     enter_mnemonic: "Mnemonik eingeben"
     seed_qr_guide: "Scanne deinen Seed-QR-Code. (21x21 oder 25x25)"
-    seed_qr_scanned: "Seed QR gescannt"
-    seed_qr_word_count(count): "$count Wörter"
-    rescan_seed_qr: "Erneut scannen"
     seed_qr_invalid_title: "Seed QR prüfen"
     seed_qr_invalid: "Dies ist kein gültiger Seed-QR-Code."
-    switch_to_mnemonic_title: "Zur manuellen Eingabe wechseln"
-    switch_to_mnemonic_description: "Gescannte Daten löschen und die Mnemonik manuell eingeben?"
+    secret_unavailable_title: "Mnemonik nicht gefunden"
+    secret_unavailable_description: "Auf diesem Gerät fehlt die Mnemonik dieser Wallet. Bitte stelle sie erneut wieder her."
+    secret_unavailable_restore: "Wiederherstellen"
+    duplicate_wallet_sentence_end: "."
+    duplicate_wallet_secret_unavailable: "Auf diesem Gerät fehlt die Mnemonik dieser Wallet."
+    reconnect: "Neu verbinden"
+    descriptor_mismatch_title: "Mnemonik einer anderen Wallet"
+    descriptor_mismatch_description: "Gib die Mnemonik dieser Wallet ein."
   hot_wallet_setup:
     wallet_created_title: "Deine neue Hot Wallet\nist bereit!"
     backup_title: "Mnemonik sichern"
@@ -1214,6 +1218,8 @@ settings_screen:
     japanese: "日本語"
     spanish: "Español"
     german: "Deutsch"
+    thai: "ไทย"
+    indonesian: "Bahasa Indonesia"
   electrum_server:
     title: "Electrum-Server-Einstellungen"
     server_address: "Serveradresse"
@@ -1343,7 +1349,7 @@ wallet_detail_screen:
   vault_sync_required_description: "Transaktionsverlauf und Empfangsadresse konnten noch nicht geprüft werden. Prüfe die Verbindung und den Synchronisierungsstatus und wähle den Tresor nach Abschluss erneut aus."
   vault_select_receiving_wallet: "Empfangstresor auswählen"
   vault_connect_watch_only_wallet: "Wallet zur Tresorüberwachung verbinden"
-  vault_watch_only_description: "Registrieren Sie eine „Wallet zur Tresorüberwachung (nur zum Beobachten)“ in der App. So können Sie Ihre Bitcoin sicher in Echtzeit überprüfen, ohne Ihr dediziertes Gerät jedes Mal einzuschalten."
+  vault_watch_only_description: "Fügen Sie eine Watch-only-Wallet hinzu.\nIn der App können Sie das Bitcoin-Guthaben Ihres Tresors prüfen, ohne Ihre Schlüssel offenzulegen."
   vault_watch_only_title: "Lassen Sie Ihr Gerät offline und prüfen Sie Ihr Vermögen bequem in der App!"
   vault_no_balance_title: "Sie haben derzeit keine Bitcoin zum Senden"
   vault_no_balance_description: "Bitte versuchen Sie es erneut, nachdem Sie Bitcoin erhalten haben"
@@ -1553,11 +1559,11 @@ merge_utxos_screen:
   amount_range_bottomsheet:
     title: "Betragsbereich auswählen"
     recommendation_range: "Empfohlen"
-    below_001: "0,01 BTC oder weniger"
+    below_001: "0.01 BTC oder weniger"
     below_001_description: "Mehr UTXOs einschließen"
-    below_0001: "0,001 BTC oder weniger"
+    below_0001: "0.001 BTC oder weniger"
     below_0001_description: "Kleinere UTXOs zusammenführen (empfohlen)"
-    below_00001: "0,0001 BTC oder weniger"
+    below_00001: "0.0001 BTC oder weniger"
     below_00001_description: "Weniger UTXOs zusammenführen"
     or_less: "oder weniger"
     less_than: "weniger als"
@@ -2038,12 +2044,14 @@ fiat_names(map):
   ZAR: "Südafrikanischer Rand"
 
 language_bottom_sheet:
-  title: "Spracheinstellungen"
+  title: "Sprache wählen"
   korean: "한국어"
   english: "English"
   japanese: "日本語"
   spanish: "Español"
   german: "Deutsch"
+  thai: "ไทย"
+  indonesian: "Bahasa Indonesia"
 
 number_format_bottom_sheet:
   title: "Zahlenformat"

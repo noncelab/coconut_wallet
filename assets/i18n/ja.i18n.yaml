@@ -160,6 +160,7 @@ can_use_after_add_wallet: "ウォレットを追加してから使用できま�
 utility:
   p2p_calculator:
     calculator: "計算機"
+    one_btc: "1 BTC"
     upbit_price: "Upbit 基準 時価"
     binance_price: "Binance 基準 時価"
     bitflyer_price: "Bitflyer 基準 時価"
@@ -601,6 +602,7 @@ utxo_order_enums:
   amt_asc: "低額"
   time_desc: "新しい"
   time_asc: "古い"
+  address_index_asc: "アドレス順"
 
 # lib/screens/common
 pin_check_screen:
@@ -687,13 +689,16 @@ wallet_home_screen:
     scan_seed_qr: "Seed QRをスキャン"
     enter_mnemonic: "ニーモニックを直接入力"
     seed_qr_guide: "Seed QRコードをスキャンしてください。(21x21または25x25)"
-    seed_qr_scanned: "Seed QRをスキャンしました"
-    seed_qr_word_count(count): "$count語"
-    rescan_seed_qr: "再スキャン"
     seed_qr_invalid_title: "Seed QRを確認"
     seed_qr_invalid: "有効なSeed QRコードではありません。"
-    switch_to_mnemonic_title: "直接入力に切り替える"
-    switch_to_mnemonic_description: "スキャンした情報を消去して、ニーモニックを直接入力しますか？"
+    secret_unavailable_title: "ニーモニックなし"
+    secret_unavailable_description: "この端末にウォレットのニーモニックがありません。もう一度復元してください。"
+    secret_unavailable_restore: "復元する"
+    duplicate_wallet_sentence_end: "。"
+    duplicate_wallet_secret_unavailable: "この端末にこのウォレットのニーモニックがありません。"
+    reconnect: "再接続"
+    descriptor_mismatch_title: "別のウォレットのニーモニック"
+    descriptor_mismatch_description: "このウォレットのニーモニックを入力してください。"
   hot_wallet_setup:
     wallet_created_title: "新しいホットウォレットが\nできました！"
     backup_title: "ニーモニックをバックアップ"
@@ -1271,6 +1276,14 @@ settings_screen:
   export_all_labels_description: "Coconut Walletで記録したメモは、\n他のデバイスでも同じように\n適用できます。\n\nエクスポートを続行しますか？"
   export_labels_failed: "メモのエクスポートに失敗しました"
   utxo_tier_theme: "コインの色"
+  locales:
+    korean: "한국어"
+    english: "English"
+    japanese: "日本語"
+    spanish: "Español"
+    german: "Deutsch"
+    thai: "ไทย"
+    indonesian: "Bahasa Indonesia"
   electrum_server:
     title: "Electrum Server設定"
     server_address: "サーバーアドレス"
@@ -1401,7 +1414,7 @@ wallet_detail_screen:
   vault_sync_required_description: "金庫の取引履歴と受取アドレスをまだ確認できません。接続と同期の状態を確認し、同期完了後にもう一度選択してください。"
   vault_select_receiving_wallet: "受け取り先の金庫を選択"
   vault_connect_watch_only_wallet: "金庫確認用ウォレットを接続する"
-  vault_watch_only_description: "アプリに「金庫確認用（閲覧専用）ウォレット」を登録してみましょう。専用機器を毎回起動しなくても、ビットコインが保管されていることをアプリでリアルタイムに安全に確認できます。"
+  vault_watch_only_description: "閲覧専用ウォレットを登録しましょう。\n鍵を外部に出さずに、金庫のビットコイン残高をアプリで確認できます。"
   vault_watch_only_title: "機器はオフラインのまま、資産はアプリで手軽に確認しましょう！"
   vault_no_balance_title: "今は送金できるビットコインがありません"
   vault_no_balance_description: "ビットコインを受け取ってから、もう一度ご利用ください"
@@ -2102,6 +2115,8 @@ language_bottom_sheet:
   japanese: "日本語"
   spanish: "Español"
   german: "Deutsch"
+  thai: "ไทย"
+  indonesian: "Bahasa Indonesia"
 
 number_format_bottom_sheet:
   title: "数値形式"
