@@ -1,19 +1,24 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutLayout, CoconutTypography;
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/app.dart';
 import 'package:coconut_wallet/app/bootstrap/localization_bootstrap.dart';
 import 'package:coconut_wallet/constants/dotenv_keys.dart';
+import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/firebase_options.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
+import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/preferences/electrum_server_provider.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_recovery_export.dart';
 import 'package:coconut_wallet/utils/logger.dart';
+import 'package:coconut_wallet/utils/text_utils.dart';
+import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:path_provider/path_provider.dart';
@@ -28,7 +33,7 @@ class AppBootstrap {
     Provider.debugCheckInvalidValueType = null;
     unawaited(cleanupYubikeyRecoveryExports());
     await SharedPrefsRepository().init();
-    await MigratedInstallCleanup().runIfNeeded();
+    await _completeMigratedInstallCleanup();
     _applyPersistedTheme();
 
     await configureSystemUi();
@@ -41,6 +46,28 @@ class AppBootstrap {
     applyPersistedLocale();
     setupPluralResolvers();
     CoconutWalletApp.kIosRegionCode = await _loadIosRegionCode();
+  }
+
+  static Future<void> _completeMigratedInstallCleanup() async {
+    final cleanup = MigratedInstallCleanup();
+    try {
+      await cleanup.runIfNeeded();
+    } catch (error) {
+      Logger.error('Migrated install cleanup failed: ${error.runtimeType}');
+      applyPersistedLocale();
+      _applyPersistedTheme();
+      final completed = Completer<void>();
+      // The wallet app creates Realm when mounted. Keep startup waiting until cleanup succeeds.
+      runApp(
+        _MigratedInstallRetryApp(
+          onRetry: () async {
+            await cleanup.runIfNeeded();
+            completed.complete();
+          },
+        ),
+      );
+      await completed.future;
+    }
   }
 
   /// iOS 지역 설정(설정 > 일반 > 언어 및 지역 > 지역). 언어 목록과 따로 고르므로 Flutter locale의 지역과 다를 수 있어
@@ -99,4 +126,82 @@ class AppBootstrap {
       }
     }
   }
+}
+
+class _MigratedInstallRetryApp extends StatefulWidget {
+  const _MigratedInstallRetryApp({required this.onRetry});
+
+  final Future<void> Function() onRetry;
+
+  @override
+  State<_MigratedInstallRetryApp> createState() => _MigratedInstallRetryAppState();
+}
+
+class _MigratedInstallRetryAppState extends State<_MigratedInstallRetryApp> {
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    if (_retrying) return;
+    setState(() => _retrying = true);
+    try {
+      await widget.onRetry();
+    } catch (error) {
+      Logger.error('Migrated install cleanup retry failed: ${error.runtimeType}');
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: buildCoconutThemeData(),
+    home: Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          SafeArea(
+            minimum: const EdgeInsets.fromLTRB(
+              CoconutLayout.defaultPadding,
+              0,
+              CoconutLayout.defaultPadding,
+              FixedBottomButton.fixedBottomButtonDefaultHeight +
+                  FixedBottomButton.fixedBottomButtonDefaultBottomPadding,
+            ),
+            child: Center(
+              child: SingleChildScrollView(
+                child: Builder(
+                  builder: (context) {
+                    final message = t.errors.storage_read_error;
+                    final color = context.coconutColors.primaryText;
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            LocaleSettings.currentLocale == AppLocale.ko
+                                ? TextUtils.preventLineBreakInsideWords(message)
+                                : message,
+                            semanticsLabel: message,
+                            textAlign: TextAlign.center,
+                            style: CoconutTypography.body1_16.copyWith(color: color),
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        SizedBox.square(
+                          dimension: 24,
+                          child: _retrying ? CircularProgressIndicator(strokeWidth: 2, color: color) : null,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+          FixedBottomButton(text: t.retry, onButtonClicked: _retry, isActive: !_retrying),
+        ],
+      ),
+    ),
+  );
 }

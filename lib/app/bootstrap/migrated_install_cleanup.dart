@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/wallet/wallet_background_photo_store.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:realm/realm.dart';
@@ -13,15 +14,18 @@ class MigratedInstallCleanup {
   MigratedInstallCleanup({
     SharedPrefsRepository? sharedPrefs,
     SecureStorageRepository? secureStorage,
+    YubikeyLockService? lockService,
     Future<bool> Function()? realmFileExists,
     Future<void> Function()? deleteWalletBackgroundPhotos,
   }) : _sharedPrefs = sharedPrefs ?? SharedPrefsRepository(),
        _secureStorage = secureStorage ?? SecureStorageRepository(),
+       _lockService = lockService ?? YubikeyLockService.instance,
        _realmFileExists = realmFileExists ?? (() => File(Configuration.defaultRealmPath).exists()),
        _deleteWalletBackgroundPhotos = deleteWalletBackgroundPhotos ?? WalletBackgroundPhotoStore().deleteAll;
 
   final SharedPrefsRepository _sharedPrefs;
   final SecureStorageRepository _secureStorage;
+  final YubikeyLockService _lockService;
   final Future<bool> Function() _realmFileExists;
   final Future<void> Function() _deleteWalletBackgroundPhotos;
 
@@ -30,14 +34,12 @@ class MigratedInstallCleanup {
     if (!_sharedPrefs.getBool(SharedPrefKeys.kHasLaunchedBefore)) return false;
     if (await _realmFileExists()) return false;
 
-    Logger.log('Migrated install detected: clearing carried-over settings and keychain items');
-    // 지울 지갑이 없는 시점을 지키려고 Realm을 열기 전 잠금 해제까지 대기
+    // 잠금 해제를 기다리는 사이 Realm이 준비됐다면 기존 설치의 데이터를 보존한다.
     await _secureStorage.waitForProtectedData();
-    try {
-      await _secureStorage.deleteAll();
-    } catch (error) {
-      Logger.error('Failed to clear carried-over keychain items: $error');
-    }
+    if (await _realmFileExists()) return false;
+
+    Logger.log('Migrated install detected: clearing carried-over settings and keychain items');
+    await _lockService.clearForMigratedInstall();
     try {
       await _deleteWalletBackgroundPhotos();
     } catch (error) {

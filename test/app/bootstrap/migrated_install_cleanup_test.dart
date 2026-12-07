@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:coconut_wallet/app/bootstrap/migrated_install_cleanup.dart';
+import 'package:coconut_wallet/constants/secure_keys.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
+import 'package:coconut_wallet/repository/secure_storage/yubikey_lock_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
+import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
+import 'package:coconut_wallet/services/security/yubikey_platform.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeSharedPrefs extends Fake implements SharedPrefsRepository {
@@ -14,15 +20,38 @@ class _FakeSharedPrefs extends Fake implements SharedPrefsRepository {
   bool getBool(String key) => key == SharedPrefKeys.kHasLaunchedBefore && hasLaunchedBefore;
 
   @override
-  Future<void> deleteMultipleKeys(List<String> keys) async => deletedKeys.addAll(keys);
+  Future<void> deleteMultipleKeys(List<String> keys, {bool confirm = false}) async => deletedKeys.addAll(keys);
 }
 
 class _FakeSecureStorage extends Fake implements SecureStorageRepository {
   final List<String> calls = [];
   Object? deleteAllError;
+  bool refuseLockDelete = false;
+  bool loseLockDeleteReply = false;
+  String? legacyLock;
+  Completer<void>? waitingForProtectedData;
 
   @override
-  Future<void> waitForProtectedData() async => calls.add('wait');
+  Future<String?> read({required String key}) async {
+    expect(key, SecureStorageKeys.yubikeyLock);
+    calls.add('readLock');
+    return legacyLock;
+  }
+
+  @override
+  Future<void> delete({required String key}) async {
+    expect(key, SecureStorageKeys.yubikeyLock);
+    calls.add('deleteLock');
+    if (refuseLockDelete) return; // The item is still present despite a successful platform reply.
+    legacyLock = null;
+    if (loseLockDeleteReply) throw StateError('reply lost');
+  }
+
+  @override
+  Future<void> waitForProtectedData() async {
+    calls.add('wait');
+    await waitingForProtectedData?.future;
+  }
 
   @override
   Future<void> deleteAll() async {
@@ -36,15 +65,24 @@ void main() {
   late int photoDeleteCount;
 
   setUp(() {
-    secureStorage = _FakeSecureStorage();
+    secureStorage = _FakeSecureStorage()..legacyLock = 'carried-over device-only record';
     photoDeleteCount = 0;
   });
 
-  MigratedInstallCleanup build({required bool hasLaunchedBefore, required bool realmExists, _FakeSharedPrefs? prefs}) {
+  MigratedInstallCleanup build({
+    required bool hasLaunchedBefore,
+    required bool realmExists,
+    _FakeSharedPrefs? prefs,
+    Future<bool> Function()? realmFileExists,
+  }) {
     return MigratedInstallCleanup(
       sharedPrefs: prefs ?? _FakeSharedPrefs(hasLaunchedBefore: hasLaunchedBefore),
       secureStorage: secureStorage,
-      realmFileExists: () async => realmExists,
+      lockService: YubikeyLockService.forTesting(
+        repository: YubikeyLockRepository(storage: secureStorage),
+        platform: YubikeyPlatform(),
+      ),
+      realmFileExists: realmFileExists ?? () async => realmExists,
       deleteWalletBackgroundPhotos: () async => photoDeleteCount++,
     );
   }
@@ -55,7 +93,8 @@ void main() {
     final cleaned = await build(hasLaunchedBefore: true, realmExists: false, prefs: prefs).runIfNeeded();
 
     expect(cleaned, isTrue);
-    expect(secureStorage.calls, ['wait', 'deleteAll']);
+    expect(secureStorage.calls, ['wait', 'deleteAll', 'deleteLock', 'readLock']);
+    expect(secureStorage.legacyLock, isNull);
     expect(photoDeleteCount, 1);
     expect(prefs.deletedKeys, SharedPrefKeys.keysToReset);
     expect(prefs.deletedKeys, isNot(contains(SharedPrefKeys.kHasLaunchedBefore)));
@@ -68,6 +107,7 @@ void main() {
 
     expect(cleaned, isFalse);
     expect(secureStorage.calls, isEmpty);
+    expect(secureStorage.legacyLock, isNotNull);
     expect(photoDeleteCount, 0);
     expect(prefs.deletedKeys, isEmpty);
   });
@@ -79,6 +119,7 @@ void main() {
 
     expect(cleaned, isFalse);
     expect(secureStorage.calls, isEmpty);
+    expect(secureStorage.legacyLock, isNotNull);
     expect(prefs.deletedKeys, isEmpty);
   });
 
@@ -90,5 +131,54 @@ void main() {
 
     expect(cleaned, isTrue);
     expect(prefs.deletedKeys, contains(SharedPrefKeys.kIsSetPin));
+    expect(secureStorage.legacyLock, isNull);
+    expect(secureStorage.calls, ['wait', 'deleteAll', 'deleteLock', 'readLock']);
+  });
+
+  test('a Realm appearing while protected data is locked prevents any deletion', () async {
+    final prefs = _FakeSharedPrefs(hasLaunchedBefore: true);
+    var realmExists = false;
+    final unlocked = secureStorage.waitingForProtectedData = Completer<void>();
+    final cleanup = build(
+      hasLaunchedBefore: true,
+      realmExists: false,
+      prefs: prefs,
+      realmFileExists: () async => realmExists,
+    );
+    final pending = cleanup.runIfNeeded();
+    await pumpEventQueue();
+    expect(secureStorage.calls, ['wait']);
+    realmExists = true;
+    unlocked.complete();
+
+    expect(await pending, isFalse);
+    expect(secureStorage.calls, ['wait']);
+    expect(secureStorage.legacyLock, isNotNull);
+    expect(photoDeleteCount, 0);
+    expect(prefs.deletedKeys, isEmpty);
+  });
+
+  test('an unconfirmed lock deletion leaves the migration retryable before Realm is opened', () async {
+    final prefs = _FakeSharedPrefs(hasLaunchedBefore: true);
+    final cleanup = build(hasLaunchedBefore: true, realmExists: false, prefs: prefs);
+    secureStorage.refuseLockDelete = true;
+
+    await expectLater(cleanup.runIfNeeded(), throwsA(isA<YubikeyStorageException>()));
+    expect(secureStorage.legacyLock, isNotNull);
+    expect(prefs.deletedKeys, isEmpty);
+    expect(photoDeleteCount, 0);
+
+    secureStorage.refuseLockDelete = false;
+    expect(await cleanup.runIfNeeded(), isTrue);
+    expect(secureStorage.legacyLock, isNull);
+    expect(prefs.deletedKeys, contains(SharedPrefKeys.kIsSetPin));
+  });
+
+  test('a lost lock delete reply is accepted only after confirming absence', () async {
+    secureStorage.loseLockDeleteReply = true;
+    final cleanup = build(hasLaunchedBefore: true, realmExists: false);
+    expect(await cleanup.runIfNeeded(), isTrue);
+    expect(secureStorage.calls, ['wait', 'deleteAll', 'deleteLock', 'readLock']);
+    expect(secureStorage.legacyLock, isNull);
   });
 }

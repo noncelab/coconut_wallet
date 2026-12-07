@@ -550,14 +550,23 @@ class YubikeyLockService {
     if (_cleanupStage != null) throw const YubikeyStorageException();
   }, walletReset: true);
 
-  Future<void> clearForWalletReset({Future<void> Function()? afterClear, bool firstLaunch = false}) {
+  Future<void> clearForWalletReset({Future<void> Function()? afterClear, bool firstLaunch = false}) =>
+      _clearWallet(_repository.clearWithWallet, afterClear: afterClear, firstLaunch: firstLaunch);
+
+  Future<void> clearForMigratedInstall() => _clearWallet(_repository.clearForMigratedInstall);
+
+  Future<void> _clearWallet(
+    Future<void> Function() clearStorage, {
+    Future<void> Function()? afterClear,
+    bool firstLaunch = false,
+  }) {
     final id = _discardAttempts(walletReset: true);
     // All local attempts are retired. Even if both native replies are lost, wallet erasure can finish.
     if (id != null) unawaited(platform.cancel(id).onError<YubikeyPlatformException>((_, _) {}));
     return _serialized(() async {
       _cleanupStage = firstLaunch ? _CleanupStage.installErase : _CleanupStage.pinReset;
       try {
-        await _repository.clearWithWallet();
+        await clearStorage();
         _signCounts.clear();
         _recoveryDeadline = _pendingDeadline = null;
         if (firstLaunch) _cleanupStage = _CleanupStage.installMarker;

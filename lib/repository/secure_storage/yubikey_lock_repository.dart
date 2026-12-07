@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:coconut_wallet/constants/secure_keys.dart';
 import 'package:coconut_wallet/model/security/yubikey_lock_state.dart';
 import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
+import 'package:coconut_wallet/utils/logger.dart';
 
 class YubikeyStorageException implements Exception {
   const YubikeyStorageException();
@@ -51,11 +52,27 @@ class YubikeyLockRepository {
   /// so the lock record must also be deleted with its own options.
   Future<void> clearWithWallet() async {
     await _storage.deleteAll();
+    await _deleteLockRecord();
+  }
+
+  /// A carried-over install may still clear its old preferences after a bulk
+  /// deletion error, provided the device-only lock is confirmed absent.
+  Future<void> clearForMigratedInstall() async {
+    try {
+      await _storage.deleteAll();
+    } catch (error) {
+      Logger.error('Failed to clear carried-over keychain items: ${error.runtimeType}');
+    }
+    await _deleteLockRecord(verify: true);
+  }
+
+  Future<void> _deleteLockRecord({bool verify = false}) async {
     try {
       await _storage.delete(key: _key);
     } catch (_) {
-      await _confirmStored(null);
+      verify = true;
     }
+    if (verify) await _confirmStored(null);
     _lastConfirmed = null;
     _unconfirmedWrite = null;
   }
