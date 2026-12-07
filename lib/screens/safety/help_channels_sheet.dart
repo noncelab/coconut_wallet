@@ -6,6 +6,7 @@ import 'package:coconut_wallet/constants/external_links.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/utils/uri_launcher.dart';
 import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
 import 'package:coconut_wallet/widgets/common/buttons/single_button.dart';
@@ -15,13 +16,15 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:provider/provider.dart';
 
 /// 도움 받기 시트: 앱 정보 화면의 기존 문의 채널(디스코드·이메일). 공개 채널(X)은 사고 내용을 공개 글로 올리지 않게 뺀다
 Future<void> showHelpChannelsSheet(BuildContext context) {
+  final showsPremium = context.read<EntitlementService?>()?.showsPremium != false;
   return CommonBottomSheets.showBottomSheet<void>(
     context: context,
     title: t.safety_guide.help_center.open,
-    screenName: '/premium/help',
+    screenName: showsPremium ? '/premium/help' : '/safety-guide/help',
     showDragHandle: true,
     showCloseButton: true,
     child: const _HelpChannels(),

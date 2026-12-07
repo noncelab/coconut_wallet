@@ -31,11 +31,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../fixtures/m14_entitlement.dart';
 import 'package:provider/provider.dart';
 
 import '../../../analytics/screen_view_recorder.dart';
 
 import '../../../services/safety/safety_fakes.dart';
+import '../safety_test_harness.dart' show useLocale;
 
 const _attackTxid = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 const _external = 'bcrt1qxa3vg30kvqsd73knsv0dj8z26jx223chv8fzcx';
@@ -167,18 +170,21 @@ void main() {
     SafetyState? safety,
     SafetyProvider? safetyProvider,
     ScreenViewRecorder? recorder,
+    EntitlementService? entitlement,
+    GlobalKey? renderKey,
   }) async {
     // 목적지 시트의 모든 줄이 한 화면에 그려지게(ListView.builder는 화면 밖 줄을 만들지 않는다)
-    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.physicalSize = renderKey == null ? const Size(400, 1600) : const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    rescue = _Rescue(walletProvider: wallets, nodeProvider: node, entitlement: premium, store: store);
+    final service = entitlement ?? premium;
+    rescue = _Rescue(walletProvider: wallets, nodeProvider: node, entitlement: service, store: store);
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<WalletProvider>.value(value: wallets),
           ChangeNotifierProvider<RescueReadyProvider>.value(value: rescue),
-          Provider<EntitlementService>.value(value: premium),
+          Provider<EntitlementService>.value(value: service),
           if (safety != null || safetyProvider != null)
             ChangeNotifierProvider<SafetyProvider>.value(
               value: safetyProvider ?? SafetyProvider.fixed(null, state: safety),
@@ -190,10 +196,45 @@ void main() {
           theme: buildCoconutThemeData(variant: variant),
           home: RescueReadyScreen(walletId: walletId),
           navigatorObservers: [if (recorder != null) recorder.observer],
+          builder: renderKey == null ? null : (_, child) => RepaintBoundary(key: renderKey, child: child!),
         ),
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  for (final network in [NetworkType.regtest, NetworkType.mainnet]) {
+    for (final locale in AppLocale.values) {
+      testWidgets('M14 rescue setup entry for $network in ${locale.name}', (tester) async {
+        final (:service, :storeCalls) = await m14Entitlement(tester, network);
+        useLocale(locale);
+        final renders = locale == AppLocale.ko;
+        if (renders) await tester.runAsync(loadM14Fonts);
+        final renderKey = GlobalKey();
+        final training = m14Training(network);
+        await pumpScreen(tester, CoconutThemeVariant.light, entitlement: service, renderKey: renderKey);
+        if (renders) await saveM14Render(tester, renderKey, network, 'rescue');
+        if (training) expectNoPremiumCopy();
+        final option = find.byKey(const Key('rescue-wallet-6'));
+        await tester.ensureVisible(option);
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        if (renders) await saveM14Render(tester, renderKey, network, 'rescue-entry');
+        expect(find.byType(PremiumPaywallScreen), training ? findsNothing : findsOneWidget);
+        final destination = find.byKey(const Key('rescue-destination-wallet:2'));
+        expect(destination, training ? findsOneWidget : findsNothing);
+        if (training) {
+          expectNoPremiumCopy();
+          await tester.tap(destination);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(t.premium.rescue.save));
+          await tester.pumpAndSettle();
+          expect(rescue.destinationOf(6)?.walletId, 2);
+          expect(storeCalls, isEmpty);
+          await tester.pump(const Duration(seconds: 4));
+        }
+      });
+    }
   }
 
   Text textOf(WidgetTester tester, Finder finder) => tester.widget<Text>(finder);

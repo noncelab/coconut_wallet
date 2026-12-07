@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/analytics/analytics_parameter_names.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
+import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
@@ -32,6 +33,7 @@ import 'package:coconut_wallet/repository/realm/transaction_repository.dart';
 import 'package:coconut_wallet/routes/route_observer.dart';
 import 'package:coconut_wallet/screens/safety/assist/assist_move_screens.dart';
 import 'package:coconut_wallet/screens/safety/assist/safety_assist_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_fee_bumping_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
@@ -40,6 +42,7 @@ import 'package:coconut_wallet/services/safety/safety_assist.dart';
 import 'package:coconut_wallet/services/safety/sweep_builder.dart';
 import 'package:coconut_wallet/services/safety/wallet_verification.dart';
 import 'package:coconut_wallet/utils/result.dart';
+import 'package:coconut_wallet/utils/custom_wallet_icons.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart'
     show PremiumActionCard, PremiumChip, PremiumHero, SafetyIconCircle;
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
@@ -67,8 +70,10 @@ import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:lottie/lottie.dart';
 import '../../../analytics/screen_view_recorder.dart';
+import '../../../fixtures/m14_entitlement.dart';
 import '../../../mock/utxo_mock.dart';
 import '../../../repository/realm/test_realm_manager.dart';
+import '../safety_test_harness.dart' show useLocale, usePhoneSize;
 
 /// R1(한국어 단어 안 줄바꿈 막기)의 이음 문자를 빼고 비교한다. 공용 부품이 글을 감싸는지와 무관하게 같은 글을 찾는다
 String _plain(String text) => text.replaceAll('\u2060', '');
@@ -350,7 +355,7 @@ void main() {
     Map<int, ({RescueDestination destination, RescueDraftSummary? draft})> rescue = const {},
     RescueDestination? rescueReady,
     bool rescueCanMoveNow = false,
-    FakeEntitlementService? premium,
+    EntitlementService? premium,
     Map<int, WatchOnlyVerification> verifications = const {},
     bool withIncident = true,
     List<SafetyIncident> incidents = const [],
@@ -360,6 +365,7 @@ void main() {
     double textScale = 1,
     RescueDraftSummary? rescueDraft,
     ScreenViewRecorder? recorder,
+    GlobalKey? renderKey,
     NodeProvider? node,
     List<SingleChildWidget> extraProviders = const [],
   }) async {
@@ -416,7 +422,7 @@ void main() {
           builder:
               (context, child) => MediaQuery(
                 data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
-                child: child!,
+                child: renderKey == null ? child! : RepaintBoundary(key: renderKey, child: child!),
               ),
           navigatorObservers: [routeObserver, if (recorder != null) recorder.observer],
           home: Builder(
@@ -443,6 +449,147 @@ void main() {
       safety: safety,
       rescue: rescueProvider,
     );
+  }
+
+  for (final network in [NetworkType.regtest, NetworkType.mainnet]) {
+    for (final external in [false, true]) {
+      testWidgets('M14 review uses the rescue destination icon for $network (external: $external)', (tester) async {
+        final (:service, :storeCalls) = await m14Entitlement(tester, network);
+        if (!service.state.value.isActive) await service.setDebugOverride(true);
+        useLocale(AppLocale.ko);
+        usePhoneSize(tester);
+        await tester.runAsync(loadM14Fonts);
+        final renderKey = GlobalKey();
+        final rescue = RescueDestination(
+          walletId: external ? null : 2,
+          address: external ? destination.walletBase.getAddress(0) : null,
+          setAt: DateTime(2026, 10, 20),
+        );
+        final env = await pump(
+          tester,
+          premium: service,
+          renderKey: renderKey,
+          utxos: [_utxo(incident, 1, 50000)],
+          conflicts: const [],
+          rescueReady: rescue,
+        );
+        unawaited(env.start());
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('safety-guide-button')));
+        await tester.pumpAndSettle();
+        final row = find.byKey(
+          Key(external ? 'safety-assist-destination-rescue-address' : 'safety-assist-destination-wallet-2'),
+        );
+        expect(find.descendant(of: row, matching: _koText(t.safety_guide.step2.move_to_rescue)), findsOneWidget);
+        await saveM14Render(
+          tester,
+          renderKey,
+          network,
+          external ? 'assist-destination-address' : 'assist-destination-wallet',
+        );
+        final icon = find.descendant(of: row, matching: find.byType(SvgPicture)).first;
+        final training = m14Training(network);
+        final loader = tester.widget<SvgPicture>(icon).bytesLoader as SvgAssetLoader;
+        expect(loader.assetName, training ? FeatureWalletHealthIconPath.ambulance : CustomWalletIcons.diamond);
+        if (training) {
+          expectNoPremiumCopy();
+          expect(storeCalls, isEmpty);
+        }
+      });
+    }
+
+    for (final locale in AppLocale.values) {
+      testWidgets('M14 guide response entry for $network in ${locale.name}', (tester) async {
+        final (:service, :storeCalls) = await m14Entitlement(tester, network);
+        useLocale(locale);
+        usePhoneSize(tester);
+        if (locale == AppLocale.ko) await tester.runAsync(loadM14Fonts);
+        final renderKey = GlobalKey();
+        final recorder = ScreenViewRecorder();
+        final env = await pump(
+          tester,
+          premium: service,
+          renderKey: renderKey,
+          recorder: recorder,
+          utxos: [
+            _utxo(incident, 0, 90000, status: UtxoStatus.outgoing, spentBy: _attackTxid),
+            _utxo(incident, 1, 30000),
+          ],
+          conflicts: const [SweepConflict(txid: _attackTxid, fee: 1410, vSize: 141, signalsRbf: true)],
+        );
+        unawaited(SecurityGuide.resume(env.host(), '1:$_attackTxid'));
+        await tester.pumpAndSettle();
+        final row = find.byKey(const Key('safety-guide-step2-premium'));
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        if (locale == AppLocale.ko) await saveM14Render(tester, renderKey, network, 'guide');
+        final training = m14Training(network);
+        if (training) expectNoPremiumCopy();
+        final hadBadge = _koText(t.premium.badge).evaluate().isNotEmpty;
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        if (locale == AppLocale.ko) await saveM14Render(tester, renderKey, network, 'guide-response');
+
+        expect(find.byType(PremiumPaywallScreen), training ? findsNothing : findsOneWidget);
+        expect(hadBadge, !training);
+        if (training) {
+          expect(find.byKey(const Key('safety-assist-options')), findsOneWidget);
+          expect(_koText(t.premium.assist.available), findsOneWidget);
+          expectNoPremiumCopy();
+          final help = find.byKey(const Key('safety-assist-help'));
+          await tester.ensureVisible(help);
+          await tester.tap(help);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('help-channel-discord')), findsOneWidget);
+          expectNoPremiumCopy();
+          expect(recorder.names.where((name) => name.startsWith('/premium/')), isEmpty);
+          expect(recorder.names, contains('/safety-guide/help'));
+          expect(storeCalls, isEmpty);
+        }
+      });
+    }
+
+    testWidgets('M14 prepared rescue step brand for $network', (tester) async {
+      final (:service, :storeCalls) = await m14Entitlement(tester, network);
+      if (!service.state.value.isActive) await service.setDebugOverride(true);
+      useLocale(AppLocale.ko);
+      usePhoneSize(tester);
+      await tester.runAsync(loadM14Fonts);
+      final renderKey = GlobalKey();
+      final env = await pump(
+        tester,
+        premium: service,
+        renderKey: renderKey,
+        utxos: [_utxo(incident, 1, 50000)],
+        conflicts: const [],
+        rescueReady: RescueDestination(walletId: 2, setAt: DateTime(2026, 10, 20)),
+        rescueCanMoveNow: true,
+        rescueDraft: RescueDraftSummary(
+          destinationAddress: destination.walletBase.getAddress(0),
+          amount: 49000,
+          fee: 1000,
+          inputCount: 1,
+          feeRate: 3,
+          preparedAt: DateTime.now().subtract(const Duration(minutes: 3)),
+        ),
+      );
+      unawaited(env.start());
+      await tester.pumpAndSettle();
+      await saveM14Render(tester, renderKey, network, 'assist-prepared');
+      expect(find.byKey(const Key('safety-assist-rescue-ready')), findsOneWidget);
+      final diamond = find.byWidgetPredicate(
+        (w) =>
+            w is SvgPicture &&
+            w.bytesLoader is SvgAssetLoader &&
+            (w.bytesLoader as SvgAssetLoader).assetName == CustomWalletIcons.diamond,
+      );
+      final training = m14Training(network);
+      expect(diamond, training ? findsNothing : findsOneWidget);
+      if (training) {
+        expectNoPremiumCopy();
+        expect(storeCalls, isEmpty);
+      }
+    });
   }
 
   testWidgets('대체 가능: 분석 → 대체 거래 준비 → 보기 전용 목적지 → 검토(대체 안내) → 기존 보내기 확인, 서명·전송 없음', (tester) async {

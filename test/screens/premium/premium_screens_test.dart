@@ -25,6 +25,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../analytics/screen_view_recorder.dart';
+import '../../fixtures/m14_entitlement.dart';
+import '../safety/safety_test_harness.dart' show useLocale, usePhoneSize;
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -655,6 +657,71 @@ void main() {
   });
 
   group('앱 설정', () {
+    for (final network in [NetworkType.regtest, NetworkType.mainnet]) {
+      for (final locale in AppLocale.values) {
+        testWidgets('M14 settings for $network in ${locale.name}', (tester) async {
+          final (:service, :storeCalls) = await m14Entitlement(tester, network);
+          useLocale(locale);
+          usePhoneSize(tester);
+          final renderKey = GlobalKey();
+          if (locale == AppLocale.ko) await tester.runAsync(loadM14Fonts);
+          await tester.pumpWidget(
+            RepaintBoundary(key: renderKey, child: app(service, const AppSettingsScreen(), reduceMotion: true)),
+          );
+          await tester.pumpAndSettle();
+          if (locale == AppLocale.ko) {
+            await tester.ensureVisible(find.text(t.settings_screen.number_format).first);
+            await tester.pumpAndSettle();
+            await saveM14Render(tester, renderKey, network, 'settings');
+          }
+          final training = m14Training(network);
+          expect(find.byKey(const Key('app-settings-premium')), training ? findsNothing : findsOneWidget);
+          expect(find.byKey(const Key('app-settings-premium-debug')), training ? findsNothing : findsOneWidget);
+          if (training) {
+            expectNoPremiumCopy();
+            expect(storeCalls, isEmpty);
+          }
+        });
+      }
+    }
+
+    for (final network in [NetworkType.regtest, NetworkType.mainnet]) {
+      testWidgets('M14 direct subscription and paywall entry for $network', (tester) async {
+        final (:service, :storeCalls) = await m14Entitlement(tester, network);
+        late BuildContext host;
+        await tester.pumpWidget(
+          app(
+            service,
+            Builder(
+              builder: (context) {
+                host = context;
+                return const Scaffold();
+              },
+            ),
+            reduceMotion: true,
+          ),
+        );
+        final training = m14Training(network);
+        final subscription = PremiumSubscriptionScreen.open(host);
+        await tester.pumpAndSettle();
+        expect(find.byType(PremiumSubscriptionScreen), training ? findsNothing : findsOneWidget);
+        if (!training) Navigator.of(host).pop();
+        await tester.pumpAndSettle();
+        await subscription;
+
+        final paywall = PremiumPaywallScreen.open(host, source: PaywallSource.guideStep2);
+        await tester.pumpAndSettle();
+        expect(find.byType(PremiumPaywallScreen), training ? findsNothing : findsOneWidget);
+        if (!training) Navigator.of(host).pop();
+        await tester.pumpAndSettle();
+        expect(await paywall, isFalse);
+        if (training) {
+          expect(await restorePremiumPurchases(host, service), isFalse);
+          expect(storeCalls, isEmpty);
+        }
+      });
+    }
+
     test('설정 상태는 활성화 안내와 승인 대기·확인 중을 구분한다', () {
       expect(premiumStatusLabel(const PremiumState(PremiumStatus.none)), '활성화하기');
       expect(premiumStatusLabel(const PremiumState(PremiumStatus.expired)), '활성화하기');

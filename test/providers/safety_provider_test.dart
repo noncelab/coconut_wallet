@@ -61,6 +61,7 @@ class _Provider extends SafetyProvider {
     required super.now,
     super.checkAppUpdate,
     super.probeServerCert,
+    super.logPremiumIncidentMode,
   });
   int vibrations = 0;
   bool isDisposed = false;
@@ -107,6 +108,7 @@ void main() {
     Future<ServerCertObservation?> Function(NodeProvider)? probe,
     Future<AppUpdateStatus> Function()? update,
     SafetyStore? safetyStore,
+    bool logPremiumIncidentMode = true,
   }) {
     provider = _Provider(
       walletProvider: wallets,
@@ -115,6 +117,7 @@ void main() {
       connectivityProvider: connectivity,
       realmManager: realm,
       analytics: analytics,
+      logPremiumIncidentMode: logPremiumIncidentMode,
       store: safetyStore ?? store,
       now: () => tester.binding.clock.now(),
       checkAppUpdate:
@@ -749,6 +752,22 @@ void main() {
       expect(analytics.events.length, 2);
     });
   }
+  testWidgets('M14 learning incident analytics retains the assist mode locally without paid attribution', (
+    tester,
+  ) async {
+    store.state = SafetyState(incidents: [incident('known')]);
+    wallets.records[1] = [safetyTx('known')];
+    create(tester, logPremiumIncidentMode: false);
+    await settle(tester);
+    await provider.markIncidentUnrecognized('1:known', IncidentResponseMode.premium);
+    await provider.completeIncident('1:known');
+    expect(store.state.incidents.single.responseMode, IncidentResponseMode.premium);
+    expect(analytics.events.map((event) => event.name), [
+      AnalyticsEventNames.incidentResponseStarted,
+      AnalyticsEventNames.incidentResponseCompleted,
+    ]);
+    expect(analytics.events.map((event) => event.parameters), everyElement({'response_mode': 'free'}));
+  });
   testWidgets('caution, verification records, recommendations and hint persist', (tester) async {
     create(tester);
     await settle(tester);

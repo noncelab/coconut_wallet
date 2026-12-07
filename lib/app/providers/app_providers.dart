@@ -136,6 +136,7 @@ List<SingleChildWidget> buildAppProviders({
         lazy: false,
         create:
             (context) => SafetyProvider(
+              logPremiumIncidentMode: context.read<EntitlementService>().showsPremium,
               walletProvider: context.read<WalletProvider>(),
               nodeProvider: context.read<NodeProvider>(),
               authProvider: context.read<AuthProvider>(),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/safety/safety_incident.dart';
@@ -18,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../mock/wallet_mock.dart';
+import '../../fixtures/m14_entitlement.dart';
 import 'safety_test_harness.dart';
 import '../../analytics/screen_view_recorder.dart';
 
@@ -35,6 +37,67 @@ Future<void> _openGuide(WidgetTester tester, Future<void> Function(BuildContext)
 
 void main() {
   final strings = t.safety_guide;
+
+  for (final network in [NetworkType.regtest, NetworkType.mainnet]) {
+    for (final linkedResponse in [false, true]) {
+      testWidgets('M14 review summarizes only linked responses in training ($network, linked: $linkedResponse)', (
+        tester,
+      ) async {
+        final (:service, :storeCalls) = await m14Entitlement(tester, network);
+        useLocale(AppLocale.ko);
+        usePhoneSize(tester);
+        await tester.runAsync(loadM14Fonts);
+        final renderKey = GlobalKey();
+        final training = m14Training(network);
+        final incident = testIncident(
+          state: IncidentState.responding,
+          mode: training && !linkedResponse ? IncidentResponseMode.free : IncidentResponseMode.premium,
+          guideStep: linkedResponse ? 4 : 2,
+        );
+        final safety = fixedSafety(incidents: [linkedResponse ? incident.withResponseTxid('recorded-move') : incident]);
+        await tester.pumpWidget(
+          RepaintBoundary(key: renderKey, child: safetyTestApp(origin(), safety: safety, entitlement: service)),
+        );
+        await _openGuide(tester, (context) => SecurityGuide.resume(context, kIncidentId));
+        if (!linkedResponse) {
+          await tapVisible(tester, findText(strings.step2.moved));
+          await tapVisible(tester, findText(strings.step2.moved_confirm));
+          await tapVisible(tester, findText(strings.step3.mark));
+          await tapVisible(tester, findText(strings.next_step));
+        }
+        await tapVisible(tester, findText(strings.step4.complete));
+        expect(find.byKey(const Key('safety-guide-done')), findsOneWidget);
+        await saveM14Render(tester, renderKey, network, linkedResponse ? 'guide-done-linked' : 'guide-done-manual');
+        expect(safety.incidentFor(kWalletId, kTxid)?.responseTxid, linkedResponse ? 'recorded-move' : isNull);
+        expect(findText(strings.complete.suspicious_tx), findsOneWidget);
+        expect(findText(strings.complete.current_wallet), findsOneWidget);
+        expect(findText(strings.complete.response_tx), linkedResponse || !training ? findsOneWidget : findsNothing);
+        expect(findText(strings.complete.none), !linkedResponse && !training ? findsOneWidget : findsNothing);
+        expect(findText(strings.complete.sent), linkedResponse ? findsOneWidget : findsNothing);
+        await tapVisible(tester, find.byKey(const Key('safety-guide-help')));
+        expect(find.byKey(const Key('help-channel-email')), findsOneWidget);
+        if (training) expect(storeCalls, isEmpty);
+      });
+    }
+  }
+
+  testWidgets('M14 learning can open help for an incident started with the old free flow', (tester) async {
+    final (:service, :storeCalls) = await m14Entitlement(tester, NetworkType.regtest);
+    usePhoneSize(tester);
+    final safety = fixedSafety(incidents: [testIncident(state: IncidentState.responding, guideStep: 4)]);
+    await tester.pumpWidget(safetyTestApp(origin(), safety: safety, entitlement: service));
+    await _openGuide(tester, (context) => SecurityGuide.resume(context, kIncidentId));
+    await tapVisible(tester, findText(strings.step4.complete));
+    final help = find.byKey(const Key('safety-guide-help'));
+    if (m14Qa) {
+      expect(help, findsNothing);
+    } else {
+      await tapVisible(tester, help);
+      expect(find.byKey(const Key('help-channel-email')), findsOneWidget);
+      expectNoPremiumCopy();
+      expect(storeCalls, isEmpty);
+    }
+  });
 
   testWidgets('Free guide: STEP1 → STEP2 → STEP3 → marked → STEP4 → done, then back to where it started', (
     tester,

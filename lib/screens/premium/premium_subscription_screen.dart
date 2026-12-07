@@ -41,12 +41,15 @@ class PremiumSubscriptionScreen extends StatelessWidget {
     }
   }
 
-  static Future<void> open(BuildContext context) => Navigator.of(context).push(
-    CupertinoPageRoute<void>(
-      settings: const RouteSettings(name: '/premium/manage'),
-      builder: (_) => const CustomLoadingOverlay(child: PremiumSubscriptionScreen()),
-    ),
-  );
+  static Future<void> open(BuildContext context) async {
+    if (context.read<EntitlementService?>()?.showsPremium != true) return;
+    await Navigator.of(context).push<void>(
+      CupertinoPageRoute<void>(
+        settings: const RouteSettings(name: '/premium/manage'),
+        builder: (_) => const CustomLoadingOverlay(child: PremiumSubscriptionScreen()),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

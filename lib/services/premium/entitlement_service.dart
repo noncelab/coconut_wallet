@@ -167,13 +167,55 @@ abstract interface class EntitlementService {
   void dispose();
 }
 
-/// Premium 강제 켜기는 디버그 빌드나 regtest에서만 동작·노출한다(메인넷 릴리즈 금지)
-bool premiumDebugOverrideAllowed({bool debugMode = kDebugMode, NetworkType? network}) =>
-    debugMode || (network ?? NetworkType.currentNetworkType) == NetworkType.regtest;
+const _regtestPremiumQa = bool.fromEnvironment('REGTEST_PREMIUM_QA', defaultValue: false);
 
-/// iOS·Android 공통(in_app_purchase umbrella). 앱 시작 때 한 번 만들어 Provider로 내린다(lazy: false — 구매 스트림을 바로 들어야 함)
+bool _isRegtest([NetworkType? network]) => (network ?? NetworkType.currentNetworkType) == NetworkType.regtest;
+
+/// 스토어 버전에서의 개발용 강제 켜기. 메인넷 릴리즈에서는 동작하지 않는다.
+bool premiumDebugOverrideAllowed({bool debugMode = kDebugMode, NetworkType? network}) =>
+    debugMode || _isRegtest(network);
+
+extension PremiumPresentation on EntitlementService {
+  bool get showsPremium => this is! _LearningEntitlementService;
+  bool get canShowDebugOverride => showsPremium && premiumDebugOverrideAllowed();
+}
+
+/// 일반 학습용 앱의 Wallet Health 기능은 로컬에서 열리고 스토어를 초기화하지 않는다.
 EntitlementService createEntitlementService({AnalyticsService? analytics}) =>
-    InAppPurchaseEntitlementService(analytics: analytics);
+    _isRegtest() && !_regtestPremiumQa
+        ? _LearningEntitlementService()
+        : InAppPurchaseEntitlementService(analytics: analytics);
+
+class _LearningEntitlementService implements EntitlementService {
+  final _state = ValueNotifier(const PremiumState(PremiumStatus.active));
+
+  @override
+  ValueListenable<PremiumState> get state => _state;
+
+  @override
+  bool get isAvailable => false;
+
+  @override
+  bool get debugOverride => false;
+
+  @override
+  Future<List<PremiumProduct>> loadProducts() async => const [];
+
+  @override
+  Future<PurchaseOutcome> purchase(PremiumProduct product) async => PurchaseOutcome.unavailable;
+
+  @override
+  Future<void> restore() async {}
+
+  @override
+  Future<void> openManageSubscriptions() async {}
+
+  @override
+  Future<void> setDebugOverride(bool enabled) async {}
+
+  @override
+  void dispose() => _state.dispose();
+}
 
 /// 테스트·위젯 하네스용. [emit]으로 상태를 바꾸고, 구매 결과는 [purchaseOutcome]으로 정한다
 class FakeEntitlementService implements EntitlementService {
