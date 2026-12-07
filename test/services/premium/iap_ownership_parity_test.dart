@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show AppLifecycleState;
 
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
@@ -73,7 +74,14 @@ Future<void> _trace([void Function(EntitlementService)? observe]) async {
           renewed.future,
           failed.future,
         ]);
-  final EntitlementService premium = InAppPurchaseEntitlementService(iap: store, restoreSettle: Duration.zero);
+  var syncs = 0;
+  final premium = InAppPurchaseEntitlementService(
+    iap: store,
+    restoreSettle: Duration.zero,
+    appStoreSync: () async {
+      syncs++;
+    },
+  );
   addTearDown(store.dispose);
   addTearDown(premium.dispose);
   observe?.call(premium);
@@ -83,26 +91,35 @@ Future<void> _trace([void Function(EntitlementService)? observe]) async {
   await pumpEventQueue();
   expect(trace, [(PremiumStatus.active, true)]);
 
-  var queuedCompleted = false;
-  final first = premium.restore();
-  final queued = premium.restore().then((_) => queuedCompleted = true);
+  premium.didChangeAppLifecycleState(AppLifecycleState.resumed);
   await pumpEventQueue();
   expect(store.restores, 2);
+  expect(syncs, 0);
+
+  var restoreCompleted = false;
+  final manualRestore = premium.restore().then<void>((_) {
+    restoreCompleted = true;
+  });
+  await pumpEventQueue();
+  expect(store.restores, 2);
+  expect(syncs, 1);
   expect(trace, [(PremiumStatus.active, true)]);
+
   expired.complete([]);
-  await first;
   await pumpEventQueue();
   expect(store.restores, 3);
-  expect(queuedCompleted, isFalse);
+  expect(restoreCompleted, isFalse);
   expect(trace, [(PremiumStatus.active, true), (PremiumStatus.expired, false)]);
 
   renewed.complete([_active()]);
-  await queued;
+  await manualRestore;
   expect(trace, [(PremiumStatus.active, true), (PremiumStatus.expired, false), (PremiumStatus.active, true)]);
   final failure = expectLater(premium.restore(), throwsStateError);
+  await pumpEventQueue();
+  expect(syncs, 2);
+  expect(store.restores, 4);
   failed.completeError(StateError('store offline'));
   await failure;
-  expect(store.restores, 4);
   expect(trace, [
     (PremiumStatus.active, true),
     (PremiumStatus.expired, false),
