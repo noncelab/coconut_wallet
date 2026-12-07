@@ -129,7 +129,13 @@ List<SingleChildWidget> buildAppProviders({
       // Wallet Health: 앱 시작부터 스토어 권한 확인과 안전 점검을 돌린다
       Provider<EntitlementService>(
         lazy: false,
-        create: (context) => createEntitlementService(analytics: context.read<AnalyticsService>()),
+        create: (context) {
+          final connectivity = context.read<ConnectivityProvider>();
+          return createEntitlementService(
+            analytics: context.read<AnalyticsService>(),
+            isOffline: () => connectivity.isInternetOff,
+          );
+        },
         dispose: (_, service) => service.dispose(),
       ),
       ChangeNotifierProvider<SafetyProvider>(

@@ -354,7 +354,7 @@ class _PremiumAssistRow extends StatelessWidget {
         !await PremiumPaywallScreen.open(context, source: PaywallSource.guideStep2)) {
       return;
     }
-    if (!context.mounted) return;
+    if (!context.mounted || context.read<EntitlementService?>()?.state.value.isActive != true) return;
     final provider = context.read<SafetyProvider?>();
     final incident = provider?.state.incidents.firstWhereOrNull((i) => i.id == guide.incidentId);
     if (incident != null &&

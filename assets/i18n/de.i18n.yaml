@@ -2979,6 +2979,7 @@ premium:
       one: "1 Tag kostenlos testen"
       other: "${n} Tage kostenlos testen"
     subscribe: "Abonnieren"
+    check_purchase: "Kauf prüfen"
     start_trial: "Kostenlos testen"
     restore: "Käufe wiederherstellen"
     platform_note: "Abos werden nicht zwischen iOS und Android übertragen."
@@ -3020,6 +3021,7 @@ premium:
     restore_sync_pending: "Der App Store prüft dein Abo noch.\nSobald es bestätigt ist, wird es automatisch wiederhergestellt."
     manage_failed: "Abo-Verwaltung konnte nicht geöffnet werden. Versuche es später erneut"
     failed: "Die Zahlung wurde nicht abgeschlossen"
+    purchase_verifying: "Wir prüfen deine Zahlung"
     already_subscribed: "Du hast bereits ein Abo"
   assist:
     analyzing_title: "Reaktionsmöglichkeiten werden geprüft"

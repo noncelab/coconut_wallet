@@ -2974,6 +2974,7 @@ premium:
       one: "1-day free trial"
       other: "${n}-day free trial"
     subscribe: "Subscribe"
+    check_purchase: "Check purchase"
     start_trial: "Start free trial"
     restore: "Restore purchases"
     platform_note: "Subscriptions don't carry over between iOS and Android."
@@ -3015,6 +3016,7 @@ premium:
     restore_sync_pending: "The App Store is still checking your subscription.\nIt will be restored automatically once confirmed."
     manage_failed: "Couldn't open subscription management. Try again later"
     failed: "The payment didn't go through"
+    purchase_verifying: "Checking your payment"
     already_subscribed: "You're already subscribed"
   assist:
     analyzing_title: "Checking response options"

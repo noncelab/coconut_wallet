@@ -18,6 +18,7 @@ class CommonBottomSheets {
     required BuildContext context,
     required Widget child,
     required String screenName,
+    Object? routeArguments,
     List<Widget>? actionList,
     TextStyle? titleTextStyle,
     TextStyle? subtitleTextStyle,
@@ -35,7 +36,7 @@ class CommonBottomSheets {
     final resolvedBackgroundColor = backgroundColor ?? context.coconutColors.surfaceBottomSheet;
     return showModalBottomSheet<T>(
       context: context,
-      routeSettings: RouteSettings(name: screenName),
+      routeSettings: RouteSettings(name: screenName, arguments: routeArguments),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.only(topLeft: Radius.circular(24.0), topRight: Radius.circular(24.0)),
       ),

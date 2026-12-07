@@ -145,6 +145,14 @@ int? annualDiscountPercent(Iterable<PremiumProduct> products) {
 
 enum PurchaseOutcome { purchased, pending, cancelled, failed, unavailable }
 
+/// The submitted store offer and whether the user can check its payment.
+class PremiumCheckout {
+  const PremiumCheckout(this.product, {this.canRecheck = false});
+
+  final PremiumProduct product;
+  final bool canRecheck;
+}
+
 /// 사용자 복원 대기는 끝났지만 App Store 동기화가 끝나면 소유 상태를 다시 확인한다.
 class AppStoreSyncPending extends TimeoutException {
   AppStoreSyncPending(Duration duration) : super('App Store sync is still running', duration);
@@ -152,6 +160,9 @@ class AppStoreSyncPending extends TimeoutException {
 
 abstract interface class EntitlementService {
   ValueListenable<PremiumState> get state;
+
+  /// The purchase displayed by every paywall while the store is still processing it.
+  ValueListenable<PremiumCheckout?> get checkout;
 
   /// 스토어 결제 가능 여부(마지막 [loadProducts] 기준)
   bool get isAvailable;
@@ -179,8 +190,8 @@ bool premiumDebugOverrideAllowed({bool debugMode = kDebugMode, NetworkType? netw
     debugMode || (network ?? NetworkType.currentNetworkType) == NetworkType.regtest;
 
 /// iOS·Android 공통(in_app_purchase umbrella). 앱 시작 때 한 번 만들어 Provider로 내린다(lazy: false — 구매 스트림을 바로 들어야 함)
-EntitlementService createEntitlementService({AnalyticsService? analytics}) =>
-    InAppPurchaseEntitlementService(analytics: analytics);
+EntitlementService createEntitlementService({AnalyticsService? analytics, bool Function()? isOffline}) =>
+    InAppPurchaseEntitlementService(analytics: analytics, isOffline: isOffline);
 
 /// 테스트·위젯 하네스용. [emit]으로 상태를 바꾸고, 구매 결과는 [purchaseOutcome]으로 정한다
 class FakeEntitlementService implements EntitlementService {
@@ -194,6 +205,7 @@ class FakeEntitlementService implements EntitlementService {
 
   final bool _isAvailable;
   final ValueNotifier<PremiumState> _state;
+  final _checkout = ValueNotifier<PremiumCheckout?>(null);
   List<PremiumProduct> products;
   PurchaseOutcome purchaseOutcome;
   int restoreCount = 0;
@@ -204,6 +216,9 @@ class FakeEntitlementService implements EntitlementService {
 
   @override
   ValueListenable<PremiumState> get state => _state;
+
+  @override
+  ValueListenable<PremiumCheckout?> get checkout => _checkout;
 
   @override
   bool get isAvailable => _isAvailable;
@@ -239,5 +254,8 @@ class FakeEntitlementService implements EntitlementService {
   }
 
   @override
-  void dispose() => _state.dispose();
+  void dispose() {
+    _checkout.dispose();
+    _state.dispose();
+  }
 }

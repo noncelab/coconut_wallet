@@ -2974,6 +2974,7 @@ premium:
       one: "1 día de prueba gratis"
       other: "${n} días de prueba gratis"
     subscribe: "Suscribirse"
+    check_purchase: "Comprobar compra"
     start_trial: "Empezar prueba gratis"
     restore: "Restaurar compras"
     platform_note: "Las suscripciones no se transfieren entre iOS y Android."
@@ -3015,6 +3016,7 @@ premium:
     restore_sync_pending: "App Store sigue comprobando tu suscripción.\nSe restaurará automáticamente cuando se confirme."
     manage_failed: "No se pudo abrir la gestión de la suscripción. Inténtalo más tarde"
     failed: "No se pudo completar el pago"
+    purchase_verifying: "Estamos verificando tu pago"
     already_subscribed: "Ya tienes una suscripción"
   assist:
     analyzing_title: "Comprobando opciones de respuesta"

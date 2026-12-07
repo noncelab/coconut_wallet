@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:coconut_wallet/analytics/safety_analytics.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
@@ -14,7 +15,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_android/billing_client_wrappers.dart'
-    show PricingPhaseWrapper, PurchaseStateWrapper, RecurrenceMode, SubscriptionOfferDetailsWrapper;
+    show BillingResponse, PricingPhaseWrapper, PurchaseStateWrapper, RecurrenceMode, SubscriptionOfferDetailsWrapper;
 import 'package:in_app_purchase_android/in_app_purchase_android.dart'
     show GooglePlayProductDetails, GooglePlayPurchaseDetails;
 import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart'
@@ -36,13 +37,17 @@ String premiumErrorTag(Object e) => switch (e) {
 /// 소유 조회에서 거래 하나가 말해 주는 것
 enum _Evidence { owned, pending, unreadable, none }
 
+typedef _OwnershipSnapshot = ({List<PurchaseDetails> purchases, int transactionVersion});
+
 /// 사용자가 시작한 구매 하나. 시작할 때 이미 가진 거래([priorKeys])는 이 구매의 결과로 보지 않는다
 class _Attempt {
-  _Attempt(this.config, this.priorKeys);
+  _Attempt(this.product);
 
-  final PremiumProductConfig config;
-  final Set<String> priorKeys;
+  final PremiumProduct product;
+  PremiumProductConfig get config => product.config;
+  final priorKeys = <String>{};
   final completer = Completer<PurchaseOutcome>();
+  bool submitted = false;
 }
 
 /// 승인 대기로 끝난 사용자 구매. 앱을 다시 켠 뒤 승인돼도 한 번만 기록하려고 저장한다(거래 id·토큰은 해시로만)
@@ -79,19 +84,21 @@ class _PendingPurchase {
 /// App Store·Google Play 구독을 in_app_purchase umbrella로 확인한다(iOS·Android 공통). 서버 검증 없음.
 /// 권한은 성공한 소유 조회(restorePurchases) 결과로만 정한다: iOS는 검증된 Transaction.currentEntitlements만 돌려주고
 /// Android는 purchaseState가 purchased인 구매만 인정한다. 스트림의 purchased는 다시 조회하라는 신호일 뿐이다
-/// (StoreKit 직접 구매 이벤트는 검증되지 않은 거래일 수 있다). 조회가 실패하면 열린 쪽으로 가지 않는다(확인 중).
+/// (StoreKit 직접 구매 이벤트는 검증되지 않은 거래일 수 있다). 오프라인이면 이번 실행에서 확인한 유효한 구독을 유지한다.
 /// 다시 조회하는 때: 시작, purchased·취소·오류 이벤트, 앱이 다시 앞으로 올 때, iOS 만료 시각, 확인(acknowledge) 재시도.
 /// 캐시는 '써 본 적 있음(만료 표시)'·Android 플랜·승인 대기 구매 기록에만 쓰고 잠금 해제에는 쓰지 않는다.
 class InAppPurchaseEntitlementService with WidgetsBindingObserver implements EntitlementService {
   InAppPurchaseEntitlementService({
     InAppPurchase? iap,
     AnalyticsService? analytics,
+    bool Function()? isOffline,
     @visibleForTesting bool? debugOverrideAllowed,
     @visibleForTesting Duration restoreSettle = const Duration(seconds: 1),
     @visibleForTesting Duration ackRetryDelay = const Duration(seconds: 10),
     @visibleForTesting Future<bool> Function(Uri url)? launch,
     @visibleForTesting Future<void> Function()? appStoreSync,
   }) : _analytics = analytics,
+       _isOffline = isOffline,
        _debugOverrideAllowed = debugOverrideAllowed,
        _restoreSettle = restoreSettle,
        _ackRetryBase = ackRetryDelay,
@@ -119,6 +126,7 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   }
 
   final AnalyticsService? _analytics;
+  final bool Function()? _isOffline;
   final bool? _debugOverrideAllowed;
   final Duration _restoreSettle;
   final Duration _ackRetryBase;
@@ -128,6 +136,7 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   final Future<void> Function() _appStoreSync;
   final _prefs = SharedPrefsRepository();
   final _state = ValueNotifier(const PremiumState(PremiumStatus.verifying));
+  final _checkout = ValueNotifier<PremiumCheckout?>(null);
 
   /// null = 스토어를 쓸 수 없다(플러그인 시작 실패)
   InAppPurchase? _iap;
@@ -145,6 +154,8 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   bool _disposed = false;
   final _storeProducts = <PremiumProductConfig, ProductDetails>{};
   _Attempt? _attempt;
+  _Attempt? get _submittedAttempt => _attempt?.submitted == true ? _attempt : null;
+  Timer? _playPurchaseWait;
   Future<void>? _querying;
   Future<void>? _queuedQuery;
 
@@ -154,12 +165,18 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   /// 네이티브 sync가 끝날 때까지 같은 대기를 사용한다. 시간 초과 뒤 다시 누르면 곧바로 소유 조회로 넘어간다.
   Future<void>? _appStoreSyncWait;
 
-  /// 진행 중인 소유 조회가 받은 거래
+  /// 복원 스트림에 요청 ID가 없다. 호출자가 시간 초과돼도 네이티브 응답을 다 받기 전에는 다음 요청을 보내지 않는다.
+  Future<_OwnershipSnapshot>? _nativeRestore;
   List<PurchaseDetails>? _restoredBatch;
+  Completer<void>? _storeKitRestoreCallback;
+  bool _nextLookupIsTimeoutRetry = false;
   bool _lateRetried = false;
+  int _ownershipQueryVersion = 0;
+  bool _lateReplyApplied = false;
 
   /// 마지막으로 성공한 소유 조회에서 인정된 거래(iOS 거래 id / Android 구매 토큰). 조회가 실패하면 비운다
   final _ownedKeys = <String>{};
+  int _transactionVersion = 0;
   bool _queried = false;
 
   /// 완료(iOS finish / Android acknowledge) 중인 거래, 확인을 기다리는 Android 거래(재시도·재개·복원 때 비운다),
@@ -178,11 +195,15 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   static const _pendingTtl = Duration(days: 7);
   static const _ackRetryMax = Duration(minutes: 15);
   static const _appStoreSyncTimeout = Duration(seconds: 30);
+  static const _ownershipTimeout = Duration(seconds: 10);
 
   bool get _overrideAllowed => _debugOverrideAllowed ?? premiumDebugOverrideAllowed();
 
   @override
   ValueListenable<PremiumState> get state => _state;
+
+  @override
+  ValueListenable<PremiumCheckout?> get checkout => _checkout;
 
   @override
   bool get isAvailable => _isAvailable;
@@ -288,26 +309,114 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   }
 
   Future<void> _queryOwnership() async {
+    if (_disposed) return;
+    if (_lateReplyApplied) {
+      _lateReplyApplied = false;
+      return;
+    }
     final iap = _iap;
     if (iap == null) throw StateError('store unavailable');
-    final batch = _restoredBatch = [];
+    final queryVersion = ++_ownershipQueryVersion;
+    final isTimeoutRetry = _nextLookupIsTimeoutRetry;
+    _nextLookupIsTimeoutRetry = false;
+    var timedOut = false;
+    final _OwnershipSnapshot? snapshot;
     try {
-      await iap.restorePurchases();
-      // ponytail: iOS는 복원 완료 응답이 복원 거래 이벤트보다 먼저 올 수 있어 잠깐 기다린다. 늦게 온 거래는 한 번 더 조회한다
-      await Future<void>.delayed(_restoreSettle);
-    } catch (_) {
+      snapshot = await _readOwnership(iap, queryVersion, () => timedOut, retryIfLate: !isTimeoutRetry).timeout(
+        _ownershipTimeout,
+        onTimeout: () {
+          timedOut = true;
+          throw TimeoutException('Store ownership query timed out', _ownershipTimeout);
+        },
+      );
+    } catch (error) {
+      if (_storeState.isActive && _isOfflineFailure(error)) rethrow;
       // 새로 확인하지 못했다: 지난 증거로 확인하지 않고, 쓰던 권한은 확인 중으로 닫는다(실패가 열린 쪽으로 가지 않게)
       _ownedKeys.clear();
       if (_storeState.status == PremiumStatus.active) _setStore(const PremiumState(PremiumStatus.verifying));
       rethrow;
+    }
+    if (!_disposed && snapshot != null) _apply(snapshot);
+  }
+
+  bool _isOfflineFailure(Object error) {
+    // StoreKit은 검증에 실패한 영수증을 별도 오류로 알려 준다.
+    if (error is PlatformException && error.code == 'storekit2_restore_failed') return false;
+    return error is SocketException ||
+        (error is InAppPurchaseException &&
+            error.code == 'restore_transactions_failed' &&
+            error.message == BillingResponse.networkError.toString()) ||
+        _isOffline?.call() == true;
+  }
+
+  Future<_OwnershipSnapshot?> _readOwnership(
+    InAppPurchase iap,
+    int queryVersion,
+    bool Function() timedOut, {
+    required bool retryIfLate,
+  }) async {
+    final previous = _nativeRestore;
+    if (previous != null) {
+      try {
+        await previous;
+      } catch (_) {
+        // 앞 요청의 실패는 새 요청의 결과가 아니다.
+      }
+    }
+    if (_disposed || timedOut()) return null;
+    return _nativeRestore = _receiveRestore(iap)
+        .then((snapshot) {
+          // 마지막 재조회가 늦어도 그사이 더 새 조회나 거래가 없으면 결과를 반영한다.
+          if (!retryIfLate &&
+              timedOut() &&
+              !_disposed &&
+              queryVersion == _ownershipQueryVersion &&
+              _queuedQuery == null &&
+              snapshot.transactionVersion == _transactionVersion) {
+            _apply(snapshot);
+            if (!_disposed && _querying == null && _queuedQuery == null) {
+              // Publish the applied result through the observed lookup without asking the store again.
+              _lateReplyApplied = true;
+              unawaited(_silentQuery());
+            }
+          }
+          return snapshot;
+        })
+        .whenComplete(() {
+          _nativeRestore = null;
+          if (retryIfLate && timedOut() && !_disposed && _querying == null && _queuedQuery == null) {
+            // 첫 응답이 늦으면 스토어에 한 번 다시 묻는다.
+            _nextLookupIsTimeoutRetry = true;
+            unawaited(_silentQuery());
+          }
+        });
+  }
+
+  Future<_OwnershipSnapshot> _receiveRestore(InAppPurchase iap) async {
+    final transactionVersion = _transactionVersion;
+    final batch = _restoredBatch = [];
+    final callback = _storeKitRestoreCallback = defaultTargetPlatform == TargetPlatform.iOS ? Completer<void>() : null;
+    try {
+      try {
+        await iap.restorePurchases();
+      } on PlatformException catch (e) {
+        // StoreKit 2는 검증에 실패한 거래가 있어도 복원 스트림에 배치를 보낸다.
+        if (e.code == 'storekit2_restore_failed') await callback?.future;
+        rethrow;
+      }
+      await Future<void>.delayed(_restoreSettle);
+      // Play는 Future가 끝나기 전에 스트림에 넣고, StoreKit 2는 별도 콜백으로 보낸다(거래가 없어도 빈 배치).
+      await callback?.future;
+      return (purchases: batch, transactionVersion: transactionVersion);
     } finally {
       _restoredBatch = null;
+      _storeKitRestoreCallback = null;
     }
-    if (!_disposed) _apply(batch);
   }
 
   /// 성공한 소유 조회 결과로만 상태를 정한다
-  void _apply(List<PurchaseDetails> batch) {
+  void _apply(_OwnershipSnapshot snapshot) {
+    final batch = snapshot.purchases;
     _queried = true;
     if (batch.isNotEmpty) _lateRetried = false;
     final ours = batch.where((p) => _isOurs(p.productID)).toList();
@@ -356,7 +465,7 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   /// 소유 조회로 사용자 구매를 끝내고 한 번 기록한다: 스트림 이벤트를 놓쳤어도, 앱을 다시 켠 뒤 승인됐어도.
   /// 구매를 시작할 때 이미 가진 거래와 갱신은 이 구매의 결과로 보지 않는다
   void _settleFromOwnership(List<PurchaseDetails> owned) {
-    final attempt = _attempt;
+    final attempt = _submittedAttempt;
     if (attempt != null) {
       final bought = owned.firstWhereOrNull(
         (p) => p.productID == attempt.config.storeId && !_isRenewal(p) && !attempt.priorKeys.contains(_txKey(p)),
@@ -459,26 +568,57 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed || _disposed) return;
+    if (_disposed) return;
+    if (state != AppLifecycleState.resumed) {
+      _stopPlayPurchaseWait();
+      return;
+    }
+    _startPlayPurchaseWait();
     // 밖에서 해지·환불·만료됐을 수 있고, 확인(acknowledge)되지 않은 구매는 이때 바로 다시 시도한다
     _attempted.clear();
     unawaited(_silentQuery());
   }
 
+  void _startPlayPurchaseWait() {
+    final checkout = _checkout.value;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (defaultTargetPlatform != TargetPlatform.android ||
+        _attempt == null ||
+        checkout == null ||
+        checkout.canRecheck ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+      return;
+    }
+    // The Play checkout window owns focus until it returns to the app.
+    _playPurchaseWait ??= Timer(const Duration(seconds: 20), () {
+      _playPurchaseWait = null;
+      _checkout.value = PremiumCheckout(checkout.product, canRecheck: true);
+    });
+  }
+
+  void _stopPlayPurchaseWait() {
+    _playPurchaseWait?.cancel();
+    _playPurchaseWait = null;
+  }
+
   void _onPurchases(List<PurchaseDetails> purchases) {
     if (_disposed) return;
     for (final p in purchases) {
+      final ours = _isOurs(p.productID);
+      if (p.status != PurchaseStatus.restored && (ours || (p.productID.isEmpty && _submittedAttempt != null))) {
+        _transactionVersion++;
+      }
       switch (p.status) {
         case PurchaseStatus.restored:
           final batch = _restoredBatch;
           if (batch != null) {
             batch.add(p);
-          } else if (_isOurs(p.productID) && !_lateRetried) {
+          } else if (ours && !_lateRetried) {
             _lateRetried = true;
             unawaited(_silentQuery());
           }
         case PurchaseStatus.purchased:
-          if (_isOurs(p.productID)) unawaited(_confirm(p));
+          if (ours) unawaited(_confirm(p));
         case PurchaseStatus.pending:
           _onPending(p);
         case PurchaseStatus.canceled:
@@ -488,13 +628,17 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
           _onEnded(p, PurchaseOutcome.failed);
       }
     }
+    final callback = _storeKitRestoreCallback;
+    if (callback != null && !callback.isCompleted && purchases.every((p) => p.status == PurchaseStatus.restored)) {
+      callback.complete();
+    }
   }
 
   /// purchased는 검증되지 않았을 수 있다(StoreKit 직접 구매): 새로 성공한 소유 조회로 인정된 거래만 완료한다.
   /// 구매 결과·기록은 조회([_settleFromOwnership])가 정하고, 여기서는 조회로 끝나지 않은 이 구매의 새 거래만 다룬다
   Future<void> _confirm(PurchaseDetails p) async {
     final key = _txKey(p);
-    final attempt = _attempt;
+    final attempt = _submittedAttempt;
     // 쓰던 거래가 무효가 됐다(환불·만료): 새로 확인할 때까지 닫는다
     if (_storeState.status == PremiumStatus.active && _ownedKeys.contains(key) && _evidenceOf(p) != _Evidence.owned) {
       _setStore(const PremiumState(PremiumStatus.verifying));
@@ -524,7 +668,7 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   }
 
   void _onPending(PurchaseDetails p) {
-    final attempt = _attempt;
+    final attempt = _submittedAttempt;
     if (attempt != null && attempt.config.storeId == p.productID) {
       _rememberPending(attempt);
       _settle(PurchaseOutcome.pending);
@@ -535,7 +679,7 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   }
 
   void _onEnded(PurchaseDetails p, PurchaseOutcome outcome) {
-    final attempt = _attempt;
+    final attempt = _submittedAttempt;
     // Android 취소·오류 이벤트는 상품 id가 비어 온다
     if (attempt != null && (p.productID.isEmpty || attempt.config.storeId == p.productID)) _settle(outcome);
     if (p.productID.isNotEmpty && _pendingPurchase?.productId == p.productID) {
@@ -548,8 +692,11 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
 
   void _settle(PurchaseOutcome outcome) {
     final attempt = _attempt;
+    if (attempt == null) return;
     _attempt = null;
-    if (attempt != null && !attempt.completer.isCompleted) attempt.completer.complete(outcome);
+    _stopPlayPurchaseWait();
+    _checkout.value = null;
+    attempt.completer.complete(outcome);
   }
 
   void _onStreamError(Object e) {
@@ -603,7 +750,8 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
     final configs = _configsOf(productId);
     if (configs.length == 1) return configs.single.period;
     // Android 구매에는 base plan이 없다: 진행 중인 구매, 승인 대기 기록, 지난번 기록 순
-    if (_attempt?.config.storeId == productId) return _attempt!.config.period;
+    final attempt = _submittedAttempt;
+    if (attempt?.config.storeId == productId) return attempt!.config.period;
     if (_pendingPurchase?.productId == productId) return _pendingPurchase!.period;
     return _cached?.productId == productId ? _cached!.period : null;
   }
@@ -817,17 +965,25 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
 
   @override
   Future<PurchaseOutcome> purchase(PremiumProduct product) async {
+    final running = _attempt;
+    if (running != null) return running.completer.future;
     final iap = _iap;
     final details = _storeProducts[product.config];
     if (iap == null || _disposed || !_isAvailable || details == null) return PurchaseOutcome.unavailable;
-    final running = _attempt;
-    if (running != null) return running.completer.future;
+    final attempt = _attempt = _Attempt(product);
+    _checkout.value = PremiumCheckout(product);
+    _startPlayPurchaseWait();
+    unawaited(_submitPurchase(iap, details, attempt));
+    return attempt.completer.future;
+  }
+
+  Future<void> _submitPurchase(InAppPurchase iap, ProductDetails details, _Attempt attempt) async {
     // 이미 가진 거래를 알아야 새 구매와 구분한다: 시작 조회가 아직이면 먼저 조회한다
     if (!_queried) await _silentQuery();
-    final started = _attempt;
-    if (started != null) return started.completer.future;
-    if (_disposed) return PurchaseOutcome.unavailable;
-    final attempt = _attempt = _Attempt(product.config, {..._ownedKeys});
+    if (!identical(_attempt, attempt)) return;
+    attempt.priorKeys.addAll(_ownedKeys);
+    attempt.submitted = true;
+    _transactionVersion++;
     try {
       // 구독도 이 플러그인에선 비소모성 구매로 산다(Android는 고른 혜택의 offerToken을 쓴다)
       if (!await iap.buyNonConsumable(purchaseParam: PurchaseParam(productDetails: details))) {
@@ -837,7 +993,6 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
       Logger.error('[Premium] buyNonConsumable: ${premiumErrorTag(e)}');
       if (identical(_attempt, attempt)) _settle(PurchaseOutcome.failed);
     }
-    return attempt.completer.future;
   }
 
   @override
@@ -866,11 +1021,14 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   @override
   void dispose() {
     _disposed = true;
+    final callback = _storeKitRestoreCallback;
+    if (callback != null && !callback.isCompleted) callback.complete();
     _settle(PurchaseOutcome.failed);
     _expiryTimer?.cancel();
     _ackRetry?.cancel();
     if (_observing) WidgetsBinding.instance.removeObserver(this);
     unawaited(_subscription?.cancel());
+    _checkout.dispose();
     _state.dispose();
   }
 }
