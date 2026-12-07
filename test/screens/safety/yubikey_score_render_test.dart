@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
+import '../../fixtures/thai_test_font.dart';
 import '../../fixtures/yubikey/yubikey_render.dart';
 import '../../model/safety/safety_fixtures.dart' as f;
 import '../../services/safety/safety_fakes.dart' show safetyWallet;
@@ -131,6 +132,7 @@ void main() {
   setUpAll(() async {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     await loadYubikeyRenderFonts();
+    await loadThaiTestFont();
   });
   tearDownAll(() => VisibilityDetectorController.instance.updateInterval = const Duration(milliseconds: 500));
 
@@ -395,6 +397,10 @@ void main() {
     testWidgets('Premium comparison shows the full note in ${locale.name}, ${width.toInt()} dp at ${scale}x', (
       tester,
     ) async {
+      if (locale == AppLocale.th && !hasThaiTestFont) {
+        markTestSkipped('The macOS Thonburi fixture font is unavailable');
+        return;
+      }
       final key = GlobalKey();
       final premium = FakeEntitlementService(
         products: [
@@ -429,13 +435,18 @@ void main() {
         width: width,
         height: 844,
         textScale: scale,
-        fontFamilyFallback: locale == AppLocale.ja ? _japaneseFallback : null,
+        fontFamilyFallback: switch (locale) {
+          AppLocale.ja => _japaneseFallback,
+          AppLocale.th => const [thaiTestFontFamily],
+          _ => null,
+        },
         renderKey: key,
       );
 
       await tester.tap(find.text('Open Premium'));
       await tester.pumpAndSettle();
       final note = _text(t.premium.paywall.compare_note);
+      if (locale == AppLocale.th) expectThaiGlyphs(tester, note);
       if (scale == 1) {
         final heading = _text(t.premium.paywall.compare_title);
         await Scrollable.ensureVisible(tester.element(heading));

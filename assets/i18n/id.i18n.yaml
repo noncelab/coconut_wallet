@@ -2420,6 +2420,7 @@ wallet_health:
     needs_attention: "Perlu perhatian"
     action_needed: "Perlu tindakan"
   hero:
+    yubikey_bonus_expired: "Kunci YubiKey aktif · Langganan berakhir"
     score_a11y: "Skor kesehatan dompet ${score}, ${label}"
     yubikey_bonus_offer: "Kunci YubiKey +2 poin"
     yubikey_bonus_active: "Kunci YubiKey aktif +2 poin"
@@ -2623,6 +2624,7 @@ wallet_health:
       signer_access: "Akses ke penanda tangan"
       metadata_stored: "Cadangan catatan dan tag"
   about:
+    formula_yubikey_expiry_rule: "Skor berkurang 2 poin setelah langganan dipastikan berakhir. Poin kembali jika perpanjangan sudah dikonfirmasi dan kunci masih aktif."
     title: "Tentang skor kesehatan dompet"
     meaning_title: "Arti skor ini"
     meaning_body: "Skor kesehatan dompet dihitung dari data dompet yang bisa diperiksa Coconut Wallet. Skor tinggi tidak menjamin dompet Anda aman."
@@ -2979,6 +2981,8 @@ premium:
   incident_chip:
     body: "Premium menyiapkan dompet baru dan transaksi pemindahan untuk Anda"
   rescue:
+    draft_ready: "Draf diperbarui ${time}"
+    fee_quoted: "Tarif biaya dicek ${time}"
     name: "Persiapan pemindahan darurat"
     none_body: "Tentukan tujuan darurat untuk setiap dompet"
     free_body: "Tetapkan tujuan agar draf transaksi siap lebih awal"
@@ -3024,6 +3028,8 @@ premium:
     hot_confirm_create: "Buat"
     saved_toast: "Tujuan darurat telah disimpan"
   paywall:
+    compare_note: "Peringatan risiko sama untuk paket Gratis dan Premium. Saat langganan aktif, mengaktifkan Kunci YubiKey menambah 2 poin pada skor. Anda selalu menandatangani dan mengirim transaksi sendiri. Siapa pun bisa menggunakan kanal kontak di Info aplikasi."
+    renew_line: "${store} · Perpanjang otomatis, batal kapan pun"
     headline: "Saat terjadi masalah, Coconut menganalisisnya dan menyiapkan transaksi penanganan"
     value_respond_title: "Transaksi penanganan insiden dan PSBT"
     value_respond_body: "Coconut menyiapkan dompet baru, transaksi untuk memindahkan sisa bitcoin Anda, dan transaksi pengganti RBF. Anda sendiri yang menandatangani."
@@ -3165,13 +3171,20 @@ premium:
     error_affected_address: "Alamat ini milik dompet yang terdampak. Masukkan alamat lain."
     external_warning: "Coconut tidak dapat memverifikasi alamat yang Anda masukkan sendiri. Pastikan kembali bahwa alamat itu milik Anda."
 yubikey_lock:
+  before_enabling:
+    title: "Sebelum mengaktifkan Kunci YubiKey"
+    backup: "Cadangkan"
+    password: "PIN aplikasi"
+    set_up: "Atur"
+    reason: "Catat seed phrase Anda terlebih dahulu. Jika YubiKey dan kode pemulihan sama-sama hilang, Anda harus mengatur ulang aplikasi."
+  nfc_placement: "Tempel di tengah punggung ponsel"
   manage:
     registered_on_format: "d/M/yyyy"
     pin_flag_mismatch: "Verifikasi PIN aplikasi yang sudah ada untuk memulihkan pengaturan PIN."
     verify_existing_pin: "Verifikasi PIN yang sudah ada"
     paused_description: "YubiKey yang terdaftar dan kode pemulihan Anda masih tersimpan."
-    "off": "Nonaktif"
-    "on": "Aktif"
+    off: "Nonaktif"
+    on: "Aktif"
     off_description: "Gunakan YubiKey sebagai verifikasi tambahan saat membuka aplikasi, sebelum mengirim, dan saat melihat seed phrase atau passphrase yang tersimpan. Anda perlu memiliki YubiKey sendiri."
     registered_keys: "YubiKey terdaftar"
     registered_on: "Terdaftar pada $date"
@@ -3218,6 +3231,7 @@ yubikey_lock:
     open_lock: "Buka Kunci YubiKey"
     pin_removal_flag_unsaved: "Pengaturan gagal disimpan."
   expiry:
+    pause_bonus: "Bonus 2 poin pada Kesehatan dompet sudah dihapus karena langganan berakhir."
     new_notice: "Ada pemberitahuan baru"
     paused: "Dijeda"
     expired_description: "Langganan Premium Anda telah berakhir. Kunci YubiKey tetap aktif."

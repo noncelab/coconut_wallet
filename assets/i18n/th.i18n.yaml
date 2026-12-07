@@ -2386,6 +2386,9 @@ wallet_health:
     no_wallet: "เพิ่มกระเป๋าเพื่อเริ่มตรวจสอบ"
     a11y: "วิดเจ็ตสถานะความปลอดภัย ${status}"
   summary:
+    items_unchecked(cardinal):
+      one: "รอตรวจ 1 ข้อ"
+      other: "รอตรวจ ${n} ข้อ"
     check_again: "ตรวจสอบอีกครั้ง"
     checking: "กำลังตรวจสอบ…"
     last_checked: "ตรวจสอบล่าสุด · ${time}"
@@ -2402,6 +2405,7 @@ wallet_health:
     needs_attention: "ควรตรวจสอบ"
     action_needed: "ควรดำเนินการ"
   hero:
+    yubikey_bonus_expired: "เปิดล็อกด้วย YubiKey อยู่ · สมาชิกหมดอายุ"
     score_a11y: "คะแนนสุขภาพกระเป๋าเงิน ${score} คะแนน ${label}"
     yubikey_bonus_offer: "ล็อกด้วย YubiKey +2 คะแนน"
     yubikey_bonus_active: "เปิดล็อกด้วย YubiKey อยู่ +2 คะแนน"
@@ -2605,6 +2609,7 @@ wallet_health:
       signer_access: "การเข้าถึงอุปกรณ์ลงนาม"
       metadata_stored: "ข้อมูลสำรองบันทึกและแท็ก"
   about:
+    formula_yubikey_expiry_rule: "เมื่อยืนยันว่าการสมัครสมาชิกหมดอายุแล้ว จะหัก 2 คะแนน คุณจะได้คะแนนคืนเมื่อยืนยันการต่ออายุแล้วและยังเปิดล็อกอยู่"
     title: "เกี่ยวกับคะแนนสุขภาพกระเป๋าเงิน"
     meaning_title: "คะแนนนี้บอกอะไร"
     meaning_body: "คะแนนสุขภาพกระเป๋าเงินคำนวณจากข้อมูลกระเป๋าที่ Coconut Wallet ตรวจสอบได้ คะแนนสูงไม่ได้รับประกันว่ากระเป๋าของคุณปลอดภัย"
@@ -2961,6 +2966,8 @@ premium:
   incident_chip:
     body: "Premium เตรียมกระเป๋าเงินใหม่และธุรกรรมย้ายเงินให้คุณ"
   rescue:
+    draft_ready: "อัปเดตร่างธุรกรรม ${time}"
+    fee_quoted: "ตรวจสอบค่าธรรมเนียม ${time}"
     name: "การเตรียมย้ายฉุกเฉิน"
     none_body: "ตั้งค่าปลายทางฉุกเฉินให้กระเป๋าเงินแต่ละใบ"
     free_body: "ตั้งค่าปลายทางเพื่อเตรียมร่างธุรกรรมไว้ล่วงหน้า"
@@ -3006,6 +3013,8 @@ premium:
     hot_confirm_create: "สร้าง"
     saved_toast: "บันทึกปลายทางฉุกเฉินแล้ว"
   paywall:
+    compare_note: "แบบฟรีและ Premium แจ้งเตือนความเสี่ยงเหมือนกัน หากเปิดล็อกด้วย YubiKey ขณะที่เป็นสมาชิก Premium จะได้เพิ่ม 2 คะแนน คุณลงนามและส่งธุรกรรมเองเสมอ ทุกคนใช้ช่องทางติดต่อในหน้าข้อมูลแอปได้"
+    renew_line: "${store} ต่อเอง เลิกได้ตลอด"
     headline: "เมื่อเกิดปัญหา Coconut จะวิเคราะห์และเตรียมธุรกรรมเพื่อรับมือให้คุณ"
     value_respond_title: "ธุรกรรมรับมือเหตุการณ์และ PSBT"
     value_respond_body: "Coconut เตรียมกระเป๋าเงินใหม่ ธุรกรรมย้ายบิตคอยน์ที่เหลือ และธุรกรรมทดแทน RBF ให้คุณ คุณเป็นผู้ลงนามเอง"
@@ -3147,13 +3156,23 @@ premium:
     error_affected_address: "ที่อยู่นี้เป็นของกระเป๋าเงินที่เกิดเหตุ โปรดป้อนที่อยู่อื่น"
     external_warning: "Coconut ตรวจสอบที่อยู่ที่คุณป้อนเองไม่ได้ โปรดตรวจสอบอีกครั้งว่าเป็นที่อยู่ของคุณ"
 yubikey_lock:
+  before_enabling:
+    title: "ก่อนเปิดล็อกด้วย YubiKey"
+    backup: "สำรองข้อมูล"
+    password: "รหัสผ่านแอป"
+    set_up: "ตั้งค่า"
+    reason: "จดวลีกู้คืนไว้ก่อน เพราะถ้าทำทั้ง YubiKey และรหัสกู้คืนหาย คุณจะต้องรีเซ็ตแอป"
+  usb_c_guide: "เสียบ USB-C"
+  nfc_placement: "แตะกลางหลัง"
+  nfc_reading: "อ่านอยู่ อย่ายกออกจากโทรศัพท์"
+  ios_usb_use_nfc: "YubiKey นี้ใช้ผ่าน USB ไม่ได้.\nถอดออกแล้วแตะค้างที่ด้านหลังส่วนบนของโทรศัพท์"
   manage:
     registered_on_format: "d/M/yyyy"
     pin_flag_mismatch: "ยืนยันรหัสผ่านแอปที่ใช้อยู่เพื่อกู้คืนการตั้งค่ารหัสผ่าน"
     verify_existing_pin: "ยืนยันรหัสผ่านเดิม"
     paused_description: "YubiKey ที่คุณลงทะเบียนและรหัสกู้คืนยังเก็บไว้ครบ"
-    "off": "ปิด"
-    "on": "เปิด"
+    off: "ปิด"
+    on: "เปิด"
     off_description: "ใช้ YubiKey เพื่อยืนยันอีกขั้นเมื่อเปิดแอป ก่อนส่งเงิน และเมื่อดูวลีกู้คืนหรือพาสเฟรสที่บันทึกไว้ คุณต้องมี YubiKey ของตนเอง"
     registered_keys: "YubiKey ที่ลงทะเบียน"
     registered_on: "ลงทะเบียนเมื่อ $date"
@@ -3200,6 +3219,7 @@ yubikey_lock:
     open_lock: "เปิดหน้าล็อกด้วย YubiKey"
     pin_removal_flag_unsaved: "บันทึกการตั้งค่าไม่สำเร็จ"
   expiry:
+    pause_bonus: "โบนัสสุขภาพกระเป๋าเงิน 2 คะแนนถูกหักไปแล้วเมื่อสมาชิกหมดอายุ"
     new_notice: "มีประกาศใหม่"
     paused: "หยุดชั่วคราว"
     expired_description: "การสมัครสมาชิก Premium สิ้นสุดแล้ว การล็อกด้วย YubiKey ยังคงเปิดอยู่"
