@@ -152,6 +152,8 @@ class RescueDestination extends Equatable {
   List<Object?> get props => [walletId, address, setAt];
 }
 
+typedef ConfirmedRescueFee = ({double rate, DateTime at});
+
 /// 비상 이동 초안 요약(서명 안 한 계획만 저장)
 class RescueDraftSummary extends Equatable {
   const RescueDraftSummary({
@@ -161,6 +163,7 @@ class RescueDraftSummary extends Equatable {
     required this.inputCount,
     required this.feeRate,
     required this.preparedAt,
+    this.feeConfirmedAt,
     this.blocker,
   });
 
@@ -168,6 +171,9 @@ class RescueDraftSummary extends Equatable {
   final int amount, fee, inputCount;
   final double feeRate;
   final DateTime preparedAt;
+
+  /// 이 초안에 쓴 수수료율을 두 출처에서 확인한 시각. 확인값 없이 계산한 초안에는 없다.
+  final DateTime? feeConfirmedAt;
   final String? blocker;
 
   Map<String, Object?> toJson() => {
@@ -177,6 +183,7 @@ class RescueDraftSummary extends Equatable {
     'inputCount': inputCount,
     'feeRate': feeRate,
     'preparedAt': preparedAt.toIso8601String(),
+    if (feeConfirmedAt != null) 'feeConfirmedAt': feeConfirmedAt!.toUtc().toIso8601String(),
     'blocker': blocker,
   };
 
@@ -187,11 +194,21 @@ class RescueDraftSummary extends Equatable {
     inputCount: j['inputCount'] as int,
     feeRate: (j['feeRate'] as num).toDouble(),
     preparedAt: _date(j['preparedAt']),
+    feeConfirmedAt: _dateOrNull(j['feeConfirmedAt']),
     blocker: j['blocker'] as String?,
   );
 
   @override
-  List<Object?> get props => [destinationAddress, amount, fee, inputCount, feeRate, preparedAt, blocker];
+  List<Object?> get props => [
+    destinationAddress,
+    amount,
+    fee,
+    inputCount,
+    feeRate,
+    preparedAt,
+    feeConfirmedAt,
+    blocker,
+  ];
 }
 
 /// 마지막으로 본 사용자 서버 인증서(TOFU 비교용)
@@ -262,6 +279,7 @@ class SafetyState extends Equatable {
     this.incomingWatch = const {},
     this.conflicts = const [],
     this.rescue = const {},
+    this.confirmedRescueFee,
     this.lastSuccessfulSyncAt,
     this.serverCert,
     this.hintDismissed = false,
@@ -302,6 +320,9 @@ class SafetyState extends Equatable {
   final Map<int, Map<String, IncomingWatchEntry>> incomingWatch;
   final List<WalletTxEvent> conflicts;
   final Map<int, ({RescueDestination destination, RescueDraftSummary? draft})> rescue;
+
+  /// 초안·지금 이동·사고 대응이 함께 쓰는 마지막 두 출처 확인값.
+  final ConfirmedRescueFee? confirmedRescueFee;
   final DateTime? lastSuccessfulSyncAt;
   final ServerCertRecord? serverCert;
   final bool hintDismissed;
@@ -327,6 +348,7 @@ class SafetyState extends Equatable {
     Map<int, Map<String, IncomingWatchEntry>>? incomingWatch,
     List<WalletTxEvent>? conflicts,
     Map<int, ({RescueDestination destination, RescueDraftSummary? draft})>? rescue,
+    ConfirmedRescueFee? confirmedRescueFee,
     DateTime? lastSuccessfulSyncAt,
     ServerCertRecord? serverCert,
     bool? hintDismissed,
@@ -348,6 +370,7 @@ class SafetyState extends Equatable {
     incomingWatch: incomingWatch ?? this.incomingWatch,
     conflicts: conflicts ?? this.conflicts,
     rescue: rescue ?? this.rescue,
+    confirmedRescueFee: confirmedRescueFee ?? this.confirmedRescueFee,
     lastSuccessfulSyncAt: lastSuccessfulSyncAt ?? this.lastSuccessfulSyncAt,
     serverCert: serverCert ?? this.serverCert,
     hintDismissed: hintDismissed ?? this.hintDismissed,
@@ -386,6 +409,7 @@ class SafetyState extends Equatable {
         for (final e in rescue.entries)
           if (e.key != walletId && e.value.destination.walletId != walletId) e.key: e.value,
       },
+      confirmedRescueFee: confirmedRescueFee,
       lastSuccessfulSyncAt: lastSuccessfulSyncAt,
       serverCert: serverCert,
       hintDismissed: hintDismissed,
@@ -431,6 +455,8 @@ class SafetyState extends Equatable {
     ),
     'conflicts': [for (final c in conflicts) _eventToJson(c)],
     'rescue': _byWallet(rescue, (r) => {'destination': r.destination.toJson(), 'draft': r.draft?.toJson()}),
+    if (confirmedRescueFee case final quote?)
+      'confirmedRescueFee': {'rate': quote.rate, 'at': quote.at.toUtc().toIso8601String()},
     'lastSuccessfulSyncAt': lastSuccessfulSyncAt?.toIso8601String(),
     'serverCert': serverCert?.toJson(),
     'hintDismissed': hintDismissed,
@@ -478,6 +504,7 @@ class SafetyState extends Equatable {
             draft: _obj(v)['draft'] == null ? null : RescueDraftSummary.fromJson(_obj(_obj(v)['draft'])),
           ),
         ),
+        confirmedRescueFee: _confirmedRescueFee(j['confirmedRescueFee']),
         lastSuccessfulSyncAt: _dateOrNull(j['lastSuccessfulSyncAt']),
         serverCert: j['serverCert'] == null ? null : ServerCertRecord.fromJson(_obj(j['serverCert'])),
         hintDismissed: j['hintDismissed'] as bool? ?? false,
@@ -512,6 +539,7 @@ class SafetyState extends Equatable {
     ),
     conflicts,
     rescue,
+    confirmedRescueFee,
     lastSuccessfulSyncAt,
     serverCert,
     hintDismissed,
@@ -550,5 +578,13 @@ List<Object?> _list(Object? json) => (json ?? const []) as List<Object?>;
 Set<String> _strings(Object? json) => Set<String>.from(_list(json));
 
 DateTime _date(Object? json) => DateTime.parse(json as String);
+
+ConfirmedRescueFee? _confirmedRescueFee(Object? json) {
+  if (json case {'rate': final num rate, 'at': final String time}) {
+    final at = DateTime.tryParse(time);
+    if (rate.isFinite && at != null) return (rate: rate.toDouble(), at: at.toUtc());
+  }
+  return null;
+}
 
 DateTime? _dateOrNull(Object? json) => json == null ? null : _date(json);

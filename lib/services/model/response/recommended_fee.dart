@@ -4,10 +4,21 @@ class RecommendedFee {
   final double? _hourFee;
   final double? _economyFee;
   final double? _minimumFee;
+  final bool _fastestFeeIsFallback;
 
-  RecommendedFee(this._fastestFee, this._halfHourFee, this._hourFee, this._economyFee, this._minimumFee);
+  RecommendedFee(
+    this._fastestFee,
+    this._halfHourFee,
+    this._hourFee,
+    this._economyFee,
+    this._minimumFee, {
+    bool fastestFeeIsFallback = false,
+  }) : _fastestFeeIsFallback = fastestFeeIsFallback;
 
   double? get fastestFee => _fastestFee;
+
+  /// The source's fastest estimate, excluding any substituted minimum or default.
+  double? get fastestFeeEstimate => _fastestFeeIsFallback ? null : _fastestFee;
 
   double? get halfHourFee => _halfHourFee;
 

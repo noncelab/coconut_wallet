@@ -16,6 +16,7 @@ import 'package:coconut_wallet/screens/safety/assist/safety_assist_screen.dart';
 import 'package:coconut_wallet/services/fee_service.dart';
 import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/safety/rescue_fee_resolver.dart';
 import 'package:coconut_wallet/services/safety/safety_assist.dart';
 import 'package:coconut_wallet/services/safety/sweep_builder.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
@@ -85,11 +86,7 @@ class RescueReadyProvider extends ChangeNotifier {
   late bool _wasActive;
   bool _disposed = false, _recomputing = false, _recomputeAgain = false, _moving = false;
 
-  /// 마지막으로 받은 정상 빠른 수수료(sat/vB, [SweepFee.isSane]). 새 값이 없거나 비정상이면 이 값을 쓴다
-  double? _feeRate;
-
-  /// 마지막 요청에서 고른 수수료(정상 새 값·마지막 정상 값·노드 추정). 스로틀 동안 이 값을 쓴다
-  double? _chosenFeeRate;
+  late final feeResolver = RescueFeeResolver(store: _store, now: _now);
 
   /// 마지막으로 수수료를 요청한 시각(성공·실패 모두). 5분 스로틀 기준
   DateTime? _feeAttemptAt;
@@ -245,13 +242,13 @@ class RescueReadyProvider extends ChangeNotifier {
         );
         return;
       }
-      // 누른 순간의 목적지를 넘긴다. 수수료는 Safety Assist가 지금 다시 받고, 못 받으면 마지막 수수료
+      // 누른 순간의 목적지를 넘긴다. Safety Assist가 수수료를 다시 조회한다.
       await SafetyAssistFlow.moveNow(
         context,
         walletId: walletId,
         incidentId: incidentId,
         destination: destination,
-        fallbackFeeRate: _feeRate ?? state.rescue[walletId]?.draft?.feeRate,
+        feeResolver: feeResolver,
       );
     } finally {
       _moving = false;
@@ -287,25 +284,19 @@ class RescueReadyProvider extends ChangeNotifier {
     );
   }
 
-  /// 빠른 수수료(Safety Assist와 같은 규칙): 새 값 → 마지막 정상 값 → 노드 추정. 없거나 비정상(1,000 sat/vB 초과·
-  /// 마지막 정상 값의 10배 초과)이면 다음 것. 마지막 요청(실패 포함)에서 [_feeRefreshInterval] 안이면 다시 요청하지 않는다
-  Future<double?> _fastFee() async {
+  /// 마지막 시도에서 [_feeRefreshInterval] 안에는 조회하지 않는다. 재계산과 조회는 별개다.
+  Future<RescueFeeQuote?> _fastFee() async {
     final at = _feeAttemptAt;
-    if (at != null && _now().difference(at) < _feeRefreshInterval) return _chosenFeeRate;
-    _feeAttemptAt = _now();
-    double? fresh, node;
-    try {
-      fresh = (await _fetchFees())?.fastestFee;
-    } catch (_) {}
-    if (!SweepFee.isSane(fresh, lastGood: _feeRate) && !SweepFee.isSane(_feeRate)) {
-      try {
+    final now = _now();
+    if (at != null && !now.isBefore(at) && now.difference(at) < _feeRefreshInterval) return feeResolver.cached();
+    _feeAttemptAt = now;
+    return feeResolver.resolve(
+      fetchApi: () async => (await _fetchFees())?.fastestFeeEstimate,
+      fetchElectrum: () async {
         final result = await _node.getRecommendedFees();
-        if (result.isSuccess) node = result.value.fastestFee;
-      } catch (_) {}
-    }
-    final chosen = SweepFee.choose(fresh: fresh, lastGood: _feeRate, node: node);
-    if (chosen?.source == FeeRateSource.fresh) _feeRate = chosen!.rate;
-    return _chosenFeeRate = chosen?.rate ?? _chosenFeeRate;
+        return result.isSuccess ? result.value.fastestFeeEstimate : null;
+      },
+    );
   }
 
   void _onEntitlement() {
@@ -366,10 +357,10 @@ class RescueReadyProvider extends ChangeNotifier {
     ];
     if (targets.isEmpty) return;
 
-    final feeRate = await _fastFee();
-    if (_disposed) return;
-    _feeFailed = feeRate == null;
-    if (feeRate == null) {
+    final quote = await _fastFee();
+    if (_disposed || !isPremiumActive) return;
+    _feeFailed = quote == null;
+    if (quote == null) {
       notifyListeners();
       return;
     }
@@ -386,7 +377,7 @@ class RescueReadyProvider extends ChangeNotifier {
           wallet: t.wallet,
           utxos: _wallets.getUtxoList(t.wallet.id),
           conflicts: const [],
-          fastFeeRate: feeRate,
+          fastFeeRate: quote.rate,
         );
         // 수수료가 옮기는 금액의 20%를 넘으면 그대로 보내지 않는다(Safety Assist와 같은 규칙)
         blocker = plan.blocker?.name ?? (SweepFee.isExcessive(plan) ? feeTooHighBlocker : null);
@@ -403,6 +394,7 @@ class RescueReadyProvider extends ChangeNotifier {
           inputCount: plan?.inputs.length ?? 0,
           feeRate: plan?.feeRate ?? 0,
           preparedAt: preparedAt,
+          feeConfirmedAt: quote.isConfirmed ? quote.quotedAt : null,
           blocker: blocker,
         ),
       );

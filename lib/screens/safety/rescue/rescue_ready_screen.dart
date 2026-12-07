@@ -333,8 +333,7 @@ class _RescueReadyScreenState extends State<RescueReadyScreen> {
                     title: safetyKoText(wallet.name),
                     subtitle: _statusLine(rescue, wallet.id, status),
                     subtitleColor: _needsAttention.contains(status) ? colors.warningText : null,
-                    below:
-                        status == RescueStatus.ready ? _FeeLine(fee: rescue.drafts[wallet.id]?.fee, unit: unit) : null,
+                    below: status == RescueStatus.ready ? _FeeLine(draft: rescue.drafts[wallet.id], unit: unit) : null,
                     onTap: () => _choose(wallet),
                   ),
                   // 사고 때만. 이 화면에서 겨루는 버튼이 없어 앱 표준 버튼(POLISH I3)
@@ -395,23 +394,34 @@ class _RescueReadyScreenState extends State<RescueReadyScreen> {
   }
 }
 
-/// 준비된 초안의 예상 수수료 한 줄. 숫자가 줄 사이로 갈리지 않게 줄여 맞춘다(POLISH R2).
-/// 초안을 만들 때의 값이고, 잔액 숨김이어도 보인다(잔액이 아님)
+/// 준비된 초안의 예상 수수료와 그 견적을 두 출처에서 확인한 시각.
 class _FeeLine extends StatelessWidget {
-  const _FeeLine({required this.fee, required this.unit});
+  const _FeeLine({required this.draft, required this.unit});
 
-  final int? fee;
+  final RescueDraftSummary? draft;
   final BitcoinUnit unit;
 
   @override
-  Widget build(BuildContext context) => FittedBox(
-    fit: BoxFit.scaleDown,
-    alignment: AlignmentDirectional.centerStart,
-    child: Text(
-      '${t.estimated_fee} ${unit.displayBitcoinAmount(fee, withUnit: true)}',
-      style: CoconutTypography.body3_12.setColor(context.coconutColors.secondaryText),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = context.coconutColors;
+    final style = CoconutTypography.body3_12.setColor(colors.secondaryText);
+    final confirmedAt = draft?.feeConfirmedAt;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text('${t.estimated_fee} ${unit.displayBitcoinAmount(draft?.fee, withUnit: true)}', style: style),
+        ),
+        if (confirmedAt != null)
+          Text(
+            safetyKoText(t.premium.rescue.fee_quoted(time: formatHomeRelativeTime(confirmedAt, DateTime.now()))),
+            style: style,
+          ),
+      ],
+    );
+  }
 }
 
 /// 목적지 시트 한 줄. [assist]가 null이면 "정하지 않음"

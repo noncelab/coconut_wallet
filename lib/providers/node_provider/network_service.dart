@@ -103,13 +103,23 @@ class NetworkService {
       }
 
       // 5. 만약 estimatefee 결과가 0(즉, -1인 경우)라면 최소 수수료 또는 기본값 1로 대체
-      fastestFee = fastestFee > 0 ? fastestFee : (minimumFee > 0 ? minimumFee : 1);
+      final hasFastestEstimate = fastestFee > 0;
+      fastestFee = hasFastestEstimate ? fastestFee : (minimumFee > 0 ? minimumFee : 1);
       halfHourFee = halfHourFee > 0 ? halfHourFee : (minimumFee > 0 ? minimumFee : 1);
       hourFee = hourFee > 0 ? hourFee : (minimumFee > 0 ? minimumFee : 1);
       economyFee = economyFee > 0 ? economyFee : (minimumFee > 0 ? minimumFee : 1);
       minimumFee = minimumFee > 0 ? minimumFee : 1;
 
-      return Result.success(RecommendedFee(fastestFee, halfHourFee, hourFee, economyFee, minimumFee));
+      return Result.success(
+        RecommendedFee(
+          fastestFee,
+          halfHourFee,
+          hourFee,
+          economyFee,
+          minimumFee,
+          fastestFeeIsFallback: !hasFastestEstimate,
+        ),
+      );
     } catch (e) {
       return Result.failure(e is AppError ? e : ErrorCodes.nodeUnknown);
     }

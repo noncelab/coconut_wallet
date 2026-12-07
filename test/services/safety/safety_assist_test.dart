@@ -925,16 +925,12 @@ void main() {
   });
 
   group('Grok §4: SweepFee', () {
-    test('비정상 수수료율(음수·무한·1,000 초과·마지막 정상 값의 10배 초과)은 버리고 마지막 정상 값 → 노드 추정', () {
+    test('비정상 수수료율(음수·무한·1,000 초과)은 버린다', () {
       expect(SweepFee.isSane(5), isTrue);
       for (final bad in [null, -1.0, double.nan, double.infinity, 1500.0]) {
         expect(SweepFee.isSane(bad), isFalse, reason: '$bad');
       }
-      expect(SweepFee.isSane(60, lastGood: 5), isFalse);
-      expect(SweepFee.choose(fresh: 7, lastGood: 5), (rate: 7.0, source: FeeRateSource.fresh));
-      expect(SweepFee.choose(fresh: 900, lastGood: 5), (rate: 5.0, source: FeeRateSource.lastGood));
-      expect(SweepFee.choose(fresh: null, node: 3), (rate: 3.0, source: FeeRateSource.node));
-      expect(SweepFee.choose(fresh: 5000, node: 3000), isNull);
+      expect(SweepFee.isSane(1000), isTrue);
     });
 
     test('수수료가 받는 금액의 20%를 넘으면 isExcessive', () {
