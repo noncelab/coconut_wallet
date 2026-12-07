@@ -32,6 +32,7 @@ TransactionRecord mapRealmTransactionToTransaction(
   List<RealmRbfHistory>? realmRbfHistoryList,
   RealmCpfpHistory? realmCpfpHistory,
   String? memo,
+  DateTime? verifiedBlockTime,
 }) {
   return TransactionRecord(
     realmTransaction.transactionHash,
@@ -45,6 +46,7 @@ TransactionRecord mapRealmTransactionToTransaction(
     realmTransaction.outputAddressList.map((element) => jsonToAddress(jsonDecode(element))).toList(),
     realmTransaction.vSize,
     realmTransaction.createdAt,
+    hasVerifiedBlockTime: verifiedBlockTime?.isAtSameMomentAs(realmTransaction.timestamp) ?? false,
     rbfHistoryList:
         realmRbfHistoryList
             ?.map(

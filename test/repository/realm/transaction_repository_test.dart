@@ -1,5 +1,6 @@
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/model/node/cpfp_history.dart';
+import 'package:coconut_wallet/model/wallet/transaction_record.dart';
 import 'package:coconut_wallet/model/node/rbf_history.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
@@ -59,6 +60,45 @@ void main() {
       expect(transactions.length, 1);
       expect(transactions[0].transactionHash, testTransaction.transactionHash);
     });
+  });
+
+  test('a legacy first-seen timestamp stays unverified until a matching block time is recorded', () async {
+    final tx = TransactionMock.createMockTransactionRecord(blockHeight: 810000, timestamp: DateTime.utc(2024, 1, 8));
+    final wallet = testWalletItem.id;
+    await transactionRepository.addAllTransactions(wallet, [tx]);
+    TransactionRecord read() => transactionRepository.getTransactionRecord(wallet, tx.transactionHash)!;
+    expect(read().hasVerifiedBlockTime, isFalse);
+    final missing = TransactionRecord.mempoolConfirmation({'block_height': tx.blockHeight}, read());
+    expect(missing.verified, isFalse);
+    expect(missing.timestamp.isAtSameMomentAs(tx.timestamp), isTrue);
+    final seconds = DateTime.utc(2023, 10, 4).millisecondsSinceEpoch ~/ 1000;
+    final reported = TransactionRecord.mempoolConfirmation({
+      'block_height': tx.blockHeight,
+      'block_time': seconds,
+    }, read());
+    expect(reported.verified, isTrue);
+    final header = TransactionRecord.fromTransactions(
+      transactionHash: tx.transactionHash,
+      timestamp: reported.timestamp,
+      blockHeight: reported.height,
+      hasVerifiedBlockTime: reported.verified,
+      transactionType: tx.transactionType,
+      amount: tx.amount,
+      fee: tx.fee,
+      inputAddressList: tx.inputAddressList,
+      outputAddressList: tx.outputAddressList,
+      vSize: tx.vSize,
+    );
+    await transactionRepository.updateTransactionRecord(wallet, tx.transactionHash, header);
+    expect(read().hasVerifiedBlockTime, isTrue);
+    expect(TransactionRecord.mempoolConfirmation({'block_height': tx.blockHeight + 1}, read()).verified, isFalse);
+    expect(TransactionRecord.mempoolConfirmation({'block_height': tx.blockHeight}, read()).verified, isTrue);
+    expect(TransactionRecord.mempoolConfirmation({'block_height': 0, 'block_time': seconds}, read()).verified, isFalse);
+    // A conflicting local block timestamp (same height after a reorg) is no longer evidence for this record.
+    realmManager.realm.write(
+      () => realmManager.realm.add(RealmBlockTimestamp(tx.blockHeight, tx.timestamp), update: true),
+    );
+    expect(read().hasVerifiedBlockTime, isFalse);
   });
 
   group('트랜잭션 상태 업데이트 테스트', () {

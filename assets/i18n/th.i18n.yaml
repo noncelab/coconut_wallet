@@ -1394,6 +1394,19 @@ utxo_list_screen:
   reused_address: "กรุณาใช้ UTXO จากที่อยู่ที่ใช้ซ้ำก่อน"
 
 transaction_detail_screen:
+  fiat_value:
+    at_time: "มูลค่า ณ เวลานั้น"
+    current: "มูลค่าปัจจุบัน"
+    pending: "รอการยืนยัน"
+    checking: "กำลังตรวจสอบ…"
+    tomorrow: "แสดงพรุ่งนี้"
+    no_record: "ไม่มีข้อมูล"
+    unavailable: "โหลดไม่ได้"
+    basis_title: "วิธีคำนวณมูลค่า"
+    basis: "คำนวณจากราคาปิดของวันที่ทำธุรกรรม (UTC)"
+    source: "$date (UTC) · $market"
+    fx_source: "Binance BTC/USDT × อัตราแลกเปลี่ยน Frankfurter"
+    fx_date: "วันที่อ้างอิงอัตราแลกเปลี่ยน $date"
   input_output_detail_title: "ดูรายละเอียดอินพุตและเอาต์พุต"
   coinbase_input: "ไม่มีอินพุต เพราะเป็นบิตคอยน์ที่ออกใหม่จากรางวัลการขุด"
   confirmation: "$height (ยืนยัน $count ครั้ง)"

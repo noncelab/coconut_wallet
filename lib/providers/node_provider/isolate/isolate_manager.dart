@@ -343,6 +343,7 @@ class IsolateManager {
       case IsolateControllerCommand.subscribeWallet:
       case IsolateControllerCommand.unsubscribeWallet:
       case IsolateControllerCommand.getTransactionRecord:
+      case IsolateControllerCommand.fetchBlocksByHeight:
       case IsolateControllerCommand.syncDormantAddresses:
       case IsolateControllerCommand.syncViewedAddresses:
         return kIsolateResponseTimeout;
@@ -541,6 +542,10 @@ class IsolateManager {
 
   Future<Result<BlockTimestamp>> getLatestBlock() async {
     return _sendWithSocketCheck(IsolateControllerCommand.getLatestBlock, []);
+  }
+
+  Future<Result<Map<int, BlockTimestamp>>> fetchBlocksByHeight(Set<int> heights) {
+    return _send(IsolateControllerCommand.fetchBlocksByHeight, [heights]);
   }
 
   Future<Result<String>> getTransaction(String txHash) async {

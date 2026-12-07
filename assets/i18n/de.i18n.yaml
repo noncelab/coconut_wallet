@@ -1309,6 +1309,19 @@ utxo_list_screen:
   reused_address: "Verwenden Sie zuerst UTXOs von wiederverwendeten Adressen."
 
 transaction_detail_screen:
+  fiat_value:
+    at_time: "Damaliger Wert"
+    current: "Aktueller Wert"
+    pending: "Bestätigung ausstehend"
+    checking: "Wird geprüft…"
+    tomorrow: "Ab morgen sichtbar"
+    no_record: "Keine Daten"
+    unavailable: "Laden fehlgeschlagen"
+    basis_title: "Berechnung des Werts"
+    basis: "Der Wert beruht auf dem Schlusskurs des Transaktionstags (UTC)."
+    source: "$date (UTC) · $market"
+    fx_source: "Binance BTC/USDT × Frankfurter-Wechselkurs"
+    fx_date: "Wechselkurs vom $date"
   input_output_detail_title: "Eingabe-/Ausgabedetails anzeigen"
   coinbase_input: "Neu geschürfte Bitcoin aus einer Blockbelohnung haben keine Eingaben."
   confirmation: "$height ($count Bestätigungen)"

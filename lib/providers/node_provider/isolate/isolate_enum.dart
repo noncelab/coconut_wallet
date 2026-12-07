@@ -5,6 +5,7 @@ enum IsolateControllerCommand {
   broadcast,
   getNetworkMinimumFeeRate,
   getLatestBlock,
+  fetchBlocksByHeight,
   getTransaction,
   getRecommendedFees,
   getSocketConnectionStatus,

@@ -7,6 +7,9 @@ class TransactionRecord {
   final String _transactionHash;
   final DateTime _timestamp;
   final int _blockHeight;
+
+  /// True only when this timestamp came from a block header or an explicit mempool block_time.
+  final bool hasVerifiedBlockTime;
   TransactionType _transactionType;
   String? _memo;
   int _amount;
@@ -71,6 +74,7 @@ class TransactionRecord {
     this._outputAddressList,
     this._vSize,
     this.createdAt, {
+    this.hasVerifiedBlockTime = false,
     List<RbfHistory>? rbfHistoryList,
     CpfpHistory? cpfpHistory,
   }) : _rbfHistoryList = rbfHistoryList,
@@ -86,6 +90,7 @@ class TransactionRecord {
     required List<TransactionAddress> inputAddressList,
     required List<TransactionAddress> outputAddressList,
     required double vSize,
+    bool hasVerifiedBlockTime = false,
     String? memo,
   }) {
     return TransactionRecord(
@@ -100,6 +105,30 @@ class TransactionRecord {
       outputAddressList,
       vSize,
       DateTime.now(), // createdAt
+      hasVerifiedBlockTime: blockHeight > 0 && hasVerifiedBlockTime,
+    );
+  }
+
+  /// The display timestamp of an incomplete mempool record can be its first-seen time.
+  /// Only a reported block time, or the same previously verified height, can price a confirmed transaction.
+  static ({int height, DateTime timestamp, bool verified}) mempoolConfirmation(
+    Map<String, dynamic>? status,
+    TransactionRecord? existing,
+  ) {
+    final height = (status?['block_height'] as num?)?.toInt() ?? 0;
+    final rawTime = status?['block_time'];
+    final time =
+        rawTime is int && rawTime > 0 && rawTime <= 0xffffffff
+            ? DateTime.fromMillisecondsSinceEpoch(rawTime * 1000, isUtc: true).toLocal()
+            : null;
+    return (
+      height: height,
+      timestamp: time ?? existing?.timestamp ?? DateTime.now(),
+      verified:
+          height > 0 &&
+          status?['block_height'] is int &&
+          status?['confirmed'] != false &&
+          (time != null || (existing?.blockHeight == height && existing!.hasVerifiedBlockTime)),
     );
   }
 

@@ -6,6 +6,7 @@ import 'package:coconut_wallet/model/wallet/transaction_address.dart';
 import 'package:coconut_wallet/model/wallet/transaction_record.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
+import 'package:coconut_wallet/providers/node_provider/transaction/block_timestamp_backfill.dart';
 import 'package:coconut_wallet/providers/node_provider/transaction/mempool_api_service.dart';
 import 'package:coconut_wallet/providers/node_provider/wallet_sync_watcher.dart';
 import 'package:coconut_wallet/providers/preferences/block_explorer_provider.dart';
@@ -28,6 +29,9 @@ class TransactionDetailViewModel extends ChangeNotifier {
   final AddressRepository _addressRepository;
   final ConnectivityProvider _connectivityProvider;
   final BlockExplorerProvider _blockExplorerProvider;
+  final BlockTimestampBackfill? _blockTimes;
+
+  bool isBlockTimePending(int height) => _blockTimes?.isPending(height) ?? false;
 
   late final WalletType _walletType;
   WalletType get walletType => _walletType;
@@ -74,6 +78,7 @@ class TransactionDetailViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _blockTimes?.removeListener(_onBlockTimesChanged);
     _walletSyncWatcher.dispose();
     super.dispose();
   }
@@ -86,9 +91,11 @@ class TransactionDetailViewModel extends ChangeNotifier {
     this._nodeProvider,
     this._addressRepository,
     this._connectivityProvider,
-    this._blockExplorerProvider,
-  ) {
+    this._blockExplorerProvider, {
+    BlockTimestampBackfill? blockTimes,
+  }) : _blockTimes = blockTimes {
     setNeedsMfp();
+    _blockTimes?.addListener(_onBlockTimesChanged);
     _walletSyncWatcher = WalletSyncWatcher(_nodeProvider, (_) => safeNotifyListeners())..watch(_walletId);
     _initTransactionList();
   }
@@ -186,6 +193,19 @@ class TransactionDetailViewModel extends ChangeNotifier {
     _transactionStatus = status;
     _setSendType(status);
     safeNotifyListeners();
+  }
+
+  void _onBlockTimesChanged() {
+    final shown = _transactionList;
+    if (shown == null) return;
+    var checking = false;
+    for (final (index, tx) in shown.indexed) {
+      if (tx.blockHeight <= 0 || tx.hasVerifiedBlockTime) continue;
+      checking = true;
+      final saved = _txProvider.getTransactionRecord(_walletId, tx.transactionHash);
+      if (saved != null && saved.blockHeight == tx.blockHeight && saved.hasVerifiedBlockTime) shown[index] = saved;
+    }
+    if (checking) safeNotifyListeners();
   }
 
   void updateProvider() {
@@ -312,12 +332,15 @@ class TransactionDetailViewModel extends ChangeNotifier {
     return [current];
   }
 
-  /// 같은 거래가 같은 순서이고 확정 높이·유형·입력 수가 같은지(입력은 멤풀 보정으로 채워진다)
+  /// 화면의 거래 순서와 확인 상태·환산 근거·보정된 입력을 비교한다.
   static bool _sameRecords(List<TransactionRecord> a, List<TransactionRecord> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i].transactionHash != b[i].transactionHash ||
           a[i].blockHeight != b[i].blockHeight ||
+          a[i].amount != b[i].amount ||
+          !a[i].timestamp.isAtSameMomentAs(b[i].timestamp) ||
+          a[i].hasVerifiedBlockTime != b[i].hasVerifiedBlockTime ||
           a[i].transactionType != b[i].transactionType ||
           a[i].inputAddressList.length != b[i].inputAddressList.length) {
         return false;
@@ -420,19 +443,14 @@ class TransactionDetailViewModel extends ChangeNotifier {
   TransactionRecord? _transactionRecordFromMempoolResponse(Map<String, dynamic> txJson, TransactionRecord? existingTx) {
     try {
       final txid = txJson['txid'] as String? ?? _txHash;
+      if (txid != _txHash) return null;
       final vin = txJson['vin'] as List<dynamic>? ?? [];
       final vout = txJson['vout'] as List<dynamic>? ?? [];
       final fee = (txJson['fee'] as num?)?.toInt() ?? 0;
       final weight = (txJson['weight'] as num?)?.toDouble() ?? 0;
       final vSize = weight > 0 ? weight / 4 : 0.0;
 
-      final status = txJson['status'] as Map<String, dynamic>?;
-      final blockHeight = (status?['block_height'] as num?)?.toInt() ?? 0;
-      final blockTime = (status?['block_time'] as num?)?.toInt();
-      final timestamp =
-          blockTime != null
-              ? DateTime.fromMillisecondsSinceEpoch(blockTime * 1000, isUtc: true).toLocal()
-              : (existingTx?.timestamp ?? DateTime.now());
+      final confirmation = TransactionRecord.mempoolConfirmation(txJson['status'] as Map<String, dynamic>?, existingTx);
 
       final inputAddressList = <TransactionAddress>[];
       int selfInputCount = 0;
@@ -475,8 +493,8 @@ class TransactionDetailViewModel extends ChangeNotifier {
 
       return TransactionRecord(
         txid,
-        timestamp,
-        blockHeight,
+        confirmation.timestamp,
+        confirmation.height,
         txType,
         existingTx?.memo,
         amount,
@@ -485,6 +503,7 @@ class TransactionDetailViewModel extends ChangeNotifier {
         outputAddressList,
         vSize,
         existingTx?.createdAt ?? DateTime.now(),
+        hasVerifiedBlockTime: confirmation.verified,
         rbfHistoryList: existingTx?.rbfHistoryList,
         cpfpHistory: existingTx?.cpfpHistory,
       );

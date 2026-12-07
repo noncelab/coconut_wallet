@@ -636,6 +636,10 @@ class NodeProvider extends ChangeNotifier {
     return _isolateManager.getLatestBlock();
   }
 
+  Future<Result<Map<int, BlockTimestamp>>> fetchBlocksByHeight(Set<int> heights) {
+    return _isolateManager.fetchBlocksByHeight(heights);
+  }
+
   Future<Result<String>> getTransaction(String txHash) async {
     return _isolateManager.getTransaction(txHash);
   }

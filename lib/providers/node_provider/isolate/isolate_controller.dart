@@ -85,6 +85,9 @@ class IsolateController {
         case IsolateControllerCommand.getLatestBlock:
           isolateToMainSendPort.send(await _networkManager.getLatestBlock());
           break;
+        case IsolateControllerCommand.fetchBlocksByHeight:
+          isolateToMainSendPort.send(Result.success(await _electrumService.fetchBlocksByHeight(params[0])));
+          break;
         case IsolateControllerCommand.getTransaction:
           isolateToMainSendPort.send(await _networkManager.getTransaction(params[0]));
           break;

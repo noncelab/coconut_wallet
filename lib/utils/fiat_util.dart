@@ -4,8 +4,18 @@ import 'package:coconut_wallet/extensions/int_extensions.dart';
 import 'package:coconut_wallet/utils/balance_format_util.dart';
 
 class FiatUtil {
-  static int calculateFiatAmount(int satoshiAmount, int exchangeRate) {
+  static int calculateFiatAmount(int satoshiAmount, num exchangeRate) {
     return (UnitUtil.convertSatoshiToBitcoin(satoshiAmount) * exchangeRate).toInt();
+  }
+
+  static String formatSatoshiAmount(
+    int satoshiAmount,
+    num bitcoinPrice,
+    FiatCode fiat, {
+    bool showCurrencySymbol = true,
+  }) {
+    final amount = calculateFiatAmount(satoshiAmount, bitcoinPrice).toThousandsSeparatedString();
+    return showCurrencySymbol ? '${fiat.symbol} $amount' : amount;
   }
 
   /// 통화 최소단위(minor unit, 예: cent) 정수를 통화별 표시 형식의 문자열로 변환한다.

@@ -160,19 +160,14 @@ class UtxoDetailViewModel extends ChangeNotifier {
   TransactionRecord? _transactionRecordFromMempoolResponse(Map<String, dynamic> txJson, TransactionRecord? existingTx) {
     try {
       final txid = txJson['txid'] as String? ?? _txHash;
+      if (txid != _txHash) return null;
       final vin = txJson['vin'] as List<dynamic>? ?? [];
       final vout = txJson['vout'] as List<dynamic>? ?? [];
       final fee = (txJson['fee'] as num?)?.toInt() ?? 0;
       final weight = (txJson['weight'] as num?)?.toDouble() ?? 0;
       final vSize = weight > 0 ? weight / 4 : 0.0;
 
-      final status = txJson['status'] as Map<String, dynamic>?;
-      final blockHeight = (status?['block_height'] as num?)?.toInt() ?? 0;
-      final blockTime = (status?['block_time'] as num?)?.toInt();
-      final timestamp =
-          blockTime != null
-              ? DateTime.fromMillisecondsSinceEpoch(blockTime * 1000, isUtc: true).toLocal()
-              : (existingTx?.timestamp ?? DateTime.now());
+      final confirmation = TransactionRecord.mempoolConfirmation(txJson['status'] as Map<String, dynamic>?, existingTx);
 
       final inputAddressList = <TransactionAddress>[];
       int selfInputCount = 0;
@@ -215,8 +210,8 @@ class UtxoDetailViewModel extends ChangeNotifier {
 
       return TransactionRecord(
         txid,
-        timestamp,
-        blockHeight,
+        confirmation.timestamp,
+        confirmation.height,
         txType,
         existingTx?.memo,
         amount,
@@ -225,6 +220,7 @@ class UtxoDetailViewModel extends ChangeNotifier {
         outputAddressList,
         vSize,
         existingTx?.createdAt ?? DateTime.now(),
+        hasVerifiedBlockTime: confirmation.verified,
         rbfHistoryList: existingTx?.rbfHistoryList,
         cpfpHistory: existingTx?.cpfpHistory,
       );

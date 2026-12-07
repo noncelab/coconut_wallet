@@ -1374,6 +1374,19 @@ utxo_list_screen:
   reused_address: "再利用アドレスUTXOを優先してご利用ください"
 
 transaction_detail_screen:
+  fiat_value:
+    at_time: "当時の価値"
+    current: "現在の価値"
+    pending: "確認待ち"
+    checking: "確認中…"
+    tomorrow: "明日表示"
+    no_record: "記録なし"
+    unavailable: "読み込めませんでした"
+    basis_title: "価値の計算方法"
+    basis: "取引日（UTC）の終値で計算します。"
+    source: "$date（UTC）・$market"
+    fx_source: "Binance BTC/USDT × Frankfurter 為替レート"
+    fx_date: "為替レートの基準日 $date"
   input_output_detail_title: "入出力詳細を見る"
   coinbase_input: "マイニング報酬として新しく発行されたビットコインのため、入力はありません。"
   confirmation: "$height（$count確認）"
