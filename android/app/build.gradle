@@ -150,4 +150,35 @@ dependencies {
     implementation "androidx.biometric:biometric:1.1.0"
     implementation(name: 'bitboxbridge', ext: 'aar')
     implementation "net.java.dev.jna:jna:5.17.0@aar"
+    // 유비키 잠금: NFC·USB 연결(android)과 CTAP2(fido)만. android는 compileSdk 37을 요구해 gradle.properties 예외와
+    // ../gradle/verify-aar-metadata.gradle 대체 검사를 함께 둔다.
+    implementation "com.yubico.yubikit:android:3.3.0"
+    implementation "com.yubico.yubikit:fido:3.3.0"
+}
+
+apply from: "../gradle/verify-aar-metadata.gradle"
+
+// 유비키 debug fixture(debugRunFixtures)가 iOS 시험과 같은 공통 입력 파일 하나만 debug assets로 읽는다.
+// 폴더째 넣으면 같은 폴더의 Dart 시험 파일까지 debug APK에 들어간다.
+abstract class YubikeyVectors extends DefaultTask {
+    @InputFile
+    abstract RegularFileProperty getVectors()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void copy() {
+        def vectors = getVectors().get().asFile
+        new File(getOutputDir().get().asFile, vectors.name).bytes = vectors.bytes
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        def vectors = tasks.register("${variant.name}YubikeyVectors", YubikeyVectors) {
+            it.vectors.set(file("../../test/fixtures/yubikey/ctap2-es256.json"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(vectors) { it.outputDir }
+    }
 }

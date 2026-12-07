@@ -1,0 +1,91 @@
+// android.experimental.disableCompileSdkChecks=true turns off three AGP 8.6 AAR metadata checks for every AAR
+// (CheckAarMetadataWorkAction: forceCompileSdkPreview, minCompileSdk, minCompileSdkExtension). This task restores them
+// for every AAR resolved by every variant of the app (all flavors; debug, profile, release) and allows exactly one
+// exception: com.yubico.yubikit:android:3.3.0 with the SHA-256 below may require compileSdk 37. AGP runs these checks
+// only for APK modules, and every library AAR reaches the app's runtime classpath, so checking :app covers them all.
+// 도구 올리기 PR(AGP 9·compileSdk 37)에서 이 파일, app/build.gradle의 apply 줄, gradle.properties 플래그를 함께 삭제한다.
+
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+
+def exemptModule = "com.yubico.yubikit:android:3.3.0"
+def exemptSha256 = "56abf8b9462ad5f6508467eaa73f6fa48bdd941522e348d929a57ec87370c30c"
+def exemptMinCompileSdk = 37
+def artifactType = Attribute.of("artifactType", String)
+
+def verifyAarMetadata = tasks.register("verifyAarMetadata") {
+    description = "Restores the AAR metadata checks that android.experimental.disableCompileSdkChecks turns off."
+}
+
+afterEvaluate {
+    def classpaths = configurations.findAll {
+        it.canBeResolved && it.name.endsWith("RuntimeClasspath") && !it.name.contains("Test")
+    }
+    // Everything but this app itself: library modules, plugin projects and local AAR files. Flutter's own file
+    // dependencies (compiled Dart code in jars) have no AAR metadata, so the view selects nothing for them.
+    def appPath = path
+    def metadata = classpaths.collectEntries { c ->
+        [c.name, c.incoming.artifactView {
+            attributes { attribute(artifactType, "android-aar-metadata") }
+            componentFilter { !(it instanceof ProjectComponentIdentifier && it.projectPath == appPath) }
+        }]
+    }
+    def exemptAars = classpaths.collect { c ->
+        c.incoming.artifactView {
+            attributes { attribute(artifactType, "aar") }
+            componentFilter { it instanceof ModuleComponentIdentifier && it.displayName == exemptModule }
+        }
+    }
+    def compileSdk = android.compileSdkVersion
+    def platform = new Properties()
+    def sourceProperties = new File(android.sdkDirectory, "platforms/$compileSdk/source.properties")
+    if (sourceProperties.exists()) sourceProperties.withInputStream { platform.load(it) }
+
+    verifyAarMetadata.configure {
+        // Views are resolved in doLast, not declared as inputs: their task dependencies would also build every
+        // variant's Dart code. Plugin projects only need their AAR metadata written first.
+        dependsOn {
+            rootProject.subprojects.findAll { it.path != appPath }.collectMany { p ->
+                p.tasks.names.findAll { it ==~ /write\w*AarMetadata/ }.collect { p.tasks.named(it) }
+            }
+        }
+        doLast {
+            def hash = compileSdk =~ /^android-(\d+)(?:-ext(\d+))?$/
+            def api = (hash.matches() ? hash.group(1) : platform.getProperty("AndroidVersion.ApiLevel", "0")) as int
+            def codename = hash.matches() ? null : compileSdk.replaceFirst(/^android-/, "")
+            def extension = (hash.matches() && hash.group(2) ? hash.group(2)
+                    : platform.getProperty("AndroidVersion.ExtensionLevel", "0")) as int
+            def exemptOk = exemptAars.any { it.files.any { file ->
+                MessageDigest.getInstance("SHA-256").digest(file.bytes).encodeHex().toString() == exemptSha256
+            } }
+            def errors = [:].withDefault { new TreeSet() }
+            def fail = { String message, String variant -> errors[message] << variant }
+            def checked = 0
+            metadata.each { variant, view ->
+                view.artifacts.each { artifact ->
+                    checked++
+                    def id = artifact.id.componentIdentifier.displayName
+                    def p = new Properties()
+                    artifact.file.withInputStream { p.load(it) }
+                    def preview = p.getProperty("forceCompileSdkPreview")
+                    if (preview && preview != codename) fail("$id: forceCompileSdkPreview=$preview, app $compileSdk", variant)
+                    def min = p.getProperty("minCompileSdk")
+                    def allowed = id == exemptModule && exemptOk ? Math.max(api, exemptMinCompileSdk) : api
+                    if (min && (!min.isInteger() || (min as int) > allowed)) fail("$id: minCompileSdk=$min, app $compileSdk", variant)
+                    def minExtension = p.getProperty("minCompileSdkExtension")
+                    if (minExtension && (!minExtension.isInteger() || (minExtension as int) > extension)) {
+                        fail("$id: minCompileSdkExtension=$minExtension, app extension $extension", variant)
+                    }
+                }
+            }
+            if (errors) {
+                throw new GradleException("AAR metadata check failed (disableCompileSdkChecks is on):\n" +
+                        errors.collect { message, variants -> "  $message [${variants.join(', ')}]" }.join("\n"))
+            }
+            logger.lifecycle("verifyAarMetadata: ${checked} AAR metadata files in ${metadata.size()} variants OK; " +
+                    "$exemptModule allowed compileSdk $exemptMinCompileSdk (SHA-256 ${exemptOk ? 'matches' : 'absent'})")
+        }
+    }
+    tasks.named("preBuild").configure { dependsOn verifyAarMetadata }
+}

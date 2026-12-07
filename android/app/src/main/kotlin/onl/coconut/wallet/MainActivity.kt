@@ -13,6 +13,7 @@ import io.flutter.plugin.common.MethodChannel
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -29,6 +30,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var bitbox02Handler: Bitbox02MethodHandler? = null
     private var trezorHandler: TrezorMethodHandler? = null
     private var recoveryShareVisibility: RecoveryShareVisibility? = null
+    private var yubikeyHandler: YubiKeyMethodHandler? = null
     
     // Activity Alias 이름 (AndroidManifest.xml과 일치해야 함)
     private val EVENT_ICON_ALIAS = "onl.coconut.wallet.MainActivityEventIcon"
@@ -113,6 +115,7 @@ class MainActivity : FlutterFragmentActivity() {
             CHANNEL_DEVICE_DEK,
         ).setMethodCallHandler(DeviceDekKeystoreHandler())
         trezorHandler = TrezorMethodHandler(this, this, flutterEngine)
+        yubikeyHandler = YubiKeyMethodHandler(this, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_OPEN_APP_SETTINGS).setMethodCallHandler { call, result ->
             if (call.method == "openAppSettings") {
                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
@@ -188,6 +191,7 @@ class MainActivity : FlutterFragmentActivity() {
     // 다른 앱 키보드 애니메이션 중 복귀 시 엔진에 남는 키보드 높이 보정
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) yubikeyHandler?.restoreRecentsIfIdle()
         if (!hasFocus || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val flutterView = findFlutterView(window.decorView) ?: return
         val insets = flutterView.rootWindowInsets ?: return
@@ -203,6 +207,10 @@ class MainActivity : FlutterFragmentActivity() {
         }
         return null
     }
+
+    // 꽂힌 유비키는 USB 키보드이기도 해서 터치하면 OTP와 Enter가 입력된다. 유비키 키 입력만 앱 전체에서 막는다.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        yubikeyHandler?.onKeyEvent(event) == true || super.dispatchKeyEvent(event)
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
