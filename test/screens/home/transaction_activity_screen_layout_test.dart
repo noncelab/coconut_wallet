@@ -476,4 +476,68 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('QI-019 막대 탭 이동은 새 요청과 사용자 스크롤에 취소된다', () {
+    List<TransactionRecord> uneven() => [
+      for (var i = 0; i < 2500; i++)
+        _tx('new$i', TransactionType.sent, at: DateTime(2026, 12, 3, 12).subtract(Duration(seconds: i))),
+      _tx('target', TransactionType.sent, at: DateTime(2026, 12, 2, 12)),
+      for (var i = 0; i < 2500; i++)
+        _tx('old$i', TransactionType.sent, at: DateTime(2026, 12, 1, 12).subtract(Duration(seconds: i))),
+    ];
+
+    ScrollController list(WidgetTester tester) =>
+        tester.widget<ListView>(find.byKey(const Key('transaction-activity-detail-list'))).controller!;
+
+    Finder barOf(HodlInsightsViewModel vm, int day) => find.byKey(
+      Key(
+        'transaction-activity-detail-bar-${ActivityDetailMath.barIndexOf(vm.activityBars.bars, DateTime(2026, 12, day, 12))!}',
+      ),
+    );
+
+    for (final automatic in [false, true]) {
+      testWidgets('손으로 잡아 옮기면 이동이 취소되고 손을 뗀 뒤에도 그 자리에 있다 (자동 이동=$automatic)', (tester) async {
+        final vm = await _pump(tester, records: {31: uneven()});
+        if (automatic) {
+          await tester.tap(barOf(vm, 2));
+          await tester.pump();
+        } else {
+          list(tester).jumpTo(2000);
+          await tester.pumpAndSettle();
+        }
+        final start = list(tester).offset;
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byKey(const Key('transaction-activity-detail-list'))),
+        );
+        await gesture.moveBy(const Offset(0, 250));
+        await tester.pump();
+        await gesture.moveBy(const Offset(0, 250));
+        await tester.pump();
+        final user = list(tester).offset;
+        await tester.pump(const Duration(milliseconds: 600));
+        final hold = list(tester).offset;
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect((start - user).abs(), greaterThan(1));
+        expect(hold, closeTo(user, 1));
+        expect(list(tester).offset, closeTo(user, 1), reason: '손을 뗀 뒤 이전 목표 방향으로 더 움직이지 않는다');
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final pair in [(1, 3), (3, 1)]) {
+      testWidgets('같은 프레임에 ${pair.$1}일 → ${pair.$2}일 막대를 연달아 누르면 마지막 선택에서 끝난다', (tester) async {
+        final vm = await _pump(tester, records: {31: uneven()});
+        await tester.tap(barOf(vm, pair.$1));
+        await tester.tap(barOf(vm, pair.$2));
+        await tester.pumpAndSettle();
+
+        final row = find.byKey(Key('transaction-activity-row-31-${pair.$2 == 1 ? 'old0' : 'new0'}'));
+        expect(row, findsOneWidget);
+        expect(tester.getTopLeft(row).dy, inInclusiveRange(0, 844));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 }

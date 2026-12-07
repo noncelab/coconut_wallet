@@ -82,6 +82,9 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   bool _suppressAnchor = false;
   int _anchorToken = 0;
 
+  /// 막대 탭 이동 요청의 세대 번호. 새 탭, 막대 선택 해제, 사용자 스크롤이 시작되면 올라가서 진행 중인 이동이 취소된다.
+  int _moveToken = 0;
+
   HodlInsightsViewModel get vm => widget.viewModel;
 
   @override
@@ -123,22 +126,25 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   /// 막대를 누르면 그 칸의 첫 거래 날짜로 목록을 스크롤하고 막대를 강조한다.
   void _onBarTap(int index, List<HomeDailyActivity> structure, List<ActivityEntry> visible) {
     final next = _selectedBar == index ? null : index;
+    final token = ++_moveToken;
     setState(() => _selectedBar = next);
     if (next == null) return;
     final target = visible.where((entry) => ActivityDetailMath.barIndexOf(structure, entry.time) == index);
     if (target.isEmpty) return;
     final day = ActivityDetailMath.dayOf(target.first.time);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToDay(day));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToDay(day, token));
   }
 
   /// 날짜 머리글이 있는 곳으로 스크롤한다. 화면 밖 항목은 지연 생성되므로 항목 번호를 기준으로 먼저 그 근처를 만든다.
   /// 머리글에 닿으면 true, 닿지 못하면 false(성공으로 보지 않는다).
-  Future<bool> _scrollToDay(DateTime day) async {
+  Future<bool> _scrollToDay(DateTime day, int token) async {
+    bool active() => mounted && token == _moveToken;
+    if (!active()) return false;
     final key = _dateKeys[day];
     final index = _headerItemIndex[day];
     if (key == null || index == null) return false;
     final instant = MediaQuery.disableAnimationsOf(context);
-    if (!await _buildItem(index, key)) return false;
+    if (!await _buildItem(index, key, active: active) || !active()) return false;
     final keyContext = key.currentContext;
     if (keyContext == null || !keyContext.mounted) return false;
     await Scrollable.ensureVisible(
@@ -153,9 +159,10 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   /// 목록 항목 [index]([key]를 가진 항목)가 만들어질 때까지 목록을 옮긴다.
   /// 지금 만들어진 항목 번호 범위와 목표 번호를 비교해 위·아래 어느 쪽이든 옮기고, 추정이 빗나가면 반대로도 돌아온다.
   /// 평균 항목 높이는 목록이 아는 전체 길이를 항목 수로 나눠 추정한다(날짜별 거래 수 편차와 무관).
-  Future<bool> _buildItem(int index, GlobalKey key) async {
+  /// [active]가 false가 되면(요청이 새 요청으로 대체되거나 사용자가 스크롤을 시작함) 더 옮기지 않고 false로 끝낸다.
+  Future<bool> _buildItem(int index, GlobalKey key, {required bool Function() active}) async {
     for (var attempt = 0; attempt < 400; attempt++) {
-      if (!mounted || !_scrollController.hasClients) return false;
+      if (!mounted || !active() || !_scrollController.hasClients) return false;
       if (key.currentContext != null) return true;
       final position = _scrollController.position;
       final indexes = [for (final marker in _markers) marker.widget.index];
@@ -225,7 +232,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     final viewBox = position.context.storageContext.findRenderObject();
-    if (!await _buildItem(index, key)) return;
+    if (!await _buildItem(index, key, active: () => mounted && token == _anchorToken)) return;
     if (token != _anchorToken || !mounted || !_scrollController.hasClients) return;
     final box = key.currentContext?.findRenderObject();
     if (box is! RenderBox || viewBox is! RenderBox || !box.attached || !viewBox.attached) return;
@@ -341,12 +348,20 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
           body: SafeArea(
             top: false,
             bottom: false,
-            child: ListView.builder(
-              key: const Key('transaction-activity-detail-list'),
-              controller: _scrollController,
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-              itemCount: items.length,
-              itemBuilder: (context, index) => _ItemMarker(index: index, owner: _markers, child: items[index](context)),
+            child: NotificationListener<ScrollStartNotification>(
+              onNotification: (notification) {
+                // 손가락으로 목록을 잡으면 진행 중인 막대 탭 이동을 취소한다.
+                if (notification.dragDetails != null) _moveToken++;
+                return false;
+              },
+              child: ListView.builder(
+                key: const Key('transaction-activity-detail-list'),
+                controller: _scrollController,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                itemCount: items.length,
+                itemBuilder:
+                    (context, index) => _ItemMarker(index: index, owner: _markers, child: items[index](context)),
+              ),
             ),
           ),
         );
