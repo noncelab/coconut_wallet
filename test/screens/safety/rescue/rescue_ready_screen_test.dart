@@ -217,6 +217,20 @@ void main() {
     at: DateTime(2026, 10, 20),
   );
 
+  testWidgets('W3 a newly built draft shows the older time next to its fee', (tester) async {
+    final now = DateTime.now();
+    final timed = RescueDraftSummary.fromJson({
+      ...draft.toJson(),
+      'feeConfirmedAt': now.subtract(const Duration(days: 3, hours: 1)).toIso8601String(),
+    });
+    store.state = store.state.copyWith(rescue: {1: (destination: store.state.rescue[1]!.destination, draft: timed)});
+
+    await pumpScreen(tester, CoconutThemeVariant.dark);
+
+    expect(plainTextContaining(t.relative_time.minutes_ago(n: 3)), findsOneWidget);
+    expect(plainTextContaining(t.relative_time.days_ago(n: 3)), findsOneWidget);
+  });
+
   for (final variant in CoconutThemeVariant.values) {
     final colors = resolveCoconutThemeExtension(variant: variant).colors;
 

@@ -293,34 +293,15 @@ abstract final class SweepBuilder {
   }
 }
 
-enum FeeRateSource { fresh, lastGood, node }
-
-/// 구출 수수료율 고르기와 비율 상한(Grok §4). Assist와 Track I 비상 이동 초안이 같은 규칙을 쓴다
+/// 구출 수수료율과 수수료 비율의 상한.
 abstract final class SweepFee {
   /// 절대 상한(sat/vB). 넘으면 수수료 API 값이 비정상
   static const maxRate = 1000.0;
 
-  /// 마지막 정상 값의 이 배수를 넘으면 비정상
-  static const maxJump = 10;
-
   /// 수수료가 옮기는 금액의 이 %를 넘으면 그대로는 보내지 않는다
   static const maxSharePercent = 20;
 
-  static bool isSane(double? rate, {double? lastGood}) =>
-      rate != null &&
-      rate.isFinite &&
-      rate >= 0 &&
-      rate <= maxRate &&
-      (lastGood == null || lastGood <= 0 || rate <= lastGood * maxJump);
-
-  /// 새 값 → 마지막 정상 값 → 노드 추정 순. 모두 쓸 수 없으면 null
-  static ({double rate, FeeRateSource source})? choose({double? fresh, double? lastGood, double? node}) {
-    final good = isSane(lastGood) ? lastGood : null;
-    if (isSane(fresh, lastGood: good)) return (rate: fresh!, source: FeeRateSource.fresh);
-    if (good != null) return (rate: good, source: FeeRateSource.lastGood);
-    if (isSane(node)) return (rate: node!, source: FeeRateSource.node);
-    return null;
-  }
+  static bool isSane(double? rate) => rate != null && rate.isFinite && rate >= 0 && rate <= maxRate;
 
   /// 수수료가 받는 금액의 [maxSharePercent]%를 넘음(0.01 BTC 경고와 별개로 막는다)
   static bool isExcessive(SweepPlan plan) => plan.blocker == null && plan.fee * 100 > plan.amount * maxSharePercent;

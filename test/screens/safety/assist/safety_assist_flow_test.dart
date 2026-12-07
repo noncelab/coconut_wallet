@@ -21,6 +21,7 @@ import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/model/wallet/wallet_lifecycle_event.dart';
 import 'package:coconut_wallet/model/wallet/watch_only_wallet.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
+import 'package:coconut_wallet/providers/node_provider/network_service.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/rescue_ready_provider.dart';
@@ -36,6 +37,7 @@ import 'package:coconut_wallet/screens/wallet_detail/transaction_fee_bumping_scr
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/services/safety/conflict_analyzer.dart';
+import 'package:coconut_wallet/services/safety/rescue_fee_resolver.dart';
 import 'package:coconut_wallet/services/safety/safety_assist.dart';
 import 'package:coconut_wallet/services/safety/sweep_builder.dart';
 import 'package:coconut_wallet/services/safety/wallet_verification.dart';
@@ -63,12 +65,14 @@ import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dar
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/send/broadcasting_complete_screen.dart';
 import 'package:coconut_wallet/screens/send/broadcasting_screen.dart';
+import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:lottie/lottie.dart';
 import '../../../analytics/screen_view_recorder.dart';
 import '../../../mock/utxo_mock.dart';
 import '../../../repository/realm/test_realm_manager.dart';
+import '../../../services/safety/safety_fakes.dart';
 
 /// R1(한국어 단어 안 줄바꿈 막기)의 이음 문자를 빼고 비교한다. 공용 부품이 글을 감싸는지와 무관하게 같은 글을 찾는다
 String _plain(String text) => text.replaceAll('\u2060', '');
@@ -183,12 +187,21 @@ class _Wallets extends Fake implements WalletProvider {
   }
 }
 
+class _RescueWallets extends SafetyWalletsFake {
+  _RescueWallets(super.wallets);
+
+  @override
+  WalletAddress getReceiveAddress(int walletId) => throw StateError('not generated');
+}
+
 class _Rescue extends Fake implements RescueReadyProvider {
   _Rescue(this.destination, {this.ready = false, this.draft});
   final RescueDestination destination;
   final bool ready;
   final RescueDraftSummary? draft;
   int moves = 0;
+  @override
+  final feeResolver = RescueFeeResolver();
 
   @override
   Map<int, RescueDraftSummary> get drafts => {if (draft != null) 1: draft!};
@@ -283,6 +296,15 @@ class _TxRepo extends Fake implements TransactionRepository {
   TransactionRecord? getTransactionRecord(int walletId, String transactionHash) => null;
 }
 
+class _FeeEstimateNode extends SafetyNodeFake {
+  _FeeEstimateNode(FeeEstimateElectrumFake electrum) : _network = NetworkService(electrum);
+
+  final NetworkService _network;
+
+  @override
+  Future<Result<RecommendedFee>> getRecommendedFees() => _network.getRecommendedFees();
+}
+
 /// 서명·전송을 부르면 테스트가 실패한다
 class _ThrowingNode extends Fake implements NodeProvider {
   @override
@@ -322,11 +344,50 @@ void main() {
     SafetyAssistFlow.analyzerOverride = null;
     SafetyAssistFlow.fastFeeRateOverride = null;
     SafetyAssistFlow.nodeFeeRateOverride = null;
-    SafetyAssistFlow.resetLastGoodFeeRate();
+    SafetyAssistFlow.resetFeeResolver();
   });
 
   final incident = _wallet(1, 1);
   final destination = _wallet(2, 2);
+
+  final rescueAt = DateTime(2026, 10, 20);
+
+  ({RescueReadyProvider provider, SafetyStoreFake store, FakeEntitlementService premium}) realRescue({
+    RescueDraftSummary? draft,
+    ConfirmedRescueFee? confirmedFee,
+    SafetyNodeFake? feeNode,
+  }) {
+    final store = SafetyStoreFake();
+    store.state = store.state.copyWith(
+      rescue: {1: (destination: RescueDestination(walletId: 2, setAt: rescueAt), draft: draft)},
+      confirmedRescueFee: confirmedFee,
+    );
+    final wallets = _RescueWallets([incident, destination]);
+    final node = feeNode ?? SafetyNodeFake();
+    final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
+    final provider = RescueReadyProvider(
+      walletProvider: wallets,
+      nodeProvider: node,
+      entitlement: premium,
+      store: store,
+    );
+    addTearDown(() {
+      provider.dispose();
+      wallets.dispose();
+      node.dispose();
+      premium.dispose();
+    });
+    return (provider: provider, store: store, premium: premium);
+  }
+
+  RescueDraftSummary legacyRescueDraft() => RescueDraftSummary(
+    destinationAddress: destination.walletBase.getAddress(0),
+    amount: 49754,
+    fee: 246,
+    inputCount: 1,
+    feeRate: 2,
+    preparedAt: rescueAt,
+  );
 
   Future<
     ({
@@ -591,7 +652,7 @@ void main() {
     expect(env.pushed, isNot(contains(AppRouteNames.sendConfirm)));
   });
 
-  testWidgets('지금 이동(비상 목적지): 분석 → 바로 검토(수수료 다시 계산 안내) → 기존 보내기 확인(home)', (tester) async {
+  testWidgets('지금 이동(비상 목적지): 분석 → 바로 검토(수수료 조회 시각) → 기존 보내기 확인(home)', (tester) async {
     final env = await pump(tester, utxos: [_utxo(incident, 1, 50000)], conflicts: const []);
     env.sendInfo.setSafetyIncidentId('1:$_attackTxid'); // Earlier cancelled Assist must not leak into moveNow.
     final moving = SafetyAssistFlow.moveNow(
@@ -602,7 +663,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('safety-assist-review')), findsOneWidget);
-    expect(_koText((t.premium.rescue.recalculated)), findsOneWidget);
+    expect(_koText(t.premium.rescue.fee_quoted(time: t.relative_time.just_now)), findsOneWidget);
     expect(find.byKey(const Key('safety-assist-review-excludes')), findsNothing); // 빠진 코인 없음
     await tester.tap(find.byKey(const Key('safety-guide-button')));
     await tester.pumpAndSettle();
@@ -761,7 +822,211 @@ void main() {
     expect(paid, isNot(destination.walletBase.getAddress(0)));
   });
 
-  testWidgets('지금 이동: 수수료 조회 실패면 마지막 수수료로, 다시 계산 안내는 없음', (tester) async {
+  for (final (nodeRate, expectedFee) in [(33.0, 3813), (2.0, 246), (15.0, 1845), (70.0, 3813), (null, 3813)]) {
+    testWidgets('W3 review corroborates the API spike before sending, Electrum: $nodeRate', (tester) async {
+      final rescue = realRescue(draft: legacyRescueDraft());
+      final env = await pump(
+        tester,
+        utxos: [_utxo(incident, 1, 50000)],
+        conflicts: const [],
+        fastFee: 31,
+        premium: rescue.premium,
+        extraProviders: [ChangeNotifierProvider<RescueReadyProvider>.value(value: rescue.provider)],
+      );
+      var nodeChecks = 0;
+      SafetyAssistFlow.nodeFeeRateOverride = () async {
+        nodeChecks++;
+        return nodeRate;
+      };
+      unawaited(rescue.provider.moveNow(env.host(), 1));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('safety-assist-review')), findsOneWidget);
+      expect(_koText(t.premium.rescue.fee_quoted(time: t.relative_time.just_now)), findsOneWidget);
+      await tester.tap(find.byKey(const Key('safety-guide-button')));
+      await tester.pumpAndSettle();
+      final tx = env.sendInfo.transaction!;
+      expect(tx.totalInputAmount - tx.outputs.single.amount, expectedFee);
+      expect(rescue.store.state.confirmedRescueFee?.rate, nodeRate == null ? null : expectedFee / 123);
+      expect(nodeChecks, 1);
+    });
+  }
+
+  testWidgets('Astra W3 other ways corroborates a spike against a persisted rescue draft before sending', (
+    tester,
+  ) async {
+    final utxo = _utxo(incident, 1, 50000);
+    final rescue = realRescue(draft: legacyRescueDraft());
+    final env = await pump(
+      tester,
+      utxos: [utxo],
+      conflicts: const [],
+      fastFee: 31,
+      premium: rescue.premium,
+      extraProviders: [ChangeNotifierProvider<RescueReadyProvider>.value(value: rescue.provider)],
+    );
+    var nodeChecks = 0;
+    double? electrumRate = 2;
+    SafetyAssistFlow.nodeFeeRateOverride = () async {
+      nodeChecks++;
+      return electrumRate;
+    };
+    unawaited(env.start());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('safety-assist-rescue-ready')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('safety-assist-other-options')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('safety-guide-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('safety-assist-destination-wallet-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('safety-guide-button')));
+    await tester.pumpAndSettle();
+
+    expect(env.pushed, contains(AppRouteNames.sendConfirm));
+    expect(env.sendInfo.feeRate, 2);
+    final transaction = env.sendInfo.transaction!;
+    expect(transaction.totalInputAmount - transaction.outputs.single.amount, 246);
+    expect(nodeChecks, 1);
+    final confirmation = rescue.store.state.confirmedRescueFee;
+    expect(confirmation?.rate, 2);
+    expect(rescue.store.state.rescue[1]!.draft!.preparedAt, rescueAt);
+
+    Navigator.of(env.host()).popUntil((route) => route.isFirst);
+    await tester.pumpAndSettle();
+    electrumRate = null;
+    unawaited(rescue.provider.moveNow(env.host(), 1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('safety-assist-review')), findsOneWidget);
+    final time = formatHomeRelativeTime(confirmation!.at, DateTime.now());
+    expect(_koText(t.premium.rescue.fee_quoted(time: time)), findsOneWidget);
+    await tester.tap(find.byKey(const Key('safety-guide-button')));
+    await tester.pumpAndSettle();
+    final moved = env.sendInfo.transaction!;
+    expect(moved.totalInputAmount - moved.outputs.single.amount, 246);
+    expect(rescue.store.state.confirmedRescueFee, confirmation);
+    expect(nodeChecks, 2);
+  });
+
+  for (final (label, prior, apiRate, histogram, expectedFee) in <(String, double?, double, List<List<num>>, int)>[
+    (
+      'Astra overpay',
+      2,
+      31,
+      [
+        [35, 1000],
+      ],
+      246,
+    ),
+    ('Astra underpay', 31, 31, [], 3813),
+    ('Opus without history', null, 15, [], 1845),
+  ]) {
+    testWidgets('W3-R4 $label uses the real quote before send confirmation', (tester) async {
+      final electrum = FeeEstimateElectrumFake()..histogram = histogram;
+      final node = _FeeEstimateNode(electrum);
+      final confirmedAt = DateTime.now().toUtc().subtract(const Duration(days: 3, hours: 1));
+      final confirmation = prior == null ? null : (rate: prior, at: confirmedAt);
+      final rescue = realRescue(confirmedFee: confirmation, feeNode: node);
+      final env = await pump(
+        tester,
+        utxos: [_utxo(incident, 1, 50000)],
+        conflicts: const [],
+        fastFee: apiRate,
+        node: node,
+        premium: rescue.premium,
+      );
+      unawaited(rescue.provider.moveNow(env.host(), 1));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('safety-assist-review')), findsOneWidget);
+      final time = prior == null ? t.relative_time.just_now : formatHomeRelativeTime(confirmedAt, DateTime.now());
+      final showedQuoteTime = _koText(t.premium.rescue.fee_quoted(time: time)).evaluate().isNotEmpty;
+      final showedRecalculated = _koText(t.premium.rescue.recalculated).evaluate().isNotEmpty;
+
+      await tester.tap(find.byKey(const Key('safety-guide-button')));
+      await tester.pumpAndSettle();
+      expect(env.pushed.last, AppRouteNames.sendConfirm);
+      final tx = env.sendInfo.transaction!;
+      expect(tx.totalInputAmount - tx.outputs.single.amount, expectedFee);
+      expect(rescue.store.state.confirmedRescueFee, confirmation);
+      expect(showedQuoteTime, isTrue);
+      expect(showedRecalculated, isFalse);
+    });
+  }
+
+  for (final (apiFirst, nodeRate, expectedFee) in [(31.0, 15.0, 1845), (null, 2.0, 246)]) {
+    testWidgets('W3-R3 Astra round 2 rechecks Move Now before sending (first API: $apiFirst)', (tester) async {
+      final env = await pump(tester, utxos: [_utxo(incident, 1, 50000)], conflicts: const [], fastFee: apiFirst);
+      var nodeCalls = 0;
+      SafetyAssistFlow.nodeFeeRateOverride = () async {
+        nodeCalls++;
+        return nodeRate;
+      };
+      Future<int> reviewedFee({double? fallback}) async {
+        unawaited(
+          SafetyAssistFlow.moveNow(
+            env.host(),
+            walletId: 1,
+            destination: RescueDestination(walletId: 2, setAt: DateTime(2026, 10, 20)),
+            fallbackFeeRate: fallback,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('safety-guide-button')));
+        await tester.pumpAndSettle();
+        final tx = env.sendInfo.transaction!;
+        return tx.totalInputAmount - tx.outputs.single.amount;
+      }
+
+      expect(await reviewedFee(fallback: 2), expectedFee);
+      Navigator.of(env.host()).popUntil((route) => route.isFirst);
+      await tester.pumpAndSettle();
+
+      SafetyAssistFlow.fastFeeRateOverride = () async => 31;
+      expect(await reviewedFee(), expectedFee);
+      expect(nodeCalls, 2);
+    });
+  }
+
+  for (final electrumAnswers in [false, true]) {
+    testWidgets('Opus W3 real Move Now after Electrum fallback 1 (Electrum answers: $electrumAnswers)', (tester) async {
+      final rescue = realRescue();
+      final env = await pump(
+        tester,
+        utxos: [_utxo(incident, 1, 50000)],
+        conflicts: const [],
+        fastFee: null,
+        premium: rescue.premium,
+        extraProviders: [ChangeNotifierProvider<RescueReadyProvider>.value(value: rescue.provider)],
+      );
+      var nodeChecks = 0;
+      double? electrumRate = 1;
+      SafetyAssistFlow.nodeFeeRateOverride = () async {
+        nodeChecks++;
+        return electrumRate;
+      };
+      Future<int> move() async {
+        unawaited(rescue.provider.moveNow(env.host(), 1));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('safety-guide-button')));
+        await tester.pumpAndSettle();
+        final tx = env.sendInfo.transaction!;
+        return tx.totalInputAmount - tx.outputs.single.amount;
+      }
+
+      expect(await move(), 123);
+      expect(rescue.store.state.confirmedRescueFee, isNull);
+      Navigator.of(env.host()).popUntil((route) => route.isFirst);
+      await tester.pumpAndSettle();
+
+      electrumRate = electrumAnswers ? 1 : null;
+      SafetyAssistFlow.fastFeeRateOverride = () async => 15;
+      expect(await move(), electrumAnswers ? 123 : 1845);
+      expect(rescue.store.state.confirmedRescueFee?.rate, electrumAnswers ? 1.0 : null);
+      expect(nodeChecks, 2);
+    });
+  }
+
+  testWidgets('지금 이동: 조회 기록 없이 옛 수수료를 쓰면 조회 시각을 표시하지 않는다', (tester) async {
     final env = await pump(tester, utxos: [_utxo(incident, 1, 50000)], conflicts: const [], fastFee: null);
     SafetyAssistFlow.moveNow(
       env.host(),
@@ -771,7 +1036,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('safety-assist-review')), findsOneWidget);
-    expect(_koText((t.premium.rescue.recalculated)), findsNothing);
+    expect(find.byKey(const Key('safety-assist-review-fee-quoted')), findsNothing);
     await tester.tap(find.byKey(const Key('safety-guide-button')));
     await tester.pumpAndSettle();
     expect(env.sendInfo.feeRate, greaterThanOrEqualTo(4));
@@ -944,7 +1209,7 @@ void main() {
     expect(find.byKey(const Key('safety-guide-button')), findsOneWidget);
   });
 
-  testWidgets('AH4: 음수 수수료 응답 + 마지막 수수료가 있으면(지금 이동) 그 값으로, 다시 계산 안내 없음', (tester) async {
+  testWidgets('AH4: 음수 수수료 응답 + 옛 수수료가 있으면(지금 이동) 그 값으로, 조회 시각은 없음', (tester) async {
     final env = await pump(tester, utxos: [_utxo(incident, 1, 50000)], conflicts: const [], fastFee: -1);
     SafetyAssistFlow.moveNow(
       env.host(),
@@ -954,7 +1219,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('safety-assist-review')), findsOneWidget);
-    expect(find.byKey(const Key('safety-assist-review-recalculated')), findsNothing);
+    expect(find.byKey(const Key('safety-assist-review-fee-quoted')), findsNothing);
   });
 
   testWidgets('AH8: 준비된 비상 이동은 분석 전에 먼저(수수료 조회 실패와 무관), 다른 방법 보기 → 분석', (tester) async {

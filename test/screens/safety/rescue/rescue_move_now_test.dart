@@ -205,7 +205,7 @@ void main() {
     expect(find.text('home'), findsOneWidget);
   });
 
-  testWidgets('수수료를 못 받으면 마지막 초안의 수수료로 검토까지 가고, 다시 계산했다고 하지 않는다', (tester) async {
+  testWidgets('조회에 실패하면 마지막 초안의 수수료로 검토하며 조회 시각을 표시하지 않는다', (tester) async {
     final source = _single(1, 1), vault = _single(2, 2);
     final wallets = _Wallets([source, vault]);
     wallets.utxos[1] = [
@@ -274,8 +274,9 @@ void main() {
     final moving = rescue.moveNow(host, 1);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('safety-assist-review')), findsOneWidget);
-    expect(find.text(t.premium.rescue.recalc_note), findsNothing);
-    expect(find.text(t.premium.rescue.recalculated), findsNothing);
+    final review = tester.widget<AssistReviewScreen>(find.byType(AssistReviewScreen));
+    expect(review.session.plan.fee, 861);
+    expect(find.byKey(const Key('safety-assist-review-fee-quoted')), findsNothing);
     Navigator.of(host).pop(); // 검토에서 뒤로 → 흐름이 닫힌다
     await tester.pumpAndSettle();
     await moving;

@@ -14,6 +14,7 @@ import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
 import 'package:coconut_wallet/model/wallet/wallet_address.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/model/wallet/wallet_lifecycle_event.dart';
+import 'package:coconut_wallet/providers/node_provider/network_service.dart';
 import 'package:coconut_wallet/providers/rescue_ready_provider.dart';
 import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
@@ -128,15 +129,20 @@ class _Wallets extends SafetyWalletsFake {
 /// 전송이 한 번이라도 불리면 테스트가 깨진다
 class _Node extends SafetyNodeFake {
   int broadcasts = 0;
+  int feeCalls = 0;
 
   /// 노드 수수료 추정(sat/vB). null이면 실패
   double? nodeFee;
+  FeeEstimateElectrumFake? electrum;
 
   @override
-  Future<Result<RecommendedFee>> getRecommendedFees() async =>
-      nodeFee == null
-          ? throw StateError('node offline')
-          : Result.success(RecommendedFee(nodeFee, nodeFee, nodeFee, nodeFee, 1));
+  Future<Result<RecommendedFee>> getRecommendedFees() async {
+    feeCalls++;
+    if (electrum case final server?) return NetworkService(server).getRecommendedFees();
+    final rate = nodeFee;
+    if (rate == null) throw StateError('node offline');
+    return Result.success(RecommendedFee(rate, rate, rate, rate, 1));
+  }
 
   @override
   Future<Result<String>> broadcast(Transaction signedTx) {
@@ -182,13 +188,16 @@ void main() {
   }
 
   // 주소 도출 확인은 앞 60개만(테스트 시간). 도출 범위 자체는 아래 테스트가 따로 본다
-  RescueReadyProvider build({Duration interval = const Duration(minutes: 5)}) =>
+  RescueReadyProvider build({
+    Duration interval = const Duration(minutes: 5),
+    Future<RecommendedFee?> Function()? api,
+  }) =>
       provider = RescueReadyProvider(
         walletProvider: wallets,
         nodeProvider: node,
         entitlement: premium,
         store: store,
-        fetchFees: fetchFees,
+        fetchFees: api ?? fetchFees,
         feeRefreshInterval: interval,
         now: () => clock,
         derivedAddressDepth: 60,
@@ -318,9 +327,10 @@ void main() {
       expect(feeCalls, 2);
     });
 
-    test('비정상 수수료(1,000 sat/vB 초과·직전의 10배 초과)는 버리고 마지막 정상 값으로(Grok §4)', () async {
+    test('절대 상한 밖의 API 응답과 노드보다 높은 응답은 확인값보다 올리지 않는다', () async {
       setRescue(1, toVault());
       fees = [10, 5000, 150];
+      node.nodeFee = 10;
       build();
       await syncCompleted();
       final first = store.state.rescue[1]!.draft!.feeRate;
@@ -332,6 +342,284 @@ void main() {
       expect(feeCalls, 3);
     });
 
+    for (final (label, prior, apiRate, histogram, fee) in <(String, double?, double, List<List<num>>, int)>[
+      (
+        'Astra overpay',
+        2,
+        31,
+        [
+          [35, 1000],
+        ],
+        384,
+      ),
+      ('Astra underpay', 31, 31, [], 5952),
+      ('Opus without history', null, 15, [], 2880),
+    ]) {
+      test('W3-R4 $label ignores the node filler while pricing the draft', () async {
+        setRescue(1, toVault());
+        final electrum = FeeEstimateElectrumFake();
+        node.electrum = electrum;
+        fees = [if (prior != null) prior, apiRate, null];
+        build();
+        if (prior != null) {
+          electrum.oneBlockEstimate = (prior + 1) / 100000;
+          await syncCompleted();
+          expect(store.state.rescue[1]!.draft!.fee, fee);
+          clock = clock.add(const Duration(minutes: 6));
+        }
+        final confirmation = store.state.confirmedRescueFee;
+        electrum
+          ..oneBlockEstimate = -1
+          ..histogram = histogram;
+        await syncCompleted();
+
+        final draft = store.state.rescue[1]!.draft!;
+        expect(draft.fee, fee);
+        expect(draft.feeConfirmedAt, confirmation?.at);
+        expect(store.state.confirmedRescueFee, confirmation);
+
+        node.electrum = null;
+        clock = clock.add(const Duration(minutes: 6));
+        await syncCompleted();
+        expect(store.state.rescue[1]!.draft!.fee, fee);
+        expect(store.state.rescue[1]!.draft!.feeConfirmedAt, confirmation?.at);
+        expect(store.state.confirmedRescueFee, confirmation);
+      });
+    }
+
+    test('W3-R4 regtest with an empty API and a default node fee has no initial draft', () async {
+      expect(NetworkType.currentNetworkType, NetworkType.regtest);
+      setRescue(1, toVault());
+      fees = [];
+      node.electrum = FeeEstimateElectrumFake();
+      final provider = build();
+      await syncCompleted();
+
+      expect(store.state.rescue[1]!.draft, isNull);
+      expect(store.state.confirmedRescueFee, isNull);
+      expect(provider.statusOf(1), RescueStatus.failed);
+    });
+
+    test('W3-R4 a genuine Electrum estimate equal to the mempool minimum still confirms', () async {
+      setRescue(1, toVault());
+      fees = [15, 15];
+      final electrum =
+          FeeEstimateElectrumFake()
+            ..oneBlockEstimate = 0.00002
+            ..histogram = [
+              [2, 1000],
+            ];
+      node.electrum = electrum;
+      build();
+      await syncCompleted();
+      final confirmation = (rate: 2.0, at: clock.toUtc());
+      expect(store.state.confirmedRescueFee, confirmation);
+      expect(store.state.rescue[1]!.draft!.fee, 384);
+
+      electrum.oneBlockEstimate = -1;
+      final regularSendFees = (await NetworkService(electrum).getRecommendedFees()).value;
+      expect(regularSendFees.fastestFee, 2);
+      expect(regularSendFees.fastestFeeEstimate, isNull);
+      clock = clock.add(const Duration(minutes: 6));
+      await syncCompleted();
+      expect(store.state.confirmedRescueFee, confirmation);
+      expect(store.state.rescue[1]!.draft!.feeConfirmedAt, confirmation.at);
+    });
+
+    test('W3-R4 an API payload with only a minimum cannot confirm the Electrum rate', () async {
+      setRescue(1, toVault());
+      node.nodeFee = 31;
+      final apiQuote = RecommendedFee.fromJson({'minimumFee': 1});
+      build(api: () async => apiQuote);
+      await syncCompleted();
+
+      expect(store.state.rescue[1]!.draft!.fee, 5952);
+      expect(store.state.rescue[1]!.draft!.feeConfirmedAt, isNull);
+      expect(store.state.confirmedRescueFee, isNull);
+    });
+
+    test('W3-R3 Astra round 2 rechecks the same API 31 and Electrum 15 after six minutes', () async {
+      setRescue(1, toVault());
+      fees = [2, 31, 31];
+      node.nodeFee = 2;
+      build();
+      await syncCompleted();
+      expect(store.state.rescue[1]!.draft!.fee, 384);
+
+      node.nodeFee = 15;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        clock = clock.add(const Duration(minutes: 6));
+        await syncCompleted();
+        expect(store.state.rescue[1]!.draft!.fee, 2880);
+      }
+      expect(node.feeCalls, 3);
+    });
+
+    test('W3-R3 Astra round 2 requotes a legacy draft after an API outage', () async {
+      final destination = toVault();
+      store.state = store.state.copyWith(
+        rescue: {
+          1: (
+            destination: destination,
+            draft: RescueDraftSummary.fromJson({
+              'destinationAddress': vault.walletBase.getAddress(0),
+              'amount': 149616,
+              'fee': 384,
+              'inputCount': 2,
+              'feeRate': 2,
+              'preparedAt': clock.toIso8601String(),
+            }),
+          ),
+        },
+      );
+      fees = [null, 31];
+      node.nodeFee = 2;
+      build();
+      await syncCompleted();
+      expect(store.state.rescue[1]!.draft!.fee, 384);
+
+      clock = clock.add(const Duration(minutes: 6));
+      await syncCompleted();
+      expect(store.state.rescue[1]!.draft!.fee, 384);
+      expect(node.feeCalls, 2);
+    });
+
+    test('W3-R3 the lower quote also wins when both quotes fall', () async {
+      setRescue(1, toVault());
+      fees = [31, null, 4];
+      node.nodeFee = 33;
+      build();
+      await syncCompleted();
+      expect(store.state.rescue[1]!.draft!.fee, 5952);
+
+      node.nodeFee = 2;
+      clock = clock.add(const Duration(minutes: 6));
+      await syncCompleted();
+      expect(store.state.rescue[1]!.draft!.fee, 5952);
+
+      node.nodeFee = 3;
+      clock = clock.add(const Duration(minutes: 6));
+      await syncCompleted();
+      expect(store.state.rescue[1]!.draft!.fee, 576);
+      expect(node.feeCalls, 3);
+    });
+
+    test('W3-R3 one sane reply keeps the paired fee and its confirmation time', () async {
+      setRescue(1, toVault());
+      fees = [2, 3, null, null];
+      node.nodeFee = 2;
+      build();
+      await syncCompleted();
+      final confirmedAt = clock;
+
+      for (final rate in [null, 31.0, null]) {
+        node.nodeFee = rate;
+        clock = clock.add(const Duration(minutes: 6));
+        await syncCompleted();
+        final draft = store.state.rescue[1]!.draft!;
+        expect(draft.fee, 384);
+        expect(draft.feeConfirmedAt, confirmedAt.toUtc());
+        expect(draft.preparedAt, clock);
+      }
+    });
+
+    test('W3 API 31 and Electrum 33 replace a 384-sat draft across three daily syncs', () async {
+      setRescue(1, toVault());
+      fees = [2, 31, 31, 31];
+      node.nodeFee = 2;
+      build();
+      await syncCompleted();
+      expect(store.state.rescue[1]!.draft!.fee, 384);
+
+      node.nodeFee = 33;
+      for (var day = 0; day < 3; day++) {
+        clock = clock.add(const Duration(days: 1));
+        await syncCompleted();
+        final draft = store.state.rescue[1]!.draft!;
+        expect(draft.fee, 5952);
+        expect(draft.feeConfirmedAt, clock.toUtc());
+        expect(draft.preparedAt, clock);
+      }
+      expect(node.feeCalls, 4);
+    });
+
+    test('W3 offline refresh retains the confirmation time when it rebuilds the draft', () async {
+      setRescue(1, toVault());
+      fees = [2, null];
+      node.nodeFee = 2;
+      build();
+      final confirmedAt = clock.toUtc();
+      await syncCompleted();
+
+      clock = clock.add(const Duration(days: 3));
+      node.connected = false;
+      node.nodeFee = null;
+      wallets.utxos[1] = [_utxo(source, 0, 100000)];
+      wallets.walletItemListNotifier.value = [...wallets.walletItemList];
+      await pumpEventQueue();
+      final draft = store.state.rescue[1]!.draft!;
+      expect(draft.inputCount, 1);
+      expect(draft.fee, 246);
+      expect(draft.preparedAt, clock);
+      expect(draft.feeConfirmedAt, confirmedAt);
+    });
+
+    test('W3 an API-only spike keeps the two-source fee and confirmation time', () async {
+      setRescue(1, toVault());
+      fees = [2, 31];
+      node.nodeFee = 2;
+      build();
+      final confirmedAt = clock.toUtc();
+      await syncCompleted();
+      node.nodeFee = null;
+      clock = clock.add(const Duration(minutes: 6));
+      await syncCompleted();
+
+      final draft = store.state.rescue[1]!.draft!;
+      expect(node.feeCalls, 2);
+      expect(draft.fee, 384);
+      expect(draft.feeConfirmedAt, confirmedAt);
+    });
+
+    for (final legacy in [false, true]) {
+      test('W3 restarts retain only two-source confirmations (legacy: $legacy)', () async {
+        setRescue(1, toVault());
+        fees = [2, null, 31];
+        node.nodeFee = 2;
+        final first = build();
+        final confirmedAt = clock.toUtc();
+        await syncCompleted();
+        first.dispose();
+        final json = store.state.toJson();
+        if (legacy) {
+          json.remove('confirmedRescueFee');
+          final rescueJson = json['rescue'] as Map<String, Object?>;
+          final draftJson = (rescueJson['1'] as Map<String, Object?>)['draft'] as Map<String, Object?>;
+          draftJson
+            ..remove('feeConfirmedAt')
+            ..['quotedFeeRate'] = 2.0
+            ..['feeQuotedAt'] = confirmedAt.toIso8601String()
+            ..['feeQuoteSource'] = 'api';
+        }
+        store.state = SafetyState.fromJson(json);
+        build();
+
+        node.nodeFee = null;
+        clock = clock.add(const Duration(minutes: 6));
+        await syncCompleted();
+        final offline = store.state.rescue[1]!.draft!;
+        expect(offline.fee, 384);
+        expect(offline.feeConfirmedAt, legacy ? null : confirmedAt);
+
+        clock = clock.add(const Duration(minutes: 6));
+        await syncCompleted();
+        final draft = store.state.rescue[1]!.draft!;
+        expect(draft.fee, legacy ? 5952 : 384);
+        expect(draft.feeConfirmedAt, legacy ? null : confirmedAt);
+        expect(node.feeCalls, 3);
+      });
+    }
+
     test('수수료 API가 없거나 비정상이고 마지막 정상 값도 없으면 노드 추정으로(Grok §4)', () async {
       setRescue(1, toVault());
       fees = [5000];
@@ -341,6 +629,78 @@ void main() {
       final expected = SweepBuilder.plan(wallet: source, utxos: wallets.utxos[1]!, conflicts: const [], fastFeeRate: 7);
       expect(store.state.rescue[1]!.draft!.feeRate, expected.feeRate);
     });
+
+    for (final restart in [false, true]) {
+      test('Astra W3 requotes stale Electrum fallback after API failure (restart: $restart)', () async {
+        setRescue(1, toVault());
+        fees = [null, null];
+        node.nodeFee = 31;
+        final first = build();
+        await syncCompleted();
+        expect(node.feeCalls, 1);
+        expect(store.state.rescue[1]!.draft!.fee, 5952);
+
+        clock = clock.add(const Duration(minutes: 6));
+        if (restart) {
+          first.dispose();
+          store.state = SafetyState.fromJson(store.state.toJson());
+          build();
+        }
+        node.nodeFee = 2;
+        await syncCompleted();
+
+        final draft = store.state.rescue[1]!.draft!;
+        expect(draft.fee, 384);
+        expect(draft.feeConfirmedAt, isNull);
+        expect(store.state.confirmedRescueFee, isNull);
+        expect(node.feeCalls, 2);
+      });
+    }
+
+    for (final restart in [false, true]) {
+      for (final electrumAnswers in [false, true]) {
+        test('Opus W3 fallback 1 then API 15 (restart: $restart, Electrum answers: $electrumAnswers)', () async {
+          setRescue(1, toVault());
+          fees = [null, 15];
+          node.nodeFee = 1;
+          final first = build();
+          await syncCompleted();
+          expect(store.state.rescue[1]!.draft!.fee, 192);
+          expect(store.state.confirmedRescueFee, isNull);
+
+          clock = clock.add(const Duration(minutes: 6));
+          if (restart) {
+            first.dispose();
+            store.state = SafetyState.fromJson(store.state.toJson());
+            build();
+          }
+          node.nodeFee = electrumAnswers ? 1 : null;
+          await syncCompleted();
+
+          final draft = store.state.rescue[1]!.draft!;
+          expect(draft.fee, electrumAnswers ? 192 : 2880);
+          expect(draft.feeConfirmedAt, electrumAnswers ? clock.toUtc() : null);
+          expect(node.feeCalls, 2);
+        });
+      }
+    }
+
+    for (final (nodeRate, expectedFee) in [(15.0, 2880), (70.0, 5952)]) {
+      test('Opus W3 drafts take the lower of two risen quotes with Electrum $nodeRate', () async {
+        setRescue(1, toVault());
+        fees = [2, 31];
+        node.nodeFee = 2;
+        build();
+        await syncCompleted();
+        node.nodeFee = nodeRate;
+        clock = clock.add(const Duration(minutes: 6));
+        await syncCompleted();
+
+        expect(store.state.rescue[1]!.draft!.fee, expectedFee);
+        expect(store.state.rescue[1]!.draft!.feeConfirmedAt, clock.toUtc());
+        expect(node.feeCalls, 2);
+      });
+    }
 
     test('수수료가 옮기는 금액의 20%를 넘는 초안은 막힘(지금 이동도 안 보임)(Grok §4)', () async {
       wallets.utxos[1] = [_utxo(source, 0, 3000)];

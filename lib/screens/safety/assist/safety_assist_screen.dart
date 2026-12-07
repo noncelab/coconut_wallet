@@ -24,6 +24,7 @@ import 'package:coconut_wallet/screens/safety/assist/assist_move_screens.dart';
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/services/fee_service.dart';
 import 'package:coconut_wallet/services/safety/conflict_analyzer.dart';
+import 'package:coconut_wallet/services/safety/rescue_fee_resolver.dart';
 import 'package:coconut_wallet/services/safety/safety_assist.dart';
 import 'package:coconut_wallet/services/safety/sweep_builder.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToast, CoconutToastLevel;
@@ -31,9 +32,9 @@ import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
 import 'package:coconut_wallet/utils/custom_wallet_icons.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart' show formatHomeRelativeTime;
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_address_entry_sheet.dart';
-import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart' show formatHomeRelativeTime;
 import 'package:coconut_wallet/widgets/features/safety/safety_verification_line.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_wallet_card.dart';
 import 'package:coconut_wallet/widgets/features/safety/wallet_health_cards.dart' show safetyHidesAmounts;
@@ -80,13 +81,15 @@ abstract final class SafetyAssistFlow {
 
   /// 비상 이동 [지금 이동](Track I). 구독이 끝나도 동작한다(사용자가 시작하는 이동).
   /// [destination]은 Track I가 누른 순간 다시 확인한 비상 목적지다(다른 곳에서 읽지 않는다).
-  /// 수수료를 지금 다시 가져오고, 실패할 때만 [fallbackFeeRate](마지막 수수료)를 쓴다(그땐 "다시 계산했어요" 안내를 뺀다).
+  /// [feeResolver]는 호출한 비상 이동 제공자의 수수료 기록을 사용한다.
+  /// 수수료를 다시 조회한다. [fallbackFeeRate]는 확인값과 새 응답이 없을 때의 대체 값이다.
   /// 열린 사건의 충돌을 넣어 검토 화면으로 바로 간다
   static Future<void> moveNow(
     BuildContext context, {
     required int walletId,
     required RescueDestination destination,
     String? incidentId,
+    RescueFeeResolver? feeResolver,
     double? fallbackFeeRate,
   }) async {
     final state = context.read<SafetyProvider?>()?.state;
@@ -100,7 +103,7 @@ abstract final class SafetyAssistFlow {
       isMoveNow: true,
       fallbackFeeRate: fallbackFeeRate,
     );
-    await Navigator.of(context).push(assistHomeRoute(_AssistHomeScreen(session: session)));
+    await Navigator.of(context).push(assistHomeRoute(_AssistHomeScreen(session: session, feeResolver: feeResolver)));
   }
 
   @visibleForTesting
@@ -110,10 +113,10 @@ abstract final class SafetyAssistFlow {
   @visibleForTesting
   static Future<double?> Function()? nodeFeeRateOverride;
 
-  /// 이번 실행에서 마지막으로 받은 정상 빠른 수수료율(Grok §4 대체 값)
-  static double? _lastGoodFeeRate;
+  static RescueFeeResolver _standaloneFeeResolver = RescueFeeResolver();
+
   @visibleForTesting
-  static void resetLastGoodFeeRate() => _lastGoodFeeRate = null;
+  static void resetFeeResolver() => _standaloneFeeResolver = RescueFeeResolver();
 
   static List<String> _openTxids(SafetyState state, int walletId, {String? also}) =>
       {
@@ -174,11 +177,8 @@ class AssistSession {
   /// 지금 이동에서 수수료 조회가 실패하면 쓰는 마지막 수수료
   final double? fallbackFeeRate;
 
-  /// 이번 분석에서 수수료를 새로 가져왔는지(아니면 마지막 수수료)
-  bool feeRecalculated = false;
-
-  /// 계획에 쓴 수수료율의 출처(새 값이 아니면 검토 화면에 알린다)
-  FeeRateSource feeSource = FeeRateSource.fresh;
+  /// 계획에 쓴 수수료율, 출처와 조회 시각
+  RescueFeeQuote? feeQuote;
 
   List<SweepConflict> conflicts = const [];
 
@@ -254,9 +254,10 @@ enum _Phase { rescueReady, analyzing, failed, options, unavailable, nothingToMov
 
 /// P1 분석 → P2 선택지 / P6 대체 불가 / 옮길 것 없음. 한 경로 안에서 바뀐다(흐름의 첫 화면)
 class _AssistHomeScreen extends StatefulWidget {
-  const _AssistHomeScreen({required this.session});
+  const _AssistHomeScreen({required this.session, this.feeResolver});
 
   final AssistSession session;
+  final RescueFeeResolver? feeResolver;
 
   @override
   State<_AssistHomeScreen> createState() => _AssistHomeScreenState();
@@ -338,32 +339,24 @@ class _AssistHomeScreenState extends State<_AssistHomeScreen> with SelfLoggedScr
     }
 
     final node = context.read<NodeProvider?>();
+    final feeResolver =
+        widget.feeResolver ??
+        context.read<RescueReadyProvider?>()?.feeResolver ??
+        SafetyAssistFlow._standaloneFeeResolver;
     try {
       final conflicts = await analyzer.analyze(_session.wallet.id, _session.incidentTxids);
       await advance();
-      double? fresh;
-      try {
-        fresh = await (SafetyAssistFlow.fastFeeRateOverride ?? _fetchFastFeeRate)();
-      } catch (_) {}
-      // 새 값이 없거나 비정상(음수·무한·1,000 sat/vB 초과·마지막 정상 값의 10배 초과)이면 마지막 정상 값 → 노드 추정(Grok §4, AH4)
-      final lastGood = (_session.isMoveNow ? _session.fallbackFeeRate : null) ?? SafetyAssistFlow._lastGoodFeeRate;
-      double? nodeRate;
-      if (!SweepFee.isSane(fresh, lastGood: SweepFee.isSane(lastGood) ? lastGood : null) &&
-          !SweepFee.isSane(lastGood)) {
-        nodeRate = await (SafetyAssistFlow.nodeFeeRateOverride ?? () => _fetchNodeFeeRate(node))().catchError(
-          (_) => null,
-        );
-      }
-      final chosen = SweepFee.choose(fresh: fresh, lastGood: lastGood, node: nodeRate);
+      final chosen = await feeResolver.resolve(
+        fetchApi: SafetyAssistFlow.fastFeeRateOverride ?? _fetchFastFeeRate,
+        fetchElectrum: SafetyAssistFlow.nodeFeeRateOverride ?? () => _fetchNodeFeeRate(node),
+        fallbackRate: _session.fallbackFeeRate,
+      );
       if (!mounted) return;
       if (chosen == null) {
         setState(() => _phase = _Phase.failed);
         return;
       }
-      if (chosen.source == FeeRateSource.fresh) SafetyAssistFlow._lastGoodFeeRate = chosen.rate;
-      _session
-        ..feeSource = chosen.source
-        ..feeRecalculated = chosen.source == FeeRateSource.fresh;
+      _session.feeQuote = chosen;
       final utxos = walletProvider.getUtxoList(_session.wallet.id);
       await advance();
       _session.computePlans(conflicts, utxos, chosen.rate);
@@ -390,12 +383,12 @@ class _AssistHomeScreenState extends State<_AssistHomeScreen> with SelfLoggedScr
     }
   }
 
-  static Future<double?> _fetchFastFeeRate() async => (await FeeService().getRecommendedFees())?.fastestFee;
+  static Future<double?> _fetchFastFeeRate() async => (await FeeService().getRecommendedFees())?.fastestFeeEstimate;
 
   static Future<double?> _fetchNodeFeeRate(NodeProvider? node) async {
     if (node == null) return null;
     final result = await node.getRecommendedFees();
-    return result.isSuccess ? result.value.fastestFee : null;
+    return result.isSuccess ? result.value.fastestFeeEstimate : null;
   }
 
   Future<void> _moveToRescueDestination() async {
@@ -412,12 +405,8 @@ class _AssistHomeScreenState extends State<_AssistHomeScreen> with SelfLoggedScr
     }
     _session.replace = _session.canReplace;
     if (!_session.replace && !_session.hasRemaining) return;
-    await Navigator.of(context).push(
-      assistRoute(
-        'move-review',
-        AssistReviewScreen(session: _session, destination: destination, recalculated: _session.feeRecalculated),
-      ),
-    );
+    final review = AssistReviewScreen(session: _session, destination: destination);
+    await Navigator.of(context).push(assistRoute('move-review', review));
     // 지금 이동은 검토에서 돌아오면 흐름을 닫는다. 이 화면이 맨 위일 때만: 보내기 완료(pushAndRemoveUntil)나 popUntil이 여러
     // 화면을 한꺼번에 치우면 검토가 끝난 시점에 이 화면은 아직 mounted지만 맨 위가 아니다(닫으면 새로 뜬 완료 화면이 닫혔다)
     if (mounted && ModalRoute.isCurrentOf(context) == true) Navigator.of(context).pop();
@@ -664,12 +653,8 @@ class _AssistHomeScreenState extends State<_AssistHomeScreen> with SelfLoggedScr
         button: safetyKoText(t.premium.rescue.move_now),
         onPressed: () {
           _session.replace = _session.canReplace;
-          Navigator.of(context).push(
-            assistRoute(
-              'move-review',
-              AssistReviewScreen(session: _session, destination: destination, recalculated: _session.feeRecalculated),
-            ),
-          );
+          final review = AssistReviewScreen(session: _session, destination: destination);
+          Navigator.of(context).push(assistRoute('move-review', review));
         },
       ),
       CoconutLayout.spacing_400h,
@@ -990,13 +975,10 @@ class AssistDestinationScreen extends StatelessWidget {
 /// 서명 전 검토(move-review). 출발 ↓ 받는 곳, 받는 주소 대조, 대체 안내, 잠긴 UTXO·RBF 신호 안내 →
 /// 기존 보내기 확인으로(핫월렛: 서명하고 보내기 / 보기 전용: 다음 → PSBT QR)
 class AssistReviewScreen extends StatefulWidget {
-  const AssistReviewScreen({super.key, required this.session, required this.destination, this.recalculated = false});
+  const AssistReviewScreen({super.key, required this.session, required this.destination});
 
   final AssistSession session;
   final AssistTarget destination;
-
-  /// 비상 이동(지금 이동): 수수료를 방금 다시 계산했음을 맨 위에
-  final bool recalculated;
 
   @override
   State<AssistReviewScreen> createState() => _AssistReviewScreenState();
@@ -1112,6 +1094,9 @@ class _AssistReviewScreenState extends State<AssistReviewScreen> {
     final lockedCount = plan.inputs.where((u) => u.status == UtxoStatus.locked).length;
     final strings = t.safety_guide.move;
     final target = widget.destination;
+    final quote = session.feeQuote;
+    final usesQuotedRate = quote?.rate == session.fastFeeRate && !(session.replace && session.replacementAtFloor);
+    final quotedAt = usesQuotedRate ? quote?.quotedAt : null;
 
     // 수수료가 받는 금액의 20%를 넘으면 그대로는 못 보내고 더 낮은 수수료로 다시 계산하게 한다(Grok §4).
     // 대체 하한 그대로인 대체 거래는 예외: 수수료·비율을 보여 주고 한 번 더 눌러야 넘긴다(lead 결정)
@@ -1145,10 +1130,10 @@ class _AssistReviewScreenState extends State<AssistReviewScreen> {
           _WarningLine(key: const Key('safety-assist-review-updated'), text: t.premium.assist.plan_updated),
           CoconutLayout.spacing_400h,
         ],
-        if (widget.recalculated && !_updated) ...[
+        if (quotedAt != null) ...[
           Text(
-            safetyKoText(t.premium.rescue.recalculated),
-            key: const Key('safety-assist-review-recalculated'),
+            safetyKoText(t.premium.rescue.fee_quoted(time: formatHomeRelativeTime(quotedAt, DateTime.now()))),
+            key: const Key('safety-assist-review-fee-quoted'),
             textAlign: TextAlign.center,
             style: CoconutTypography.body3_12.setColor(colors.secondaryText),
           ),
@@ -1192,7 +1177,7 @@ class _AssistReviewScreenState extends State<AssistReviewScreen> {
             text: t.premium.assist.excludes_under_review,
           ),
         ],
-        if (session.feeSource != FeeRateSource.fresh) ...[
+        if (quote?.source case FeeRateSource.lastGood || FeeRateSource.node) ...[
           CoconutLayout.spacing_200h,
           _InfoLine(key: const Key('safety-assist-review-fee-fallback'), text: t.premium.assist.fee_fallback),
         ],

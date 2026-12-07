@@ -24,6 +24,7 @@ import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart'
 import 'package:coconut_wallet/repository/shared_preference/safety_store.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
+import 'package:coconut_wallet/services/electrum_service.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:flutter/foundation.dart';
@@ -137,6 +138,17 @@ class SafetyWalletsFake extends ChangeNotifier implements WalletProvider {
     unawaited(events.close());
     super.dispose();
   }
+}
+
+class FeeEstimateElectrumFake extends Fake implements ElectrumService {
+  num oneBlockEstimate = -1;
+  List<List<num>> histogram = [];
+
+  @override
+  Future<num> estimateFee(int targetConfirmation) async => targetConfirmation == 1 ? oneBlockEstimate : -1;
+
+  @override
+  Future<List<List<num>>> getMempoolFeeHistogram() async => histogram;
 }
 
 class SafetyNodeFake extends ChangeNotifier implements NodeProvider {
