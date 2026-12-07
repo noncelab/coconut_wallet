@@ -23,6 +23,7 @@ import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart' show
 import 'package:coconut_wallet/screens/safety/assist/assist_move_screens.dart';
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/services/fee_service.dart';
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/services/safety/conflict_analyzer.dart';
 import 'package:coconut_wallet/services/safety/safety_assist.dart';
 import 'package:coconut_wallet/services/safety/sweep_builder.dart';
@@ -858,11 +859,12 @@ class AssistDestinationScreen extends StatelessWidget {
     }
 
     final lifted = d.isRescueDestination && !d.onThisDevice;
+    final showsPremium = context.read<EntitlementService?>()?.showsPremium != false;
     final rescueIcon = SvgPicture.asset(
-      CustomWalletIcons.diamond,
+      showsPremium ? CustomWalletIcons.diamond : FeatureWalletHealthIconPath.ambulance,
       width: 24,
       height: 24,
-      colorFilter: ColorFilter.mode(context.coconutColors.premiumText, BlendMode.srcIn),
+      colorFilter: showsPremium ? ColorFilter.mode(context.coconutColors.premiumText, BlendMode.srcIn) : null,
     );
     final below =
         notes.isEmpty

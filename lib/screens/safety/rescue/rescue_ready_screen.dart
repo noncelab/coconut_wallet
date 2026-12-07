@@ -13,6 +13,7 @@ import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart' show PaywallSource;
 import 'package:coconut_wallet/screens/safety/assist/assist_move_screens.dart'
     show AssistSignerGuideScreen, ensurePremium;
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/services/safety/safety_assist.dart';
 import 'package:coconut_wallet/services/safety/sweep_builder.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -275,6 +276,7 @@ class _RescueReadyScreenState extends State<RescueReadyScreen> {
     final unit = context.select<PreferenceProvider?, BitcoinUnit>((p) => p?.currentUnit ?? BitcoinUnit.btc);
     final copy = t.premium.rescue;
     // 잔액 있는 지갑 먼저(같으면 목록 순서)
+    final showsPremium = context.watch<EntitlementService?>()?.showsPremium != false;
     final wallets = [...?walletProvider?.walletItemList];
     final funded = {for (final w in wallets) w.id: walletProvider!.getWalletBalance(w.id).total > 0};
     mergeSort(wallets, compare: (a, b) => (funded[b.id]! ? 1 : 0) - (funded[a.id]! ? 1 : 0));
@@ -290,9 +292,10 @@ class _RescueReadyScreenState extends State<RescueReadyScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 모든 사용자에게 같은 머리(POLISH §2.4)
-              const Align(alignment: AlignmentDirectional.centerStart, child: PremiumChip()),
-              CoconutLayout.spacing_200h,
+              if (showsPremium) ...[
+                const Align(alignment: AlignmentDirectional.centerStart, child: PremiumChip()),
+                CoconutLayout.spacing_200h,
+              ],
               Text(
                 safetyKoText(copy.wallets_title),
                 style: CoconutTypography.heading3_21_Bold.setColor(colors.primaryText),
@@ -300,7 +303,7 @@ class _RescueReadyScreenState extends State<RescueReadyScreen> {
               CoconutLayout.spacing_300h,
               Text(safetyKoText(copy.description), style: CoconutTypography.body2_14.setColor(colors.secondaryText)),
               // 구독 없음·만료일 때만(D8). 확인 중에는 구독자에게 깜박이지 않게 숨긴다
-              if (rescue?.lacksPremium ?? false) ...[
+              if (showsPremium && (rescue?.lacksPremium ?? false)) ...[
                 CoconutLayout.spacing_200h,
                 Text(
                   safetyKoText(copy.premium_note),

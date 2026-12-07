@@ -325,7 +325,9 @@ class _PremiumAssistRow extends StatelessWidget {
                 children: [
                   Expanded(
                     child:
-                        stacked
+                        !service.showsPremium
+                            ? text(premium)
+                            : stacked
                             ? Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [const PremiumChip(), CoconutLayout.spacing_100h, text(premium)],
@@ -638,13 +640,15 @@ class _Done extends StatelessWidget {
     final provider = context.watch<SafetyProvider?>();
     final incident = provider?.state.incidents.firstWhereOrNull((i) => i.id == guide.incidentId);
     final isCaution = provider?.isCaution(guide.walletId) ?? false;
-    final isPremium = incident?.responseMode == IncidentResponseMode.premium;
+    final showsPremium = context.read<EntitlementService?>()?.showsPremium != false;
+    final hasResponseSummary =
+        incident != null && (!showsPremium || incident.responseMode == IncidentResponseMode.premium);
     return SafetyResultPage(
       key: const Key('safety-guide-done'),
       progress: 1,
-      title: isPremium ? strings.premium_title : strings.title,
+      title: hasResponseSummary ? strings.premium_title : strings.title,
       description:
-          isPremium
+          hasResponseSummary
               ? strings.premium_body
               : isCaution
               ? strings.free_body_marked
@@ -652,7 +656,7 @@ class _Done extends StatelessWidget {
       buttonText: t.done,
       onButton: () => guide.close(context),
       children: [
-        if (isPremium && incident != null) ...[
+        if (hasResponseSummary) ...[
           _PremiumSummary(incident: incident, isCaution: isCaution),
           CoconutLayout.spacing_600h,
           SafetyChoiceRow(
@@ -687,6 +691,7 @@ class _PremiumSummary extends StatelessWidget {
     final strings = t.safety_guide.complete;
     final txStates = t.wallet_health.incident.tx_state;
     final responded = incident.responseTxid != null;
+    final showsPremium = context.read<EntitlementService?>()?.showsPremium != false;
     final rows = [
       (
         strings.suspicious_tx,
@@ -697,7 +702,7 @@ class _PremiumSummary extends StatelessWidget {
           IncidentTxState.dropped => txStates.dropped,
         },
       ),
-      (strings.response_tx, responded ? strings.sent : strings.none),
+      if (responded || showsPremium) (strings.response_tx, responded ? strings.sent : strings.none),
       (strings.current_wallet, isCaution ? t.safety_guide.caution.badge : strings.wallet_normal),
     ];
     return Container(

@@ -466,6 +466,7 @@ class _WhatToDoSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
+    final showsPremium = context.watch<EntitlementService?>()?.showsPremium != false;
     final strings = t.safety_guide.unknown;
     final steps = [
       (strings.step1_title, strings.step1_body),
@@ -527,8 +528,7 @@ class _WhatToDoSheet extends StatelessWidget {
                   if (rescueDestination != null) ...[
                     Row(
                       children: [
-                        const PremiumChip(),
-                        CoconutLayout.spacing_200w,
+                        if (showsPremium) ...[const PremiumChip(), CoconutLayout.spacing_200w],
                         Expanded(
                           child: Text(
                             t.premium.rescue.destination_line(destination: rescueDestination!),

@@ -47,6 +47,7 @@ class SafetyProvider extends ChangeNotifier {
     Future<ServerCertObservation?> Function(NodeProvider)? probeServerCert,
     DateTime Function()? now,
     Duration debounce = const Duration(milliseconds: 400),
+    bool logPremiumIncidentMode = true,
   }) : _wallets = walletProvider,
        _node = nodeProvider,
        _auth = authProvider,
@@ -54,6 +55,7 @@ class SafetyProvider extends ChangeNotifier {
        _yubikeySubscription = yubikeySubscription,
        _connectivity = connectivityProvider,
        _analytics = analytics,
+       _logPremiumIncidentMode = logPremiumIncidentMode,
        _store = store ?? SafetyStore(SharedPrefsRepository()),
        _checkAppUpdate = checkAppUpdate ?? _defaultCheckAppUpdate,
        _probeServerCert = probeServerCert,
@@ -108,6 +110,7 @@ class SafetyProvider extends ChangeNotifier {
       _yubikeySubscription = null,
       _connectivity = null,
       _analytics = null,
+      _logPremiumIncidentMode = true,
       _store = null,
       _collector = null,
       _checkAppUpdate = _defaultCheckAppUpdate,
@@ -125,6 +128,7 @@ class SafetyProvider extends ChangeNotifier {
   final YubikeySubscription? _yubikeySubscription;
   final ConnectivityProvider? _connectivity;
   final AnalyticsService? _analytics;
+  final bool _logPremiumIncidentMode;
   final SafetyStore? _store;
   final SafetyInputsCollector? _collector;
   final Future<AppUpdateStatus> Function() _checkAppUpdate;
@@ -503,7 +507,7 @@ class SafetyProvider extends ChangeNotifier {
         ],
       );
     });
-    if (started) _analytics?.logIncidentResponseStarted(mode);
+    if (started) _analytics?.logIncidentResponseStarted(_analyticsIncidentMode(mode));
   }
 
   Future<void> setIncidentGuideStep(String id, int step, {DateTime? assistStartedAt}) {
@@ -532,8 +536,11 @@ class SafetyProvider extends ChangeNotifier {
         ],
       );
     });
-    if (mode != null) _analytics?.logIncidentResponseCompleted(mode!);
+    if (mode != null) _analytics?.logIncidentResponseCompleted(_analyticsIncidentMode(mode!));
   }
+
+  IncidentResponseMode _analyticsIncidentMode(IncidentResponseMode mode) =>
+      _logPremiumIncidentMode ? mode : IncidentResponseMode.free;
 
   /// 가이드 STEP4의 복구 정보 자가 점검(완료했어요 → completedByUser, 노출 경로 → exposureSuspected). 종류는 지갑 종류에서
   /// 정한다(입력 수집기와 같은 기준). 사건 상태·단계·모드는 바꾸지 않는다: 노출 의심은 안내만 연다(REQ §19.10.1·§23.5)

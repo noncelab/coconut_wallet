@@ -562,19 +562,21 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
   /// 판매 카드는 무료일 때만, 데이터 부족(S4)·구독 확인 중·만료 뒤 멈춘 목적지가 있으면 빼고
   List<Widget> _premiumSection({required bool notEnoughData}) {
     final entitlement = context.read<EntitlementService>();
+    final showsPremium = entitlement.showsPremium;
     return [
       ValueListenableBuilder<PremiumState>(
         valueListenable: entitlement.state,
         builder: (context, premium, _) {
           final rescue = context.watch<RescueReadyProvider?>();
           final verifying = premium.status == PremiumStatus.verifying;
+          final highlighted = showsPremium && premium.isActive;
           final line = rescue == null ? null : _rescueLine(rescue, premium.isActive);
           // 구독이 끝나도 정해 둔 목적지가 남으면 멈춤 줄(지우기·지금 이동은 그대로). 그 옆에 판매 카드는 두지 않는다
           final paused = !premium.isActive && line != null;
           final walletIds = [for (final w in context.read<WalletProvider?>()?.walletItemList ?? const []) w.id];
           final hasDestination = rescue != null && walletIds.any((id) => rescue.statusOf(id) != RescueStatus.notSet);
           final rows = <Widget>[
-            if (premium.isActive)
+            if (highlighted)
               _PremiumRow(
                 key: const Key('wallet-health-premium-active'),
                 leading: const PremiumMark(size: 20),
@@ -593,19 +595,19 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
                     line?.subtitle ??
                     (verifying && hasDestination ? t.premium.rescue.verifying : t.premium.rescue.free_body),
                 warning: line?.warning ?? false,
-                highlighted: premium.isActive,
-                chip: line == null && !verifying,
+                highlighted: highlighted,
+                chip: showsPremium && line == null && !verifying,
                 onTap: () => RescueReadyScreen.open(context),
               ),
           ];
-          final group = SafetyListCard(backgroundColor: premium.isActive ? Colors.transparent : null, rows: rows);
-          final sales = !premium.isActive && !notEnoughData && !verifying && !paused;
+          final group = SafetyListCard(backgroundColor: highlighted ? Colors.transparent : null, rows: rows);
+          final sales = showsPremium && !premium.isActive && !notEnoughData && !verifying && !paused;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (rows.isNotEmpty) ...[
-                SafetySectionTitle(t.premium.name),
-                if (premium.isActive) PremiumSurface(radius: 20, ringWidth: 1, animate: true, child: group) else group,
+                if (showsPremium) SafetySectionTitle(t.premium.name) else CoconutLayout.spacing_800h,
+                if (highlighted) PremiumSurface(radius: 20, ringWidth: 1, animate: true, child: group) else group,
               ],
               if (sales) ...[
                 if (rows.isEmpty) CoconutLayout.spacing_600h else CoconutLayout.spacing_300h,
@@ -856,9 +858,10 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
     // 구독 확인 중인 구독자에게 판매 카드("Premium 알아보기")를 보이지 않는다(M04). 확인이 끝나면 위·아래 카드로 바뀐다
     if (premium.status == PremiumStatus.verifying) return const _PremiumVerifyingCard();
     if (premium.isActive) {
+      final showsPremium = context.read<EntitlementService?>()?.showsPremium != false;
       return PremiumActionCard(
         key: const Key('wallet-health-assist-card'),
-        title: t.premium.subscription.active_title,
+        title: showsPremium ? t.premium.subscription.active_title : t.premium.assist_name,
         body: t.premium.card.active_incident_body,
         button: t.premium.card.prepare_response,
         onPressed: () => SafetyAssistFlow.start(context, incident.id),

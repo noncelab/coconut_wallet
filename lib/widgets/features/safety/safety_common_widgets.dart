@@ -6,6 +6,7 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/repository/shared_preference/safety_store.dart' show SafetyStoreWriteException;
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToast, CoconutToastLevel;
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/utils/custom_wallet_icons.dart';
@@ -15,6 +16,7 @@ import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:provider/provider.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 /// POLISH R1: 한국어는 단어 중간에서 줄을 바꾸지 않는다(앱 방식 `TextUtils.preventLineBreakInsideWords`).
@@ -344,6 +346,7 @@ class PremiumMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.watch<EntitlementService?>()?.showsPremium == false) return const SizedBox.shrink();
     final colors = context.coconutColors;
     final diamond = SvgPicture.asset(
       CustomWalletIcons.diamond,
@@ -388,9 +391,19 @@ class PremiumSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final onPressed = this.onPressed;
+    final content = Padding(padding: padding, child: child);
+    if (context.watch<EntitlementService?>()?.showsPremium == false) {
+      return onPressed == null
+          ? content
+          : ShrinkAnimationButton(
+            onPressed: onPressed,
+            defaultColor: colors.surface,
+            borderRadius: radius,
+            child: content,
+          );
+    }
     // 누를 수 있으면 ShrinkAnimationButton이 링을 그리고(바깥 반지름 radius + 2, 안쪽 radius), 칠은 안쪽 단색 위에 깐다
     final innerRadius = onPressed == null ? radius - ringWidth : radius;
-    final content = Padding(padding: padding, child: child);
     final fill = DecoratedBox(
       decoration: BoxDecoration(
         gradient: gradient ?? colors.premiumSurfaceGradient,
@@ -501,6 +514,7 @@ class PremiumChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.watch<EntitlementService?>()?.showsPremium == false) return const SizedBox.shrink();
     return PremiumSurface(
       radius: 20,
       ringWidth: 1,
@@ -522,10 +536,13 @@ class PremiumHero extends StatelessWidget {
   const PremiumHero({super.key});
 
   @override
-  Widget build(BuildContext context) => const SizedBox.square(
-    dimension: 72,
-    child: PremiumSurface(radius: 36, ringWidth: 1.5, child: Center(child: PremiumMark(size: 32))),
-  );
+  Widget build(BuildContext context) {
+    if (context.watch<EntitlementService?>()?.showsPremium == false) return const SizedBox.shrink();
+    return const SizedBox.square(
+      dimension: 72,
+      child: PremiumSurface(radius: 36, ringWidth: 1.5, child: Center(child: PremiumMark(size: 32))),
+    );
+  }
 }
 
 /// Premium으로 할 수 있는 다음 행동 카드(WH S3 "지금 이동"·"대응 준비", Assist "준비된 이동 있음").
@@ -547,16 +564,20 @@ class PremiumActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
+    final showsPremium = context.watch<EntitlementService?>()?.showsPremium != false;
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(gradient: colors.premiumSurfaceGradient, borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(
+        color: showsPremium ? null : colors.surface,
+        gradient: showsPremium ? colors.premiumSurfaceGradient : null,
+        borderRadius: BorderRadius.circular(20),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              const PremiumMark(size: 20),
-              CoconutLayout.spacing_200w,
+              if (showsPremium) ...[const PremiumMark(size: 20), CoconutLayout.spacing_200w],
               Expanded(child: Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText))),
             ],
           ),
@@ -574,7 +595,9 @@ class PremiumActionCard extends StatelessWidget {
                 child: Text(
                   button,
                   textAlign: TextAlign.center,
-                  style: CoconutTypography.body2_14_Bold.setColor(colors.premiumText),
+                  style: CoconutTypography.body2_14_Bold.setColor(
+                    showsPremium ? colors.premiumText : colors.primaryText,
+                  ),
                 ),
               ),
             ),

@@ -61,6 +61,7 @@ class PremiumPaywallScreen extends StatefulWidget {
 
   /// 구독(또는 복원)을 마치면 true
   static Future<bool> open(BuildContext context, {required PaywallSource source}) async {
+    if (context.read<EntitlementService?>()?.showsPremium != true) return false;
     final purchased = await Navigator.of(context).push<bool>(
       CupertinoPageRoute(
         fullscreenDialog: true,
@@ -568,6 +569,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
 
 /// 구매 복원 + 결과 토스트(페이월·구독 관리 공통). 복원돼 Premium이 켜졌으면 true
 Future<bool> restorePremiumPurchases(BuildContext context, EntitlementService premium) async {
+  if (!premium.showsPremium) return false;
   context.loaderOverlay.show();
   String text;
   bool restored = false;

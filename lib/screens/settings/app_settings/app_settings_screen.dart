@@ -247,7 +247,7 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
         builder: (context, viewModel, child) {
           final colors = context.coconutColors;
           final premium = context.read<EntitlementService?>();
-          final premiumDebug = premium != null && premiumDebugOverrideAllowed();
+          final premiumDebug = premium != null && premium.canShowDebugOverride;
           return Scaffold(
             backgroundColor: colors.background,
             appBar: CoconutAppBar.build(title: t.app_settings, context: context, isBottom: true),
@@ -395,7 +395,7 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                           );
                         },
                       ),
-                      if (premium != null)
+                      if (premium != null && premium.showsPremium)
                         ValueListenableBuilder<PremiumState>(
                           key: const Key('app-settings-premium'),
                           valueListenable: premium.state,
@@ -490,7 +490,7 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                     ],
                   ),
 
-                  // 개발자 모드에서만 표시되는 디버그 섹션(Premium 강제 켜기는 regtest 빌드에서도. 메인넷 릴리즈엔 없음)
+                  // Premium 강제 켜기는 메인넷 디버그와 내부 학습용 결제 시험 빌드에서만 제공한다.
                   if (kDebugMode || premiumDebug) ...[
                     CoconutLayout.spacing_400h,
                     _category('개발자 도구'),
