@@ -3018,6 +3018,8 @@ premium:
   toast:
     restored: "구매를 복원했어요"
     nothing_to_restore: "복원할 구매가 없어요"
+    restore_pending: "승인을 기다리는 결제가 있어요"
+    restore_verifying: "구독을 확인하지 못했어요.\n다시 시도해 주세요"
     restore_failed: "구매를 복원하지 못했어요. 잠시 후 다시 시도해 주세요"
     restore_sync_pending: "App Store에서 구독을 확인하고 있어요.\n확인되면 자동으로 복원돼요."
     manage_failed: "스토어 구독 관리를 열지 못했어요. 잠시 후 다시 시도해 주세요"

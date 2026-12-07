@@ -17,7 +17,6 @@ import 'package:coconut_wallet/services/premium/iap_entitlement_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_android/billing_client_wrappers.dart';
@@ -1260,6 +1259,111 @@ void main() {
   });
 
   group('G-R3·G-R5: 소유 조회로 구매를 끝내고, 이 구매의 거래만 기록', () {
+    testWidgets('a Play pending event survives an older empty lookup until a fresh lookup clears it', (tester) async {
+      iap.products = _playProducts();
+      final service = create();
+      await drain(tester);
+      final product = (await service.loadProducts()).first;
+      final purchase = service.purchase(product);
+      await drain(tester);
+      expect(iap.bought, hasLength(1));
+
+      final oldReply = Completer<void>();
+      iap.restoreOverride = () async {
+        await oldReply.future;
+        iap.stream.add([]);
+      };
+      resume();
+      await drain(tester);
+      iap.stream.add([_play(PurchaseStateWrapper.pending, PurchaseStatus.pending, token: 'new')]);
+      await drain(tester);
+      expect(await purchase, PurchaseOutcome.pending);
+      expect(service.state.value.status, PremiumStatus.pending);
+
+      await tester.pump(const Duration(seconds: 4));
+      oldReply.complete();
+      await drain(tester);
+      expect(service.state.value.status, PremiumStatus.pending);
+      expect(await service.purchase(product), PurchaseOutcome.pending);
+      expect(iap.bought, hasLength(1));
+
+      iap.restoreOverride = null;
+      final fresh = service.restore();
+      await drain(tester);
+      await fresh;
+      expect(service.state.value.status, PremiumStatus.none);
+      iap.buyResult = false;
+      expect(await service.purchase(product), PurchaseOutcome.failed);
+      expect(iap.bought, hasLength(2));
+    });
+
+    test('G-R4: ownership lookup settles a new Play pending purchase and blocks duplicate checkout', () async {
+      iap.products = _playProducts();
+      final service = create();
+      await settle();
+      final products = await service.loadProducts();
+      PurchaseOutcome? outcome;
+      unawaited(service.purchase(products.first).then((result) => outcome = result));
+      await settle();
+      expect(iap.bought, hasLength(1));
+
+      iap.owned = [_play(PurchaseStateWrapper.pending, PurchaseStatus.restored, token: 'new')];
+      await service.restore();
+      await settle();
+      expect(outcome, PurchaseOutcome.pending);
+      expect(service.state.value.status, PremiumStatus.pending);
+      await service.restore();
+      expect(await service.purchase(products.last), PurchaseOutcome.pending);
+      expect(iap.bought, hasLength(1));
+      expect(iap.completed, isEmpty);
+      expect(analytics.events, isEmpty);
+
+      iap.owned = [_play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, token: 'new', acknowledged: true)];
+      await service.restore();
+      await service.restore();
+      expect(service.state.value.period, PremiumPeriod.yearly);
+      expect(analytics.events.single.$2, {AnalyticsParameterNames.period: 'yearly'});
+    });
+
+    test('G-R4: a pending Play payment from startup blocks checkout until it clears', () async {
+      iap.products = _playProducts();
+      iap.owned = [_play(PurchaseStateWrapper.pending, PurchaseStatus.restored, token: 'previous')];
+      final service = create();
+      await settle();
+      final product = (await service.loadProducts()).first;
+      PurchaseOutcome? outcome;
+      unawaited(service.purchase(product).then((result) => outcome = result));
+      await settle();
+      expect(outcome, PurchaseOutcome.pending);
+      expect(iap.bought, isEmpty);
+
+      iap.owned = [];
+      await service.restore();
+      iap.buyResult = false;
+      expect(await service.purchase(product), PurchaseOutcome.failed);
+      expect(iap.bought, hasLength(1));
+    });
+
+    test('G-R4: an existing or unidentified Play token cannot settle an in-progress purchase', () async {
+      iap.products = _playProducts();
+      iap.owned = [_play(PurchaseStateWrapper.purchased, PurchaseStatus.restored, token: 'old', acknowledged: true)];
+      final service = create();
+      await settle();
+      final product = (await service.loadProducts()).first;
+      PurchaseOutcome? outcome;
+      unawaited(service.purchase(product).then((result) => outcome = result));
+      await settle();
+
+      iap.owned = [
+        _play(PurchaseStateWrapper.pending, PurchaseStatus.restored, token: 'old'),
+        _play(PurchaseStateWrapper.pending, PurchaseStatus.restored, token: ''),
+      ];
+      await service.restore();
+      await settle();
+      expect(outcome, isNull);
+      expect(analytics.events, isEmpty);
+    });
+
     test('G-R3: 구매 이벤트를 놓쳐도 다음 소유 조회가 진행 중 구매를 끝내고 한 번 기록한다', () async {
       iap.products = _playProducts();
       final service = create();

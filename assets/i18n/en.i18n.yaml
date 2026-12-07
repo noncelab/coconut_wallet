@@ -3012,6 +3012,8 @@ premium:
   toast:
     restored: "Purchases restored"
     nothing_to_restore: "No purchases to restore"
+    restore_pending: "A payment is awaiting approval"
+    restore_verifying: "Couldn't verify your subscription.\nTry again."
     restore_failed: "Couldn't restore purchases. Try again later"
     restore_sync_pending: "The App Store is still checking your subscription.\nIt will be restored automatically once confirmed."
     manage_failed: "Couldn't open subscription management. Try again later"

@@ -3017,6 +3017,8 @@ premium:
   toast:
     restored: "Käufe wiederhergestellt"
     nothing_to_restore: "Keine Käufe zum Wiederherstellen"
+    restore_pending: "Eine Zahlung wartet auf Freigabe"
+    restore_verifying: "Dein Abo ließ sich nicht bestätigen.\nVersuche es erneut."
     restore_failed: "Käufe konnten nicht wiederhergestellt werden. Versuche es später erneut"
     restore_sync_pending: "Der App Store prüft dein Abo noch.\nSobald es bestätigt ist, wird es automatisch wiederhergestellt."
     manage_failed: "Abo-Verwaltung konnte nicht geöffnet werden. Versuche es später erneut"

@@ -117,8 +117,10 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
 
   PremiumProduct? _chosen;
   PremiumCheckout? get _checkout => _premium.checkout.value;
-  PremiumProduct? get _selected => _checkout?.product ?? _chosen;
-  bool get _canRecheckPurchase => _checkout?.canRecheck == true;
+  bool get _playPending =>
+      defaultTargetPlatform == TargetPlatform.android && _premium.state.value.status == PremiumStatus.pending;
+  PremiumProduct? get _selected => _checkout?.product ?? (_playPending ? null : _chosen);
+  bool get _canRecheckPurchase => _checkout?.canRecheck == true || _playPending;
 
   bool _checkingStore = false;
   bool _checkoutLoaderVisible = false;
@@ -131,7 +133,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
   void initState() {
     super.initState();
     _premium.checkout.addListener(_checkoutChanged);
-    _premium.state.addListener(_scheduleRefresh);
+    _premium.state.addListener(_entitlementChanged);
     _load();
   }
 
@@ -144,13 +146,18 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
   @override
   void dispose() {
     _premium.checkout.removeListener(_checkoutChanged);
-    _premium.state.removeListener(_scheduleRefresh);
+    _premium.state.removeListener(_entitlementChanged);
     super.dispose();
   }
 
   void _checkoutChanged() {
     setState(() {});
     _updateCheckoutLoader();
+  }
+
+  void _entitlementChanged() {
+    setState(() {});
+    _scheduleRefresh();
   }
 
   void _scheduleRefresh() {
@@ -306,7 +313,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
   }
 
   Future<void> _restore() async {
-    if (_canRecheckPurchase) return _recheckPurchase();
+    if (_canRecheckPurchase) return _recheckPurchase(restoreRequested: true);
     if (_checkingStore || _checkout != null) return;
     setState(() => _checkingStore = true);
     await restorePremiumPurchases(context, _premium, showActiveToast: false);
@@ -316,21 +323,32 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
   }
 
   /// 결제는 진행 중이므로 다시 결제하지 않고 스토어에 소유 상태만 묻는다.
-  Future<void> _recheckPurchase() async {
+  Future<void> _recheckPurchase({bool restoreRequested = false}) async {
     final checkout = _checkout;
-    if (_checkingStore || checkout?.canRecheck != true) return;
+    if (_checkingStore || !_canRecheckPurchase) return;
+    final restoringPending = restoreRequested && _playPending;
     setState(() => _checkingStore = true);
     var message = t.premium.toast.purchase_verifying;
+    var emptyRestore = false;
     try {
       await _premium.restore();
+      final status = _premium.state.value.status;
+      emptyRestore =
+          restoringPending &&
+          _checkout == null &&
+          (status == PremiumStatus.none || status == PremiumStatus.expired);
+      if (emptyRestore) {
+        message = t.premium.toast.nothing_to_restore;
+      } else if (status == PremiumStatus.pending) {
+        message = t.premium.toast.restore_pending;
+      }
     } catch (_) {
       message = t.premium.toast.restore_failed;
     }
     if (!mounted) return;
     setState(() => _checkingStore = false);
-    if (identical(_checkout, checkout) &&
+    if ((emptyRestore || identical(_checkout, checkout)) &&
         !_premium.state.value.isActive &&
-        _premium.state.value.status != PremiumStatus.pending &&
         ModalRoute.isCurrentOf(context) == true) {
       _toast(message);
     }
@@ -401,6 +419,11 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     final selected = _selected;
     final store = defaultTargetPlatform == TargetPlatform.android ? 'Google Play' : 'App Store';
     final paywall = t.premium.paywall;
+    final pendingPlan = switch (_premium.state.value.period) {
+      PremiumPeriod.monthly => t.premium.subscription.monthly_plan,
+      PremiumPeriod.yearly => t.premium.subscription.yearly_plan,
+      null => null,
+    };
     final purchaseLabel =
         _canRecheckPurchase ? paywall.check_purchase : (trial ? paywall.start_trial : paywall.subscribe);
     return MediaQuery.withClampedTextScaling(
@@ -414,6 +437,21 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_playPending) ...[
+                Text(
+                  safetyKoText(t.premium.purchased.pending_title),
+                  key: const Key('premium-paywall-pending'),
+                  style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText),
+                  textAlign: TextAlign.center,
+                ),
+                if (selected == null && pendingPlan != null)
+                  Text(
+                    pendingPlan,
+                    style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                    textAlign: TextAlign.center,
+                  ),
+                CoconutLayout.spacing_200h,
+              ],
               if (selected != null) ...[
                 Text.rich(
                   TextSpan(
@@ -637,33 +675,35 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     final android = defaultTargetPlatform == TargetPlatform.android;
     final discount = products == null ? null : annualDiscountPercent(products);
     return [
-      _sectionTitle(context, t.premium.paywall.plans_title),
-      if (products == null)
-        const _PlanSkeleton()
-      else if (products.isEmpty || (submitted == null && !_premium.isAvailable))
-        SafetyStatusBanner(
-          key: const Key('premium-paywall-unavailable'),
-          background: colors.surface,
-          iconPath: CommonStateIconPath.circleInfo,
-          iconColor: colors.iconSecondary,
-          title: safetyKoText(t.premium.paywall.store_unavailable),
-          body: safetyKoText(t.premium.paywall.store_unavailable_body),
-          linkText: t.retry,
-          onLink: _load,
-        )
-      else
-        for (final (index, product) in products.indexed) ...[
-          if (index > 0) CoconutLayout.spacing_300h,
-          _PlanCard(
-            product: product,
-            selected: product == _selected,
-            discountPercent: product.config.period == PremiumPeriod.yearly ? discount : null,
-            enabled: submitted == null,
-            onTap: () {
-              if (_checkout == null) setState(() => _chosen = product);
-            },
-          ),
-        ],
+      if (!_playPending || submitted != null) ...[
+        _sectionTitle(context, t.premium.paywall.plans_title),
+        if (products == null)
+          const _PlanSkeleton()
+        else if (products.isEmpty || (submitted == null && !_premium.isAvailable))
+          SafetyStatusBanner(
+            key: const Key('premium-paywall-unavailable'),
+            background: colors.surface,
+            iconPath: CommonStateIconPath.circleInfo,
+            iconColor: colors.iconSecondary,
+            title: safetyKoText(t.premium.paywall.store_unavailable),
+            body: safetyKoText(t.premium.paywall.store_unavailable_body),
+            linkText: t.retry,
+            onLink: _load,
+          )
+        else
+          for (final (index, product) in products.indexed) ...[
+            if (index > 0) CoconutLayout.spacing_300h,
+            _PlanCard(
+              product: product,
+              selected: product == _selected,
+              discountPercent: product.config.period == PremiumPeriod.yearly ? discount : null,
+              enabled: submitted == null,
+              onTap: () {
+                if (_checkout == null && !_playPending) setState(() => _chosen = product);
+              },
+            ),
+          ],
+      ],
       CoconutLayout.spacing_400h,
       // 전체 고지(약관·개인정보 링크는 아래 고정 영역에 늘 보인다). 체험 문장은 고른 상품에 스토어 체험이 있을 때만.
       // 큰 글자에서도 단어 중간에서 끊기지 않게(R1, X9)
@@ -698,8 +738,13 @@ Future<bool> restorePremiumPurchases(BuildContext context, EntitlementService pr
   bool restored = false;
   try {
     await premium.restore();
-    restored = premium.state.value.isActive;
-    text = restored ? t.premium.toast.restored : t.premium.toast.nothing_to_restore;
+    final state = premium.state.value;
+    restored = state.isActive;
+    text = switch (state.status) {
+      PremiumStatus.pending => t.premium.toast.restore_pending,
+      PremiumStatus.verifying => t.premium.toast.restore_verifying,
+      _ => restored ? t.premium.toast.restored : t.premium.toast.nothing_to_restore,
+    };
   } on AppStoreSyncPending {
     text = t.premium.toast.restore_sync_pending;
   } catch (_) {

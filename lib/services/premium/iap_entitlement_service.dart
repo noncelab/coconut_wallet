@@ -176,6 +176,9 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
 
   /// 마지막으로 성공한 소유 조회에서 인정된 거래(iOS 거래 id / Android 구매 토큰). 조회가 실패하면 비운다
   final _ownedKeys = <String>{};
+
+  /// 승인 대기 중인 Play 상품과 마지막 알림의 순서. 알림 뒤에 시작한 소유 조회에서 빠지면 다시 결제할 수 있다.
+  final _pendingPlayProducts = <String, int>{};
   int _transactionVersion = 0;
   bool _queried = false;
 
@@ -425,9 +428,17 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
       for (final (i, p) in ours.indexed)
         if (evidence[i] == _Evidence.owned) p,
     ];
+    final pending = [
+      for (final (i, p) in ours.indexed)
+        if (evidence[i] == _Evidence.pending) p,
+    ];
     _ownedKeys
       ..clear()
       ..addAll(owned.map(_txKey));
+    _pendingPlayProducts.removeWhere((_, version) => version <= snapshot.transactionVersion);
+    for (final purchase in pending) {
+      _pendingPlayProducts.putIfAbsent(purchase.productID, () => snapshot.transactionVersion);
+    }
     if (owned.isNotEmpty) {
       final best = owned.reduce(_laterOf);
       final expiresAt = _expiresAtOf(best);
@@ -440,8 +451,9 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
         ),
       );
       _watchExpiry(expiresAt);
-    } else if (evidence.contains(_Evidence.pending)) {
-      _setStore(PremiumState(PremiumStatus.pending, productId: ours[evidence.indexOf(_Evidence.pending)].productID));
+    } else if (_pendingPlayProducts.isNotEmpty) {
+      final productId = _pendingPlayProducts.keys.first;
+      _setStore(PremiumState(PremiumStatus.pending, productId: productId, period: _pendingPeriod(productId, pending)));
     } else if (evidence.contains(_Evidence.unreadable)) {
       // R11: 만료일을 읽지 못하면 열지 않고 확인 중으로 둔다
       _setStore(const PremiumState(PremiumStatus.verifying));
@@ -458,13 +470,31 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
             ),
       );
     }
-    _settleFromOwnership(owned);
+    _settleFromOwnership(owned, pending);
+    final checkout = _checkout.value;
+    if (_attempt == null &&
+        checkout != null &&
+        (_storeState.isActive || !_pendingPlayProducts.containsKey(checkout.product.config.storeId))) {
+      _checkout.value = null;
+    }
     _acknowledge(owned);
+  }
+
+  PremiumPeriod? _pendingPeriod(String productId, List<PurchaseDetails> transactions) {
+    final saved = _pendingPurchase;
+    if (saved == null || saved.productId != productId || DateTime.now().difference(saved.at) >= _pendingTtl) {
+      return null;
+    }
+    final matches = transactions.where((purchase) {
+      final key = _txKey(purchase);
+      return purchase.productID == productId && key.isNotEmpty && !saved.priorTags.contains(_tag(key));
+    });
+    return matches.singleOrNull == null ? null : saved.period;
   }
 
   /// 소유 조회로 사용자 구매를 끝내고 한 번 기록한다: 스트림 이벤트를 놓쳤어도, 앱을 다시 켠 뒤 승인됐어도.
   /// 구매를 시작할 때 이미 가진 거래와 갱신은 이 구매의 결과로 보지 않는다
-  void _settleFromOwnership(List<PurchaseDetails> owned) {
+  void _settleFromOwnership(List<PurchaseDetails> owned, List<PurchaseDetails> pendingTransactions) {
     final attempt = _submittedAttempt;
     if (attempt != null) {
       final bought = owned.firstWhereOrNull(
@@ -473,6 +503,12 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
       if (bought != null) {
         _logOnce(_txKey(bought), attempt.config.period);
         _settle(PurchaseOutcome.purchased);
+      } else if (pendingTransactions.any((p) {
+        final key = _txKey(p);
+        return p.productID == attempt.config.storeId && key.isNotEmpty && !attempt.priorKeys.contains(key);
+      })) {
+        _rememberPending(attempt);
+        _settle(PurchaseOutcome.pending);
       }
     }
     final pending = _pendingPurchase;
@@ -668,13 +704,14 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   }
 
   void _onPending(PurchaseDetails p) {
+    if (_isOurs(p.productID)) {
+      if (p is GooglePlayPurchaseDetails) _pendingPlayProducts[p.productID] = _transactionVersion;
+      if (!_storeState.isActive) _setStore(PremiumState(PremiumStatus.pending, productId: p.productID));
+    }
     final attempt = _submittedAttempt;
     if (attempt != null && attempt.config.storeId == p.productID) {
       _rememberPending(attempt);
       _settle(PurchaseOutcome.pending);
-    }
-    if (_isOurs(p.productID) && !_storeState.isActive) {
-      _setStore(PremiumState(PremiumStatus.pending, productId: p.productID));
     }
   }
 
@@ -695,7 +732,10 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
     if (attempt == null) return;
     _attempt = null;
     _stopPlayPurchaseWait();
-    _checkout.value = null;
+    final awaitingApproval = attempt.submitted &&
+        outcome == PurchaseOutcome.pending &&
+        _pendingPlayProducts.containsKey(attempt.config.storeId);
+    _checkout.value = awaitingApproval ? PremiumCheckout(attempt.product, canRecheck: true) : null;
     attempt.completer.complete(outcome);
   }
 
@@ -970,6 +1010,7 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
     final iap = _iap;
     final details = _storeProducts[product.config];
     if (iap == null || _disposed || !_isAvailable || details == null) return PurchaseOutcome.unavailable;
+    if (_pendingPlayProducts.containsKey(product.config.storeId)) return PurchaseOutcome.pending;
     final attempt = _attempt = _Attempt(product);
     _checkout.value = PremiumCheckout(product);
     _startPlayPurchaseWait();
@@ -981,6 +1022,10 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
     // 이미 가진 거래를 알아야 새 구매와 구분한다: 시작 조회가 아직이면 먼저 조회한다
     if (!_queried) await _silentQuery();
     if (!identical(_attempt, attempt)) return;
+    if (_pendingPlayProducts.containsKey(attempt.config.storeId)) {
+      _settle(PurchaseOutcome.pending);
+      return;
+    }
     attempt.priorKeys.addAll(_ownedKeys);
     attempt.submitted = true;
     _transactionVersion++;

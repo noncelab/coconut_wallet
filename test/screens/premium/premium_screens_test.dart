@@ -227,6 +227,34 @@ void main() {
       find.byWidgetPredicate((w) => w is Text && plain(w.data ?? w.textSpan?.toPlainText() ?? '').contains(value));
 
   group('페이월', () {
+    for (final (locale, pending, verifying) in [
+      (AppLocale.ko, '승인을 기다리는 결제가 있어요', '구독을 확인하지 못했어요.\n다시 시도해 주세요'),
+      (AppLocale.en, 'A payment is awaiting approval', "Couldn't verify your subscription.\nTry again."),
+      (AppLocale.ja, '承認待ちの支払いがあります', 'サブスクリプションを確認できません。\n再試行してください。'),
+      (
+        AppLocale.es,
+        'Hay un pago pendiente de aprobación',
+        'No pudimos verificar tu suscripción.\nVuelve a intentarlo.',
+      ),
+      (AppLocale.de, 'Eine Zahlung wartet auf Freigabe', 'Dein Abo ließ sich nicht bestätigen.\nVersuche es erneut.'),
+    ]) {
+      for (final (status, message) in [(PremiumStatus.pending, pending), (PremiumStatus.verifying, verifying)]) {
+        testWidgets('restore feedback in ${locale.name} for ${status.name}', (tester) async {
+          LocaleSettings.setLocaleSync(locale);
+          final premium = FakeEntitlementService(products: _products, initial: PremiumState(status));
+          final result = await pumpPaywall(tester, premium);
+
+          await tester.tap(find.byKey(const Key('premium-paywall-restore')));
+          await tester.pump();
+          expect(premium.restoreCount, 1);
+          expect(findText(message), findsOneWidget);
+          expect(findText(t.premium.toast.nothing_to_restore), findsNothing);
+          expect(result.value, isNull, reason: 'no active subscription has been restored yet');
+          await waitToast(tester);
+        });
+      }
+    }
+
     testWidgets('스토어 가격 그대로·연간 기본 선택·자동 갱신 고지·약관·개인정보·복원', variant: TargetPlatformVariant.only(TargetPlatform.iOS), (
       tester,
     ) async {
@@ -588,6 +616,16 @@ void main() {
       await tester.tap(findText('open'));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('restore feedback in subscription management reflects a pending payment', (tester) async {
+      final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.pending));
+      await pumpManage(tester, premium);
+      await tester.tap(find.byKey(const Key('premium-subscription-restore')));
+      await tester.pump();
+      expect(findText('승인을 기다리는 결제가 있어요'), findsOneWidget);
+      expect(findText(t.premium.toast.nothing_to_restore), findsNothing);
+      await waitToast(tester);
+    });
 
     testWidgets('m4: 복원을 기다리는 동안 화면이 닫혀도 다른 화면의 로딩·토스트를 건드리지 않는다', (tester) async {
       final premium = _SlowPremium(initial: const PremiumState(PremiumStatus.active));

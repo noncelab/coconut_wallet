@@ -3009,6 +3009,8 @@ premium:
   toast:
     restored: "購入を復元しました"
     nothing_to_restore: "復元できる購入はありません"
+    restore_pending: "承認待ちの支払いがあります"
+    restore_verifying: "サブスクリプションを確認できません。\n再試行してください。"
     restore_failed: "購入を復元できませんでした。しばらくしてからもう一度お試しください"
     restore_sync_pending: "App Storeでサブスクリプションを確認中です。\n確認でき次第、自動で復元されます。"
     manage_failed: "ストアのサブスクリプション管理を開けませんでした。しばらくしてからもう一度お試しください"
