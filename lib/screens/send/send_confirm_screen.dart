@@ -563,10 +563,12 @@ class _SendConfirmScreenState extends State<SendConfirmScreen> with SingleTicker
         ),
       );
     } catch (error) {
-      if (!mounted) return;
+      passphrase?.fillRange(0, passphrase.length, 0);
+      passphrase = null;
+      if (!mounted || covered()) return;
       context.loaderOverlay.hide();
       if (await showHotWalletSecretUnavailableDialogIfNeeded(context, error, viewModel.walletId)) return;
-      if (!mounted) return;
+      if (!mounted || covered()) return;
       await _showLocalSignFailure();
     } finally {
       passphrase?.fillRange(0, passphrase.length, 0);

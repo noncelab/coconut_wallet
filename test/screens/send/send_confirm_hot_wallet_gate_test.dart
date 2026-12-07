@@ -22,6 +22,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
+// The plugin exposes its replaceable platform only through this test dependency.
+// ignore: depend_on_referenced_packages
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:lottie/lottie.dart';
@@ -64,6 +68,20 @@ class _Connectivity extends Fake with ChangeNotifier implements ConnectivityProv
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {
   @override
   String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => '';
+}
+
+class _HeldSecretRead extends TestFlutterSecureStoragePlatform {
+  _HeldSecretRead() : super({});
+
+  final started = Completer<void>();
+  final reply = Completer<String?>();
+
+  @override
+  Future<String?> read({required String key, required Map<String, String> options}) {
+    if (key != 'unused') return super.read(key: key, options: options);
+    if (!started.isCompleted) started.complete();
+    return reply.future;
+  }
 }
 
 void main() {
@@ -196,9 +214,9 @@ void main() {
     expect(auth.biometricCalls, 1);
   }
 
-  /// 패스프레이즈 검증까지 갔는가: 비밀이 없어서 검증은 서명 실패 안내나 '틀림' 재입력으로 끝난다.
+  /// 패스프레이즈 검증까지 갔는가: 비밀이 없으면 복원 안내가 나오고, 검증이 틀리면 재입력으로 돌아간다.
   bool passphraseWasChecked() =>
-      findText(t.send_confirm_screen.signing_failed_title).evaluate().isNotEmpty ||
+      findText(t.wallet_home_screen.hot_wallet_restore.secret_unavailable_title).evaluate().isNotEmpty ||
       find.text(t.wallet_home_screen.hot_wallet_setup.passphrase_incorrect).evaluate().isNotEmpty;
 
   signTest('M12 a new signing attempt waits for resume to save and then requires the key', lockOn: true, (
@@ -252,8 +270,8 @@ void main() {
     save.complete();
     expect(await resuming, isTrue);
     await settle(tester);
-    // This fixture has no signing secret, so the usual signing failure means the attempt continued.
-    expect(findText(t.send_confirm_screen.signing_failed_title), findsOneWidget);
+    // This fixture has no signing secret, so the restore prompt means the attempt continued.
+    expect(findText(t.wallet_home_screen.hot_wallet_restore.secret_unavailable_title), findsOneWidget);
     expect(keyRequests(), 1);
   });
 
@@ -328,6 +346,33 @@ void main() {
         await tapSign(tester);
         expect(findText(t.yubikey_lock.errors.storage_error), findsOneWidget);
         expect(send.txWaitingForSign, isNull);
+      },
+    );
+  }
+
+  for (final covered in [false, true]) {
+    signTest(
+      'missing signing secret after the key: restore prompt only on the signing screen (covered: $covered)',
+      lockOn: true,
+      (tester) async {
+        final previous = FlutterSecureStoragePlatform.instance;
+        final secret = _HeldSecretRead();
+        FlutterSecureStoragePlatform.instance = secret;
+        addTearDown(() => FlutterSecureStoragePlatform.instance = previous);
+        await tapSign(tester);
+
+        expect(secret.started.isCompleted, isTrue);
+        expect(keyRequests(), 1);
+        if (covered) {
+          cover(tester);
+          await settle(tester);
+        }
+        secret.reply.complete(null);
+        await settle(tester);
+
+        final restorePrompt = findText(t.wallet_home_screen.hot_wallet_restore.secret_unavailable_title);
+        expect(restorePrompt, covered ? findsNothing : findsOneWidget);
+        if (covered) expect(find.text('deep link'), findsOneWidget);
       },
     );
   }

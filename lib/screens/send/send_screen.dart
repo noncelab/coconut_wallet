@@ -1035,9 +1035,11 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
         ),
       );
     } catch (error) {
-      if (!mounted) return;
+      passphrase?.fillRange(0, passphrase.length, 0);
+      passphrase = null;
+      if (!mounted || covered()) return;
       if (await showHotWalletSecretUnavailableDialogIfNeeded(context, error, signingViewModel.walletId)) return;
-      if (!mounted) return;
+      if (!mounted || covered()) return;
       await showInfoDialog(
         context,
         context.read<PreferenceProvider>().language,
