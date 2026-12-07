@@ -109,6 +109,8 @@ class PreferenceProvider extends ChangeNotifier {
   late bool _hasInitializedFavoriteWalletIds;
 
   /// 총 잔액에서 제외할 지갑 목록
+  /// 0.x의 "총 잔액에서 제외" 목록. 1.0부터 합계에 쓰지 않는다("모든 지갑"은 전체 합산, 일부만 보려면 위젯·인사이트에서 지갑을 고른다).
+  /// Realm에 남아 있는 값이라 지갑 삭제 때 정리만 한다.
   late List<int> _excludedFromTotalBalanceWalletIds;
   List<int> get excludedFromTotalBalanceWalletIds => _excludedFromTotalBalanceWalletIds;
 
@@ -169,7 +171,7 @@ class PreferenceProvider extends ChangeNotifier {
     _ccosFeatureActivationStore = SharedPrefsCcosFeatureActivationStore(_sharedPrefs);
     _ccosFeatureEntitlementStore = SharedPrefsCcosFeatureEntitlementStore(_sharedPrefs);
 
-    _initializeLanguageFromSystem();
+    _initializeLanguageFromSystem(systemLocale);
     // 통화 설정 초기화. 앱 언어(_language)를 쓰므로 언어 초기화 뒤에 둔다.
     _selectedFiat = resolveInitialFiat(
       _sharedPrefs,
@@ -293,14 +295,15 @@ class PreferenceProvider extends ChangeNotifier {
   }
 
   /// OS 설정에 따라 언어 설정 초기화
-  void _initializeLanguageFromSystem() {
+  /// [systemLocale]은 테스트에서 기기 언어를 고정할 때만 넘어온다. 없으면 기기 언어를 쓴다.
+  void _initializeLanguageFromSystem(Locale? systemLocale) {
     _migrateLanguageCodeIfNeeded();
 
     bool changed = false;
     if (_sharedPrefs.isContainsKey(SharedPrefKeys.kLanguage)) {
       _language = _sharedPrefs.getString(SharedPrefKeys.kLanguage);
     } else {
-      _language = getSystemLanguageCode();
+      _language = getSystemLanguageCode(systemLocale);
       _sharedPrefs.setString(SharedPrefKeys.kLanguage, _language);
       changed = true;
     }

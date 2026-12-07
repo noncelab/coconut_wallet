@@ -1,14 +1,16 @@
 import 'dart:ui';
 
 import 'package:coconut_wallet/constants/app_language.dart';
+import 'package:coconut_wallet/constants/external_links.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 
 /// 시스템 언어를 감지하여 앱 내부 언어 코드로 반환합니다.
-String getSystemLanguageCode() {
-  final Locale systemLocale = PlatformDispatcher.instance.locale;
+/// [locale]은 테스트에서 기기 언어를 고정할 때만 넘깁니다. 없으면 기기 언어를 씁니다.
+String getSystemLanguageCode([Locale? locale]) {
+  final Locale systemLocale = locale ?? PlatformDispatcher.instance.locale;
   final String systemLanguageCode = systemLocale.languageCode.toLowerCase();
 
   return AppLanguage.fromCode(systemLanguageCode).code;
@@ -40,8 +42,56 @@ const Set<String> _euroRegionCodes = {
   'MC', 'SM', 'VA', 'AD', 'BL', 'PM', 'TF', 'ME', 'XK',
 };
 
+/// 거래소 시세가 없는 통화(CoinGecko)를 기본 통화로 쓰는 지역의 ISO 3166-1 alpha-2 코드.
+/// 지역마다 CLDR의 주 통화(끝나지 않은 첫 법정 통화)를 보고 FiatCode에 있는 통화만 골라 만들었습니다.
+/// 지역의 주 통화를 지원하지 않으면 USD를 씁니다(예: 이집트 EGP, 부탄 BTN, 나미비아 NAD).
+/// 출처: CLDR 49 `cldr-core/supplemental/currencyData.json` (https://github.com/unicode-org/cldr-json, 2026-11-12)
+const Map<FiatCode, List<String>> _localFiatRegions = {
+  FiatCode.AED: ['AE'],
+  FiatCode.ARS: ['AR'],
+  FiatCode.AUD: ['AU', 'CC', 'CX', 'HM', 'KI', 'NF', 'NR', 'TV'],
+  FiatCode.BDT: ['BD'],
+  FiatCode.BHD: ['BH'],
+  FiatCode.BMD: ['BM'],
+  FiatCode.BRL: ['BR'],
+  FiatCode.CAD: ['CA'],
+  FiatCode.CHF: ['CH', 'LI'],
+  FiatCode.CLP: ['CL'],
+  FiatCode.CZK: ['CZ'],
+  FiatCode.DKK: ['DK', 'FO', 'GL'],
+  FiatCode.GBP: ['GB', 'GG', 'GS', 'IM', 'JE', 'TA'],
+  FiatCode.GEL: ['GE'],
+  FiatCode.HKD: ['HK'],
+  FiatCode.HUF: ['HU'],
+  FiatCode.IDR: ['ID'],
+  FiatCode.ILS: ['IL', 'PS'],
+  FiatCode.INR: ['IN'],
+  FiatCode.KWD: ['KW'],
+  FiatCode.LKR: ['LK'],
+  FiatCode.MMK: ['MM'],
+  FiatCode.MXN: ['MX'],
+  FiatCode.MYR: ['MY'],
+  FiatCode.NGN: ['NG'],
+  FiatCode.NOK: ['BV', 'NO', 'SJ'],
+  FiatCode.NZD: ['CK', 'NU', 'NZ', 'PN', 'TK'],
+  FiatCode.PHP: ['PH'],
+  FiatCode.PKR: ['PK'],
+  FiatCode.PLN: ['PL'],
+  FiatCode.RUB: ['RU'],
+  FiatCode.SAR: ['SA'],
+  FiatCode.SEK: ['SE'],
+  FiatCode.SGD: ['SG'],
+  FiatCode.THB: ['TH'],
+  FiatCode.TRY: ['TR'],
+  FiatCode.TWD: ['TW'],
+  FiatCode.UAH: ['UA'],
+  FiatCode.VND: ['VN'],
+  FiatCode.ZAR: ['LS', 'ZA'],
+};
+
 /// 기본 통화를 locale로 정합니다. 지역(countryCode)을 먼저 보고, 지역이 없으면 언어로 정합니다.
-/// 지역: KR→KRW, JP→JPY, 유로 사용 지역→EUR, 그 밖→USD / 언어: ko→KRW, ja→JPY, de→EUR, 그 밖→USD
+/// 지역: KR→KRW, JP→JPY, 유로 사용 지역→EUR, 지원하는 그 지역의 통화(TH→THB 등), 그 밖→USD
+/// 언어: ko→KRW, ja→JPY, de→EUR, th→THB, id→IDR, 그 밖→USD
 FiatCode defaultFiatForLocale(Locale locale) {
   final region = locale.countryCode?.toUpperCase() ?? '';
   if (region.isEmpty) {
@@ -49,6 +99,8 @@ FiatCode defaultFiatForLocale(Locale locale) {
       AppLanguage.ko => FiatCode.KRW,
       AppLanguage.ja => FiatCode.JPY,
       AppLanguage.de => FiatCode.EUR,
+      AppLanguage.th => FiatCode.THB,
+      AppLanguage.id => FiatCode.IDR,
       AppLanguage.en || AppLanguage.es => FiatCode.USD,
     };
   }
@@ -56,7 +108,10 @@ FiatCode defaultFiatForLocale(Locale locale) {
     'KR' => FiatCode.KRW,
     'JP' => FiatCode.JPY,
     _ when _euroRegionCodes.contains(region) => FiatCode.EUR,
-    _ => FiatCode.USD,
+    _ => FiatCode.values.firstWhere(
+      (fiat) => _localFiatRegions[fiat]?.contains(region) ?? false,
+      orElse: () => FiatCode.USD,
+    ),
   };
 }
 
@@ -74,8 +129,18 @@ AppLocale resolveAppLocale(String languageCode) {
     AppLanguage.ja => AppLocale.ja,
     AppLanguage.es => AppLocale.es,
     AppLanguage.de => AppLocale.de,
+    AppLanguage.th => AppLocale.th,
+    AppLanguage.id => AppLocale.id,
   };
 }
+
+/// 약관·개인정보 페이지는 한국어(기본 주소)와 영어(/en)만 있습니다. 기본 주소는 요청 언어와 상관없이 한국어라,
+/// 한국어가 아닌 언어는 영어 페이지를 엽니다.
+String termsOfServiceUrlFor(AppLocale locale) =>
+    locale == AppLocale.ko ? TERMS_OF_SERVICE_URL : TERMS_OF_SERVICE_URL_EN;
+
+/// 개인정보 처리방침 주소. 한국어가 아닌 언어는 영어 페이지를 엽니다.
+String privacyPolicyUrlFor(AppLocale locale) => locale == AppLocale.ko ? PRIVACY_POLICY_URL : PRIVACY_POLICY_URL_EN;
 
 /// SharedPrefs에서 저장된 언어 코드를 읽어 반환합니다.
 /// 저장된 값이 없으면 시스템 언어를 반환합니다.
@@ -86,3 +151,5 @@ String resolvePersistedLanguageCode() {
   }
   return getSystemLanguageCode();
 }
+
+String tutorialUrlFor(AppLocale locale) => '$TUTORIAL_URL/${locale == AppLocale.ko ? 'ko' : 'en'}/';

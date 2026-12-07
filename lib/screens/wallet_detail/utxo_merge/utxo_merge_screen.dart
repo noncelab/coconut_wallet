@@ -1072,7 +1072,9 @@ class _UtxoMergeScreenState extends State<UtxoMergeScreen> with SingleTickerProv
         return _localizedAmountRangeText(t.merge_utxos_screen.amount_range_bottomsheet.below_00001, '0.0001');
       case UtxoAmountRange.custom:
         if (_viewModel.customAmountRangeText != null && _viewModel.customAmountRangeText!.isNotEmpty) {
-          return '${_viewModel.isCustomAmountLessThan ? '${t.merge_utxos_screen.amount_range_bottomsheet.less_than} ' : ''}${_viewModel.customAmountRangeText!.toBtcDisplayString()}${t.btc} ${_viewModel.isCustomAmountLessThan ? '' : ' ${t.merge_utxos_screen.amount_range_bottomsheet.or_less}'}';
+          final amount = '${_viewModel.customAmountRangeText!.toBtcDisplayString()}${t.btc}';
+          final labels = t.merge_utxos_screen.amount_range_bottomsheet;
+          return _viewModel.isCustomAmountLessThan ? '${labels.less_than} $amount' : '$amount ${labels.or_less}';
         }
         return t.merge_utxos_screen.amount_range_bottomsheet.custom;
     }
@@ -1140,6 +1142,7 @@ class _UtxoMergeScreenState extends State<UtxoMergeScreen> with SingleTickerProv
     return switch (step) {
       UtxoMergeStep.selectMergeMethod => CoconutOptionPicker(
         text: _getCurrentMethodText(mergeMethod),
+        scaleDownText: true,
         isExpanded: _isMergeMethodBottomSheetOpen,
         label: _viewModel.currentStep == UtxoMergeStep.selectMergeMethod ? null : t.merge_utxos_screen.merge_method,
         dividerColor: _pickerDividerColor,

@@ -234,70 +234,28 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
   }
 
   List<TextSpan> _getGuideTextSpan() {
-    final hasEnglishWordOrder = AppLanguage.fromCode(context.read<PreferenceProvider>().language).hasEnglishWordOrder;
+    final language = AppLanguage.fromCode(context.read<PreferenceProvider>().language);
+    final hasEnglishWordOrder = language.hasEnglishWordOrder;
 
     switch (_walletImportSource) {
       case WalletImportSource.coconutVault:
         {
-          if (!hasEnglishWordOrder) {
-            return [
-              TextSpan(
-                text: t.tooltip.unsigned_tx_qr.open_vault,
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ' ${t.tooltip.unsigned_tx_qr.select_wallet(name: widget.walletName)}',
-                style: CoconutTypography.body2_14_Bold
-                    .setColor(context.coconutColors.primaryText)
-                    .copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ' ${t.tooltip.unsigned_tx_qr.select_menu(menu: '\'${_isMultisig ? t.sign_multisig : t.sign}\'')}',
-                style: CoconutTypography.body2_14_Bold
-                    .setColor(context.coconutColors.primaryText)
-                    .copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: t.tooltip.unsigned_tx_qr.scan_qr_below,
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-            ];
-          } else {
-            return [
-              TextSpan(
-                text: t.tooltip.unsigned_tx_qr.open_vault,
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ', ',
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ' ${t.tooltip.unsigned_tx_qr.select_wallet(name: widget.walletName)}',
-                style: CoconutTypography.body2_14_Bold
-                    .setColor(context.coconutColors.primaryText)
-                    .copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ', ',
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: t.tooltip.unsigned_tx_qr.select_menu(menu: '\'${_isMultisig ? t.sign_multisig : t.sign}\''),
-                style: CoconutTypography.body2_14_Bold
-                    .setColor(context.coconutColors.primaryText)
-                    .copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ', ',
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: t.tooltip.unsigned_tx_qr.scan_qr_below,
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-            ];
-          }
+          final tip = t.tooltip.unsigned_tx_qr;
+          final style = CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2);
+          final bold = CoconutTypography.body2_14_Bold
+              .setColor(context.coconutColors.primaryText)
+              .copyWith(height: 1.2);
+          final separator = hasEnglishWordOrder ? ', ' : ' ';
+          final menu = _isMultisig ? t.sign_multisig : t.sign;
+          return [
+            TextSpan(text: tip.open_vault, style: style),
+            TextSpan(text: separator, style: style),
+            TextSpan(text: tip.select_wallet(name: widget.walletName).trimRight(), style: bold),
+            TextSpan(text: separator, style: style),
+            TextSpan(text: tip.select_menu(menu: "'$menu'").trimRight(), style: bold),
+            TextSpan(text: separator, style: style),
+            TextSpan(text: tip.scan_qr_below, style: style),
+          ];
         }
       case WalletImportSource.seedSigner:
         {
@@ -354,7 +312,7 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
             return [
               TextSpan(text: '${t.third_party.jade} ${t.unsigned_tx_qr_screen.hardware_wallet_screen_guide}\n'),
               TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_jade.step0}\n'),
-              TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_jade.step1}'),
+              TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_jade.step1.trimRight()}'),
               TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_jade.step1_end} '),
               _em('${t.unsigned_tx_qr_screen.guide_jade.step1_em}\n'),
               TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_jade.step2}'),
@@ -375,7 +333,7 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
           if (!hasEnglishWordOrder) {
             return [
               TextSpan(text: '${t.third_party.krux} ${t.unsigned_tx_qr_screen.hardware_wallet_screen_guide}\n'),
-              TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_krux.step1} '),
+              TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_krux.step1.trimRight()} '),
               _em(t.unsigned_tx_qr_screen.guide_krux.step1_em),
               TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_krux.select}\n'),
               TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_krux.step2}'),

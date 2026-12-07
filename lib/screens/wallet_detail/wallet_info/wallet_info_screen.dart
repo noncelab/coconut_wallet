@@ -49,6 +49,7 @@ import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart' show formatHomeRelativeTime;
 import 'package:coconut_wallet/widgets/features/wallet/card/wallet_card.dart';
 import 'package:coconut_wallet/widgets/common/overlays/custom_loading_overlay.dart';
+import 'package:coconut_wallet/widgets/common/dialogs/hot_wallet_secret_unavailable_dialog.dart';
 import 'package:coconut_wallet/widgets/common/dialogs/dialog.dart';
 import 'package:coconut_wallet/screens/common/qr_with_copy_text_screen.dart';
 import 'package:coconut_wallet/utils/balance_format_util.dart';
@@ -1152,6 +1153,8 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
         plaintext.wipe();
       }
     } catch (error) {
+      if (!mounted) return;
+      if (await showHotWalletSecretUnavailableDialogIfNeeded(context, error, widget.id)) return;
       if (!mounted) return;
       await showInfoDialog(
         context,

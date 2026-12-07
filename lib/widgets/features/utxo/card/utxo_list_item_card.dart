@@ -164,6 +164,13 @@ class UtxoListItemCard extends StatelessWidget {
                 ),
               ],
             ),
+            CoconutLayout.spacing_50h,
+            // 주소 아래에 파생 경로를 보여 준다. 글자 모양은 utxo_detail_screen.dart의 주소 아래 경로와 같다.
+            Text(
+              utxo.derivationPath,
+              key: const ValueKey('utxo_list_item_card_derivation_path'),
+              style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
+            ),
             Column(
               children: [
                 if ((utxo.tags?.isNotEmpty ?? false) || utxo.isChange)

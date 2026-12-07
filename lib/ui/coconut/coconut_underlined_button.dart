@@ -11,6 +11,7 @@ class CoconutUnderlinedButton extends StatefulWidget {
   final Color? defaultColor;
   final Color? pressingColor;
   final bool isActive;
+  final bool ellipsize;
 
   CoconutUnderlinedButton({
     super.key,
@@ -22,6 +23,7 @@ class CoconutUnderlinedButton extends StatefulWidget {
     this.defaultColor,
     this.pressingColor,
     this.isActive = true,
+    this.ellipsize = false,
   }) : textStyle = textStyle ?? CoconutTypography.body2_14_Bold;
 
   @override
@@ -35,6 +37,14 @@ class _CoconutUnderlinedButtonState extends State<CoconutUnderlinedButton> {
   Widget build(BuildContext context) {
     final color = _resolvedColor(context);
 
+    final label = Text(
+      widget.text,
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      softWrap: false,
+      overflow: widget.ellipsize ? TextOverflow.ellipsis : null,
+      style: widget.textStyle.setColor(color),
+    );
     return Semantics(
       button: true,
       enabled: widget.isActive,
@@ -60,7 +70,7 @@ class _CoconutUnderlinedButtonState extends State<CoconutUnderlinedButton> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(widget.text, textAlign: TextAlign.center, softWrap: true, style: widget.textStyle.setColor(color)),
+                if (widget.ellipsize) label else FittedBox(fit: BoxFit.scaleDown, child: label),
                 Container(width: _getTextWidth(context) + 4, height: widget.lineWidth, color: color),
               ],
             ),

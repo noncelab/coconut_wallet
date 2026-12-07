@@ -20,11 +20,17 @@ import 'package:coconut_wallet/providers/view_model/send/utxo_selection_view_mod
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/send/utxo_selection_screen.dart';
 import 'package:coconut_wallet/widgets/features/utxo/card/utxo_selection_card.dart';
+import 'package:coconut_wallet/widgets/features/utxo/header/selected_utxo_amount_header.dart';
+import 'package:flutter/cupertino.dart' show CupertinoTextThemeData, CupertinoThemeData;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+
+import '../../fixtures/cjk_test_font.dart';
+import '../../fixtures/detail_action_layout.dart';
+import '../../fixtures/thai_test_font.dart';
 
 class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
   List<UtxoState> utxos = [];
@@ -41,10 +47,11 @@ class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
 }
 
 class _Tags extends Fake with ChangeNotifier implements UtxoTagProvider {
+  final List<UtxoTag> tags;
+  _Tags(this.tags);
+
   @override
-  List<UtxoTag> getUtxoTagList(int walletId) => [
-    const UtxoTag(id: 'unused', walletId: 7, name: 'unused', colorIndex: 0),
-  ];
+  List<UtxoTag> getUtxoTagList(int walletId) => tags;
 
   @override
   List<UtxoTag> getUtxoTagsByUtxoId(int walletId, String utxoId) => [];
@@ -52,12 +59,14 @@ class _Tags extends Fake with ChangeNotifier implements UtxoTagProvider {
 
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {
   @override
-  int? get bitcoinPriceKrw => null;
+  int? getBitcoinPriceForFiat(FiatCode fiatCode) => null;
 }
 
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
+  _Preferences(this.utxoSortOrder);
+
   @override
-  UtxoOrder get utxoSortOrder => UtxoOrder.byAmountDesc;
+  final UtxoOrder utxoSortOrder;
 
   @override
   String get language => 'ko';
@@ -97,11 +106,15 @@ Future<void> _capture(GlobalKey key, String name) async {
 
 void main() {
   setUpAll(() async {
-    final loader = FontLoader('Pretendard');
-    for (final filename in ['Pretendard-Regular.ttf', 'Pretendard-Bold.ttf']) {
-      loader.addFont(Future.value(ByteData.sublistView(File('assets/fonts/$filename').readAsBytesSync())));
+    for (final family in ['Pretendard', 'SpaceGrotesk']) {
+      final loader = FontLoader(family);
+      for (final weight in ['Regular', 'Bold']) {
+        loader.addFont(rootBundle.load('assets/fonts/$family-$weight.ttf'));
+      }
+      await loader.load();
     }
-    await loader.load();
+    await loadCjkTestFont();
+    await loadThaiTestFont();
   });
   setUp(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
@@ -112,22 +125,36 @@ void main() {
     void Function(RouteSettings)? onRoute,
     List<UtxoState> selected = const [],
     bool split = false,
+    Size size = const Size(390, 844),
+    UtxoOrder order = UtxoOrder.byAmountDesc,
+    List<UtxoTag> tags = const [UtxoTag(id: 'unused', walletId: 7, name: 'unused', colorIndex: 0)],
   }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     final boundary = GlobalKey();
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<WalletProvider>.value(value: wallets),
-          ChangeNotifierProvider<UtxoTagProvider>(create: (_) => _Tags()),
+          ChangeNotifierProvider<UtxoTagProvider>(create: (_) => _Tags(tags)),
           ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
-          ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences()),
+          ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences(order)),
           ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
         ],
         child: MaterialApp(
-          theme: buildCoconutThemeData(variant: variant),
+          theme: withThaiFontFallback(
+            buildCoconutThemeData(variant: variant),
+            before: const [cjkTestFontFamily],
+          ).copyWith(
+            cupertinoOverrideTheme: CupertinoThemeData(
+              textTheme: CupertinoTextThemeData(
+                actionTextStyle: const CupertinoThemeData().textTheme.actionTextStyle.copyWith(
+                  fontFamilyFallback: const [cjkTestFontFamily, thaiTestFontFamily],
+                ),
+              ),
+            ),
+          ),
           onGenerateRoute: (settings) {
             onRoute?.call(settings);
             return MaterialPageRoute<void>(
@@ -149,6 +176,35 @@ void main() {
     );
     await tester.pumpAndSettle();
     return boundary;
+  }
+
+  for (final locale in AppLocale.values) {
+    for (final (size, scale) in [(const Size(390, 844), 1.0), (const Size(320, 568), 2.0)]) {
+      testWidgets(
+        '${locale.languageCode} ${size.width.toInt()}-$scale: selection header keeps its compact actions',
+        (tester) async {
+          LocaleSettings.setLocaleSync(locale);
+          addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final wallets = _Wallets();
+          if (scale == 1) wallets.utxos = [_utxo(UtxoStatus.unspent)];
+          await pump(tester, wallets, size: size, order: UtxoOrder.byAddressIndexAsc, tags: const []);
+          for (final label in [t.unselect_all, t.select_all]) {
+            expectCompactActionHeight(tester, find.text(label));
+          }
+          if (locale == AppLocale.de && scale == 1) {
+            expect(tester.getBottomLeft(find.byType(SelectedUtxoAmountHeader)).dy, 206);
+          }
+          if (locale == AppLocale.th) expectThaiGlyphs(tester, find.byType(SelectedUtxoAmountHeader));
+          if (locale == AppLocale.ja) {
+            final sortLabel = tester.renderObject<RenderParagraph>(find.text(UtxoOrder.byAddressIndexAsc.text));
+            expect(await glyphsDiffer(tester, sortLabel.text.style!, '選', '択'), isTrue);
+          }
+        },
+        skip: (locale == AppLocale.ja && !hasCjkTestFont) || (locale == AppLocale.th && !hasThaiTestFont),
+      );
+    }
   }
 
   for (final variant in CoconutThemeVariant.values) {

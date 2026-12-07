@@ -193,7 +193,6 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
                     else ...{
                       _buildPendingStatus(utxoStatus),
                     },
-                    CoconutLayout.spacing_800h,
                     _buildAddress(),
                     _buildLockStatus(utxoStatus == UtxoStatus.locked, isSuspiciousDustUtxo),
                     _buildTagSection(context, tags, selectedTags),
@@ -364,6 +363,7 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
     return Column(
       children: [
         UnderlineButtonItemCard(
+          isFirst: true,
           label: t.utxo_detail_screen.address,
           underlineButtonLabel: t.view_mempool,
           onTapUnderlineButton: () {

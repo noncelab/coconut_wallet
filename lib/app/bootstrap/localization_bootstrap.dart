@@ -43,4 +43,16 @@ void setupPluralResolvers() {
       return other ?? '';
     },
   );
+
+  // 태국어는 복수형이 따로 없습니다. slang에는 태국어 기본 규칙이 없어 등록하지 않으면 오류 로그를 남기고 영어식 규칙을 씁니다.
+  LocaleSettings.setPluralResolverSync(
+    language: AppLanguage.th.code,
+    cardinalResolver: (n, {zero, one, two, few, many, other}) => other ?? '',
+  );
+
+  // 인도네시아어도 복수형이 따로 없습니다(태국어와 같음). slang에 기본 규칙이 없어 등록합니다.
+  LocaleSettings.setPluralResolverSync(
+    language: AppLanguage.id.code,
+    cardinalResolver: (n, {zero, one, two, few, many, other}) => other ?? '',
+  );
 }

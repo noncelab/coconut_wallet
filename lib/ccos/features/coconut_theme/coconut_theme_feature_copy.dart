@@ -35,6 +35,10 @@ class CoconutThemeFeatureCopySource {
         return _es;
       case AppLocale.ja:
         return _ja;
+      case AppLocale.th:
+        return _th;
+      case AppLocale.id:
+        return _id;
     }
   }
 
@@ -66,15 +70,15 @@ class CoconutThemeFeatureCopySource {
   static const CoconutThemeFeatureCopy _de = CoconutThemeFeatureCopy(
     title: 'Coconut-Theme',
     description:
-        'Ein helles neues Theme fuer Coconut Wallet mit warmen Farben, inspiriert von Kokosnussfleisch und Strand.',
+        'Ein helles neues Theme für Coconut Wallet mit warmen Farben, inspiriert von Kokosnussfleisch und Strand.',
     author: 'Coconut Team',
     authorBio: 'Bessere Wallet-Erlebnisse',
     authorIntent:
-        'Wir wollten das erste Beispiel schaffen, das zeigt, wie neue Funktionen ueber den Open Store natuerlich zu Coconut hinzukommen koennen.',
+        'Wir wollten das erste Beispiel schaffen, das zeigt, wie neue Funktionen über den Open Store natürlich zu Coconut hinzukommen können.',
     whyItBelongs:
-        'Der Open Store ist ein Ort, an dem gute PoW entdeckt und gemeinsam genutzt werden. Dieses Theme ist das erste PoW und zeigt, wie weitere Funktionen in Coconut wachsen koennen.',
+        'Der Open Store ist ein Ort, an dem gute PoW entdeckt und gemeinsam genutzt werden. Dieses Theme ist das erste PoW und zeigt, wie weitere Funktionen in Coconut wachsen können.',
     featureHelp:
-        'Diese Funktion laesst sich nicht nur im Open Store finden, sondern spaeter auch direkt im Theme-Bildschirm wiedersehen und nutzen.',
+        'Diese Funktion lässt sich nicht nur im Open Store finden, sondern später auch direkt im Theme-Bildschirm wiedersehen und nutzen.',
     tags: ['Helles Theme'],
   );
 
@@ -101,5 +105,31 @@ class CoconutThemeFeatureCopySource {
     whyItBelongs: 'Open Store は、良い PoW を見つけて一緒に使うための場所です。このテーマは、これからさまざまな機能が Coconut に加わっていく姿を見せる最初の PoW です。',
     featureHelp: 'Open Store だけでなく、実際のテーマ画面でもこの機能を確認して使えます。',
     tags: ['明るいテーマ'],
+  );
+
+  static const CoconutThemeFeatureCopy _th = CoconutThemeFeatureCopy(
+    title: 'ธีม Coconut',
+    description: 'ธีมสว่างใหม่ของ Coconut Wallet ที่ใช้โทนอุ่นจากมะพร้าวและชายหาด',
+    author: 'ทีม Coconut',
+    authorBio: 'สร้างประสบการณ์กระเป๋าเงินที่ดีกว่าสำหรับบิตคอยน์เท่านั้น',
+    authorIntent:
+        'เราอยากสร้างตัวอย่างแรกที่แสดงให้เห็นว่าฟังก์ชันใหม่ ๆ เพิ่มเข้ามาใน Coconut ได้อย่างเป็นธรรมชาติผ่าน Open Store',
+    whyItBelongs:
+        'Open Store คือพื้นที่สำหรับค้นพบ PoW ดี ๆ และใช้งานร่วมกัน ธีมนี้เป็น PoW แรกที่แสดงให้เห็นภาพของฟังก์ชันหลากหลายที่จะเพิ่มเข้ามาในอนาคต',
+    featureHelp: 'ดูและใช้ฟังก์ชันนี้ได้ทั้งใน Open Store และในหน้าธีมที่ใช้งานจริง',
+    tags: ['ธีมสว่าง'],
+  );
+
+  static const CoconutThemeFeatureCopy _id = CoconutThemeFeatureCopy(
+    title: 'Tema Coconut',
+    description: 'Tema terang baru untuk Coconut Wallet\ndengan warna hangat kelapa dan pantai',
+    author: 'Tim Coconut',
+    authorBio: 'Kami membuat dompet khusus Bitcoin yang lebih nyaman digunakan',
+    authorIntent:
+        'Kami ingin memberi contoh pertama bagaimana fitur baru dapat hadir secara alami di Coconut melalui Open Store.',
+    whyItBelongs:
+        'Di Open Store, kita bisa menemukan dan menggunakan PoW yang baik bersama-sama. Tema ini adalah PoW pertama yang menunjukkan bagaimana beragam fitur dapat hadir di Coconut.',
+    featureHelp: 'Anda bisa menemukan dan menggunakan tema ini di Open Store maupun langsung di layar tema.',
+    tags: ['Tema terang'],
   );
 }

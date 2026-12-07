@@ -6,7 +6,6 @@ import 'package:coconut_wallet/model/utxo/utxo_filter.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/utxo/utxo_tag.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
-import 'package:coconut_wallet/providers/price_provider.dart';
 import 'package:coconut_wallet/providers/utxo_tag_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/utils/logger.dart';
@@ -15,9 +14,7 @@ import 'package:flutter/material.dart';
 class UtxoSelectionViewModel extends ChangeNotifier {
   final WalletProvider _walletProvider;
   final UtxoTagProvider _tagProvider;
-  final PriceProvider _priceProvider;
   final PreferenceProvider _preferenceProvider;
-  late int? _bitcoinPriceKrw;
   late bool? _isNetworkOn;
   late final int _walletId;
   bool _isInitialized = false;
@@ -25,6 +22,9 @@ class UtxoSelectionViewModel extends ChangeNotifier {
 
   /// 이 값보다 작은 금액의 UTXO를 선택할 수 없게 합니다. null이면 제한 없음.
   int? minimumSelectableUtxoAmount;
+
+  /// true이면 고를 수 있는 잔돈이 있을 때 잔돈 필터 칩을 보여줍니다.
+  bool isChangeFilterEnabled = false;
 
   final List<UtxoState> _confirmedUtxoList = [];
   List<UtxoState> _selectedUtxoList = [];
@@ -41,6 +41,7 @@ class UtxoSelectionViewModel extends ChangeNotifier {
   List<UtxoTag> _utxoTagList = [];
   UtxoFilter selectedUtxoFilter = UtxoFilter.all; // 선택된 태그, default: 전체
   final Map<String, List<UtxoTag>> _utxoTagMap = {};
+  bool _hasChangeUtxo = false;
 
   int? _cachedSelectedUtxoAmountSum; // 계산식 수행 반복을 방지하기 위해 추가
 
@@ -51,14 +52,10 @@ class UtxoSelectionViewModel extends ChangeNotifier {
   UtxoSelectionViewModel(
     this._walletProvider,
     this._tagProvider,
-    this._priceProvider,
     this._preferenceProvider,
     this._isNetworkOn,
     this._walletId,
-  ) {
-    _bitcoinPriceKrw = _priceProvider.bitcoinPriceKrw;
-    _priceProvider.addListener(_updateBitcoinPriceKrw);
-  }
+  );
 
   void initialize(List<UtxoState> selectedUtxoList) {
     if (_isInitialized) return;
@@ -81,6 +78,10 @@ class UtxoSelectionViewModel extends ChangeNotifier {
       });
       _sortConfirmedUtxoList(utxoOrder);
       _initUtxoTagMap();
+      _hasChangeUtxo = _confirmedUtxoList.any((utxo) => utxo.isChange && _isSelectable(utxo));
+      if (selectedUtxoFilter == UtxoFilter.change && !_hasChangeUtxo) {
+        selectedUtxoFilter = UtxoFilter.all;
+      }
       _updateFilteredUtxoList();
 
       _utxoTagList = _tagProvider.getUtxoTagList(_walletId);
@@ -104,12 +105,13 @@ class UtxoSelectionViewModel extends ChangeNotifier {
     initialize(selectedUtxoList);
   }
 
-  int? get bitcoinPriceKrw => _bitcoinPriceKrw;
   List<UtxoState> get confirmedUtxoList => _confirmedUtxoList;
   FeeInfo? get customFeeInfo => _customFeeInfo;
   bool get isInitialized => _isInitialized;
   bool get hasLoadError => _hasLoadError;
-  bool get isUtxoTagListEmpty => _utxoTagList.isEmpty;
+  bool get hasChangeUtxo => _hasChangeUtxo;
+  bool get showChangeFilter => isChangeFilterEnabled && _hasChangeUtxo;
+  bool get isFilterBarVisible => _utxoTagList.isNotEmpty || showChangeFilter;
   bool get isNetworkOn => _isNetworkOn == true;
   List<UtxoState> get filteredUtxoList => _filteredUtxoList;
 
@@ -156,12 +158,16 @@ class UtxoSelectionViewModel extends ChangeNotifier {
     _clearUtxoList();
   }
 
-  void selectTaggedUtxo() {
-    setSelectedUtxoList(filteredUtxoList.where(_isSelectable).toList());
+  void selectFilteredUtxo() {
+    setSelectedUtxoList([
+      ..._selectedUtxoList,
+      ...filteredUtxoList.where((utxo) => _isSelectable(utxo) && !_selectedUtxoIdSet.contains(utxo.utxoId)),
+    ]);
   }
 
-  void deselectTaggedUtxo() {
-    _clearUtxoList();
+  void deselectFilteredUtxo() {
+    final filteredIds = filteredUtxoList.map((utxo) => utxo.utxoId).toSet();
+    setSelectedUtxoList(_selectedUtxoList.where((utxo) => !filteredIds.contains(utxo.utxoId)).toList());
   }
 
   void setSelectedUtxoList(List<UtxoState> utxoList) {
@@ -197,11 +203,6 @@ class UtxoSelectionViewModel extends ChangeNotifier {
       _selectedUtxoList.add(utxo);
       _selectedUtxoIdSet.add(utxo.utxoId);
     }
-    notifyListeners();
-  }
-
-  void _updateBitcoinPriceKrw() {
-    _bitcoinPriceKrw = _priceProvider.bitcoinPriceKrw;
     notifyListeners();
   }
 
@@ -272,11 +273,5 @@ class UtxoSelectionViewModel extends ChangeNotifier {
     }
 
     return false;
-  }
-
-  @override
-  void dispose() {
-    _priceProvider.removeListener(_updateBitcoinPriceKrw);
-    super.dispose();
   }
 }
