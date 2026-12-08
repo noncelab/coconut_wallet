@@ -171,6 +171,7 @@ flutter:
     - assets/svg/common/visibility/
     - assets/svg/features/connectivity/
     - assets/svg/features/settings/
+    - assets/svg/features/premium/
     - assets/svg/features/shortcuts/
     - assets/svg/features/tags/
     - assets/svg/features/taproot/

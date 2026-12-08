@@ -40,6 +40,7 @@ import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
 import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/hot_wallet_mnemonic_backup_guide_screen.dart';
 import 'package:coconut_wallet/screens/onboarding/yubikey_start_lock_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart' show PaywallSource;
 import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
 import 'package:coconut_wallet/screens/settings/app_settings/app_settings_screen.dart';
 import 'package:coconut_wallet/screens/settings/pin_setting_screen.dart';
@@ -175,11 +176,12 @@ PurchaseDetails _activeStorePurchase() => PurchaseDetails(
 Future<InAppPurchaseEntitlementService> _withExpiredStore(_Harness h, _PauseStore store) async {
   store.owned = [_activeStorePurchase()];
   debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-  final premium = store.entitlement = InAppPurchaseEntitlementService(
-    iap: store,
-    debugOverrideAllowed: false,
-    appStoreSync: () async {},
-  );
+  final premium =
+      store.entitlement = InAppPurchaseEntitlementService(
+        iap: store,
+        debugOverrideAllowed: false,
+        appStoreSync: () async {},
+      );
   addTearDown(store.dispose);
   h.watchPremium(premium);
   try {
@@ -3854,6 +3856,11 @@ void main() {
     await h.tapText(t.yubikey_lock.title);
     await h.settle();
     expect(find.byType(PremiumSubscriptionScreen), findsOneWidget);
+    // 플랜 보기로 여는 소개 화면이 유비키 잠금을 맨 위에 올리도록 경로를 넘긴다
+    expect(
+      tester.widget<PremiumSubscriptionScreen>(find.byType(PremiumSubscriptionScreen)).paywallSource,
+      PaywallSource.yubikey,
+    );
     h.navigator.currentState!.pop();
     await h.settle();
     premium.emit(const PremiumState(PremiumStatus.active));
