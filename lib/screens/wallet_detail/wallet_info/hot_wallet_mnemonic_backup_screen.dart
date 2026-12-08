@@ -108,6 +108,7 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
                       data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1)),
                       child: GridView.builder(
                         shrinkWrap: true,
+                        padding: EdgeInsets.zero,
                         physics: const NeverScrollableScrollPhysics(),
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 2,
