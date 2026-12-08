@@ -3047,6 +3047,7 @@ premium:
   purchased:
     title: "Premium está activo"
     body: "Si ocurre un incidente, Coconut prepara la transacción de respuesta y la PSBT. Firmas y envías tú."
+    report_hint: "Toca “Confirmar” para crear tu informe PDF y abrir el menú de compartir."
     rescue_hint: "Los borradores de traslado de emergencia se crean al elegir un destino. Elígelo en Estado de la billetera, en “Traslado de emergencia”."
     pending_title: "Esperando la aprobación del pago"
     pending_body: "Premium se activará automáticamente cuando se apruebe el pago."

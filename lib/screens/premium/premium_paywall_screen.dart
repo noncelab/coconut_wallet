@@ -314,6 +314,17 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
               buttonText: t.confirm,
               onButton: () => Navigator.of(resultContext).pop(),
               children: [
+                // 리포트에서 결제했으면 확인을 누르는 대로 PDF를 만들어 공유로 이어진다. 지금 할 다음 일이라 맨 앞에 둔다
+                if (!pending && widget.source == PaywallSource.report)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: Text(
+                      safetyKoText(t.premium.purchased.report_hint),
+                      key: const Key('premium-result-report-hint'),
+                      textAlign: TextAlign.center,
+                      style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                    ),
+                  ),
                 // POLISH §4 D9: 목적지를 정해야 초안이 생긴다(정하는 곳 안내). "서명과 전송은 직접"은 본문에 그대로
                 if (!pending)
                   Padding(

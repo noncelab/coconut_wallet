@@ -34,6 +34,7 @@ import 'package:coconut_wallet/services/price_history/price_history_schedule.dar
 import 'package:coconut_wallet/services/report/report_file_service.dart';
 import 'package:coconut_wallet/widgets/features/report/report_pages.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
+import 'package:coconut_wallet/widgets/features/safety/safety_guide_scaffold.dart';
 import 'package:coconut_wallet/widgets/features/safety/wallet_health_cards.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -420,6 +421,7 @@ void main() {
       Navigator.of(tester.element(find.byType(PremiumPaywallScreen))).pop(false);
       await _settle(tester);
       expect(files.pdfPageCounts, isEmpty);
+      expect(find.text(t.premium.subscription.none_title), findsNothing, reason: '결제하지 않고 닫으면 안내도 없다');
       expect(find.text(t.tx_export.preview_get), findsOneWidget);
 
       await tester.tap(_csvLink);
@@ -783,6 +785,138 @@ void main() {
           debugDisableShadows = true;
         });
       }
+    }
+  });
+
+  group('리포트에서 결제한 뒤 완료 화면의 PDF 안내', () {
+    final hint = find.byKey(const Key('premium-result-report-hint'));
+    final rescueHint = find.byKey(const Key('premium-result-rescue-hint'));
+    final confirm = find.byKey(const Key('safety-result-button'));
+
+    for (final locale in AppLocale.values) {
+      for (final (size, scale) in [(const Size(393, 852), 1.0), (const Size(320, 568), 2.0)]) {
+        final tag = '${locale.languageCode}-${size.width.toInt()}x${scale.toStringAsFixed(1)}';
+
+        testWidgets('안내가 확인 버튼에 가리지 않고, 확인을 누르면 PDF를 만들어 공유한다 $tag', (tester) async {
+          _useSize(tester, size);
+          LocaleSettings.setLocaleSync(locale);
+          final files = _Files();
+          final entitlement = _free();
+          await tester.pumpWidget(_app(entitlement: entitlement, files: files, scale: scale));
+          await _openSheet(tester);
+          await tester.ensureVisible(_pdfRow);
+          await tester.tap(_pdfRow);
+          await _settle(tester);
+          await tester.tap(_get);
+          await _settle(tester);
+          expect(find.byType(PremiumPaywallScreen), findsOneWidget);
+
+          // 구매, 복원, 권한 확인, 승인 모두 권한이 켜지는 이 한 길로 성공 화면이 뜬다
+          entitlement.emit(const PremiumState(PremiumStatus.active));
+          await _settle(tester);
+          await _settle(tester);
+          expect(find.byKey(const Key('premium-result-purchased')), findsOneWidget);
+          // 체크 그림을 불러와 다 그릴 때까지
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+          await _settle(tester);
+          await _settle(tester);
+          expect(tester.widget<Text>(hint).data!.replaceAll('\u2060', ''), t.premium.purchased.report_hint);
+          expect(files.pdfPageCounts, isEmpty, reason: '확인을 누르기 전에는 만들지 않는다');
+
+          final scroll =
+              tester
+                  .state<ScrollableState>(
+                    find.descendant(of: find.byType(SafetyResultPage), matching: find.byType(Scrollable)).first,
+                  )
+                  .position;
+          final view = Offset.zero & size;
+          if (scale == 1) {
+            // 기본 글자 크기에서는 스크롤 없이 두 안내가 다 보인다
+            expect(scroll.maxScrollExtent, 0);
+            expect(view.contains(tester.getRect(hint).topLeft), isTrue);
+          }
+          await _shot(tester, 'purchased-report-$tag');
+          scroll.jumpTo(scroll.maxScrollExtent);
+          await tester.pump();
+          for (final line in [hint, rescueHint]) {
+            final rect = tester.getRect(line);
+            expect(rect.left, greaterThanOrEqualTo(0));
+            expect(rect.right, lessThanOrEqualTo(size.width));
+            expect(rect.bottom, lessThanOrEqualTo(tester.getRect(confirm).top));
+          }
+          expect(view.contains(tester.getRect(confirm).topLeft), isTrue);
+          expect(view.contains(tester.getRect(confirm).bottomRight), isTrue);
+          expect(tester.takeException(), isNull);
+          if (scale > 1) await _shot(tester, 'purchased-report-$tag-scrolled');
+
+          await tester.tap(confirm);
+          await _settle(tester);
+          await _settle(tester);
+          expect(files.pdfPageCounts, [4]);
+          expect(files.shared.single, endsWith('.pdf application/pdf'));
+        });
+      }
+    }
+  });
+
+  group('완료 화면에서 확인을 눌렀는데 PDF를 만들 수 없으면 조용히 끝나지 않는다', () {
+    final confirm = find.byKey(const Key('safety-result-button'));
+
+    /// 미리 보기 → 결제 화면 → 권한이 켜져 완료 화면이 뜬 데까지
+    Future<void> openPurchased(WidgetTester tester, FakeEntitlementService entitlement) async {
+      await _openSheet(tester);
+      await tester.tap(_pdfRow);
+      await _settle(tester);
+      await tester.tap(_get);
+      await _settle(tester);
+      entitlement.emit(const PremiumState(PremiumStatus.active));
+      await _settle(tester);
+      await _settle(tester);
+      expect(find.byKey(const Key('premium-result-purchased')), findsOneWidget);
+    }
+
+    testWidgets('결제하는 사이 내보낼 거래가 없어지면 내보낼 거래가 없다고 알린다', (tester) async {
+      _useSize(tester, const Size(393, 852));
+      final files = _Files();
+      final entitlement = _free();
+      final transactions = [...reportWallets().first.transactions];
+      final input = ReportWalletInput(id: 1, name: '지갑', kind: 'k', transactions: transactions);
+      await tester.pumpWidget(_app(entitlement: entitlement, files: files, wallets: [input]));
+      await openPurchased(tester, entitlement);
+
+      transactions.clear();
+      await tester.tap(confirm);
+      await _settle(tester);
+      await _settle(tester);
+      expect(files.pdfPageCounts, isEmpty);
+      expect(find.text(t.tx_export.empty), findsOneWidget);
+      await _shot(tester, 'purchased-report-nothing-left');
+      await tester.pump(const Duration(seconds: 4)); // 토스트가 사라질 때까지
+      await _settle(tester);
+    });
+
+    for (final (status, message) in [
+      (PremiumStatus.expired, () => t.premium.subscription.expired_title),
+      (PremiumStatus.none, () => t.premium.subscription.none_title),
+    ]) {
+      testWidgets('완료 화면을 보는 사이 Premium이 꺼지면(${status.name}) 사실대로 알린다', (tester) async {
+        _useSize(tester, const Size(393, 852));
+        final files = _Files();
+        final entitlement = _free();
+        await tester.pumpWidget(_app(entitlement: entitlement, files: files));
+        await openPurchased(tester, entitlement);
+
+        entitlement.emit(PremiumState(status));
+        await tester.tap(confirm);
+        await _settle(tester);
+        await _settle(tester);
+        expect(find.byType(PremiumPaywallScreen), findsNothing);
+        expect(files.pdfPageCounts, isEmpty);
+        expect(find.text(message()), findsOneWidget);
+        if (status == PremiumStatus.expired) await _shot(tester, 'purchased-report-premium-off');
+        await tester.pump(const Duration(seconds: 4));
+        await _settle(tester);
+      });
     }
   });
 

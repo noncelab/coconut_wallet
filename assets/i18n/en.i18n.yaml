@@ -3046,6 +3046,7 @@ premium:
   purchased:
     title: "Premium is on"
     body: "If an incident happens, Coconut prepares the response transaction and PSBT. You sign and send yourself."
+    report_hint: "Tap “Confirm” to make your PDF report and open the share sheet."
     rescue_hint: "Rescue drafts are made once you set a destination. Set one in Wallet Health under “Rescue-ready”."
     pending_title: "Waiting for payment approval"
     pending_body: "Premium turns on automatically once the payment is approved."

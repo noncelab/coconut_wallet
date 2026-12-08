@@ -3103,6 +3103,7 @@ premium:
   purchased:
     title: "Premium aktif"
     body: "Jika terjadi insiden, Coconut menyiapkan transaksi penanganan dan PSBT. Anda sendiri yang menandatangani dan mengirim."
+    report_hint: "Ketuk “Konfirmasi” untuk membuat laporan PDF dan membuka menu berbagi."
     rescue_hint: "Draf pemindahan darurat dibuat setelah Anda menetapkan tujuan. Tetapkan tujuan di “Persiapan pemindahan darurat” pada Kesehatan dompet."
     pending_title: "Menunggu persetujuan pembayaran"
     pending_body: "Premium akan aktif otomatis setelah pembayaran disetujui."

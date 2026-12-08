@@ -3045,6 +3045,7 @@ premium:
   purchased:
     title: "Premium ist aktiv"
     body: "Bei einem Vorfall bereitet Coconut die Reaktionstransaktion und PSBT vor. Signieren und Senden machst du selbst."
+    report_hint: "Tippe auf „Bestätigen“, um deinen PDF-Bericht zu erstellen und das Teilen-Menü zu öffnen."
     rescue_hint: "Notfall-Transfer-Entwürfe entstehen, sobald du ein Ziel festlegst. Lege es im Wallet-Zustand unter „Notfall-Transfer“ fest."
     pending_title: "Warte auf Zahlungsfreigabe"
     pending_body: "Premium wird automatisch aktiviert, sobald die Zahlung bestätigt ist."

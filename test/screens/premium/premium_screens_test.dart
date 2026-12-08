@@ -445,6 +445,51 @@ void main() {
       expect(find.byKey(const Key('premium-paywall')), findsNothing);
     });
 
+    for (final source in PaywallSource.values) {
+      final report = source == PaywallSource.report;
+      testWidgets('${source.name}: 결과 화면의 PDF 안내는 리포트에서 결제했을 때만 맨 앞에 있다', (tester) async {
+        await pumpPaywall(tester, FakeEntitlementService(products: _products), source: source);
+        await tester.tap(findText(t.premium.paywall.subscribe));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('premium-result-purchased')), findsOneWidget);
+
+        final hint = find.byKey(const Key('premium-result-report-hint'));
+        expect(hint, report ? findsOneWidget : findsNothing);
+        if (!report) return;
+        expect(findText(t.premium.purchased.report_hint), findsOneWidget);
+        // 본문 > PDF 안내 > 비상 이동 안내 순서
+        expect(
+          tester.getRect(hint).top,
+          greaterThanOrEqualTo(tester.getRect(findText(t.premium.purchased.body)).bottom),
+        );
+        expect(
+          tester.getRect(hint).bottom,
+          lessThanOrEqualTo(tester.getRect(find.byKey(const Key('premium-result-rescue-hint'))).top),
+        );
+      });
+    }
+
+    testWidgets('리포트에서 승인 대기면 PDF 안내가 없고, 그사이 승인되면 성공 화면에 나온다', (tester) async {
+      final premium = FakeEntitlementService(products: _products, purchaseOutcome: PurchaseOutcome.pending);
+      final result = await pumpPaywall(tester, premium, source: PaywallSource.report);
+      final hint = find.byKey(const Key('premium-result-report-hint'));
+
+      await tester.tap(findText(t.premium.paywall.subscribe));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('premium-result-pending')), findsOneWidget);
+      expect(hint, findsNothing);
+
+      premium.emit(const PremiumState(PremiumStatus.active));
+      await tester.tap(findText(t.confirm));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('premium-result-purchased')), findsOneWidget);
+      expect(hint, findsOneWidget);
+
+      await tester.tap(findText(t.confirm));
+      await tester.pumpAndSettle();
+      expect(result.value, isTrue);
+    });
+
     testWidgets('G-M4: 구매가 예외로 끝나도 로딩을 걷고 실패 안내, 다시 누를 수 있다', (tester) async {
       final premium = _ThrowingPremium(products: _products);
       await pumpPaywall(tester, premium);
