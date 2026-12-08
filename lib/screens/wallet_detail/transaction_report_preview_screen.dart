@@ -66,12 +66,15 @@ class _TransactionReportPreviewScreenState extends State<TransactionReportPrevie
     final r = t.tx_export.report;
     final unit = _viewModel.unit;
     String amount(int sats, {bool signed = false}) => '${reportAmount(sats, unit, signed: signed)} ${unit.symbol}';
+    final endValue = reportEndValue(report);
     return [
       r.title,
       r.tx_count(count: report.rows.length),
       '${t.tx_export.period} ${reportDate(report.start)} – ${reportDate(report.end)}',
       '${r.end_holdings} ${amount(report.endHoldings)}',
       '${r.current_value} ${reportFiat(report.currentValue, report.fiat)}',
+      // 값이 없으면 – 대신 이유를 읽는다
+      if (endValue != null) '${endValue.label} ${endValue.reason ?? endValue.value}',
       '${r.start_holdings} ${amount(report.startHoldings)}',
       '${r.received} ${amount(report.received, signed: true)}',
       '${r.sent} ${amount(-report.sent, signed: true)}',
@@ -119,10 +122,12 @@ class _TransactionReportPreviewScreenState extends State<TransactionReportPrevie
         final numbers = vm.pageNumbers;
         final pages = _pagesOf(report);
         final premium = vm.isPremium;
+        // 작은 그림 세 장: 기간이 두 해 이상이면 연도별 표(2쪽)부터 보여 준다
         final sections = [
+          if (report.years.length > 1) (2, e.report.yearly_title),
           (numbers.wallets, e.report.wallets_title),
           (numbers.transactions, e.report.tx_title),
-          (numbers.safety, e.report.safety_title),
+          if (report.years.length == 1) (numbers.safety, e.report.safety_title),
         ];
         return Scaffold(
           backgroundColor: colors.background,

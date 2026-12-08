@@ -152,10 +152,9 @@ class TransactionCsv {
         ],
     ];
 
-    // 연도 줄: 기간에 걸친 해마다 기간 안의 거래만 더한다. 연말 값은 12월 31일(UTC) 종가,
+    // 연도 줄: PDF의 연도별 표와 같은 계산([ReportYear.list])을 쓴다. 연말 값은 12월 31일(UTC) 종가,
     // 기간이 해 중간에서 끝나면 기간 끝 날의 종가(아직 없으면 –)
     String sum(int? value, int sats) => value == null && sats == 0 ? '0' : _fiat(value);
-    var holdings = report.startHoldings;
     final end = report.end;
     final years = [
       [
@@ -171,28 +170,27 @@ class TransactionCsv {
         h.year_end_value(fiat: code),
         h.missing_count,
       ],
-      for (var year = report.start.year; year <= end.year; year++)
-        () {
-          final rows = report.rows.where((r) => r.time.year == year).toList();
-          final totals = ReportTotals(rows);
-          holdings += rows.fold(0, (sum, r) => sum + r.net);
-          final partial = year == end.year && !(end.month == 12 && end.day == 31);
-          final day = utcDay(partial ? DateTime.utc(year, end.month, end.day) : DateTime.utc(year, 12, 31));
-          final close = day >= today ? null : quoteOn(fiat, day).price;
-          return [
-            partial ? h.year_until(year: year, month: end.month, day: end.day) : '$year',
-            amount(totals.received, unit),
-            sum(totals.receivedValue, totals.received),
-            amount(totals.sent, unit),
-            sum(totals.sentValue, totals.sent),
-            amount(totals.fees, unit),
-            sum(totals.feeValue, totals.fees),
-            amount(holdings, unit),
-            _fiat(TransactionReport.fiatValue(oneBtc, close)),
-            _fiat(TransactionReport.fiatValue(holdings, close)),
-            '${totals.missing}',
-          ];
-        }(),
+      for (final y in ReportYear.list(
+        rows: report.rows,
+        start: report.start,
+        end: end,
+        startHoldings: report.startHoldings,
+        today: today,
+        closeOn: (day) => quoteOn(fiat, day).price,
+      ))
+        [
+          y.partial ? h.year_until(year: y.year, month: end.month, day: end.day) : '${y.year}',
+          amount(y.totals.received, unit),
+          sum(y.totals.receivedValue, y.totals.received),
+          amount(y.totals.sent, unit),
+          sum(y.totals.sentValue, y.totals.sent),
+          amount(y.totals.fees, unit),
+          sum(y.totals.feeValue, y.totals.fees),
+          amount(y.holdings, unit),
+          _fiat(TransactionReport.fiatValue(oneBtc, y.close)),
+          _fiat(y.value),
+          '${y.totals.missing}',
+        ],
     ];
     return '$bom${_join(transactions)}\r\n\r\n${_join(years)}\r\n';
   }
