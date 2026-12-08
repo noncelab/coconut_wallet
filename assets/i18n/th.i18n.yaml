@@ -2237,6 +2237,12 @@ payjoin:
   vault_scan_guide: "หลังลงนามแล้ว กรุณาสแกน QR ที่แสดงบนหน้าจอ Coconut Vault"
   vault_waiting: "กำลังรอ Coconut Vault"
   vault_signature_mismatch: "นี่ไม่ใช่ธุรกรรมที่ลงนามแล้ว หลังลงนาม กรุณาสแกน QR ที่แสดงบนหน้าจอ Coconut Vault"
+  device_sign_receive: "ผู้ส่งกำลังรออยู่ สแกน QR นี้ด้วย $device แล้วลงนามเพื่อเพิ่มอินพุตของคุณ"
+  device_sign_send: "ผู้รับเพิ่มอินพุตแล้ว กรุณาสแกน QR นี้ด้วย $device เพื่อลงนามอีกครั้ง"
+  device_first_sign_note: "หากต้องการส่งด้วย Payjoin ต้องลงนามอีกครั้งหลังผู้รับเพิ่มอินพุต"
+  device_scan_guide: "หลังลงนามแล้ว กรุณาสแกน QR ที่แสดงบนหน้าจอ $device"
+  device_waiting: "กำลังรอการลงนาม"
+  device_signature_mismatch: "นี่ไม่ใช่ธุรกรรมที่ลงนามแล้ว หลังลงนาม กรุณาสแกน QR ที่แสดงบนหน้าจอ $device"
   label: "Payjoin"
   info:
     section: "Payjoin"

@@ -2252,6 +2252,12 @@ payjoin:
   vault_scan_guide: "Setelah menandatangani, pindai kode QR yang muncul di Coconut Vault."
   vault_waiting: "Menunggu Vault"
   vault_signature_mismatch: "Ini bukan transaksi yang sudah ditandatangani. Setelah menandatangani, pindai kode QR yang muncul di Coconut Vault."
+  device_sign_receive: "Pengirim sedang menunggu. Pindai kode QR ini dengan $device, lalu tanda tangani untuk menambahkan input Anda."
+  device_sign_send: "Penerima sudah menambahkan input. Pindai kode QR ini dengan $device untuk menandatangani sekali lagi."
+  device_first_sign_note: "Untuk mengirim dengan Payjoin, Anda perlu menandatangani sekali lagi setelah penerima menambahkan input"
+  device_scan_guide: "Setelah menandatangani, pindai kode QR yang muncul di $device."
+  device_waiting: "Menunggu tanda tangan"
+  device_signature_mismatch: "Ini bukan transaksi yang sudah ditandatangani. Setelah menandatangani, pindai kode QR yang muncul di $device."
   label: "Payjoin"
   info:
     section: "Payjoin"
