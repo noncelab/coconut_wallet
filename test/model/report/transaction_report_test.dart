@@ -23,7 +23,10 @@ void main() {
     ]);
     final moved = report.rows[3];
     expect(moved.walletLabel, '일상용 → 금고');
-    expect(moved.amount, 400000);
+    // 금액은 고른 지갑 전체의 실제 변화(−수수료), 옮긴 양은 따로 적는다
+    expect(moved.amount, -150);
+    expect(moved.moved, 400000);
+    expect(report.rows[2].moved, isNull, reason: '지갑 하나 안의 이동은 지갑 사이에 옮긴 양이 없다');
     expect(moved.fee, 150);
     expect(moved.address, mineB);
 
@@ -106,7 +109,7 @@ void main() {
     expect(report.buckets.last.holdings, report.endHoldings);
     // 지난 달은 그날 종가, 오늘이 든 달은 현재가
     expect(report.buckets.first.value, 1100000);
-    expect(report.buckets.last.value, TransactionReport.fiatValue(report.endHoldings, 200000000));
+    expect(report.buckets.last.value, TransactionReport.fiatValue(report.endHoldings, 200000000, FiatCode.KRW));
     expect(report.currentValue, report.buckets.last.value);
   });
 
@@ -151,7 +154,7 @@ void main() {
     expect(both.wallets.map((w) => w.startHoldings), [0, 100000]);
     expect(both.wallets.fold<int>(0, (sum, w) => sum + w.endHoldings), both.endHoldings);
     expect(both.wallets.first.trend.length, both.buckets.length);
-    expect(both.wallets.first.value, TransactionReport.fiatValue(849509, 200000000));
+    expect(both.wallets.first.value, TransactionReport.fiatValue(849509, 200000000, FiatCode.KRW));
   });
 
   test('UTXO 개요: 크기, 나이, 태그', () {
@@ -593,7 +596,8 @@ void main() {
       );
       expect(split.rows.single.type, ReportRowType.internal);
       expect(split.rows.single.walletLabel, 'A → B, C');
-      expect(split.rows.single.amount, 400000);
+      expect(split.rows.single.amount, -100);
+      expect(split.rows.single.moved, 400000);
       expect((split.received, split.sent, split.fees), (0, 0, 100));
 
       // 두 지갑이 함께 입력을 낸 보내기: 수수료 100은 한 번
@@ -668,8 +672,9 @@ void main() {
       );
       expect(report.rows.single.txid, 'a2');
       expect(report.rows.single.address, outside);
-      expect(ownedAddressCalls.map((call) => call.$1), [1]);
-      expect(ownedAddressCalls.single.$2, {outside, mineA});
+      // 고른 지갑 모두에게 묻는다: 다른 지갑의 주소여야 내 지갑끼리 이동인지 알 수 있다
+      expect(ownedAddressCalls.map((call) => call.$1), [1, 2]);
+      expect(ownedAddressCalls.every((call) => call.$2.length == 2 && call.$2.containsAll({outside, mineA})), isTrue);
 
       ownedAddressCalls.clear();
       expect(buildReport(withAddresses: false).rows.every((r) => r.address.isEmpty), isTrue);
@@ -723,7 +728,7 @@ void main() {
       expect((midYear.endsToday, midYear.endCloseStatus), (false, CloseStatus.available));
       expect(last.holdings, midYear.endHoldings);
       expect(last.close, 50000000);
-      expect(last.value, TransactionReport.fiatValue(midYear.endHoldings, 50000000));
+      expect(last.value, TransactionReport.fiatValue(midYear.endHoldings, 50000000, FiatCode.KRW));
       // 기간 안의 거래만 더한다(4월의 지갑 사이 이동은 없다)
       expect(last.totals.fees, 141 + 200);
 

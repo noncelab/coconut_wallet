@@ -113,6 +113,9 @@ class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
   List<RealmTransactionMemo> getAllTransactionMemos(int walletId) => const [];
 
   @override
+  Set<String> getReplacedTransactionHashes(int walletId) => _input(walletId).replacedTxids;
+
+  @override
   Set<String> filterOwnedAddresses(int walletId, Set<String> addresses) => reportOwnedAddresses(walletId, addresses);
 }
 
@@ -449,10 +452,13 @@ void main() {
       expect(tables.length, 2);
       final rows = tables.first.split('\r\n'), years = tables.last.trimRight().split('\r\n');
       expect(rows.length, 1 + 7);
-      expect(rows.first, endsWith(',${t.tx_export.csv.fee_rate},${t.tx_export.csv.basis}'));
+      expect(
+        rows.first,
+        endsWith(',${t.tx_export.csv.fee_rate},${t.tx_export.csv.basis},${t.tx_export.csv.moved(unit: 'BTC')}'),
+      );
       // 시세 기준은 거래 상세와 같은 시세 저장소의 답으로 채운다
-      expect(rows[1], endsWith(',2025-06-01 (UTC) · Upbit KRW-BTC'));
-      expect(rows.last, endsWith(',${t.transaction_detail_screen.fiat_value.pending}'));
+      expect(rows[1], endsWith(',2025-06-01 (UTC) · Upbit KRW-BTC,'));
+      expect(rows.last, endsWith(',${t.transaction_detail_screen.fiat_value.pending},'));
       expect(years.map((line) => line.split(',').first), [t.tx_export.csv.year, '2025', '2026 (12/7까지)']);
       // 앞 11칸은 같은 시트에서 무료로 받은 CSV와 줄마다 같다
       await tester.pumpWidget(const SizedBox());
@@ -466,7 +472,10 @@ void main() {
       final free = freeFiles.csv.single.trimRight().split('\r\n');
       expect(free.length, rows.length);
       for (final (i, line) in free.indexed) {
-        expect(rows[i], startsWith('$line,'));
+        // 무료 CSV의 맨 뒤 칸(옮긴 양)은 Premium에서도 맨 뒤라서 앞 11칸과 마지막 칸을 따로 본다
+        final cut = line.lastIndexOf(',');
+        expect(rows[i], startsWith('${line.substring(0, cut)},'));
+        expect(rows[i], endsWith(line.substring(cut)));
       }
     });
 
@@ -572,9 +581,9 @@ void main() {
       final rows = files.csv.single.split('\r\n');
       final labels = t.transaction_detail_screen.fiat_value;
       expect(rows[1], contains(',a1,'));
-      expect(rows[1], endsWith(',${labels.no_record}'));
+      expect(rows[1], endsWith(',${labels.no_record},'));
       // 저장소도 모르는 날은 그대로 불러오지 못했어요
-      expect(rows[2], endsWith(',${labels.unavailable}'));
+      expect(rows[2], endsWith(',${labels.unavailable},'));
     });
 
     testWidgets('Premium이 켜지고 꺼지면 열려 있는 시트의 CSV도 바로 바뀐다(만료는 무료 CSV)', (tester) async {
@@ -592,14 +601,15 @@ void main() {
 
       final free = await export();
       expect(free.contains('\r\n\r\n'), isFalse);
-      expect(free.split('\r\n').first.split(',').length, 11);
+      expect(free.split('\r\n').first.split(',').length, 12);
       expect(files.shared.last, startsWith('coconut_transactions_2026'));
 
       entitlement.emit(const PremiumState(PremiumStatus.active));
       await _settle(tester);
       expect(find.text(t.tx_export.csv_body_premium), findsOneWidget);
       final premium = await export();
-      expect(premium, startsWith(free.trimRight().split('\r\n').first));
+      final freeHeader = free.trimRight().split('\r\n').first;
+      expect(premium, startsWith(freeHeader.substring(0, freeHeader.lastIndexOf(','))));
       expect(premium.split('\r\n\r\n').length, 2);
       expect(files.shared.last, startsWith('coconut_transactions_premium_'));
 
@@ -697,7 +707,7 @@ void main() {
     await _settle(tester);
     // 학습용에는 Premium이 없어 무료 CSV만 받는다
     expect(files.csv.single.contains('\r\n\r\n'), isFalse);
-    expect(files.csv.single.split('\r\n').first.split(',').length, 11);
+    expect(files.csv.single.split('\r\n').first.split(',').length, 12);
     expect(files.shared.single, startsWith('coconut_transactions_2026'));
   }, skip: m14Qa);
 
@@ -878,7 +888,7 @@ void main() {
     testWidgets('컨펌 수는 노드가 아는 블록 높이로 채운다', (tester) async {
       final files = _Files();
       await viewModel(_Wallets(reportWallets()), files, walletId: 1, entitlement: _free()).exportCsv();
-      expect(files.csv.single.split('\r\n')[1], endsWith(',a1,10'));
+      expect(files.csv.single.split('\r\n')[1], endsWith(',a1,10,'));
       // Premium CSV에서도 같은 칸에 같은 값이 들어간다
       await viewModel(_Wallets(reportWallets()), files, walletId: 1).exportCsv();
       expect(files.csv.last.split('\r\n')[1], contains(',a1,10,'));
@@ -973,7 +983,7 @@ void main() {
         await _openSheet(tester);
         await tester.tap(_submit);
         await _settle(tester);
-        expect(files.csv.last.split('\r\n')[1], contains(',0.01000000,,"1,234,000",'));
+        expect(files.csv.last.split('\r\n')[1], contains(',0.01000000,,1234000,'));
         expect(market.requests, scheduled);
       } finally {
         await tester.pumpWidget(const SizedBox());
@@ -1024,7 +1034,7 @@ void main() {
         ),
       );
       final stored = await exportCsv();
-      expect(stored.split('\r\n')[1], contains(',0.01000000,,"1,000,000",'));
+      expect(stored.split('\r\n')[1], contains(',0.01000000,,1000000,'));
       expect(http.clients, 0, reason: '저장 파일만 읽는다');
     });
 
@@ -1273,6 +1283,83 @@ void main() {
         expectFitsPage(tester);
       }, skip: skip);
     }
+
+    // 소수 자리가 있는 통화(USD)의 긴 금액: PDF 쪽마다 금액이 잘리지 않고, 요약 카드의 당시 가치 합계는
+    // 이름이 긴 언어(독일어·스페인어)에서도 금액이 끝까지 보인다
+    for (final locale in AppLocale.values) {
+      final tag = locale.languageCode;
+      testWidgets('소수 자리 금액이 PDF 쪽에서 잘리지 않는다 $tag', (tester) async {
+        LocaleSettings.setLocaleSync(locale);
+        // 1 BTC ≈ 98,000 ~ 123,000 USD, 종가에 센트가 있다
+        final report = buildReport(
+          kind: ReportPeriodKind.custom,
+          wallets: sampleWallets(),
+          customStart: DateTime(2025, 12),
+          customEnd: DateTime(2026, 11, 30),
+          closeOn: (fiat, day) => sampleClose(fiat, day)! / 1300 + 0.37,
+          currentPrice: 124615,
+          fiat: FiatCode.USD,
+        );
+        expect(report.receivedValue! % 100, isNot(0), reason: '센트가 있는 자료');
+        final sums = [
+          for (final value in [report.receivedValue, report.sentValue, report.feeValue])
+            reportFiat(value, FiatCode.USD),
+        ];
+        final pages = pagesOf(report);
+        for (final (i, page) in pages.indexed) {
+          await pumpPage(tester, page);
+          expectFitsPage(tester);
+          var amounts = 0;
+          for (final paragraph in tester.renderObjectList<RenderParagraph>(find.byType(RichText))) {
+            final text = paragraph.text.toPlainText();
+            if (!text.contains(r'$')) continue;
+            amounts++;
+            expect(paragraph.didExceedMaxLines, isFalse, reason: '$tag ${i + 1}쪽: $text');
+            expect(
+              paragraph.getMaxIntrinsicWidth(double.infinity),
+              lessThanOrEqualTo(paragraph.size.width + 0.01),
+              reason: '$tag ${i + 1}쪽: $text',
+            );
+          }
+          if (page is ReportSummaryPage) {
+            // 당시 가치 합계 셋: 금액이 통째로 보인다
+            for (final sum in sums) {
+              expect(find.textContaining(sum), findsWidgets, reason: '$tag: $sum');
+            }
+            expect(find.textContaining(reportFiat(report.currentValue, FiatCode.USD)), findsOneWidget);
+            if (const ['ko', 'de', 'es'].contains(tag)) await _shot(tester, 'decimals-summary-$tag');
+          }
+          if (page is! ReportSafetyPage) expect(amounts, greaterThan(0), reason: '$tag ${i + 1}쪽에 금액이 있다');
+          if (page is ReportTransactionsPage && i == 3 && const ['ko', 'de'].contains(tag)) {
+            await _shot(tester, 'decimals-transactions-$tag');
+          }
+          if (page is ReportYearsPage && const ['ko', 'de'].contains(tag)) await _shot(tester, 'decimals-yearly-$tag');
+        }
+      }, skip: locale == AppLocale.th && !hasThaiTestFont);
+    }
+
+    testWidgets('요약 카드의 당시 가치 합계: 한 줄에 다 들어가면 그대로, 하나라도 넘치면 세 카드 모두 두 줄로 나눈다', (tester) async {
+      // 원화·한국어는 한 줄
+      LocaleSettings.setLocaleSync(AppLocale.ko);
+      final krw = sample();
+      await pumpPage(tester, pagesOf(krw).first);
+      final oneLine = t.tx_export.report.value_at_time_sum(amount: reportFiat(krw.receivedValue, FiatCode.KRW));
+      expect(find.text(oneLine), findsOneWidget);
+      // 원화·독일어는 고치기 전에 '₩ 39,17…'로 잘렸다
+      for (final locale in [AppLocale.de, AppLocale.es]) {
+        LocaleSettings.setLocaleSync(locale);
+        await pumpPage(tester, pagesOf(krw).first);
+        final r = t.tx_export.report;
+        for (final value in [krw.receivedValue, krw.sentValue, krw.feeValue]) {
+          final amount = reportFiat(value, FiatCode.KRW);
+          final text = find.text(r.value_at_time_sum(amount: amount).replaceFirst(' $amount', '\n$amount'));
+          expect(text, findsOneWidget, reason: '${locale.languageCode}: $amount');
+          expect(tester.renderObject<RenderParagraph>(text).didExceedMaxLines, isFalse);
+        }
+        expectFitsPage(tester);
+        if (locale == AppLocale.de) await _shot(tester, 'summary-cards-after-de');
+      }
+    });
 
     group('수정 1차', () {
       final line = find.byKey(const ValueKey('report-end-value'));

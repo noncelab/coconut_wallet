@@ -1,7 +1,6 @@
 import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
-import 'package:coconut_wallet/extensions/int_extensions.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/report/transaction_report.dart';
@@ -32,25 +31,25 @@ void main() {
     expect(linesOf(csv).length, 1 + 6);
   });
 
-  test('한국어 머리글과 BTC 금액, 쉼표가 든 금액과 메모는 따옴표로 감싼다', () {
+  test('한국어 머리글과 BTC 금액, 숫자는 그대로 쓰고 쉼표가 든 메모는 따옴표로 감싼다', () {
     final lines = linesOf(TransactionCsv.build(buildReport(), unit: BitcoinUnit.btc, currentBlockHeight: 800009));
-    expect(lines.first, '날짜와 시각 (현지),지갑,유형,금액(BTC),수수료(BTC),당시 가치 (KRW),메모,태그,주소,txid,컨펌 수');
+    expect(lines.first, '날짜와 시각 (현지),지갑,유형,금액(BTC),수수료(BTC),당시 가치 (KRW),메모,태그,주소,txid,컨펌 수,내 지갑끼리 옮긴 양(BTC)');
     expect(lines.first.contains('·'), isFalse);
 
-    // 받기: 수수료 칸은 비우고, 당시 가치는 천 단위 쉼표 + 따옴표
+    // 받기: 수수료 칸은 비우고, 당시 가치는 구분자 없는 숫자
     expect(
       lines[1],
-      matches(
-        RegExp(r'^2026-01-10T09:00:00[+-]\d\d:\d\d,일상용,받기,0\.01000000,,"1,000,000",거래소에서 출금,모으기,bc1qmine-a,a1,10$'),
-      ),
+      matches(RegExp(r'^2026-01-10T09:00:00[+-]\d\d:\d\d,일상용,받기,0\.01000000,,1000000,거래소에서 출금,모으기,bc1qmine-a,a1,10,$')),
     );
     // 보내기: 음수 금액, 받는 쪽 주소, 메모의 쉼표와 따옴표
-    expect(lines[2], contains(',보내기,-0.00300141,0.00000141,"300,141","a, ""b""",,bc1qoutside,a2,10'));
-    // 지갑 사이 이동: 옮긴 양(부호 없음)과 보낸 지갑의 수수료
-    expect(lines[4], contains(',일상용 → 금고,내 지갑끼리,0.00400000,0.00000150,"400,000",'));
+    expect(lines[2], contains(',보내기,-0.00300141,0.00000141,300141,"a, ""b""",,bc1qoutside,a2,10'));
+    // 지갑 사이 이동: 금액은 고른 지갑 전체의 실제 변화(−수수료), 옮긴 양은 맨 뒤 칸
+    expect(lines[4], contains(',일상용 → 금고,내 지갑끼리,-0.00000150,0.00000150,150,'));
+    expect(lines[4], endsWith(',x,10,0.00400000'));
+    expect(lines[3], endsWith(',a3,10,'), reason: '지갑 하나 안의 이동은 옮긴 양을 비운다');
     // 값이 없으면 –, 승인 대기는 컨펌 0
     expect(lines[5], contains(',0.00500000,,–,'));
-    expect(lines[6], endsWith(',a6,0'));
+    expect(lines[6], endsWith(',a6,0,'));
   });
 
   test('sats 단위는 정수로 쓴다', () {
@@ -58,19 +57,18 @@ void main() {
     expect(lines.first, contains('금액(sats),수수료(sats)'));
     expect(lines[1], contains(',받기,1000000,,'));
     expect(lines[2], contains(',보내기,-300141,141,'));
-    expect(lines[1], endsWith(',a1,'), reason: '블록 높이를 모르면 컨펌 수를 비운다');
+    expect(lines[1], endsWith(',a1,,'), reason: '블록 높이를 모르면 컨펌 수를 비운다');
   });
 
-  test('통화 코드와 천 단위 구분자는 앱 설정을 따른다', () {
+  test('통화 코드는 선택한 통화를 따르고 법정화폐는 숫자 설정에 관계없이 묶음 구분자 없이 쓴다', () {
     final usd = linesOf(
       TransactionCsv.build(buildReport(fiat: FiatCode.USD), unit: BitcoinUnit.btc, currentBlockHeight: 1),
     );
     expect(usd.first, contains('당시 가치 (USD)'));
 
     NumberFormatConfig.instance.applyPreset(NumberFormatPreset.commaDecimal);
-    final dotted = linesOf(TransactionCsv.build(buildReport(), unit: BitcoinUnit.btc, currentBlockHeight: 1));
-    // 구분자가 점이면 따옴표가 필요 없다. BTC 소수점은 늘 점
-    expect(dotted[1], contains(',0.01000000,,1.000.000,'));
+    final lines = linesOf(TransactionCsv.build(buildReport(), unit: BitcoinUnit.btc, currentBlockHeight: 1));
+    expect(lines[1], contains(',0.01000000,,1000000,'));
   });
 
   test('머리글과 유형은 7개 언어를 따른다', () {
@@ -91,6 +89,7 @@ void main() {
         t.address,
         'txid',
         c.confirmations,
+        c.moved(unit: 'BTC'),
       ], reason: locale.languageCode);
       expect(lines[1], contains(',${t.receive},'));
       expect(lines[4], contains(',${t.tx_export.type_internal},'));
@@ -154,7 +153,7 @@ void main() {
       return count;
     }
 
-    expect(lines.map(columns).toSet(), {11});
+    expect(lines.map(columns).toSet(), {12});
   });
 
   group('Premium CSV', () {
@@ -212,21 +211,22 @@ void main() {
       final parts = csv.substring(1, csv.length - 2).split('\r\n\r\n');
       expect(parts.length, 2);
       final result = [for (final part in parts) part.split('\r\n').map(cells).toList()];
-      expect(result[0].map((line) => line.length).toSet(), {19});
+      expect(result[0].map((line) => line.length).toSet(), {20});
       expect(result[1].map((line) => line.length).toSet(), {11});
       return (result[0], result[1]);
     }
 
     String day(DateTime time) => isoDay(utcDay(time));
 
-    test('앞 11칸은 무료 CSV와 줄마다 똑같고, 뒤에 8칸이 붙는다', () {
+    test('앞 11칸은 무료 CSV와 줄마다 똑같고, 뒤에 8칸과 옮긴 양 칸이 붙는다', () {
       final report = buildReport();
       final free = TransactionCsv.build(report, unit: BitcoinUnit.btc, currentBlockHeight: 800009);
       final csv = premium(report);
       final freeLines = linesOf(free);
       final lines = csv.substring(1).split('\r\n');
       for (final (i, line) in freeLines.indexed) {
-        expect(lines[i].startsWith('$line,'), isTrue, reason: '줄 $i');
+        expect(cells(lines[i]).sublist(0, 11), cells(line).sublist(0, 11), reason: '줄 $i');
+        expect(cells(lines[i]).last, cells(line).last, reason: '옮긴 양 칸은 두 파일 모두 맨 뒤');
       }
       final (rows, _) = tables(csv);
       expect(rows.length, 1 + 6);
@@ -239,6 +239,7 @@ void main() {
         '블록 높이',
         '수수료율 (sat/vB)',
         '시세 기준',
+        '내 지갑끼리 옮긴 양(BTC)',
       ]);
     });
 
@@ -248,24 +249,27 @@ void main() {
       // 받기: 수수료 칸들은 비우고, 현재가 2억으로 본 가치와 +100%(부호와 % 없이)
       expect(rows[1].sublist(11), [
         '',
-        '2,000,000',
+        '2000000',
         '0.01100000',
-        '100,000,000',
+        '100000000',
         '100',
         '800001',
         '',
         '${day(DateTime(2026, 1, 10, 9))} (UTC) · Upbit KRW-BTC',
+        '',
       ]);
       // 보내기: 수수료 141 sats의 당시 가치, 141 sats / 141 vB
-      expect(rows[2].sublist(11, 18), ['141', '600,282', '0.00799859', '100,000,000', '100', '800002', '1.0']);
+      expect(rows[2].sublist(11, 18), ['141', '600282', '0.00799859', '100000000', '100', '800002', '1.00']);
       // 한 지갑 안의 자기 이동: 200 / 141 = 1.418… → 0.01 단위로 올림
-      expect(rows[3].sublist(11, 18), ['200', '400', '0.00799659', '100,000,000', '100', '800003', '1.42']);
-      // 지갑 사이 이동: 잔액은 수수료만큼만 준다
-      expect(rows[4].sublist(11, 14), ['150', '800,000', '0.00799509']);
+      expect(rows[3].sublist(11, 18), ['200', '400', '0.00799659', '100000000', '100', '800003', '1.42']);
+      // 지갑 사이 이동: 금액 칸이 −수수료라서 가치도 수수료의 가치, 잔액은 수수료만큼만 준다. 옮긴 양은 맨 뒤
+      expect(rows[4].sublist(3, 6), ['-0.00000150', '0.00000150', '150']);
+      expect(rows[4].sublist(11, 14), ['150', '300', '0.00799509']);
+      expect(rows[4].last, '0.00400000');
       // 오늘(UTC) 거래: 종가가 아직 없다
-      expect(rows[5].sublist(11), ['', '1,000,000', '0.01299509', '–', '–', '800005', '', '내일 표시돼요']);
+      expect(rows[5].sublist(11), ['', '1000000', '0.01299509', '–', '–', '800005', '', '내일 표시돼요', '']);
       // 승인 대기: 블록 높이를 비운다
-      expect(rows[6].sublist(11), ['', '100,000', '0.01349509', '–', '–', '', '', '승인 대기']);
+      expect(rows[6].sublist(11), ['', '100000', '0.01349509', '–', '–', '', '', '승인 대기', '']);
       // 기간 마지막 줄의 잔액 = PDF의 마지막 보유량
       expect(rows.last[13], TransactionCsv.amount(report.endHoldings, BitcoinUnit.btc));
       expect(report.endHoldings, 1349509);
@@ -273,14 +277,14 @@ void main() {
 
     test('현재가가 없으면 현재 가치와 변화율은 –, 값이 없는 이유는 시세 기준에 적는다', () {
       final noPrice = tables(premium(spread(currentPrice: null))).$1;
-      expect(noPrice[1].sublist(12, 16), ['–', '0.01100000', '100,000,000', '–']);
+      expect(noPrice[1].sublist(12, 16), ['–', '0.01100000', '100000000', '–']);
 
       // 시세 저장소에 기록이 없는 날, 불러오지 못한 날
       for (final (status, label) in [(CloseStatus.noRecord, '기록 없음'), (CloseStatus.unavailable, '불러오지 못했어요')]) {
         final (rows, years) = tables(
           premium(spread(closeOn: (_, _) => null), quoteOn: (_, _) => HistoricalClose(status)),
         );
-        expect(rows[2].sublist(11), ['–', '600,282', '0.00799859', '–', '–', '800002', '1.0', label]);
+        expect(rows[2].sublist(11), ['–', '600282', '0.00799859', '–', '–', '800002', '1.00', label, '']);
         expect(years[1].last, '6', reason: '여섯 줄 모두 당시 가치가 없다');
       }
       // 블록 시각이 확인되지 않은 거래
@@ -292,7 +296,7 @@ void main() {
           transactions: [reportTx('u', DateTime(2026, 1, 5, 9), TransactionType.received, 1000, verified: false)],
         ),
       ];
-      expect(tables(premium(buildReport(wallets: wallets))).$1[1].last, '불러오지 못했어요');
+      expect(tables(premium(buildReport(wallets: wallets))).$1[1][18], '불러오지 못했어요');
     });
 
     test('연도 줄: 내 지갑끼리 옮긴 양은 빼고 수수료만 넣는다. 올해 줄은 기간 끝을 표시하고 연말 값은 –', () {
@@ -315,9 +319,9 @@ void main() {
       expect(years[1], [
         '2026 (12/7까지)',
         '0.01550000',
-        '1,000,000',
+        '1000000',
         '0.00300000',
-        '300,000',
+        '300000',
         '0.00000491',
         '491',
         '0.01349509',
@@ -341,14 +345,14 @@ void main() {
       expect(years[1], [
         '2025',
         '0.00100000',
-        '100,000',
+        '100000',
         '0.00000000',
         '0',
         '0.00000000',
         '0',
         '0.00100000',
-        '100,000,000',
-        '100,000',
+        '100000000',
+        '100000',
         '0',
       ]);
 
@@ -394,12 +398,12 @@ void main() {
         '0.00000000',
         '0',
         '0.00300000',
-        '300,000',
+        '300000',
         '0.00000341',
         '341',
         '0.00799659',
-        '100,000,000',
-        '799,659',
+        '100000000',
+        '799659',
         '0',
       ]);
       expect(asked.last, utcDay(DateTime.utc(2026, 3, 31)));
@@ -422,7 +426,7 @@ void main() {
           expect(line[3], TransactionCsv.amount(y.totals.sent, BitcoinUnit.btc));
           expect(line[5], TransactionCsv.amount(y.totals.fees, BitcoinUnit.btc));
           expect(line[7], TransactionCsv.amount(y.holdings, BitcoinUnit.btc));
-          expect(line[9], y.value?.toThousandsSeparatedString() ?? '–');
+          expect(line[9], y.value?.toString() ?? '–');
           expect(line[10], '${y.totals.missing}');
         }
       }
@@ -433,7 +437,7 @@ void main() {
       expect(rows.first[13], '거래 뒤 잔액(sats)');
       expect(rows[1][13], '1100000');
       expect(years.first.sublist(1, 8).where((cell) => cell.contains('(sats)')).length, 4);
-      expect(years[1].sublist(1, 8), ['1550000', '1,000,000', '300000', '300,000', '491', '491', '1349509']);
+      expect(years[1].sublist(1, 8), ['1550000', '1000000', '300000', '300000', '491', '491', '1349509']);
     });
 
     test('환산 통화는 시세 기준에 환율 기준일까지 적는다', () {
@@ -446,7 +450,7 @@ void main() {
       );
       expect(rows.first[11], '수수료 당시 가치 (THB)');
       expect(rows.first[14], '당시 시세 (THB/BTC)');
-      expect(rows[1].last, '${isoDay(txDay)} (UTC) · Binance BTC/USDT × Frankfurter 환율, 환율 기준일 ${isoDay(txDay - 1)}');
+      expect(rows[1][18], '${isoDay(txDay)} (UTC) · Binance BTC/USDT × Frankfurter 환율, 환율 기준일 ${isoDay(txDay - 1)}');
       expect(years.first[8], '연말 종가 (THB/BTC)');
     });
 
@@ -577,7 +581,7 @@ void main() {
         final free = linesOf(TransactionCsv.build(report, unit: BitcoinUnit.sats, currentBlockHeight: 800009));
         expect(free[1], contains(',-1100,100,'), reason: '$size');
         final (rows, years) = tables(premium(report, unit: BitcoinUnit.sats));
-        expect(rows[1].sublist(11, 18), ['100', '2,200', '-1100', '100,000,000', '100', '800000', ''], reason: '$size');
+        expect(rows[1].sublist(11, 18), ['100', '2200', '-1100', '100000000', '100', '800000', ''], reason: '$size');
         expect(rows[2][17], '', reason: '$size');
         expect(years[1][5], '100');
       }
@@ -628,7 +632,7 @@ void main() {
       final (rows, years) = tables(premium(report, unit: BitcoinUnit.sats));
       expect(rows.length, 1);
       expect(years.length, 2);
-      expect(years[1], ['2025', '0', '0', '0', '0', '0', '0', '1000000', '100,000,000', '1,000,000', '0']);
+      expect(years[1], ['2025', '0', '0', '0', '0', '0', '0', '1000000', '100000000', '1000000', '0']);
     });
 
     test('머리글은 7개 언어를 따르고 가운뎃점을 쓰지 않는다', () {
@@ -646,6 +650,7 @@ void main() {
           c.block_height,
           c.fee_rate,
           c.basis,
+          c.moved(unit: 'BTC'),
         ], reason: locale.languageCode);
         expect(years.first.first, c.year);
         expect(years.first.last, c.missing_count);
@@ -654,7 +659,7 @@ void main() {
           expect(header, isNotEmpty);
           expect(header.contains('·'), isFalse, reason: '${locale.languageCode}: $header');
         }
-        expect({...rows.first}.length, 19, reason: '${locale.languageCode}: 칸 이름이 겹치지 않는다');
+        expect({...rows.first}.length, 20, reason: '${locale.languageCode}: 칸 이름이 겹치지 않는다');
         expect({...years.first}.length, 11, reason: locale.languageCode);
         headers.add('${rows.first}${years.first}');
       }

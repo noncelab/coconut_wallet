@@ -50,6 +50,17 @@ void main() {
     }
   });
 
+  test('an exact whole-unit card value is not one unit short', () {
+    final value = TransactionValue.forRecord(
+      record(-70000000, TransactionType.sent),
+      FiatCode.KRW,
+      FixedPriceHistory(const HistoricalClose(CloseStatus.available, price: 5477000)),
+      currentPrice: 5477000,
+      amountKnown: true,
+    );
+    expect((value.atTime, value.current), ('₩ 3,833,900', '₩ 3,833,900'));
+  });
+
   test('unit-price changes round halves away from zero, group thousands and omit signed zero', () {
     final rates = FixedPriceHistory(const HistoricalClose(CloseStatus.available, price: 10000));
     for (final (current, expected) in [

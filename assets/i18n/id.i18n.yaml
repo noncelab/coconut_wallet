@@ -3407,6 +3407,7 @@ tx_export:
     block_height: "Tinggi blok"
     fee_rate: "Tarif biaya (sat/vB)"
     basis: "Sumber harga"
+    moved: "Dipindahkan antar dompet saya (${unit})"
     year: "Tahun"
     year_until: "${year} (sampai ${day}/${month})"
     received: "Diterima (${unit})"

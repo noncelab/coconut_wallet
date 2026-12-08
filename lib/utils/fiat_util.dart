@@ -13,6 +13,16 @@ class FiatUtil {
     return (product / _satsPerBtc).truncate().toInt();
   }
 
+  /// 통화의 최소 단위(예: 센트) 정수. 정확한 수로 계산하고 0.5는 0에서 먼 쪽으로 반올림한다.
+  /// 리포트(CSV·PDF)의 당시 가치와 현재 가치가 이 값을 쓴다
+  static int calculateFiatMinorUnits(int satoshiAmount, num exchangeRate, FiatCode fiat) {
+    final product =
+        Decimal.fromInt(satoshiAmount) *
+        Decimal.parse(exchangeRate.toString()) *
+        Decimal.fromInt(fiat.minorUnitsPerWhole);
+    return (product / _satsPerBtc).round().toInt();
+  }
+
   static String formatSatoshiAmount(
     int satoshiAmount,
     num bitcoinPrice,

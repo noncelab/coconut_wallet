@@ -74,11 +74,20 @@ TransactionRecord mapRealmTransactionToTransaction(
 }
 
 Map<String, dynamic> addressToJson(TransactionAddress address) {
-  return {'address': address.address, 'amount': address.amount};
+  final outpoint = address.outpoint;
+  return {
+    'address': address.address,
+    'amount': address.amount,
+    if (outpoint != null) ...{'txid': outpoint.txid, 'vout': outpoint.vout},
+  };
 }
 
 TransactionAddress jsonToAddress(Map<String, dynamic> json) {
-  return TransactionAddress(json['address'], json['amount']);
+  return TransactionAddress(
+    json['address'],
+    json['amount'],
+    outpoint: TransactionAddress.readOutpoint(json['txid'], json['vout']),
+  );
 }
 
 RealmCpfpHistory mapCpfpHistoryToRealmCpfpHistory(CpfpHistory cpfpHistory) {
