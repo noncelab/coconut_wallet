@@ -405,7 +405,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await capture(tester, 'quick_send_ark_fill_blocked');
 
-      await tester.tap(find.text(t.quick_send));
+      expect(find.byKey(const ValueKey('tx-detail-ark-fill')), findsOneWidget);
+      expect(find.text(t.ark_wallet.fill_tx_fee_bump_unavailable), findsOneWidget);
+      expect(
+        tester
+            .widget<Visibility>(find.ancestor(of: find.text(t.quick_send), matching: find.byType(Visibility)))
+            .visible,
+        isFalse,
+      );
+      await tester.tap(find.text(t.quick_send), warnIfMissed: false);
       await tester.pump(const Duration(milliseconds: 300));
       expect(pushedRoutes, isEmpty);
     });

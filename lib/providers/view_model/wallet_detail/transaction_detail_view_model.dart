@@ -70,10 +70,10 @@ class TransactionDetailViewModel extends ChangeNotifier {
   bool get isWalletSyncing => _walletSyncWatcher.isSyncing;
 
   /// 입력을 모르는 기록(이전 거래 조회 실패)은 수수료·유형이 틀릴 수 있어 멤풀 보정 전까지 막음
-  bool isFeeBumpingBlocked(TransactionRecord tx) =>
-      isWalletSyncing ||
-      (tx.inputAddressList.isEmpty && !_isCoinbase) ||
-      (_isSendType && ArkBoardFundingTxids().contains(tx.transactionHash));
+  bool isFeeBumpingBlocked(TransactionRecord tx) => isWalletSyncing || (tx.inputAddressList.isEmpty && !_isCoinbase);
+
+  /// Bark Wallet 채우기 거래. 대체 거래는 bark가 따라가지 않아 빨리 보내기를 감춤
+  bool isArkFill(TransactionRecord tx) => _isSendType && ArkBoardFundingTxids().contains(tx.transactionHash);
 
   @override
   void dispose() {
