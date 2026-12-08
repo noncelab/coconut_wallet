@@ -1,11 +1,16 @@
 import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/extensions/int_extensions.dart';
-import 'package:coconut_wallet/utils/balance_format_util.dart';
+import 'package:decimal/decimal.dart';
 
 class FiatUtil {
+  static final _satsPerBtc = Decimal.fromInt(100000000);
+
+  /// 통화의 정수 단위로, 0 쪽으로 자른다. double로 곱하면 딱 떨어지는 값이 1 작게 나와서
+  /// (0.7 BTC × 5,477,000 = 3,833,899.99…) 정확한 수로 곱한 뒤 자른다
   static int calculateFiatAmount(int satoshiAmount, num exchangeRate) {
-    return (UnitUtil.convertSatoshiToBitcoin(satoshiAmount) * exchangeRate).toInt();
+    final product = Decimal.fromInt(satoshiAmount) * Decimal.parse(exchangeRate.toString());
+    return (product / _satsPerBtc).truncate().toInt();
   }
 
   static String formatSatoshiAmount(
