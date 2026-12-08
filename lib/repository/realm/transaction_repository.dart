@@ -254,7 +254,7 @@ class TransactionRepository extends BaseRepository {
     await realm.writeAsync(() {
       // 새 트랜잭션 추가
       if (newTxsToAdd.isNotEmpty) {
-        realm.addAll<RealmTransaction>(newTxsToAdd);
+        realm.addAll<RealmTransaction>(newTxsToAdd.where((tx) => realm.find<RealmTransaction>(tx.id) == null));
       }
 
       // 기존 미확인 트랜잭션 업데이트

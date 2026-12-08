@@ -1,3 +1,5 @@
+import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/screens/wallet_detail/card_detail/wallet_detail_card_carousel.dart';
 import 'dart:async';
 import 'package:shimmer/shimmer.dart';
@@ -45,7 +47,11 @@ import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.d
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_status_mark.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_receive_status.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -208,6 +214,7 @@ void main() {
     CoconutThemeVariant variant = CoconutThemeVariant.light,
     double textScale = 1,
     bool pushed = false,
+    PayjoinSessionManager? payjoinSessions,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -229,6 +236,8 @@ void main() {
           ChangeNotifierProvider<AuthProvider>.value(value: _Auth(isAuthEnabled)),
           ChangeNotifierProvider<WalletAppearanceProvider>.value(value: appearances),
           Provider<AnalyticsService>.value(value: analytics),
+          ChangeNotifierProvider<PayjoinSessionManager>.value(value: payjoinSessions ?? _PayjoinSessions()),
+          Provider<UtxoRepository>.value(value: _Utxos()),
         ],
         child: MaterialApp(
           theme: buildCoconutThemeData(variant: variant),
@@ -333,6 +342,7 @@ void main() {
     expect(find.byKey(const ValueKey('wallet-detail-card-1')), findsOneWidget);
     expect(find.byKey(const Key('wallet-detail-utxo-header')), findsOneWidget);
     expect(find.byKey(const Key('wallet-detail-transactions-header')), findsOneWidget);
+    expect(find.byKey(const Key('wallet-detail-payjoin-header')), findsNothing);
     expect(find.byKey(const Key('wallet-detail-move-to-vault')), findsNothing);
     expect(tester.widget<RecentTransactionsView>(find.byType(RecentTransactionsView)).showWalletName, isFalse);
     expect(
@@ -342,6 +352,41 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('lists every Payjoin in progress under its own section', (tester) async {
+    walletProvider.transactions = [
+      TransactionMock.createMockTransactionRecord(transactionHash: 'tx', timestamp: DateTime.now()),
+    ];
+    await pump(
+      tester,
+      payjoinSessions: _PayjoinSessions(
+        receives: {
+          'a': const PayjoinReceiveNeedsSignature('psbt-a'),
+          'b': const PayjoinReceiveNeedsSignature('psbt-b'),
+          'c': const PayjoinReceiveProposalSent('txid'),
+        },
+        sends: const ['d', 'e'],
+      ),
+    );
+
+    expect(find.byKey(const Key('wallet-detail-payjoin-header')), findsOneWidget);
+    expect(find.byKey(const ValueKey('payjoin-receive-sign')), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('payjoin-receive-stop')), findsOneWidget);
+    expect(find.byKey(const ValueKey('payjoin-send-now')), findsNWidgets(2));
+    final card = tester.getRect(find.byKey(const Key('wallet-detail-payjoin-card')));
+    final transactions = tester.getRect(find.byType(RecentTransactionsView));
+    expect((card.left, card.right), (transactions.left, transactions.right));
+    final txRow = find.byKey(const ValueKey('recent-transactions-row-0'));
+    final txIcon = tester.getRect(find.descendant(of: txRow, matching: find.byType(SvgPicture)).first);
+    final txText = tester.getRect(find.descendant(of: txRow, matching: find.byType(Text)).first).left;
+    for (final title in [t.payjoin.receive.needs_sign, t.payjoin.send.interrupted]) {
+      final row = find.ancestor(of: find.text(title).first, matching: find.byType(PayjoinStatusPanel));
+      final mark = tester.getRect(find.descendant(of: row, matching: find.byType(PayjoinStatusMark)));
+      expect(mark.center.dx, closeTo(txIcon.center.dx, 0.5));
+      expect(tester.getRect(find.text(title).first).left, closeTo(txText, 0.5));
+    }
     expect(tester.takeException(), isNull);
   });
 
@@ -890,4 +935,28 @@ void main() {
     await tester.pump();
     expect(outline(), findsWidgets);
   });
+}
+
+class _Utxos extends Fake implements UtxoRepository {}
+
+class _PayjoinSessions extends ChangeNotifier implements PayjoinSessionManager {
+  _PayjoinSessions({this.receives = const {}, this.sends = const []});
+
+  final Map<String, PayjoinReceiveProgress> receives;
+  final List<String> sends;
+
+  @override
+  List<String> receivesInProgress(int walletId) => receives.keys.toList();
+
+  @override
+  PayjoinReceiveProgress? receiveProgress(String sessionId) => receives[sessionId];
+
+  @override
+  DateTime? signatureRequestedAt(String sessionId) => null;
+
+  @override
+  List<String> interruptedSends(int walletId) => sends;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

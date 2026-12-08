@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/analytics/analytics_event_names.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
@@ -267,6 +268,7 @@ void main() {
           InheritedProvider<NodeProvider>.value(value: _NodeProvider()),
           InheritedProvider<PreferenceProvider>.value(value: _PreferenceProvider()),
           InheritedProvider<UtxoTagProvider>.value(value: _UtxoTagProvider()),
+          InheritedProvider<PayjoinSessionManager>.value(value: _PayjoinSessions()),
           Provider<AnalyticsService>.value(value: analytics),
         ],
         child: MaterialApp(
@@ -438,4 +440,9 @@ void main() {
     expect(preferences.isWalletTargetDisabled(1), isTrue);
     await tester.pump(const Duration(seconds: 4));
   });
+}
+
+class _PayjoinSessions extends ChangeNotifier implements PayjoinSessionManager {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -227,6 +227,11 @@ class SharedPrefsRepository {
 
   bool isWalletTargetDisabled(int walletId) => getBool(SharedPrefKeys.walletTargetDisabled(walletId));
 
+  bool isPayjoinReceiveEnabled(int walletId) => getBool(SharedPrefKeys.payjoinReceiveEnabled(walletId));
+
+  Future<bool> setPayjoinReceiveEnabled(int walletId, bool enabled) =>
+      setBoolAndConfirm(SharedPrefKeys.payjoinReceiveEnabled(walletId), enabled);
+
   Future<void> setWalletTargetDisabled(int walletId, bool disabled) async {
     await _persistTargetPreference(() => _sharedPrefs.setBool(SharedPrefKeys.walletTargetDisabled(walletId), disabled));
   }

@@ -359,7 +359,7 @@ class UtxoRepository extends BaseRepository {
             existingUtxo.status = toUpdateUtxo.status;
           }
         }
-        realm.addAll<RealmUtxo>(newUtxos);
+        realm.addAll<RealmUtxo>(newUtxos.where((utxo) => realm.find<RealmUtxo>(utxo.id) == null));
       });
 
       return true;

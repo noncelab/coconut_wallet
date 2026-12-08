@@ -6,14 +6,50 @@ import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
 import 'package:coconut_wallet/widgets/common/dialogs/dialog.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
+
+/// 맞는 패스프레이즈를 받을 때까지 입력 시트를 띄운다, 닫으면 null
+Future<Uint8List?> promptHotWalletPassphrase(
+  BuildContext context, {
+  required String screenName,
+  required Future<bool> Function(Uint8List passphrase) validate,
+}) async {
+  final requiresAuthentication = context.read<AuthProvider>().isAuthEnabled;
+  var showIncorrectError = false;
+  while (context.mounted) {
+    final passphrase = await CommonBottomSheets.showBottomSheet<Uint8List>(
+      context: context,
+      screenName: screenName,
+      title: t.send_confirm_screen.passphrase_input_title,
+      showCloseButton: true,
+      backgroundColor: context.coconutColors.surfaceBottomSheet,
+      showDragHandle: true,
+      titlePadding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      keyboardInsetAnimationDuration: Duration.zero,
+      child: HotWalletPassphraseInputSheet(
+        requiresAuthentication: requiresAuthentication,
+        showIncorrectError: showIncorrectError,
+        onAuthenticationStarted: () async {},
+        onPassphraseInputResumed: () {},
+      ),
+    );
+    if (passphrase == null) return null;
+    final isMatchingWallet = await AppGuard.runWithoutPrivacyScreen(() => validate(passphrase));
+    if (isMatchingWallet && context.mounted) return passphrase;
+    passphrase.fillRange(0, passphrase.length, 0);
+    showIncorrectError = true;
+  }
+  return null;
+}
 
 class HotWalletPassphraseInputSheet extends StatefulWidget {
   const HotWalletPassphraseInputSheet({

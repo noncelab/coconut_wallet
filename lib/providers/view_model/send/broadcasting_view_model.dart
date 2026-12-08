@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/constants/consensus_constants.dart';
@@ -21,6 +22,12 @@ import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
 import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_fee_bumping_screen.dart';
+import 'package:coconut_wallet/repository/realm/payjoin_session_repository.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_send_attempt.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart' show PayjoinCheckedProposal;
+import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
+import 'package:coconut_wallet/services/security/hot_wallet_signing_service.dart';
 import 'package:coconut_wallet/utils/balance_format_util.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/utils/result.dart';
@@ -33,6 +40,15 @@ class InvalidTransactionException implements Exception {
 
   @override
   String toString() => 'InvalidSignedTransactionException: $message';
+}
+
+enum PayjoinFallbackReason { skipped, receiverSentOriginal }
+
+enum PayjoinAttemptResult { joined, sendOriginal, closed }
+
+/// The sender left the second signature without sending anything.
+class PayjoinSenderLeft implements Exception {
+  const PayjoinSenderLeft();
 }
 
 class BroadcastingViewModel extends ChangeNotifier {
@@ -86,6 +102,7 @@ class BroadcastingViewModel extends ChangeNotifier {
   bool _isTransactionAccepted = false;
   bool _isDisposed = false;
   Completer<void>? _pendingBroadcastCancel;
+  ({PayjoinSessionRepository repository, String id})? _payjoinSession;
   Transaction? _signedTx;
   int? _savedDraftId;
 
@@ -147,6 +164,146 @@ class BroadcastingViewModel extends ChangeNotifier {
     if (_isBroadcastDispatched) return;
     final cancel = _pendingBroadcastCancel ??= Completer<void>();
     if (!cancel.isCompleted) cancel.complete();
+  }
+
+  /// The receiver's BIP 21 URI when this send tries a payjoin first.
+  String? get payjoinUri => _isPayjoinTurnedOff ? null : _offeredPayjoinUri;
+
+  String? get _offeredPayjoinUri => feeBumpingType == null && !isFromSignedDraft ? _sendInfoProvider.payjoinUri : null;
+
+  bool _isPayjoinTurnedOff = false;
+
+  bool get offersPayjoin => _offeredPayjoinUri != null;
+
+  /// 받는 사람 입력 하나(P2WPKH 68 vB)만큼, 보내는 쪽이 더 낼 수 있는 수수료 상한
+  int get payjoinFeeCap {
+    if (payjoinUri == null || _changeOutputAmounts.isEmpty) return 0;
+    return (68 * (feeRate ?? 1)).ceil();
+  }
+
+  /// 사용자가 한 번 더 서명하는 지갑, 지갑을 아직 모르면 false
+  bool get payjoinSignsTwice {
+    final walletId = _walletId ?? _sendInfoProvider.walletId;
+    if (walletId == null) return false;
+    return payjoinWaitsForUserSignature(_walletProvider.getWalletById(walletId));
+  }
+
+  void setPayjoinOn(bool on) {
+    _isPayjoinTurnedOff = !on;
+    notifyListeners();
+  }
+
+  /// The signed, finalized Original: the transaction a payjoin replaces, and
+  /// the one to send if it does not happen. Coconut Vault returns its
+  /// signatures unfinalized, so they are finalized here.
+  String? get signedOriginalPsbt {
+    final signed = _sendInfoProvider.signedResult;
+    if (signed == null || !isPsbt(signed)) return signed;
+    return finalizeOriginalForPayjoin(signed);
+  }
+
+  String get walletName => _walletProvider.getWalletById(_walletId!).name;
+
+  PayjoinSigner? get payjoinSigner => payjoinSignerOf(_walletProvider.getWalletById(_walletId!));
+
+  /// The receiver's proposal as Coconut Vault gets it for the second
+  /// signature: the receiver's input final, ours with their key origins.
+  String payjoinProposalForVault(PayjoinCheckedProposal proposal) {
+    final wallet = _walletProvider.getWalletById(_walletId!).walletBase as SingleSignatureWallet;
+    return addOwnDerivations(
+      proposal.psbtBase64,
+      wallet: wallet,
+      derivationPathOf: (address) => _walletProvider.derivationPathOf(_walletId!, address),
+    );
+  }
+
+  double? get feeRate => _sendInfoProvider.feeRate;
+
+  bool _isPayjoinProposalApplied = false;
+  bool get isPayjoinProposalApplied => _isPayjoinProposalApplied;
+
+  PayjoinFallbackReason? _payjoinFallbackReason;
+  PayjoinFallbackReason? get payjoinFallbackReason => _payjoinFallbackReason;
+
+  ({Transaction tx, List<int> ownOutputIndexes, int? totalAmount, int? fee})? _original;
+
+  /// Signs our inputs of the receiver's payjoin proposal with the hot wallet.
+  /// [passphrase] is the one the user typed, for a wallet that keeps none.
+  Future<String> signPayjoinProposal(PayjoinCheckedProposal proposal, {Uint8List? passphrase}) {
+    final walletItem = _walletProvider.getWalletById(_walletId!);
+    final metadata = walletItem.hotWalletMetadata;
+    final wallet = walletItem.walletBase;
+    if (metadata == null || wallet is! SingleSignatureWallet) {
+      throw StateError('Only a hot single-signature wallet signs payjoin proposals');
+    }
+    final unsignedPsbt = addOwnDerivations(
+      proposal.psbtBase64,
+      wallet: wallet,
+      derivationPathOf: (address) => _walletProvider.derivationPathOf(_walletId!, address),
+    );
+    return HotWalletSigningService().signAndFinalize(
+      (
+        storageKey: metadata.secureStorageKey,
+        passphrase: passphrase,
+        addressTypeName: wallet.addressType.name,
+        accountIndex: metadata.accountIndex,
+        expectedExtendedPublicKey: wallet.keyStore.extendedPublicKey.serialize(),
+        unsignedPsbt: unsignedPsbt,
+      ),
+      allowFinalizedForeignInputs: true,
+      keepDerivations: false,
+    );
+  }
+
+  Future<bool> validateHotWalletPassphrase(Uint8List passphrase) {
+    final walletItem = _walletProvider.getWalletById(_walletId!);
+    final metadata = walletItem.hotWalletMetadata;
+    final wallet = walletItem.walletBase;
+    if (metadata == null || wallet is! SingleSignatureWallet) return Future.value(false);
+    return HotWalletSigningService().validatePassphrase(
+      storageKey: metadata.secureStorageKey,
+      passphrase: passphrase,
+      addressTypeName: wallet.addressType.name,
+      accountIndex: metadata.accountIndex,
+      expectedExtendedPublicKey: wallet.keyStore.extendedPublicKey.serialize(),
+    );
+  }
+
+  /// Makes the signed payjoin proposal the transaction this screen sends.
+  ///
+  /// The receiver's input changes the totals: we now pay the transfer, our
+  /// part of the original fee and the fee contribution payjoin allowed the
+  /// receiver to take from our change.
+  void applyPayjoinProposal(String signedProposalPsbt, PayjoinCheckedProposal checked) {
+    final original = Psbt.parse(_sendInfoProvider.txWaitingForSign!);
+    final proposal = Psbt.parse(signedProposalPsbt).getSignedTransaction(walletAddressType!);
+    bool isOurs(TransactionOutput output) => _walletProvider.containsAddress(_walletId!, output.getAddress());
+    TransactionIntentValidator.ensurePayjoinProposalMatches(
+      original.unsignedTransaction,
+      proposal,
+      checked,
+      isOwnOutput: isOurs,
+    );
+
+    final ourInputs = original.inputs.fold<int>(0, (sum, input) => sum + input.witnessUtxo!.amount);
+    final ourOutputs = proposal.outputs.where(isOurs).fold<int>(0, (sum, output) => sum + output.amount);
+    _original = (
+      tx: _signedTx!,
+      ownOutputIndexes: List.of(_outputIndexesToMyAddress),
+      totalAmount: _totalAmount,
+      fee: _fee,
+    );
+    _signedTx = proposal;
+    _outputIndexesToMyAddress
+      ..clear()
+      ..addAll([
+        for (var i = 0; i < proposal.outputs.length; i++)
+          if (isOurs(proposal.outputs[i])) i,
+      ]);
+    _totalAmount = ourInputs - ourOutputs;
+    _fee = _totalAmount! - (_sendingAmount ?? 0);
+    _isPayjoinProposalApplied = true;
+    notifyListeners();
   }
 
   List<UtxoTag> prepareTagInheritance() {
@@ -248,6 +405,15 @@ class BroadcastingViewModel extends ChangeNotifier {
       result = await _confirmUnansweredBroadcast(connectionWaitLimit, onLateSuccess: finalize);
       _isBroadcastResultUnknown = result.isFailure && _isUnknownOutcome(result.error);
     }
+    if (result.isFailure && !_isUnknownOutcome(result.error) && await _isOriginalOnNode()) {
+      Logger.log('Payjoin rejected (${result.error.message}), the Original is already on the node');
+      _restoreOriginal();
+      result = Result.success(_signedTx!.transactionHash);
+    } else if (result.isFailure &&
+        _payjoinFallbackReason == PayjoinFallbackReason.receiverSentOriginal &&
+        await _isSignedTxOnNode()) {
+      result = Result.success(_signedTx!.transactionHash);
+    }
     if (result.isFailure) {
       _isBroadcastDispatched = false;
       if (!_isDisposed) notifyListeners();
@@ -261,6 +427,7 @@ class BroadcastingViewModel extends ChangeNotifier {
   /// 노드가 받은 거래의 후처리: 입력 표시, 태그 상속, 관련 임시저장 삭제
   Future<void> _finalizeAcceptedTransaction(Set<String> selectedIds, int? unsignedDraftId) async {
     _isTransactionAccepted = true;
+    _closePayjoinSession();
     await _markInputsAsOutgoing();
 
     try {
@@ -285,6 +452,27 @@ class BroadcastingViewModel extends ChangeNotifier {
   /// 노드가 거절한 실패와 달리 응답을 받지 못해 전송 여부를 모르는 실패
   static bool _isUnknownOutcome(AppError error) =>
       error.code == ErrorCodes.nodeIsolateError.code || error.code == ErrorCodes.nodeUnknown.code;
+
+  Future<bool> _isSignedTxOnNode() async => (await _nodeProvider.getTransaction(_signedTx!.transactionHash)).isSuccess;
+
+  Future<bool> _isOriginalOnNode() async {
+    final original = _original;
+    if (!_isPayjoinProposalApplied || original == null) return false;
+    return (await _nodeProvider.getTransaction(original.tx.transactionHash)).isSuccess;
+  }
+
+  void _restoreOriginal() {
+    final original = _original!;
+    _signedTx = original.tx;
+    _outputIndexesToMyAddress
+      ..clear()
+      ..addAll(original.ownOutputIndexes);
+    _totalAmount = original.totalAmount;
+    _fee = original.fee;
+    _isPayjoinProposalApplied = false;
+    _payjoinFallbackReason = PayjoinFallbackReason.receiverSentOriginal;
+    notifyListeners();
+  }
 
   /// 노드에 들어갔는지 조회하고, 없으면 같은 거래를 한 번 더 보냄 (같은 txid라 중복 전송 없음)
   Future<Result<String>> _confirmUnansweredBroadcast(Duration limit, {required Future<void> Function() onLateSuccess}) {
@@ -313,6 +501,86 @@ class BroadcastingViewModel extends ChangeNotifier {
         return unknown;
       },
     );
+  }
+
+  /// Offers the receiver of [payjoinUri] a payjoin and returns whether its
+  /// proposal, signed by [signProposal], replaced the Original as the
+  /// transaction to send. On a fallback, an error, or a [signProposal] that
+  /// returns null, the Original stays, and the receiver accepts it as well.
+  Future<PayjoinAttemptResult> attemptPayjoin(
+    PayjoinSessionRepository sessions,
+    PayjoinSendAttempt attempt, {
+    required Future<String?> Function(PayjoinCheckedProposal proposal) signProposal,
+  }) async {
+    PayjoinSendOutcome? outcome;
+    try {
+      outcome = await attempt.run(
+        walletId: _walletId!,
+        bip21: payjoinUri!,
+        signedOriginalPsbt: signedOriginalPsbt!,
+        originalTxHex: _signedTx!.serialize(),
+        feeRateSatPerVb: feeRate ?? 1,
+        isOriginalOnNode: _isSignedTxOnNode,
+      );
+      switch (outcome) {
+        case PayjoinSendProposal(:final proposal):
+          final signed = await signProposal(proposal);
+          if (signed == null) {
+            Logger.log('Payjoin proposal not signed, sending the Original');
+            _payjoinFallbackReason = PayjoinFallbackReason.skipped;
+            return PayjoinAttemptResult.sendOriginal;
+          }
+          applyPayjoinProposal(signed, proposal);
+          return PayjoinAttemptResult.joined;
+        case PayjoinSendFallsBack(:final reason):
+          Logger.log('Payjoin not used: $reason');
+          _payjoinFallbackReason = PayjoinFallbackReason.skipped;
+          return PayjoinAttemptResult.sendOriginal;
+        case PayjoinSendOriginalSent():
+          Logger.log('Payjoin refused; the receiver sent the Original');
+          _payjoinFallbackReason = PayjoinFallbackReason.receiverSentOriginal;
+          return PayjoinAttemptResult.sendOriginal;
+        case PayjoinSendClosed():
+          Logger.log('Payjoin attempt closed without sending');
+          return PayjoinAttemptResult.closed;
+      }
+    } on PayjoinSenderLeft {
+      Logger.log('Payjoin second signature left without sending');
+      final sessionId = outcome?.sessionId;
+      if (sessionId != null) {
+        sessions
+          ..writeValue(sessionId, PayjoinSendValues.interruptedAt, DateTime.now().toIso8601String())
+          ..markClosed(sessionId);
+      }
+      return PayjoinAttemptResult.closed;
+    } catch (e) {
+      Logger.error('Payjoin attempt failed, sending the Original: $e');
+      _payjoinFallbackReason = PayjoinFallbackReason.skipped;
+      return PayjoinAttemptResult.sendOriginal;
+    } finally {
+      final sessionId = outcome?.sessionId ?? attempt.sessionId;
+      if (sessionId != null) settlePayjoinSessionOnAccept(sessions, sessionId);
+    }
+  }
+
+  /// Records which payjoin send session this screen's transaction settles,
+  /// whether that transaction is the receiver's proposal or the Original.
+  /// The session is closed once the node accepts the transaction, so the
+  /// Original is not broadcast again when the app next starts.
+  void settlePayjoinSessionOnAccept(PayjoinSessionRepository sessions, String sessionId) {
+    _payjoinSession = (repository: sessions, id: sessionId);
+  }
+
+  void _closePayjoinSession() {
+    final session = _payjoinSession;
+    if (session == null) return;
+    try {
+      session.repository
+        ..writeValue(session.id, PayjoinSendValues.broadcastTxid, _signedTx!.transactionHash)
+        ..markClosed(session.id);
+    } catch (e) {
+      Logger.error('Transaction sent, but closing the payjoin session failed: $e');
+    }
   }
 
   Future<void> _markInputsAsOutgoing() async {
