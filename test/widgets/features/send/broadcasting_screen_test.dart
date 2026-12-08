@@ -1,10 +1,13 @@
-import 'package:coconut_design_system/coconut_design_system.dart' show CoconutCheckbox;
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutColors, CoconutLayout;
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/constants/icon_path.dart';
+import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/constants/lottie_path.dart';
 import 'package:lottie/lottie.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
@@ -23,6 +26,7 @@ import 'package:coconut_wallet/providers/price_provider.dart';
 import 'package:coconut_wallet/providers/send_info_provider.dart';
 import 'package:coconut_wallet/providers/transaction_provider.dart';
 import 'package:coconut_wallet/providers/utxo_tag_provider.dart';
+import 'package:coconut_wallet/providers/view_model/send/broadcasting_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
 import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
@@ -36,9 +40,11 @@ import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_tween_button.dart';
 import 'package:coconut_wallet/widgets/features/send/tag_inheritance_dialog.dart';
+import 'package:coconut_wallet/widgets/features/transaction/card/transaction_warning_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:provider/provider.dart';
@@ -349,7 +355,26 @@ void main() {
     expect(completed(), isTrue, reason: 'Broadcast did not reach completion or a result dialog');
   }
 
-  Finder getConsent() => find.byType(CoconutCheckbox);
+  Finder getConsent() => find.bySemanticsLabel(t.broadcasting_screen.unresolved_send_consent);
+  Finder getReview() => find.bySemanticsLabel(t.broadcasting_screen.review_warning);
+  Finder getStatus() => find.bySemanticsLabel(t.broadcasting_screen.unresolved_send_acknowledged);
+
+  void expectWarningState(WidgetTester tester, {required bool accepted}) {
+    final copy = t.broadcasting_screen;
+    expect(find.semantics.byLabel(accepted ? copy.unresolved_send_consent : copy.review_warning), findsNothing);
+    expect(find.semantics.byLabel(copy.unresolved_send_acknowledged), accepted ? findsOneWidget : findsNothing);
+    expect(
+      tester.getSemantics(accepted ? getReview() : getConsent()),
+      containsSemantics(
+        label: accepted ? t.broadcasting_screen.review_warning : t.broadcasting_screen.unresolved_send_consent,
+        isButton: true,
+        isFocusable: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+  }
+
   Finder getWarning() => find.text(
     LocaleSettings.currentLocale == AppLocale.ko
         ? TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.dialog.unresolved_send)
@@ -462,6 +487,7 @@ void main() {
         expect(find.byType(TagInheritanceDialog), findsOneWidget);
         if (cancelTags) {
           await tester.binding.handlePopRoute();
+          await tester.pump(const Duration(milliseconds: 300));
           await tester.pump(const Duration(milliseconds: 300));
           expect(find.byType(TagInheritanceDialog), findsNothing);
         }
@@ -596,6 +622,88 @@ void main() {
     expect(node.broadcasts, 0);
   });
 
+  testWidgets('consent dims while pressed, then the warning collapses and can be reviewed', (tester) async {
+    await open(
+      tester,
+      count: 0,
+      beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7))),
+    );
+    final card = find.byType(TransactionWarningCard);
+    final expanded = tester.getSize(card);
+    final consent = getConsent();
+    final label = find.descendant(of: consent, matching: find.byType(RichText));
+    final foreground = tester.element(card).coconutColors.appLockWarningForeground;
+    TextStyle labelStyle() => tester.renderObject<RenderParagraph>(label).text.style!;
+    expectWarningState(tester, accepted: false);
+    expect(labelStyle().color, foreground);
+    expect(labelStyle().decorationColor, foreground);
+    expect(labelStyle().decoration, TextDecoration.underline);
+
+    final bounds = tester.getRect(consent);
+    final touch = bounds.topRight + const Offset(-4, 3);
+    final gesture = await tester.startGesture(touch);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(labelStyle().color, foreground.withValues(alpha: 0.5));
+    expect(labelStyle().decorationColor, foreground.withValues(alpha: 0.5));
+    expect(labelStyle().decoration, TextDecoration.underline);
+    final ink = tester.widget<InkWell>(find.descendant(of: consent, matching: find.byType(InkWell)));
+    expect(ink.splashFactory, NoSplash.splashFactory);
+    expect(ink.overlayColor!.resolve({WidgetState.pressed}), Colors.transparent);
+    await tester.runAsync(() async {
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.ancestor(of: consent, matching: find.byType(RepaintBoundary)).first,
+      );
+      final pixel = await (boundary.debugLayer! as OffsetLayer).toImage(
+        boundary.globalToLocal(touch) & const Size(1, 1),
+      );
+      addTearDown(pixel.dispose);
+      final rgba = (await pixel.toByteData())!.buffer.asUint8List();
+      expect(Color.fromARGB(rgba[3], rgba[0], rgba[1], rgba[2]), CoconutColors.warningAmber);
+    });
+
+    final body = tester.getSize(getWarning());
+    await gesture.up();
+    await tester.pump();
+    expect(sendEnabled(tester), isTrue);
+    await tester.pump(const Duration(milliseconds: 90));
+    final mid = tester.getSize(card);
+    final outgoing = find.ancestor(of: getWarning(), matching: find.byType(FadeTransition)).first;
+    expect(tester.widget<FadeTransition>(outgoing).opacity.value, inExclusiveRange(0, 1));
+    expect(tester.getSize(getWarning()), body);
+    await tester.pump(const Duration(milliseconds: 210));
+    expect(mid.height, inExclusiveRange(tester.getSize(card).height, expanded.height));
+    expect(mid.width, expanded.width);
+    expectWarningState(tester, accepted: true);
+
+    await tester.tap(getReview());
+    await tester.pump();
+    expect(sendEnabled(tester), isFalse);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.getSize(card), expanded);
+    expectWarningState(tester, accepted: false);
+    expect(node.broadcasts, 0);
+  });
+
+  testWidgets('reduced motion switches between warning states immediately', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await open(
+      tester,
+      count: 0,
+      beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7))),
+    );
+    final card = find.byType(TransactionWarningCard);
+    final height = tester.getSize(card).height;
+    await tester.tap(getConsent());
+    await tester.pump();
+    expect(tester.getSize(card).height, lessThan(height));
+    expectWarningState(tester, accepted: true);
+    await tester.tap(getReview());
+    await tester.pump();
+    expect(tester.getSize(card).height, height);
+    expectWarningState(tester, accepted: false);
+  });
+
   testWidgets('R5d sync removes the warning and enables send on the open screen', (tester) async {
     const key = 'Unresolved:1:old';
     await open(
@@ -609,19 +717,26 @@ void main() {
     expect(sendEnabled(tester), isTrue);
   });
 
-  testWidgets('R5d a new warning key clears consent on the open screen', (tester) async {
+  testWidgets('R5d a new warning re-expands the card and clears consent on the open screen', (tester) async {
     const key = 'Unresolved:1:old';
     await open(
       tester,
       count: 0,
       beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 1))),
     );
+    final card = find.byType(TransactionWarningCard);
+    final expanded = tester.getSize(card);
     await tester.tap(getConsent());
     await tester.pump();
     expect(sendEnabled(tester), isTrue);
+    await tester.pump(const Duration(milliseconds: 300));
+    expectWarningState(tester, accepted: true);
+    expect(tester.getSize(card).height, lessThan(expanded.height));
     manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:new', 2)));
     await waitFor(tester, () => !sendEnabled(tester), 'new warning requires fresh consent');
-    expect(tester.widget<CoconutCheckbox>(getConsent()).isSelected, isFalse);
+    await tester.pump(const Duration(milliseconds: 300));
+    expectWarningState(tester, accepted: false);
+    expect(tester.getSize(card), expanded);
   });
 
   for (final change in ['added', 'recreated', 'removed']) {
@@ -648,7 +763,7 @@ void main() {
       });
       await gesture.up();
       await tester.pump();
-      expect(tester.widget<CoconutCheckbox>(getConsent()).isSelected, isFalse);
+      expectWarningState(tester, accepted: false);
       expect(sendEnabled(tester), isFalse);
       await tapSend(tester);
       expect(node.broadcasts, 0);
@@ -665,6 +780,27 @@ void main() {
       expect(manager.realm.find<RealmIntegerId>(other), isNull);
     });
   }
+
+  testWidgets('F2 lifting a finger after a new warning is rendered requires another tap', (tester) async {
+    const key = 'Unresolved:1:old';
+    await open(
+      tester,
+      count: 0,
+      beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7))),
+    );
+    final vm = tester.element(getConsent()).read<BroadcastingViewModel>();
+    final gesture = await tester.startGesture(tester.getCenter(getConsent()));
+    manager.realm.write(() => manager.realm.find<RealmIntegerId>(key)!.value = 8);
+    await waitFor(tester, () => vm.warnings[key] == 8, 'updated warning generation');
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    expect(sendEnabled(tester), isFalse);
+    expect(node.broadcasts, 0);
+    await tester.tap(getConsent());
+    await tester.pump();
+    expect(sendEnabled(tester), isTrue);
+  });
 
   testWidgets('F2 the last connection check rejects a rendered set that lost a warning', (tester) async {
     const keep = 'Unresolved:1:keep';
@@ -685,9 +821,13 @@ void main() {
     await waitFor(tester, () => node.reconnectEntered.isCompleted, 'entered reconnect');
     manager.realm.write(() => manager.realm.delete(manager.realm.find<RealmIntegerId>(removed)!));
     node.reconnecting!.complete(true);
-    await waitFor(tester, () => node.broadcasts > 0 || getConsent().evaluate().isNotEmpty, 'send or renewed consent');
+    await waitFor(
+      tester,
+      () => node.broadcasts > 0 || (getConsent().evaluate().isNotEmpty && !sendEnabled(tester)),
+      'send or renewed consent',
+    );
     expect(node.broadcasts, 0);
-    expect(tester.widget<CoconutCheckbox>(getConsent()).isSelected, isFalse);
+    expectWarningState(tester, accepted: false);
     expect(manager.realm.find<RealmIntegerId>(keep)!.value, 1);
   });
 
@@ -706,9 +846,9 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     manager.realm.write(() => manager.realm.find<RealmIntegerId>(key)!.value = 8);
     node.reconnecting!.complete(true);
-    await waitFor(tester, () => getConsent().evaluate().isNotEmpty, 'returned to consent');
+    await waitFor(tester, () => getConsent().evaluate().isNotEmpty && !sendEnabled(tester), 'returned to consent');
     expect(sendEnabled(tester), isFalse);
-    expect(tester.widget<CoconutCheckbox>(getConsent()).isSelected, isFalse);
+    expectWarningState(tester, accepted: false);
     expect(node.broadcasts, 0);
     expect(manager.realm.find<RealmIntegerId>(key)!.value, 8);
   });
@@ -827,6 +967,15 @@ void main() {
       expect(find.byType(BroadcastingScreen), findsNothing);
       expect(node.broadcasts, 0);
       expect(repository.hasUnresolvedSend(1), isTrue);
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => const LoaderOverlay(child: BroadcastingScreen())),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(getWarning(), findsOneWidget);
+      expectWarningState(tester, accepted: false);
+      expect(sendEnabled(tester), isFalse);
+      expect(node.broadcasts, 0);
     });
   }
 
@@ -840,9 +989,15 @@ void main() {
     expect(node.broadcasts, 0);
     await tester.tap(getConsent());
     await tester.pump();
-    await tester.tap(getConsent());
+    await tester.pump(const Duration(milliseconds: 300));
+    expectWarningState(tester, accepted: true);
+    expect(sendEnabled(tester), isTrue);
+    await tester.tap(getReview());
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expectWarningState(tester, accepted: false);
     expect(sendEnabled(tester), isFalse);
+    expect(node.broadcasts, 0);
   });
 
   testWidgets('cancel consent preserves tags and allows opening consent again without broadcasting', (tester) async {
@@ -874,6 +1029,24 @@ void main() {
     expect(tagIds(target), isEmpty);
     expect(navigated, isEmpty);
     expect(find.text(TextUtils.preventLineBreakInsideWords(t.broadcasting_screen.error_popup_title)), findsOneWidget);
+  });
+
+  testWidgets('a double tap on Send after accepting the warning broadcasts once', (tester) async {
+    await open(
+      tester,
+      count: 0,
+      beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7))),
+    );
+    await tester.tap(getConsent());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expectWarningState(tester, accepted: true);
+    expect(sendEnabled(tester), isTrue);
+    final send = find.text(t.broadcasting_screen.btn_submit);
+    await tester.tap(send);
+    await tester.tap(send);
+    await finish(tester, success: false);
+    expect(node.broadcasts, 1);
   });
 
   testWidgets('explicit decline sends once and clears consumed links without inheriting', (tester) async {
@@ -1109,6 +1282,22 @@ void main() {
       await loadCjkTestFont();
       await loadThaiTestFont();
     });
+    Finder svgAsset(Finder scope, String asset) => find.descendant(
+      of: scope,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is SvgPicture && (widget.bytesLoader as SvgAssetLoader).assetName == asset,
+      ),
+    );
+    void expectIconOnFirstLine(WidgetTester tester, Finder icon, Finder text) {
+      final paragraph = tester.renderObject<RenderParagraph>(text);
+      final selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: paragraph.text.toPlainText(includeSemanticsLabels: false).length,
+      );
+      final firstLine = paragraph.getBoxesForSelection(selection).first;
+      expect(paragraph.globalToLocal(tester.getCenter(icon)).dy, closeTo((firstLine.top + firstLine.bottom) / 2, 1));
+    }
+
     for (final locale in AppLocale.values) {
       testWidgets(
         '${locale.languageCode}: 320x568 at 2x scrolls the full warning and keeps send reachable',
@@ -1125,60 +1314,116 @@ void main() {
             count: 0,
             beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7))),
           );
-          final warning = find.byType(CoconutToolTip);
-          final checkRow = find.ancestor(of: getConsent(), matching: find.byType(ListTile));
-          final box = tester.widget<CoconutToolTip>(warning);
-          expect(box.tooltipState, CoconutTooltipState.warning);
-          expect(box.tooltipType, CoconutTooltipType.fixed);
-          expect(box.showIcon, isTrue);
-          expect(find.descendant(of: warning, matching: checkRow), findsOneWidget);
-          final scroll = find.ancestor(of: warning, matching: find.byType(SingleChildScrollView));
-          final position =
-              tester
-                  .state<ScrollableState>(find.ancestor(of: warning, matching: find.byType(Scrollable)).first)
-                  .position;
-          expect(getWarning(), findsOneWidget);
+          final warning = find.byType(TransactionWarningCard);
+          final consent = getConsent();
+          final card = tester.widget<TransactionWarningCard>(warning);
+          expect(card.backgroundColor, CoconutColors.warningAmber);
+          expect(card.foregroundColor, tester.element(warning).coconutColors.appLockWarningForeground);
+          final triangle = svgAsset(warning, CommonStateIconPath.triangleWarning);
+          final labelText = find.descendant(of: consent, matching: find.byType(RichText));
+          final body = tester.getRect(getWarning());
+          final initial = tester.getRect(warning);
+          final iconLeft = tester.getTopLeft(triangle).dx;
+          expectIconOnFirstLine(tester, triangle, getWarning());
+          expect(body.top - initial.top, TransactionWarningCard.verticalPadding);
+          expect(initial.right - body.right, greaterThanOrEqualTo(CoconutLayout.defaultPadding));
+          expect(tester.getTopRight(labelText).dx, body.right);
+          expect(initial.bottom - tester.getBottomRight(labelText).dy, TransactionWarningCard.verticalPadding);
+          final style = tester.renderObject<RenderParagraph>(labelText).text.style!;
+          expect(style.fontSize, 14);
+          expect(style.fontWeight, FontWeight.bold);
+          expect(style.decoration, TextDecoration.underline);
+          expectWarningState(tester, accepted: false);
           expect(sendEnabled(tester), isFalse);
+          final scroll = find.ancestor(of: warning, matching: find.byType(SingleChildScrollView));
           final viewport = tester.getRect(scroll);
-          expect(tester.getTopLeft(warning).dy, inInclusiveRange(viewport.top, viewport.top + 24));
-          expect(tester.getTopLeft(getWarning()).dy, lessThan(viewport.center.dy));
-          expect(tester.getBottomLeft(getWarning()).dy, lessThanOrEqualTo(tester.getTopLeft(checkRow).dy));
-          await tester.tapAt(tester.getTopLeft(getWarning()) + const Offset(4, 8));
+          expect(initial.top, inInclusiveRange(viewport.top, viewport.top + 24));
+          expect(body.top, lessThan(viewport.center.dy));
+          expect(body.bottom, lessThanOrEqualTo(tester.getTopLeft(consent).dy));
+          await tester.tapAt(body.topLeft + const Offset(4, 8));
           await tester.pump();
           expect(sendEnabled(tester), isFalse);
-          for (final paragraph in tester.renderObjectList<RenderParagraph>(
-            find.descendant(of: warning, matching: find.byType(RichText)),
-          )) {
-            final boxes = [
-              for (final match in RegExp(
-                r'[^\s\u2060]',
-              ).allMatches(paragraph.text.toPlainText(includeSemanticsLabels: false)))
-                ...paragraph.getBoxesForSelection(TextSelection(baseOffset: match.start, extentOffset: match.end)),
-            ];
-            expect(paragraph.didExceedMaxLines, isFalse);
-            expect(boxes.every((box) => box.left >= -0.75 && box.right <= paragraph.size.width + 0.75), isTrue);
+
+          void expectTextFits(Finder scope) {
+            for (final paragraph in tester.renderObjectList<RenderParagraph>(
+              find.descendant(of: scope, matching: find.byType(RichText)),
+            )) {
+              final boxes = [
+                for (final match in RegExp(
+                  r'[^\s\u2060]',
+                ).allMatches(paragraph.text.toPlainText(includeSemanticsLabels: false)))
+                  ...paragraph.getBoxesForSelection(TextSelection(baseOffset: match.start, extentOffset: match.end)),
+              ];
+              expect(paragraph.textScaler.scale(12), 24);
+              expect(paragraph.getTransformTo(null).getMaxScaleOnAxis(), closeTo(1, 0.001));
+              expect(paragraph.didExceedMaxLines, isFalse);
+              expect(boxes.every((box) => box.left >= -0.75 && box.right <= paragraph.size.width + 0.75), isTrue);
+            }
+            if (locale == AppLocale.th) expectThaiGlyphs(tester, scope);
           }
-          if (locale == AppLocale.th) expectThaiGlyphs(tester, warning);
+
+          expectTextFits(find.byKey(const ValueKey('expanded')));
           final sendLabel = find.text(t.broadcasting_screen.btn_submit);
           final sendButton = find.ancestor(of: sendLabel, matching: find.byType(ShrinkAnimationButton));
           final bottomLimit = tester.getTopLeft(sendButton).dy - 48;
-          final end = tester.getBottomLeft(checkRow).dy;
-          expect(end, greaterThan(tester.getTopLeft(sendButton).dy));
+          final end = tester.getBottomLeft(consent).dy;
+          expect(end, greaterThan(bottomLimit));
           await tester.drag(scroll, Offset(0, -(end - bottomLimit + 24)));
           await tester.pump();
-          expect(position.pixels, greaterThan(0));
-          expect(tester.getTopLeft(checkRow).dy, greaterThanOrEqualTo(viewport.top));
-          expect(tester.getBottomLeft(checkRow).dy, lessThanOrEqualTo(bottomLimit + 1));
-          await tester.tap(checkRow.hitTestable());
+          final bounds = tester.getRect(consent);
+          expect(bounds.top, greaterThanOrEqualTo(viewport.top));
+          expect(bounds.bottom, lessThanOrEqualTo(bottomLimit + 1));
+          expect(bounds.right, body.right);
+          expect(bounds.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+          await tester.tap(consent.hitTestable());
           await tester.pump();
           expect(sendEnabled(tester), isTrue);
-          await tester.tap(getConsent().hitTestable());
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pump(const Duration(milliseconds: 16));
+          expectWarningState(tester, accepted: true);
+
+          final collapsed = tester.getRect(warning);
+          final review = getReview();
+          final reviewText = find.descendant(of: review, matching: find.byType(RichText));
+          final statusText = find.descendant(of: getStatus(), matching: find.byType(RichText), matchRoot: true);
+          expect(collapsed.height, lessThan(initial.height));
+          expect(viewport.contains(collapsed.topLeft), isTrue);
+          expect(collapsed.bottom, lessThan(bottomLimit));
+          expectIconOnFirstLine(tester, triangle, statusText);
+          expect(tester.getTopLeft(triangle).dx, iconLeft);
+          expect(tester.getTopLeft(statusText).dx, body.left);
+          expect(tester.getTopRight(reviewText).dx, body.right);
+          final reviewParagraph = tester.renderObject<RenderParagraph>(reviewText);
+          final labelBoxes = reviewParagraph.getBoxesForSelection(
+            TextSelection(
+              baseOffset: 0,
+              extentOffset: reviewParagraph.text.toPlainText(includeSemanticsLabels: false).length,
+            ),
+            boxHeightStyle: ui.BoxHeightStyle.max,
+          );
+          expect(labelBoxes.map((box) => box.top).toSet(), hasLength(1));
+          expect(tester.getSize(review).height, greaterThanOrEqualTo(kMinInteractiveDimension));
+          expect(tester.getSize(review).width, greaterThanOrEqualTo(kMinInteractiveDimension));
+          expect(review.hitTestable(), findsOneWidget);
+          expectTextFits(find.byKey(const ValueKey('collapsed')));
+          final content = tester.getRect(statusText).expandToInclude(tester.getRect(reviewText));
+          expect(content.top - collapsed.top, TransactionWarningCard.verticalPadding);
+          expect(collapsed.bottom - content.bottom, TransactionWarningCard.verticalPadding);
+
+          final reviewSemantics = tester.getSemantics(review);
+          reviewSemantics.owner!.performAction(reviewSemantics.id, SemanticsAction.tap);
           await tester.pump();
           expect(sendEnabled(tester), isFalse);
-          expect(node.broadcasts, 0);
-          await tester.tap(getConsent().hitTestable());
+          await tester.pump(const Duration(milliseconds: 300));
+          expectWarningState(tester, accepted: false);
+          expect(tester.getSize(warning), initial.size);
+          await tester.drag(scroll, Offset(0, -(end - bottomLimit + 24)));
+          await tester.pump();
+          final consentSemantics = tester.getSemantics(consent);
+          consentSemantics.owner!.performAction(consentSemantics.id, SemanticsAction.tap);
           await tester.pump();
           expect(sendEnabled(tester), isTrue);
+          expect(node.broadcasts, 0);
           await tapSend(tester);
           await finish(tester, success: false);
           expect(tester.takeException(), isNull);

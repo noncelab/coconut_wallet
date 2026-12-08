@@ -1004,11 +1004,13 @@ broadcasting_screen:
   self_sending: "Esta es una transacción enviada a mi propia billetera." 
   error_popup_title: "Envío fallido"
   btn_submit: "Enviar"
-  unresolved_send_consent: "Entiendo que podría pagar dos veces"
+  unresolved_send_consent: "Entiendo que podría enviar los fondos dos veces"
+  unresolved_send_acknowledged: "Riesgo de envío doble confirmado"
+  review_warning: "Revisar"
   toast:
     already_saved_draft: "Esta transacción ya ha sido guardada."
   dialog:
-    unresolved_send: "No pudimos confirmar si una transacción anterior se envió. Es posible que ya se haya enviado, así que enviar ahora podría causar un pago doble. Arrastra la pantalla de la billetera hacia abajo y revisa primero si la transacción anterior aparece en el historial de transacciones."
+    unresolved_send: "No pudimos confirmar si una transacción anterior se envió. Es posible que ya se haya enviado, por lo que podrías enviar los fondos dos veces si continúas. Arrastra la pantalla de la billetera hacia abajo y revisa primero si la transacción anterior aparece en el historial de transacciones."
     send_unavailable: "No se puede enviar"
     tag_apply_failed: "La transacción se envió, pero no se pudieron aplicar las etiquetas. Revisa las etiquetas en tu lista de UTXO."
     not_sent_no_connection: "No se pudo conectar al nodo. Inténtalo de nuevo en un momento."

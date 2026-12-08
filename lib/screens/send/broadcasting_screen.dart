@@ -3,14 +3,7 @@ import 'dart:async';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_design_system/coconut_design_system.dart'
-    hide
-        CoconutAppBar,
-        CoconutToolTip,
-        CoconutTooltipType,
-        CoconutTooltipState,
-        CoconutToast,
-        CoconutToastLevel,
-        CoconutPopup;
+    hide CoconutAppBar, CoconutToast, CoconutToastLevel, CoconutPopup;
 import 'package:coconut_wallet/constants/lottie_path.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -44,6 +37,7 @@ import 'package:coconut_wallet/widgets/common/overlays/error_tooltip.dart';
 import 'package:coconut_wallet/widgets/features/send/send_amount_header.dart';
 import 'package:coconut_wallet/widgets/features/send/send_output_detail_card.dart';
 import 'package:coconut_wallet/widgets/features/send/tag_inheritance_dialog.dart';
+import 'package:coconut_wallet/widgets/features/transaction/card/transaction_warning_card.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 import 'package:provider/provider.dart';
@@ -731,12 +725,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
           mainAxisAlignment: MainAxisAlignment.start,
           children: [
             if (!isNetworkOn) ErrorTooltip(isShown: !isNetworkOn, errorMessage: t.errors.network_error),
-            if (viewModel.warnings.isNotEmpty)
-              AnimatedSize(
-                duration: Durations.medium2,
-                curve: Curves.easeInOutCubic,
-                child: _buildUnresolvedWarning(viewModel.warnings),
-              ),
+            if (viewModel.warnings.isNotEmpty) _buildUnresolvedWarning(viewModel.warnings),
             CoconutLayout.spacing_1000h,
             AnimatedSlide(
               offset:
@@ -792,31 +781,140 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     );
   }
 
+  Duration get _warningTransitionDuration =>
+      MediaQuery.disableAnimationsOf(context) || MediaQuery.accessibleNavigationOf(context)
+          ? Duration.zero
+          : Durations.medium2;
+
   Widget _buildUnresolvedWarning(Map<String, int> renderedWarnings) {
-    if (_isBroadcasting) return const SizedBox.shrink();
-    final colors = context.coconutColors;
     final copy = t.broadcasting_screen;
-    final style = TextTheme.of(context).bodyMedium!.merge(CoconutTypography.body2_14.setColor(colors.primaryText));
+    final foreground = context.coconutColors.appLockWarningForeground;
+    final actionColor = WidgetStateProperty<Color>.fromMap({
+      WidgetState.pressed: foreground.withValues(alpha: 0.5),
+      WidgetState.any: foreground,
+    });
+    final labelStyle = TextTheme.of(context).bodyMedium!.merge(CoconutTypography.body2_14_Bold);
+    final duration = _warningTransitionDuration;
+    const inset = TransactionWarningCard.verticalPadding;
     String words(String text) =>
         LocaleSettings.currentLocale == AppLocale.ko ? TextUtils.preventLineBreakInsideWords(text) : text;
-    final checked = _viewModel.warningsAccepted;
-    void setConsent(bool selected) => _viewModel.setWarningConsent(selected, renderedWarnings);
-    final checkRow = ListTile(
-      contentPadding: EdgeInsets.zero,
-      minLeadingWidth: 0,
-      horizontalTitleGap: 8,
-      leading: CoconutCheckbox(isSelected: checked, onChanged: setConsent, unSelectedColor: colors.iconPrimary),
-      title: Text(words(copy.unresolved_send_consent), style: style.copyWith(fontWeight: FontWeight.bold)),
-      onTap: () => setConsent(!checked),
+
+    final card = TransactionWarningCard(
+      message: words(copy.dialog.unresolved_send),
+      backgroundColor: CoconutColors.warningAmber,
+      foregroundColor: foreground,
+      contentBuilder: (cardContext, message, textEndInset) {
+        final endPadding = EdgeInsetsDirectional.only(end: textEndInset);
+        Widget action(String label, {required bool accept}) => TextButton(
+          // A new snapshot must cancel any consent press still awaiting tap-up.
+          key: ObjectKey(renderedWarnings),
+          onPressed: () {
+            _viewModel.setWarningConsent(accept, renderedWarnings);
+            if (accept && _viewModel.warningsAccepted) {
+              Scrollable.ensureVisible(
+                cardContext,
+                alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+                duration: duration,
+                curve: Curves.easeInOutCubic,
+              );
+            }
+          },
+          style: ButtonStyle(
+            foregroundColor: actionColor,
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+            splashFactory: NoSplash.splashFactory,
+            animationDuration: Duration.zero,
+            textStyle: WidgetStateProperty.resolveWith(
+              (states) => labelStyle.copyWith(
+                decoration: TextDecoration.underline,
+                decorationColor: actionColor.resolve(states),
+              ),
+            ),
+            alignment: AlignmentDirectional.centerEnd,
+            padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: inset)),
+            minimumSize: const WidgetStatePropertyAll(Size.square(kMinInteractiveDimension)),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Text(words(label), semanticsLabel: label, textAlign: TextAlign.end),
+        );
+
+        final expanded = Column(
+          key: const ValueKey('expanded'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(padding: const EdgeInsets.only(top: inset), child: message),
+            Padding(
+              padding: endPadding,
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: action(copy.unresolved_send_consent, accept: true),
+              ),
+            ),
+          ],
+        );
+        final collapsed = Padding(
+          key: const ValueKey('collapsed'),
+          padding: endPadding,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final status = words(copy.unresolved_send_acknowledged);
+              final review = action(copy.review_warning, accept: false);
+              final bodyStyle = DefaultTextStyle.of(context).style;
+              final summaryWidth = TextPainter.computeWidth(
+                text: TextSpan(
+                  style: MediaQuery.boldTextOf(context) ? bodyStyle.copyWith(fontWeight: FontWeight.bold) : bodyStyle,
+                  children: [TextSpan(text: status), TextSpan(text: words(copy.review_warning), style: labelStyle)],
+                ),
+                textDirection: Directionality.of(context),
+                locale: Localizations.maybeLocaleOf(context),
+                textScaler: MediaQuery.textScalerOf(context),
+              );
+              final stacked = summaryWidth + Sizes.size8 > constraints.maxWidth;
+              final summary = Padding(
+                padding: EdgeInsets.only(top: inset, bottom: stacked ? 0 : inset),
+                child: Text(status, semanticsLabel: copy.unresolved_send_acknowledged),
+              );
+              if (stacked) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [summary, Align(alignment: AlignmentDirectional.centerEnd, child: review)],
+                );
+              }
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [Flexible(child: summary), review],
+              );
+            },
+          ),
+        );
+        final accepted = _viewModel.warningsAccepted;
+        if (duration == Duration.zero) return accepted ? collapsed : expanded;
+        return AnimatedCrossFade(
+          duration: duration,
+          sizeCurve: Curves.easeInOutCubic,
+          firstCurve: const Interval(0, 0.55),
+          secondCurve: const Interval(0.45, 1),
+          crossFadeState: accepted ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          firstChild: expanded,
+          secondChild: collapsed,
+        );
+      },
     );
-    return CoconutToolTip(
-      tooltipType: CoconutTooltipType.fixed,
-      tooltipState: CoconutTooltipState.warning,
-      richText: RichText(
-        textScaler: MediaQuery.textScalerOf(context),
-        text: TextSpan(text: words(copy.dialog.unresolved_send), style: style),
+    if (duration == Duration.zero) return _isBroadcasting ? const SizedBox.shrink() : card;
+    return ClipRect(
+      child: AnimatedAlign(
+        duration: duration,
+        curve: Curves.easeInOutCubic,
+        alignment: Alignment.topCenter,
+        heightFactor: _isBroadcasting ? 0 : 1,
+        child: Visibility(
+          visible: !_isBroadcasting,
+          maintainSize: true,
+          maintainAnimation: true,
+          maintainState: true,
+          child: card,
+        ),
       ),
-      fixedFooter: MergeSemantics(child: checkRow),
     );
   }
 

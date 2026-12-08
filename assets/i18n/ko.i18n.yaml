@@ -1001,11 +1001,13 @@ broadcasting_screen:
   self_sending: "내 지갑으로 보내는 트랜잭션입니다."
   error_popup_title: "브로드캐스팅 실패"
   btn_submit: "보내기"
-  unresolved_send_consent: "두 번 지급될 수 있음을 확인했어요"
+  unresolved_send_consent: "두 번 전송될 수 있음을 확인했어요"
+  unresolved_send_acknowledged: "중복 전송 위험을 확인했어요"
+  review_warning: "다시 보기"
   toast:
     already_saved_draft: "이미 추가한 트랜잭션이에요."
   dialog:
-    unresolved_send: "이전 전송 결과를 확인하지 못했어요. 이미 보내졌다면 지금 보내는 거래까지 두 번 지급될 수 있어요. 지갑 화면을 아래로 당겨 거래 내역에 이전 거래가 있는지 먼저 확인해 주세요."
+    unresolved_send: "이전 전송 결과를 확인하지 못했어요. 이미 보내졌다면 지금 보내는 거래까지 두 번 전송될 수 있어요. 지갑 화면을 아래로 당겨 거래 내역에 이전 거래가 있는지 먼저 확인해 주세요."
     send_unavailable: "전송 불가"
     tag_apply_failed: "전송은 완료되었지만 태그를 적용하지 못했어요. UTXO 목록에서 태그를 확인해 주세요."
     not_sent_no_connection: "노드 연결에 실패했어요. 잠시 후 다시 시도해 주세요."

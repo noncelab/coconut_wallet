@@ -1000,11 +1000,13 @@ broadcasting_screen:
   self_sending: "Transaksi ini mengirim bitcoin ke dompet Anda sendiri."
   error_popup_title: "Gagal menyiarkan transaksi"
   btn_submit: "Kirim"
-  unresolved_send_consent: "Saya paham bahwa saya bisa membayar dua kali"
+  unresolved_send_consent: "Saya paham bahwa dana bisa terkirim dua kali"
+  unresolved_send_acknowledged: "Saya paham risiko kirim ganda"
+  review_warning: "Lihat lagi"
   toast:
     already_saved_draft: "Transaksi ini sudah ditambahkan."
   dialog:
-    unresolved_send: "Hasil pengiriman sebelumnya belum dapat dipastikan. Transaksi sebelumnya mungkin sudah terkirim, jadi mengirim sekarang bisa membuat Anda membayar dua kali. Tarik layar dompet ke bawah dan periksa terlebih dahulu apakah transaksi sebelumnya ada di riwayat transaksi."
+    unresolved_send: "Hasil pengiriman sebelumnya belum dapat dipastikan. Transaksi sebelumnya mungkin sudah terkirim. Jika Anda mengirim sekarang, dana bisa terkirim dua kali. Tarik layar dompet ke bawah dan periksa terlebih dahulu apakah transaksi sebelumnya ada di riwayat transaksi."
     send_unavailable: "Tidak dapat mengirim"
     tag_apply_failed: "Transaksi telah dikirim, tetapi tag gagal diterapkan. Periksa tag di daftar UTXO."
     not_sent_no_connection: "Gagal terhubung ke node. Coba lagi nanti."
