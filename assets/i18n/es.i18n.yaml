@@ -2352,7 +2352,7 @@ payjoin:
     s6_title: "Mantén Coconut Wallet abierta"
     s6_1: "La cartera de quien envía no espera mucho la respuesta. A los 2 minutos, Coconut avisa a quien envía de que quien recibe no responde, y puede pagar sin Payjoin. Coconut solo avanza un Payjoin mientras la app está abierta. Así que **para recibir con Payjoin, mantén Coconut Wallet abierta hasta que paguen.** Puedes salir de la pantalla de recibir o usar otra app un momento; la recepción sigue después."
     s7_title: "Si falla, es un pago normal"
-    s7_1: "Si la otra cartera no admite Payjoin, se acaba el tiempo o falla un servidor, se envía la transacción original de quien envía. **Recibes el mismo importe, y nada se queda bloqueado ni se pierde.**"
+    s7_1: "Si la otra cartera no admite Payjoin, se acaba el tiempo o falla un servidor, se envía la transacción original de quien envía. **El importe recibido es el mismo, y nada se queda bloqueado ni se pierde.**"
     s7_2: "Quien recibe guarda la transacción original de quien envía. Si el Payjoin no termina, **quien recibe la envía aunque quien envía lo deje a medias.** Esta regla de Payjoin evita que alguien finja pagar solo para descubrir las monedas de quien recibe."
     s8_title: "En tus transacciones"
     s8_1: "Las transacciones Payjoin llevan la etiqueta **Payjoin**, y la moneda que añadiste se marca como **Mío**. Al recibir, tu moneda se une al pago, así que la salida parece mayor que el importe recibido."

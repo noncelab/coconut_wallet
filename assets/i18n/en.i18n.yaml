@@ -2350,7 +2350,7 @@ payjoin:
     s6_title: "Keep Coconut Wallet open"
     s6_1: "The sender's wallet doesn't wait long. After 2 minutes, Coconut tells the sender the receiver isn't responding, and the sender can pay without Payjoin. Coconut moves a Payjoin forward only while the app is open. So **to receive with Payjoin, keep Coconut Wallet open until the sender pays.** You can leave the receive screen or switch to another app for a moment; it picks up where it left off."
     s7_title: "If it fails, it's a normal payment"
-    s7_1: "If the other wallet doesn't support Payjoin, time runs out or a server fails, the sender's original transaction is sent. **You receive the same amount, and nothing gets stuck or lost.**"
+    s7_1: "If the other wallet doesn't support Payjoin, time runs out or a server fails, the sender's original transaction is sent. **The amount received stays the same, and nothing gets stuck or lost.**"
     s7_2: "The receiver keeps the sender's original transaction. If the Payjoin doesn't finish, **the receiver sends it even if the sender stops halfway.** This Payjoin rule stops someone from pretending to pay just to learn the receiver's coins."
     s8_title: "In your transactions"
     s8_1: "Payjoin transactions get a **Payjoin** badge, and the coin you added is marked **Mine**. On the receiving side, your coin merges with the payment, so the output looks larger than the amount received."
