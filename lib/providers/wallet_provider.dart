@@ -1204,6 +1204,11 @@ class WalletProvider extends ChangeNotifier {
     return _transactionRepository.getTransactionRecordListWithBlockTimes(walletId);
   }
 
+  /// RBF로 대체됐다고 표시된 거래의 해시(거래 기록 내보내기용)
+  Set<String> getReplacedTransactionHashes(int walletId) {
+    return _transactionRepository.getReplacedTransactionHashes(walletId);
+  }
+
   /// [addresses] 가운데 이 지갑의 주소만
   Set<String> filterOwnedAddresses(int walletId, Set<String> addresses) {
     return _addressRepository.filterOwnedAddresses(walletId, addresses);

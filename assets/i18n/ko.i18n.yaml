@@ -3379,6 +3379,7 @@ tx_export:
     block_height: "블록 높이"
     fee_rate: "수수료율 (sat/vB)"
     basis: "시세 기준"
+    moved: "내 지갑끼리 옮긴 양(${unit})"
     year: "연도"
     year_until: "${year} (${month}/${day}까지)"
     received: "받은 양(${unit})"

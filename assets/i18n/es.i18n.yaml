@@ -3380,6 +3380,7 @@ tx_export:
     block_height: "Altura de bloque"
     fee_rate: "Tasa de comisión (sat/vB)"
     basis: "Fuente del precio"
+    moved: "Movido entre mis billeteras (${unit})"
     year: "Año"
     year_until: "${year} (hasta el ${day}/${month})"
     received: "Recibido (${unit})"

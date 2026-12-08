@@ -3378,6 +3378,7 @@ tx_export:
     block_height: "Blockhöhe"
     fee_rate: "Gebührenrate (sat/vB)"
     basis: "Kursquelle"
+    moved: "Zwischen meinen Wallets verschoben (${unit})"
     year: "Jahr"
     year_until: "${year} (bis ${day}.${month}.)"
     received: "Empfangen (${unit})"

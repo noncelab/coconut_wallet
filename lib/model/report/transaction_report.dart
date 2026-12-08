@@ -58,7 +58,6 @@ class ReportRow {
     required this.walletLabel,
     required this.type,
     required this.amount,
-    required this.net,
     required this.fee,
     required this.memo,
     required this.tags,
@@ -67,7 +66,10 @@ class ReportRow {
     required this.blockHeight,
     required this.valueAtTime,
     required this.closeAtTime,
+    this.feeValue,
+    this.moved,
     this.feeVSize,
+    this.transactionFee,
     this.hasVerifiedBlockTime = true,
   });
 
@@ -76,32 +78,49 @@ class ReportRow {
   final String walletLabel;
   final ReportRowType type;
 
-  /// 받기 +, 보내기 −(수수료 포함, 앱의 거래 금액과 같다). 지갑 사이 이동은 옮긴 양(부호 없음)
+  /// 고른 지갑 전체의 증감: 받기 +, 보내기 −(수수료 포함), 내 지갑끼리 이동은 −수수료.
+  /// 이 칸을 모두 더하면 기간의 순변화가 된다
   final int amount;
+  int get net => amount;
 
-  /// 고른 지갑 전체의 증감. 지갑 사이 이동은 −수수료
-  final int net;
-
-  /// 받기는 내가 낸 수수료가 아니라서 null
+  /// 내가 낸 수수료. 받기는 null. 남의 입력이 섞인 보내기는 내 순감소를 넘지 않는다
   final int? fee;
+
+  /// 내 지갑끼리 옮긴 양(받은 쪽 지갑들이 늘어난 양). 지갑 사이 이동이 아니면 null
+  final int? moved;
   final String memo;
   final List<String> tags;
   final String address;
   final String txid;
   final int blockHeight;
 
-  /// 그날 종가로 본 거래 금액(통화의 정수 단위). 없으면 null(칸에는 `–`)
+  /// 그날 종가로 본 [amount]의 크기(통화의 최소 단위, [TransactionReport.fiatValue]). 없으면 null(칸에는 `–`)
   final int? valueAtTime;
   final double? closeAtTime;
 
-  /// 수수료를 낸 거래의 크기(vB). 받기는 null
+  /// 그날 종가로 본 [fee](통화의 최소 단위). 수수료가 없거나 종가가 없으면 null.
+  /// 보낸 원금의 가치는 [valueAtTime] − [feeValue]로, 칸끼리 빼도 합계와 맞는다
+  final int? feeValue;
+
+  /// 모든 입력이 함께 부담한 실제 거래 수수료(sats). 내 부담분은 [fee].
+  final int? transactionFee;
+
+  /// 수수료를 낸 거래의 크기(무게 ÷ 4). 받기는 null
   final double? feeVSize;
 
-  /// sat/vB(거래 상세처럼 0.01 단위로 올림). 받기이거나 크기를 모르면(0이거나 유한하지 않으면) null.
-  /// Premium CSV만 읽는다
-  double? get feeRate {
+  /// 수수료율을 0.01 sat/vB 단위로 올린 정수. 가상 크기는 무게 ÷ 4를 올린 정수다.
+  /// 받기이거나 크기를 모르면(0이거나 유한하지 않으면) null. Premium CSV만 읽는다
+  int? get feeRateHundredths {
+    final totalFee = transactionFee ?? fee;
     final size = feeVSize;
-    return fee == null || size == null || !size.isFinite || size <= 0 ? null : (fee! / size * 100).ceil() / 100;
+    if (totalFee == null || size == null || !size.isFinite || size <= 0) return null;
+    final vbytes = size.ceil();
+    return (totalFee * 100 + vbytes - 1) ~/ vbytes;
+  }
+
+  double? get feeRate {
+    final rate = feeRateHundredths;
+    return rate == null ? null : rate / 100;
   }
 
   final bool hasVerifiedBlockTime;
@@ -158,6 +177,7 @@ class ReportWalletInput {
     this.tagsByTxid = const {},
     this.memosByTxid,
     this.mergedIds,
+    this.replacedTxids = const {},
   }) : accountKey = accountKey ?? 'wallet:$id';
 
   final int id;
@@ -176,6 +196,9 @@ class ReportWalletInput {
   final Map<String, List<(String label, String memo)>>? memosByTxid;
   final List<int>? mergedIds;
   List<int> get memberIds => mergedIds ?? [id];
+
+  /// 이 지갑이 RBF로 대체됐다고 표시해 둔 거래(목록에는 없다). 같은 계정의 다른 지갑에 승인 대기로 남아 있으면 뺀다
+  final Set<String> replacedTxids;
 }
 
 class ReportWalletSection {
@@ -212,34 +235,40 @@ class ReportWalletSection {
   final int untaggedCount;
 }
 
-/// 거래 줄의 합계(리포트 1쪽과 Premium CSV의 연도 줄이 같은 규칙을 쓴다).
-/// 내 지갑끼리 옮긴 양은 받은 양과 보낸 양에서 빼고 수수료만 넣는다. 당시 가치를 모르는 거래는 가치 합계에서 빠진다
+/// 거래 줄의 합계(리포트 1쪽과 Premium CSV의 연도 줄이 같은 규칙을 쓴다). 줄에 적힌 값만 더해서
+/// CSV의 칸을 더한 값과 같다. 내 지갑끼리 옮긴 양은 받은 양과 보낸 양에 넣지 않고 수수료만 넣는다.
+/// 당시 가치를 모르는 거래는 가치 합계에서 빠진다
 class ReportTotals {
   ReportTotals(Iterable<ReportRow> rows) {
+    int? receivedSum, sentSum, feeSum;
     for (final r in rows) {
       final fee = r.fee ?? 0;
+      final value = r.valueAtTime;
       switch (r.type) {
         case ReportRowType.received:
           received += r.amount;
-          if (r.valueAtTime != null) receivedValue = (receivedValue ?? 0) + r.valueAtTime!;
+          if (value != null) receivedSum = (receivedSum ?? 0) + value;
         case ReportRowType.sent:
-          sent += -r.net - fee;
-          final value = TransactionReport.fiatValue(-r.net - fee, r.closeAtTime);
-          if (value != null) sentValue = (sentValue ?? 0) + value;
+          sent += -r.amount - fee;
+          // 보낸 원금의 가치 = 수수료 포함 가치 − 수수료 가치
+          if (value != null) sentSum = (sentSum ?? 0) + value - (r.feeValue ?? 0);
           fees += fee;
         case ReportRowType.internal:
           fees += fee;
       }
-      if (r.type != ReportRowType.received) {
-        final value = TransactionReport.fiatValue(fee, r.closeAtTime);
-        if (value != null) feeValue = (feeValue ?? 0) + value;
-      }
+      if (r.feeValue != null) feeSum = (feeSum ?? 0) + r.feeValue!;
       if (r.closeAtTime == null) missing++;
     }
+    // 그런 거래가 없으면 0이다. null(–)은 거래는 있는데 가치를 하나도 모를 때만
+    receivedValue = receivedSum ?? (received == 0 ? 0 : null);
+    sentValue = sentSum ?? (sent == 0 ? 0 : null);
+    feeValue = feeSum ?? (fees == 0 ? 0 : null);
   }
 
   int received = 0, sent = 0, fees = 0, missing = 0;
-  int? receivedValue, sentValue, feeValue;
+
+  /// 통화의 최소 단위
+  late final int? receivedValue, sentValue, feeValue;
 }
 
 /// 리포트의 연도 줄 하나(PDF의 연도별 표와 Premium CSV의 연도별 요약이 같은 값을 쓴다).
@@ -251,6 +280,7 @@ class ReportYear {
     required this.totals,
     required this.holdings,
     required this.close,
+    required this.value,
   });
 
   final int year;
@@ -265,7 +295,8 @@ class ReportYear {
   /// 12월 31일(UTC) 종가, [partial]이면 기간 끝 날의 종가. 그날이 오늘(UTC)이거나 그 뒤면 아직 없다(null)
   final double? close;
 
-  int? get value => TransactionReport.fiatValue(holdings, close);
+  /// [holdings]를 [close]로 본 가치(통화의 최소 단위)
+  final int? value;
 
   /// [closeOn]은 [today](UTC 날 번호)보다 앞선 날만 묻는다
   static List<ReportYear> list({
@@ -274,6 +305,7 @@ class ReportYear {
     required DateTime end,
     required int startHoldings,
     required int today,
+    required FiatCode fiat,
     required double? Function(int utcDay) closeOn,
   }) {
     var holdings = startHoldings;
@@ -284,12 +316,14 @@ class ReportYear {
           holdings += inYear.fold(0, (sum, r) => sum + r.net);
           final partial = year == end.year && !(end.month == 12 && end.day == 31);
           final day = utcDay(partial ? DateTime.utc(year, end.month, end.day) : DateTime.utc(year, 12, 31));
+          final close = day >= today ? null : closeOn(day);
           return ReportYear(
             year: year,
             partial: partial,
             totals: ReportTotals(inYear),
             holdings: holdings,
-            close: day >= today ? null : closeOn(day),
+            close: close,
+            value: TransactionReport.fiatValue(holdings, close, fiat),
           );
         }(),
     ];
@@ -323,7 +357,7 @@ class TransactionReport {
 
   /// 받은 양 − 보낸 양 − 수수료. 모든 거래 금액의 합과 같다
   int get net => received - sent - fees;
-  int? get currentValue => fiatValue(endHoldings, currentPrice);
+  int? get currentValue => fiatValue(endHoldings, currentPrice, fiat);
 
   final DateTime start;
   final DateTime end;
@@ -336,6 +370,8 @@ class TransactionReport {
 
   /// 보낸 양은 수수료를 뺀 값. 수수료는 거래마다 한 번만 따로 센다
   final int received, sent, fees;
+
+  /// 통화의 최소 단위. 그런 거래가 없으면 0, 거래는 있는데 가치를 하나도 모르면 null
   final int? receivedValue, sentValue, feeValue;
 
   /// 당시 가치를 알 수 없어 합계에서 빠진 거래 수
@@ -356,9 +392,9 @@ class TransactionReport {
   /// 기간 마지막 날 종가의 상태. 값이 없을 때 이유(내일 표시, 불러오지 못함, 기록 없음)를 가른다
   final CloseStatus endCloseStatus;
 
-  /// 거래 상세의 당시 가치·현재 가치와 같은 환산 함수
-  static int? fiatValue(int sats, num? price) =>
-      price == null || price <= 0 ? null : FiatUtil.calculateFiatAmount(sats, price);
+  /// 리포트에 표시할 통화의 최소 단위로 본 가치(정확히 계산해 반올림).
+  static int? fiatValue(int sats, num? price, FiatCode fiat) =>
+      price == null || price <= 0 ? null : FiatUtil.calculateFiatMinorUnits(sats, price, fiat);
 
   /// 거래 상세와 같은 등락률: 단가끼리 계산하고 0에서 먼 쪽으로 정수 반올림한다
   static BigInt? changePercent(double? closeAtTime, int? currentPrice) {
@@ -369,8 +405,9 @@ class TransactionReport {
 
   /// [wallets]는 고른 지갑만. 보유량은 기간 밖 거래까지 모두 더해 구한다.
   /// [closeStatusOn]은 기간 마지막 날의 종가가 없을 때 그 이유를 묻는다. 없으면 불러오지 못한 것으로 친다.
-  /// [ownedAddresses]를 주면 기간 안 거래의 주소 칸을 채우고(지갑마다 한 번만 묻는다), 같은 계정의 지갑들이
-  /// 다르게 적은 거래를 다시 계산한다. [addressColumn]이 false면 주소 칸은 비운다.
+  /// [ownedAddresses]를 주면 기간 안 거래의 유형과 내 수수료를 저장된 유형 대신 입출력의 소유로 다시 정하고
+  /// (지갑마다 한 번만 묻는다), 주소 칸을 채우고, 같은 계정의 지갑들이 다르게 적은 거래를 다시 계산한다.
+  /// [addressColumn]이 false면 주소 칸은 비운다.
   factory TransactionReport.build({
     required List<ReportWalletInput> wallets,
     required ReportPeriod period,
@@ -386,7 +423,6 @@ class TransactionReport {
     final todayLocal = _dayOnly(now);
 
     wallets = _mergeSameAccounts(wallets, ownedAddresses);
-    final addressLookup = addressColumn ? ownedAddresses : null;
 
     /// 거래 상세와 같은 규칙: 승인 대기, 블록 시각이 확실하지 않은 거래, 오늘(UTC) 거래,
     /// 그날 종가가 없는 날은 당시 가치를 내지 않는다
@@ -410,8 +446,8 @@ class TransactionReport {
       }
     }
 
-    // 거래 하나가 한 줄. 고른 지갑 여럿이 한 거래에 끼어 있으면 지갑들의 증감을 합쳐 바깥과 오간 양만 남기고,
-    // 수수료는 한 번만 센다. 줄의 시각은 하나로 맞춰 표, 기간, 보유량이 같은 시각을 쓴다.
+    // 거래 하나가 한 줄. 고른 지갑 여럿이 한 거래에 끼어 있으면 지갑들의 증감을 합쳐 바깥과 오간 양만 남긴다.
+    // 줄의 시각은 하나로 맞춰 표, 기간, 보유량이 같은 시각을 쓴다.
     final entries = <_Entry>[];
     for (final legs in byTxid.values) {
       // 한쪽이라도 블록 시각이 확인됐으면 그 시각이 이 거래의 시각이다. 아니면 가장 먼저 본 시각
@@ -419,60 +455,14 @@ class TransactionReport {
       final time =
           confirmed?.tx.timestamp.toLocal() ??
           legs.map((l) => l.tx.timestamp.toLocal()).reduce((a, b) => a.isBefore(b) ? a : b);
-      final senders = legs.where((l) => typeOf(l.tx) != ReportRowType.received).toList();
-      if (legs.length == 1 || senders.isEmpty) {
-        // 지갑 하나의 거래, 또는 바깥에서 여러 지갑이 각각 받은 거래
-        for (final leg in legs) {
-          final type = typeOf(leg.tx);
-          entries.add(
-            _Entry(
-              time: time,
-              legs: [leg],
-              type: type,
-              amount: leg.tx.amount,
-              net: leg.tx.amount,
-              fee: type == ReportRowType.received ? null : leg.tx.fee,
-              feeSource: leg.tx,
-              label: leg.wallet.name,
-              receivers: [leg],
-            ),
-          );
-        }
-        continue;
-      }
-      final receivers = legs.where((l) => typeOf(l.tx) == ReportRowType.received).toList();
-      final net = legs.fold<int>(0, (sum, l) => sum + l.tx.amount);
-      final fee = senders.first.tx.fee;
-      final names = senders.map((l) => l.wallet.name).join(', ');
-      if (receivers.isNotEmpty && net == -fee) {
-        entries.add(
-          _Entry(
-            time: time,
-            legs: legs,
-            type: ReportRowType.internal,
-            amount: receivers.fold<int>(0, (sum, l) => sum + l.tx.amount),
-            net: net,
-            fee: fee,
-            feeSource: senders.first.tx,
-            label: '$names → ${receivers.map((l) => l.wallet.name).join(', ')}',
-            receivers: receivers,
-          ),
-        );
+      final spenders = legs.where((l) => typeOf(l.tx) != ReportRowType.received).toList();
+      if (legs.length == 1 || spenders.isEmpty) {
+        // 지갑 하나의 거래, 또는 바깥에서 여러 지갑이 각각 받은 거래(지갑마다 한 줄)
+        entries.addAll([
+          for (final leg in legs) _Entry(time: time, legs: [leg], spenders: [if (spenders.contains(leg)) leg]),
+        ]);
       } else {
-        // 일부는 바깥으로 나갔다(또는 드물게 바깥에서 더 들어왔다). 내 지갑끼리 오간 몫은 상쇄된다
-        entries.add(
-          _Entry(
-            time: time,
-            legs: legs,
-            type: net < 0 ? ReportRowType.sent : ReportRowType.received,
-            amount: net,
-            net: net,
-            fee: net < 0 ? fee : null,
-            feeSource: senders.first.tx,
-            label: names,
-            receivers: legs,
-          ),
-        );
+        entries.add(_Entry(time: time, legs: legs, spenders: spenders));
       }
     }
     entries.sort((a, b) {
@@ -485,27 +475,69 @@ class TransactionReport {
         period.start ?? (entries.isEmpty ? end : _dayOnly(entries.first.time.isAfter(end) ? end : entries.first.time));
     final inPeriod = entries.where((e) => period.contains(e.time)).toList();
 
-    // 주소 칸: 기간 안 거래의 출력 주소만 모아 지갑마다 한 번에 묻는다
+    // 기간 안 거래의 입출력 주소를 모아 고른 지갑마다 한 번에 묻는다. 유형과 주소 칸이 이 답을 쓴다.
+    // 같은 계정의 지갑을 합친 경우 합친 지갑 모두에게 묻는다(한쪽만 그 주소까지 동기화했을 수 있다)
     final owned = <int, Set<String>>{};
-    if (addressLookup != null) {
-      final asked = <int, Set<String>>{};
-      for (final entry in inPeriod) {
-        for (final leg in entry.legs) {
-          asked.putIfAbsent(leg.wallet.id, () => {}).addAll(leg.tx.outputAddressList.map((o) => o.address));
+    if (ownedAddresses != null) {
+      final asked = {
+        for (final entry in inPeriod)
+          for (final a in [...entry.source.inputAddressList, ...entry.source.outputAddressList])
+            if (a.address.isNotEmpty) a.address,
+      };
+      if (asked.isNotEmpty) {
+        for (final wallet in wallets) {
+          owned[wallet.id] = {for (final id in wallet.memberIds) ...ownedAddresses(id, asked)};
         }
       }
-      // 같은 계정의 지갑을 합친 경우 합친 지갑 모두에게 묻는다(한쪽만 그 주소까지 동기화했을 수 있다)
-      final members = {for (final wallet in wallets) wallet.id: wallet.memberIds};
-      asked.forEach(
-        (walletId, addresses) =>
-            owned[walletId] = {for (final id in members[walletId]!) ...addressLookup(id, addresses)},
-      );
     }
+    final allMine = ownedAddresses == null ? null : {for (final set in owned.values) ...set};
 
     final rows = <ReportRow>[];
     for (final entry in inPeriod) {
       final tx = entry.legs.firstWhere((l) => l.tx.hasVerifiedBlockTime, orElse: () => entry.legs.first).tx;
       final close = closeFor(tx);
+      final source = entry.source;
+      final net = entry.net;
+      final gains = entry.legs.where((l) => l.tx.amount > 0).toList();
+      final losses = entry.legs.where((l) => l.tx.amount < 0).toList();
+
+      // 방향과 내 수수료는 저장된 유형이 아니라 순변화(내 출력 합 − 내 입력 합)로 정한다.
+      // 동기화의 판정(`transactionTypeOf`)과 같은 규칙이라 지갑 화면과 맞고, 예전에 저장된 기록에서도 맞다:
+      //  · 입력과 출력이 모두 고른 지갑 것이면 내 지갑끼리 이동(순변화 = −수수료)
+      //  · 순변화가 0보다 크면 받기. 내 입력이 섞여 있어도(페이조인 받기 등) 내가 낸 수수료는 없다
+      //  · 그 밖에는 보내기. 남의 입력이 섞였으면 내 수수료는 내 순감소를 넘지 않는다(원금이 음수가 되지 않게)
+      //  · 순변화가 0이면 동기화처럼 출력이 모두 내 것일 때만 받기(금액 0)
+      // 소유를 물을 수 없거나(ownedAddresses 없음) 기록에 입력이 없으면 저장된 유형으로 내 지갑끼리 이동을 가린다
+      final byOwnership = allMine != null && source.inputAddressList.isNotEmpty;
+      final allOurs =
+          byOwnership
+              ? [...source.inputAddressList, ...source.outputAddressList].every((a) => allMine.contains(a.address))
+              : entry.legs.length == 1
+              ? source.transactionType == TransactionType.self
+              : gains.isNotEmpty;
+      final ReportRowType type;
+      final int? fee;
+      if (entry.spenders.isNotEmpty && allOurs && net == -source.fee) {
+        (type, fee) = (ReportRowType.internal, source.fee);
+      } else if (net > 0 ||
+          net == 0 &&
+              (entry.spenders.isEmpty ||
+                  byOwnership && source.outputAddressList.every((a) => allMine.contains(a.address)))) {
+        (type, fee) = (ReportRowType.received, null);
+      } else {
+        (type, fee) = (ReportRowType.sent, math.min(source.fee, -net));
+      }
+      String names(Iterable<_Leg> legs) => legs.map((l) => l.wallet.name).join(', ');
+      final label = switch (type) {
+        _ when entry.legs.length == 1 => entry.legs.single.wallet.name,
+        ReportRowType.internal =>
+          gains.isEmpty ? names(entry.legs) : '${names(losses.isEmpty ? entry.spenders : losses)} → ${names(gains)}',
+        ReportRowType.sent => names(entry.spenders),
+        ReportRowType.received => names(entry.legs),
+      };
+      // 받은 쪽 지갑(주소 칸에 쓴다)
+      final receivers = type == ReportRowType.internal && gains.isNotEmpty ? gains : entry.legs;
+
       // 메모는 지갑마다 따로 모은다(이름이 같은 지갑의 메모가 서로 덮이지 않게)
       final memos = <(String label, String memo)>[
         for (final leg in entry.legs)
@@ -515,31 +547,34 @@ class TransactionReport {
       final memoTexts = memos.map((m) => m.$2).toSet();
       final outputs = tx.outputAddressList.map((o) => o.address).toSet();
       final mine = <String>{for (final leg in entry.legs) ...?owned[leg.wallet.id]};
-      final received = <String>{for (final leg in entry.receivers) ...?owned[leg.wallet.id]};
+      final received = <String>{for (final leg in receivers) ...?owned[leg.wallet.id]};
       rows.add(
         ReportRow(
           time: entry.time,
           walletIds: [for (final leg in entry.legs) ...leg.wallet.memberIds],
-          walletLabel: entry.label,
-          type: entry.type,
-          amount: entry.amount,
-          net: entry.net,
-          fee: entry.fee,
+          walletLabel: label,
+          type: type,
+          amount: net,
+          fee: fee,
+          moved:
+              type == ReportRowType.internal && entry.legs.length > 1
+                  ? gains.fold<int>(0, (sum, l) => sum + l.tx.amount)
+                  : null,
           // 지갑마다 메모가 다르면 어느 지갑의 메모인지 붙여 모두 남긴다
           memo:
               memoTexts.length <= 1 ? (memoTexts.firstOrNull ?? '') : memos.map((m) => '${m.$1}: ${m.$2}').join(' / '),
           tags: {for (final leg in entry.legs) ...?leg.wallet.tagsByTxid[tx.transactionHash]}.toList(),
           address:
-              addressLookup == null
+              !addressColumn || ownedAddresses == null
                   ? ''
-                  : (entry.type == ReportRowType.sent ? outputs.difference(mine) : outputs.intersection(received)).join(
-                    ' ',
-                  ),
+                  : (type == ReportRowType.sent ? outputs.difference(mine) : outputs.intersection(received)).join(' '),
           txid: tx.transactionHash,
           blockHeight: tx.blockHeight,
-          valueAtTime: fiatValue(entry.amount.abs(), close),
+          valueAtTime: fiatValue(net.abs(), close, fiat),
           closeAtTime: close,
-          feeVSize: entry.fee == null ? null : entry.feeSource.vSize,
+          feeValue: fee == null ? null : fiatValue(fee, close, fiat),
+          feeVSize: fee == null ? null : source.vSize,
+          transactionFee: fee == null ? null : source.fee,
           hasVerifiedBlockTime: tx.hasVerifiedBlockTime,
         ),
       );
@@ -561,6 +596,7 @@ class TransactionReport {
     int? valueAt(DateTime day, int holdings) => fiatValue(
       holdings,
       !day.isBefore(todayLocal) ? currentPrice : closeOn(fiat, utcDay(DateTime.utc(day.year, day.month, day.day))),
+      fiat,
     );
 
     /// [records]의 증감을 날짜순으로 더해 [days]의 끝마다 보유량을 구한다
@@ -646,7 +682,7 @@ class TransactionReport {
           kind: wallet.kind,
           startHoldings: period.start == null ? 0 : trend.first,
           endHoldings: trend.last,
-          value: fiatValue(trend.last, currentPrice),
+          value: fiatValue(trend.last, currentPrice, fiat),
           trend: trend.sublist(1),
           utxoCount: wallet.utxos.length,
           bySize: bySize,
@@ -663,6 +699,7 @@ class TransactionReport {
       end: end,
       startHoldings: startHoldings,
       today: today,
+      fiat: fiat,
       closeOn: (day) => closeOn(fiat, day),
     );
     // 기간 마지막 날의 종가는 UTC 날짜로 찾는다(연도 줄과 같다)
@@ -762,17 +799,19 @@ List<ReportWalletInput> _mergeSameAccounts(
               if (known == null || rank(tx) > rank(known)) records[tx.transactionHash] = tx;
             }
           }
+          _removeReplacedPending(records, sorted);
           // 지갑마다 금액이나 유형을 다르게 적은 거래는 고르지 않고 다시 계산한다. 주소를 덜 훑은 지갑은 자기
           // 잔돈을 모르고, 이전 거래 조회에 실패한 지갑은 입력을 몰라 출금을 받기로 적는다. 입력은 입력을 가장
           // 많이 아는 기록의 것을 쓰고(같으면 위의 순서), 어느 지갑이든 소유한 주소는 우리 것으로 본다.
           // 입력을 아는 기록이 하나도 없으면 위에서 고른 기록을 그대로 쓴다
           if (ownedAddresses != null) {
-            int known(TransactionRecord r) => r.inputAddressList.where((i) => i.address.isNotEmpty).length;
+            const known = _knownInputs;
             final sources = <String, TransactionRecord>{};
             final differing = <String>{};
             for (final member in freshest) {
               for (final tx in member.transactions) {
-                final txid = tx.transactionHash, picked = records[txid]!, source = sources[txid];
+                final txid = tx.transactionHash, picked = records[txid], source = sources[txid];
+                if (picked == null) continue;
                 if (tx.amount != picked.amount || tx.transactionType != picked.transactionType) differing.add(txid);
                 if (source == null ||
                     known(tx) > known(source) ||
@@ -795,18 +834,25 @@ List<ReportWalletInput> _mergeSameAccounts(
               int ours(List<TransactionAddress> list) =>
                   list.where((a) => mine.contains(a.address)).fold(0, (sum, a) => sum + a.amount);
               final spends = source.inputAddressList.any((a) => mine.contains(a.address));
+              final allInputs = source.inputAddressList.every((a) => mine.contains(a.address));
+              final allOutputs = source.outputAddressList.every((a) => mine.contains(a.address));
               final picked = records[txid]!;
+              final amount = ours(source.outputAddressList) - ours(source.inputAddressList);
               records[txid] = TransactionRecord(
                 txid,
                 picked.timestamp,
                 picked.blockHeight,
-                !spends
+                // 동기화와 같은 판정(`transactionTypeOf`): 남의 입력이 섞였으면 늘었을 때 받기이고,
+                // 출력이 모두 내 것이어도 내 지갑 안 이동이 아니다
+                !spends || !allInputs && amount > 0
                     ? TransactionType.received
-                    : source.outputAddressList.every((a) => mine.contains(a.address))
+                    : !allOutputs
+                    ? TransactionType.sent
+                    : allInputs
                     ? TransactionType.self
-                    : TransactionType.sent,
+                    : TransactionType.received,
                 picked.memo,
-                ours(source.outputAddressList) - ours(source.inputAddressList),
+                amount,
                 spends ? source.fee : 0,
                 source.inputAddressList,
                 source.outputAddressList,
@@ -848,33 +894,67 @@ List<ReportWalletInput> _mergeSameAccounts(
   ];
 }
 
-/// 리포트 한 줄이 될 거래(기간으로 거르기 전)
-class _Entry {
-  const _Entry({
-    required this.time,
-    required this.legs,
-    required this.type,
-    required this.amount,
-    required this.net,
-    required this.fee,
-    required this.feeSource,
-    required this.label,
-    required this.receivers,
+/// 저장소가 대체를 확인했거나 동일한 이전 출력을 다른 거래가 소비한 경우에만 대기 거래를 뺀다.
+void _removeReplacedPending(Map<String, TransactionRecord> records, List<ReportWalletInput> members) {
+  final pending = records.values.where((tx) => tx.blockHeight <= 0).toList();
+  if (pending.isEmpty) return;
+
+  final replaced = {for (final wallet in members) ...wallet.replacedTxids};
+  // 같은 txid의 한 사본만 이전 출력 번호를 알아도 그 입력은 확실하다. 예전 기록의 주소와 금액은 쓰지 않는다.
+  final inputs = <String, Set<TransactionOutpoint>>{};
+  final firstSeen = <String, DateTime>{};
+  for (final wallet in members) {
+    for (final tx in wallet.transactions) {
+      final txid = tx.transactionHash;
+      (inputs[txid] ??= {}).addAll(tx.inputAddressList.map((input) => input.outpoint).nonNulls);
+      final seen = firstSeen[txid];
+      if (seen == null || tx.createdAt.isBefore(seen)) firstSeen[txid] = tx.createdAt;
+    }
+  }
+
+  final spent = <TransactionOutpoint>{
+    for (final tx in records.values)
+      if (tx.blockHeight > 0) ...inputs[tx.transactionHash]!,
+  };
+  // 확정 거래가 우선이다. 명시적인 대체 표시가 없는 대기 거래끼리 충돌하면 나중에 처음 본 쪽을 남긴다.
+  // 동시에 봤으면 수수료와 txid로 순서를 고정한다. 탈락한 후보가 다른 입력까지 선점하지 않게 한다.
+  pending.sort((a, b) {
+    final bySeen = firstSeen[b.transactionHash]!.compareTo(firstSeen[a.transactionHash]!);
+    if (bySeen != 0) return bySeen;
+    final byFee = b.fee.compareTo(a.fee);
+    return byFee != 0 ? byFee : a.transactionHash.compareTo(b.transactionHash);
   });
+  for (final tx in pending) {
+    final outpoints = inputs[tx.transactionHash]!;
+    if (replaced.contains(tx.transactionHash) || outpoints.any(spent.contains)) {
+      records.remove(tx.transactionHash);
+    } else {
+      spent.addAll(outpoints);
+    }
+  }
+}
+
+/// 리포트 한 줄이 될 거래(기간으로 거르기 전). 유형과 수수료는 기간 안의 줄을 만들 때 정한다
+class _Entry {
+  _Entry({required this.time, required this.legs, required this.spenders});
 
   final DateTime time;
   final List<_Leg> legs;
-  final ReportRowType type;
-  final int amount, net;
-  final int? fee;
 
-  /// 수수료를 읽은 기록(보낸 쪽). 수수료율의 거래 크기도 여기서 읽는다
-  final TransactionRecord feeSource;
-  final String label;
+  /// 자기 입력을 쓴 지갑(저장된 유형이 받기가 아닌 쪽)
+  final List<_Leg> spenders;
 
-  /// 받은 쪽 지갑(주소 칸에 쓴다)
-  final List<_Leg> receivers;
+  /// 고른 지갑 전체의 증감(내 출력 합 − 내 입력 합)
+  late final int net = legs.fold(0, (sum, l) => sum + l.tx.amount);
+
+  /// 거래 수수료, 입출력, 거래 크기를 읽는 기록: 입력을 가장 많이 아는 기록(같으면 자기 입력을 쓴 쪽)
+  late final TransactionRecord source = [
+    ...spenders,
+    ...legs,
+  ].map((l) => l.tx).reduce((a, b) => _knownInputs(b) > _knownInputs(a) ? b : a);
 }
+
+int _knownInputs(TransactionRecord r) => r.inputAddressList.where((i) => i.address.isNotEmpty).length;
 
 /// 리포트 안전 쪽에 싣는 값. 숫자와 날짜뿐이고 키·복구 문구·주소는 받지 않는다
 class ReportSafety {

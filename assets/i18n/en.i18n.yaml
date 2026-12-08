@@ -3379,6 +3379,7 @@ tx_export:
     block_height: "Block height"
     fee_rate: "Fee rate (sat/vB)"
     basis: "Price source"
+    moved: "Moved between my wallets (${unit})"
     year: "Year"
     year_until: "${year} (through ${month}/${day})"
     received: "Received (${unit})"

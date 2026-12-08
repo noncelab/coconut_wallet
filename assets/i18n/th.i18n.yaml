@@ -3395,6 +3395,7 @@ tx_export:
     block_height: "ความสูงบล็อก"
     fee_rate: "อัตราค่าธรรมเนียม (sat/vB)"
     basis: "แหล่งราคา"
+    moved: "จำนวนที่ย้ายระหว่างกระเป๋าเงินของฉัน (${unit})"
     year: "ปี"
     year_until: "${year} (ถึง ${day}/${month})"
     received: "ที่ได้รับ (${unit})"

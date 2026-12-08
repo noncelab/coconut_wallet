@@ -1,10 +1,9 @@
 import 'package:coconut_wallet/enums/fiat_enums.dart';
-import 'package:coconut_wallet/extensions/int_extensions.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/report/transaction_report.dart';
 import 'package:coconut_wallet/model/wallet/transaction_value.dart';
 import 'package:coconut_wallet/services/price_history/daily_price_history.dart';
-import 'package:coconut_wallet/utils/balance_format_util.dart';
+import 'package:decimal/decimal.dart';
 
 /// 거래 기록 CSV(RFC 4180). 한국어 엑셀이 UTF-8로 읽도록 맨 앞에 BOM을 붙인다.
 /// 머리글·유형은 앱 언어, 금액 단위와 통화는 앱 설정을 따른다.
@@ -18,8 +17,7 @@ class TransactionCsv {
   };
 
   /// BTC는 점 소수 8자리, sats는 정수(구분자 없음). 표 계산 프로그램이 숫자로 읽는다
-  static String amount(int sats, BitcoinUnit unit) =>
-      unit.isBtcUnit ? UnitUtil.convertSatoshiToBitcoin(sats).toStringAsFixed(8) : '$sats';
+  static String amount(int sats, BitcoinUnit unit) => unit.isBtcUnit ? _fixed(sats, 8) : '$sats';
 
   /// ISO 8601 + 현지 시간대(+09:00)
   static String isoLocal(DateTime time) {
@@ -53,13 +51,17 @@ class TransactionCsv {
     ];
   }
 
-  static List<String> _row(ReportRow row, BitcoinUnit unit, int? currentBlockHeight) => [
+  /// 두 CSV 모두 맨 뒤 칸: 내 지갑끼리 옮긴 양. 금액 칸에는 고른 지갑 전체의 실제 변화(−수수료)만 적어서
+  /// 금액 칸을 더하면 순변화가 된다
+  static String _moved(ReportRow row, BitcoinUnit unit) => row.moved == null ? '' : amount(row.moved!, unit);
+
+  static List<String> _row(ReportRow row, BitcoinUnit unit, int? currentBlockHeight, FiatCode fiat) => [
     isoLocal(row.time),
     text(row.walletLabel),
     reportTypeLabel(row.type),
     amount(row.amount, unit),
     row.fee == null ? '' : amount(row.fee!, unit),
-    _fiat(row.valueAtTime),
+    _fiat(row.valueAtTime, fiat),
     text(row.memo),
     text(row.tags.join(' ')),
     text(row.address),
@@ -71,17 +73,23 @@ class TransactionCsv {
         : '${currentBlockHeight - row.blockHeight + 1}',
   ];
 
-  static String _fiat(int? value) => value?.toThousandsSeparatedString() ?? '–';
+  /// 숫자 칸은 앱 숫자 형식과 무관하게 묶음 구분자 없이 점 소수점으로 쓴다.
+  static String _fixed(int units, int digits) => Decimal.fromInt(units).shift(-digits).toStringAsFixed(digits);
+
+  static String _fiat(int? value, FiatCode fiat) => value == null ? '–' : _fixed(value, fiat.decimalDigits);
 
   static String _join(List<List<String>> lines) => lines.map((line) => line.map(_cell).join(',')).join('\r\n');
 
   static String build(TransactionReport report, {required BitcoinUnit unit, required int? currentBlockHeight}) {
     // 머리글과 거래 줄만 쓴다(줄마다 칸 수가 같다). 빈 당시 가치에 대한 안내는 시트에서 보여 준다
-    final lines = [_header(report, unit), for (final row in report.rows) _row(row, unit, currentBlockHeight)];
+    final lines = [
+      [..._header(report, unit), t.tx_export.csv.moved(unit: unit.symbol)],
+      for (final row in report.rows) [..._row(row, unit, currentBlockHeight, report.fiat), _moved(row, unit)],
+    ];
     return '$bom${_join(lines)}\r\n';
   }
 
-  /// Premium CSV: 무료 CSV의 11칸 뒤에 8칸을 더한 거래 표, 빈 줄, 연도별 요약 표를 파일 하나에 담는다.
+  /// Premium CSV: 무료 CSV의 11칸 뒤에 8칸과 옮긴 양 칸을 더한 거래 표, 빈 줄, 연도별 요약 표를 파일 하나에 담는다.
   /// 시세는 [quoteOn](이미 저장된 종가)과 리포트의 현재가만 쓴다
   static String buildPremium(
     TransactionReport report, {
@@ -95,7 +103,13 @@ class TransactionCsv {
     final fiat = report.fiat;
     final code = fiat.code;
     final today = utcDay(now);
-    const oneBtc = 100000000;
+
+    // 시세는 소수 자리 그대로 적는다(적힌 시세 × 금액 = 적힌 가치)
+    String close(double? price) {
+      if (price == null) return '–';
+      final exact = Decimal.parse(price.toString());
+      return exact.toStringAsFixed(exact.scale > fiat.decimalDigits ? exact.scale : fiat.decimalDigits);
+    }
 
     String basis(ReportRow row) {
       if (row.isPending) return labels.pending;
@@ -136,25 +150,26 @@ class TransactionCsv {
         h.block_height,
         h.fee_rate,
         h.basis,
+        h.moved(unit: unit.symbol),
       ],
       for (final row in rows)
         [
-          ..._row(row, unit, currentBlockHeight),
-          row.fee == null ? '' : _fiat(TransactionReport.fiatValue(row.fee!, row.closeAtTime)),
-          _fiat(TransactionReport.fiatValue(row.amount.abs(), report.currentPrice)),
+          ..._row(row, unit, currentBlockHeight, fiat),
+          row.fee == null ? '' : _fiat(row.feeValue, fiat),
+          _fiat(TransactionReport.fiatValue(row.amount.abs(), report.currentPrice, fiat), fiat),
           amount(balanceAfter[slot(row)]!, unit),
-          _fiat(TransactionReport.fiatValue(oneBtc, row.closeAtTime)),
+          close(row.closeAtTime),
           // 표 계산 프로그램이 숫자로 읽게 %와 +는 붙이지 않는다
           TransactionReport.changePercent(row.closeAtTime, report.currentPrice)?.toString() ?? '–',
           row.isPending ? '' : '${row.blockHeight}',
-          row.feeRate?.toString() ?? '',
+          if (row.feeRateHundredths case final rate?) _fixed(rate, 2) else '',
           basis(row),
+          _moved(row, unit),
         ],
     ];
 
     // 연도 줄: PDF의 연도별 표와 같은 계산([ReportYear.list])을 쓴다. 연말 값은 12월 31일(UTC) 종가,
     // 기간이 해 중간에서 끝나면 기간 끝 날의 종가(아직 없으면 –)
-    String sum(int? value, int sats) => value == null && sats == 0 ? '0' : _fiat(value);
     final end = report.end;
     final years = [
       [
@@ -176,19 +191,20 @@ class TransactionCsv {
         end: end,
         startHoldings: report.startHoldings,
         today: today,
+        fiat: fiat,
         closeOn: (day) => quoteOn(fiat, day).price,
       ))
         [
           y.partial ? h.year_until(year: y.year, month: end.month, day: end.day) : '${y.year}',
           amount(y.totals.received, unit),
-          sum(y.totals.receivedValue, y.totals.received),
+          _fiat(y.totals.receivedValue, fiat),
           amount(y.totals.sent, unit),
-          sum(y.totals.sentValue, y.totals.sent),
+          _fiat(y.totals.sentValue, fiat),
           amount(y.totals.fees, unit),
-          sum(y.totals.feeValue, y.totals.fees),
+          _fiat(y.totals.feeValue, fiat),
           amount(y.holdings, unit),
-          _fiat(TransactionReport.fiatValue(oneBtc, y.close)),
-          _fiat(y.value),
+          close(y.close),
+          _fiat(y.value, fiat),
           '${y.totals.missing}',
         ],
     ];

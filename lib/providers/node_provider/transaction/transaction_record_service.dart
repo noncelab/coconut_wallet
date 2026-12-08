@@ -97,7 +97,11 @@ class TransactionRecordService {
       }
 
       final previousOutput = previousTx.outputs[input.index];
-      final inputAddress = TransactionAddress(previousOutput.scriptPubKey.getAddress(), previousOutput.amount);
+      final inputAddress = TransactionAddress(
+        previousOutput.scriptPubKey.getAddress(),
+        previousOutput.amount,
+        outpoint: (txid: input.transactionHash, vout: input.index),
+      );
       inputAddressList.add(inputAddress);
 
       fee += inputAddress.amount;

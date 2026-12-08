@@ -7,6 +7,7 @@ import 'package:coconut_wallet/model/wallet/transaction_address.dart';
 import 'package:coconut_wallet/model/wallet/transaction_record.dart';
 import 'package:coconut_wallet/providers/node_provider/transaction/transaction_record_service.dart';
 import 'package:coconut_wallet/repository/realm/address_repository.dart';
+import 'package:coconut_wallet/repository/realm/converter/transaction.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
 import 'package:coconut_wallet/repository/realm/transaction_repository.dart';
 import 'package:coconut_wallet/services/electrum_service.dart';
@@ -409,6 +410,11 @@ void main() {
       expect(details.inputAddressList, hasLength(2));
       expect(details.fee, 1000);
       expect(details.amount, -100000);
+      final stored = details.inputAddressList.map(addressToJson).toList();
+      expect(stored.map((i) => (i['txid'], i['vout'])), [(prevA.transactionHash, 0), (prevB.transactionHash, 0)]);
+      expect(stored.map(jsonToAddress).map(addressToJson), stored);
+      final legacy = {'address': details.inputAddressList.first.address, 'amount': 60000};
+      expect(addressToJson(jsonToAddress(legacy)), legacy);
     });
 
     test('이전 거래가 하나라도 빠지면 입력 없이 수수료 0으로 기록해 거래 상세의 멤풀 보정 대상이 된다', () {

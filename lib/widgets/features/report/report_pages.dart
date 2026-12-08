@@ -2,11 +2,11 @@ import 'dart:math' as math;
 
 import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
-import 'package:coconut_wallet/extensions/int_extensions.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/report/transaction_report.dart';
 import 'package:coconut_wallet/services/price_history/daily_price_history.dart';
 import 'package:coconut_wallet/services/report/transaction_csv.dart';
+import 'package:coconut_wallet/utils/fiat_util.dart';
 import 'package:coconut_wallet/utils/numeric_input_formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show NumberFormat;
@@ -56,8 +56,9 @@ TextStyle _text(double size, {bool bold = false, Color color = _black, bool numb
 String reportDate(DateTime day) =>
     '${day.year}.${day.month.toString().padLeft(2, '0')}.${day.day.toString().padLeft(2, '0')}';
 
+/// [value]는 통화의 최소 단위([TransactionReport.fiatValue]). CSV와 같은 숫자를 통화의 소수 자리로 적는다
 String reportFiat(int? value, FiatCode fiat) =>
-    value == null ? '–' : '${fiat.symbol} ${value.toThousandsSeparatedString()}';
+    value == null ? '–' : '${fiat.symbol} ${FiatUtil.formatMinorUnits(value, fiat)}';
 
 /// 요약 쪽의 기준일 가치 줄: 날짜를 적은 이름, 기간 마지막 날 종가로 본 가치(연도별 표의 마지막 줄과 같은 값),
 /// 값이 없을 때의 이유(거래 상세의 당시 가치와 같은 문구). 기간이 오늘(현지) 끝나면 줄이 없다(null).
@@ -170,8 +171,10 @@ class _HoldingsPainter extends CustomPainter {
     final low = holdings.reduce(math.min), high = holdings.reduce(math.max);
     final pad = (high - low) * 0.15;
     final amount = _Scale(math.max(0, low - pad), high + pad);
-    final values = buckets.map((b) => b.value).whereType<int>();
-    final value = values.isEmpty ? null : _Scale(0, values.reduce(math.max).toDouble());
+    // 가치는 통화의 최소 단위라서 축에는 통화 단위로 바꿔 그린다
+    final perWhole = report.fiat.minorUnitsPerWhole;
+    final values = buckets.map((b) => b.value).whereType<int>().map((v) => v / perWhole);
+    final value = values.isEmpty ? null : _Scale(0, values.reduce(math.max));
     final grid = Paint()..color = const Color(0x1FFFFFFF);
 
     for (var i = 0; i <= 4; i++) {
@@ -209,7 +212,7 @@ class _HoldingsPainter extends CustomPainter {
       final x = plot.left + slot * (i + 0.5);
       final bucketValue = buckets[i].value;
       if (value != null && bucketValue != null) {
-        final height = plot.height * value.fraction(bucketValue);
+        final height = plot.height * value.fraction(bucketValue / perWhole);
         canvas.drawRRect(
           RRect.fromRectAndCorners(
             Rect.fromLTWH(x - math.min(9, slot * 0.2), plot.bottom - height, math.min(18, slot * 0.4), height),
@@ -526,7 +529,7 @@ class ReportSummaryPage extends StatelessWidget {
               Text(
                 sub,
                 style: _text(9.5, color: dark ? _g400 : _g600, number: dark),
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ],
@@ -535,7 +538,25 @@ class ReportSummaryPage extends StatelessWidget {
       ),
     );
 
-    String valueSum(int? value) => r.value_at_time_sum(amount: reportFiat(value, report.fiat));
+    // 당시 가치 합계는 금액이 잘리면 안 된다. 한 줄에 다 들어가지 않는 카드가 하나라도 있으면(이름이 긴 언어,
+    // 소수 자리가 있는 통화) 세 카드 모두 이름과 금액을 두 줄로 나눈다
+    final sums = [
+      for (final value in [report.receivedValue, report.sentValue, report.feeValue]) reportFiat(value, report.fiat),
+    ];
+    List<String> valueSums(double width) {
+      final lines = [for (final amount in sums) r.value_at_time_sum(amount: amount)];
+      final fits = lines.every((line) {
+        final painter = TextPainter(
+          text: TextSpan(text: line, style: _text(9.5, color: _g600)),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+        )..layout();
+        final fits = painter.width <= width;
+        painter.dispose();
+        return fits;
+      });
+      return fits ? lines : [for (final (i, line) in lines.indexed) line.replaceFirst(' ${sums[i]}', '\n${sums[i]}')];
+    }
 
     // 기간이 오늘 끝나면 줄을 빼고 현재 가치만 보여 준다
     final endValue = reportEndValue(report);
@@ -662,24 +683,30 @@ class ReportSummaryPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              stat(r.received, reportAmount(report.received, unit, signed: true), valueSum(report.receivedValue)),
-              const SizedBox(width: 10),
-              stat(r.sent, reportAmount(-report.sent, unit, signed: true), valueSum(report.sentValue)),
-              const SizedBox(width: 10),
-              stat(t.fee, reportAmount(report.fees, unit), valueSum(report.feeValue)),
-              const SizedBox(width: 10),
-              stat(
-                r.net,
-                reportAmount(report.net, unit, signed: true),
-                '${reportAmount(report.startHoldings, unit)} → ${reportAmount(report.endHoldings, unit)} $symbol',
-                dark: true,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            // 카드 넷, 사이 10씩, 카드 안쪽 여백 14씩
+            final valueSum = valueSums((constraints.maxWidth - 30) / 4 - 28);
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  stat(r.received, reportAmount(report.received, unit, signed: true), valueSum[0]),
+                  const SizedBox(width: 10),
+                  stat(r.sent, reportAmount(-report.sent, unit, signed: true), valueSum[1]),
+                  const SizedBox(width: 10),
+                  stat(t.fee, reportAmount(report.fees, unit), valueSum[2]),
+                  const SizedBox(width: 10),
+                  stat(
+                    r.net,
+                    reportAmount(report.net, unit, signed: true),
+                    '${reportAmount(report.startHoldings, unit)} → ${reportAmount(report.endHoldings, unit)} $symbol',
+                    dark: true,
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
         const SizedBox(height: 16),
         Container(
@@ -773,9 +800,6 @@ class ReportYearsPage extends StatelessWidget {
 
     final missing = years.fold(0, (sum, y) => sum + y.totals.missing);
 
-    // 그해에 해당 거래가 없으면 0, 거래는 있는데 가치를 하나도 모르면 –(CSV와 같다)
-    String sum(int? value, int sats) => reportFiat(value ?? (sats == 0 ? 0 : null), fiat);
-
     return _Frame(
       page: page,
       pageCount: pageCount,
@@ -809,9 +833,9 @@ class ReportYearsPage extends StatelessWidget {
                   right: false,
                   bold: true,
                 ),
-                cell(sum(y.totals.receivedValue, y.totals.received)),
-                cell(sum(y.totals.sentValue, y.totals.sent)),
-                cell(sum(y.totals.feeValue, y.totals.fees)),
+                cell(reportFiat(y.totals.receivedValue, fiat)),
+                cell(reportFiat(y.totals.sentValue, fiat)),
+                cell(reportFiat(y.totals.feeValue, fiat)),
                 cell(reportAmount(y.holdings, unit, full: true), bold: true),
                 cell(reportFiat(y.value, fiat)),
               ],
@@ -1051,16 +1075,18 @@ class ReportTransactionsPage extends StatelessWidget {
     final r = t.tx_export.report;
     final price = report.currentPrice;
 
-    Widget cell(String text, double? width, {bool right = false, TextStyle? style, int flex = 0}) {
+    // [fit]: 금액은 잘리지 않게, 칸보다 길면(소수 자리가 있는 통화의 큰 금액) 줄여서 넣는다
+    Widget cell(String text, double? width, {bool right = false, TextStyle? style, int flex = 0, bool fit = false}) {
+      final label = Text(
+        text,
+        style: style,
+        textAlign: right ? TextAlign.right : TextAlign.left,
+        maxLines: 1,
+        overflow: fit ? null : TextOverflow.ellipsis,
+      );
       final child = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Text(
-          text,
-          style: style,
-          textAlign: right ? TextAlign.right : TextAlign.left,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        child: fit ? FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: label) : label,
       );
       return width == null ? Expanded(flex: flex, child: child) : SizedBox(width: width, child: child);
     }
@@ -1117,6 +1143,9 @@ class ReportTransactionsPage extends StatelessWidget {
           () {
             final color = row.type == ReportRowType.internal ? _g600 : _black;
             final number = _text(9.8, color: color, number: true);
+            // 지갑 사이 이동은 표에 옮긴 양과 그 가치를 적는다(CSV에서는 금액 칸이 −수수료, 옮긴 양은 맨 뒤 칸)
+            final moved = row.moved;
+            final shown = moved ?? row.amount;
             return Container(
               height: 21.4,
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _g200))),
@@ -1126,17 +1155,29 @@ class ReportTransactionsPage extends StatelessWidget {
                   cell(row.walletLabel, null, style: _text(9.8, color: color), flex: 5),
                   SizedBox(width: 78, child: typeChip(row.type)),
                   cell(
-                    reportAmount(row.amount, unit, signed: row.walletIds.length == 1, full: true),
+                    reportAmount(shown, unit, signed: row.walletIds.length == 1, full: true),
                     100,
                     right: true,
                     style: _text(9.8, color: color, number: true, bold: row.type != ReportRowType.internal),
                   ),
-                  cell(reportFiat(row.valueAtTime, report.fiat), 92, right: true, style: number),
                   cell(
-                    reportFiat(TransactionReport.fiatValue(row.amount.abs(), price), report.fiat),
+                    reportFiat(
+                      moved == null
+                          ? row.valueAtTime
+                          : TransactionReport.fiatValue(moved, row.closeAtTime, report.fiat),
+                      report.fiat,
+                    ),
                     92,
                     right: true,
                     style: number,
+                    fit: true,
+                  ),
+                  cell(
+                    reportFiat(TransactionReport.fiatValue(shown.abs(), price, report.fiat), report.fiat),
+                    92,
+                    right: true,
+                    style: number,
+                    fit: true,
                   ),
                   cell(
                     reportChange(TransactionReport.changePercent(row.closeAtTime, price)),
@@ -1152,7 +1193,9 @@ class ReportTransactionsPage extends StatelessWidget {
         if (report.rows.isEmpty) _note(r.tx_empty),
         _note(
           [
-            price == null ? r.tx_note_no_price : r.tx_note(price: reportFiat(price, report.fiat)),
+            price == null
+                ? r.tx_note_no_price
+                : r.tx_note(price: reportFiat(price * report.fiat.minorUnitsPerWhole, report.fiat)),
             if (omittedCount > 0) r.tx_truncated(count: reportRowsPerPage * reportMaxRowPages),
           ].join(' '),
         ),

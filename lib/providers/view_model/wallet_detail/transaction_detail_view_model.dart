@@ -462,7 +462,9 @@ class TransactionDetailViewModel extends ChangeNotifier {
 
         final address = prevout['scriptpubkey_address'] as String? ?? '';
         final value = (prevout['value'] as num?)?.toInt() ?? 0;
-        inputAddressList.add(TransactionAddress(address, value));
+        inputAddressList.add(
+          TransactionAddress(address, value, outpoint: TransactionAddress.readOutpoint(input['txid'], input['vout'])),
+        );
 
         if (_addressRepository.containsAddress(_walletId, address)) {
           selfInputCount++;

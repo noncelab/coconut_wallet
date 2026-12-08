@@ -105,8 +105,9 @@ class TransactionExportViewModel extends ChangeNotifier {
 
   TransactionReport get report => _report ??= _build();
 
-  /// 주소 칸은 CSV에만 있다. 기간 안 거래의 출력 주소만 지갑마다 한 번에 DB에 묻는다.
-  /// 같은 계정의 지갑들이 다르게 적은 거래를 다시 계산할 때도 같은 조회를 쓴다(PDF와 화면도)
+  /// 주소 칸은 CSV에만 있다. 기간 안 거래의 입출력 주소를 지갑마다 한 번에 DB에 묻는다.
+  /// 거래의 유형과 내 수수료를 정할 때, 같은 계정의 지갑들이 다르게 적은 거래를 다시 계산할 때도
+  /// 같은 조회를 쓴다(PDF와 화면도)
   TransactionReport _build({bool withAddresses = false}) {
     final fiat = _preferenceProvider.selectedFiat;
     return TransactionReport.build(
@@ -150,6 +151,7 @@ class TransactionExportViewModel extends ChangeNotifier {
                   : t.wallet_home_screen.wallet_filter.watch_only,
           // 거래 상세와 같은 규칙으로 블록 시각이 확인된 거래만 당시 가치를 낸다
           transactions: _walletProvider.getTransactionRecordListWithBlockTimes(wallet.id),
+          replacedTxids: _walletProvider.getReplacedTransactionHashes(wallet.id),
           utxos: [
             for (final utxo in _walletProvider.getUtxoList(wallet.id))
               ReportUtxo(

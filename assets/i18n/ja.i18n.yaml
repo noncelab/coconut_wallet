@@ -3377,6 +3377,7 @@ tx_export:
     block_height: "ブロック高"
     fee_rate: "手数料率 (sat/vB)"
     basis: "相場の基準"
+    moved: "自分のウォレット間で移した量(${unit})"
     year: "年"
     year_until: "${year} (${month}/${day}まで)"
     received: "受け取った量(${unit})"

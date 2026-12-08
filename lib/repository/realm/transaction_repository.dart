@@ -29,6 +29,14 @@ class TransactionRepository extends BaseRepository {
   List<TransactionRecord> getTransactionRecordListWithBlockTimes(int walletId) =>
       _transactionRecordList(walletId, withBlockTimes: true);
 
+  /// RBF로 대체됐다고 표시된 거래의 해시(목록 조회에서는 빠진다). 내보내기가 같은 계정의 다른 지갑에
+  /// 승인 대기로 남은 같은 거래를 빼는 데 쓴다
+  Set<String> getReplacedTransactionHashes(int walletId) =>
+      realm
+          .query<RealmTransaction>(r'walletId == $0 AND replaceByTransactionHash != null', [walletId])
+          .map((tx) => tx.transactionHash)
+          .toSet();
+
   List<TransactionRecord> _transactionRecordList(int walletId, {bool withBlockTimes = false}) {
     final transactions = realm.query<RealmTransaction>(
       'walletId == $walletId AND replaceByTransactionHash == null SORT(timestamp DESC)',
