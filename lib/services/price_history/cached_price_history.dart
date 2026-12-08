@@ -16,7 +16,7 @@ class CachedPriceHistory extends PriceHistoryQuotes {
 
   DailySeries? series(HistorySeries key) => _data[key];
 
-  void select(FiatCode? fiat) {
+  void select(FiatCode fiat) {
     _selected = fiat;
     _data.clear();
     _awaiting.clear();

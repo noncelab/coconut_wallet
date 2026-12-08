@@ -319,6 +319,15 @@ class AddressRepository extends BaseRepository {
     return realmWalletAddress.isNotEmpty;
   }
 
+  /// [addresses] 가운데 이 지갑의 주소만(쿼리 한 번)
+  Set<String> filterOwnedAddresses(int walletId, Set<String> addresses) {
+    if (addresses.isEmpty) return {};
+    return realm
+        .query<RealmWalletAddress>(r'walletId == $0 AND address IN $1', [walletId, addresses])
+        .map((e) => e.address)
+        .toSet();
+  }
+
   /// 변경 주소 목록에서 필터링
   List<WalletAddress> filterChangeAddressesFromList(int walletId, List<String> addresses) {
     final realmWalletAddresses = realm.query<RealmWalletAddress>(

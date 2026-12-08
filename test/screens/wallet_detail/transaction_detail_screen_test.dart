@@ -381,11 +381,21 @@ void main() {
       await loadThaiTestFont();
     });
 
-    testWidgets('free screen reference', (tester) async {
-      await openDetail(tester, _normalTransaction, record: valueRecord(), prices: _Prices('₩ 1,493,140'));
-      expect(find.text('₩ 1,493,140'), findsOneWidget);
-      await saveYubikeyRender(tester, boundaryKey, 'free', destination: _valueShots);
-    });
+    for (final (name, status) in [('free', PremiumStatus.none), ('expired', PremiumStatus.expired)]) {
+      testWidgets('$name screen reference with cached prices', (tester) async {
+        await openDetail(
+          tester,
+          _normalTransaction,
+          record: valueRecord(),
+          prices: _Prices('₩ 1,493,140'),
+          entitlement: FakeEntitlementService(initial: PremiumState(status)),
+          history: FixedPriceHistory(const HistoricalClose(CloseStatus.available, price: 123400000)),
+        );
+        expect(find.byType(TransactionValueCard), findsNothing);
+        expect(find.text('₩ 1,493,140'), findsOneWidget);
+        await saveYubikeyRender(tester, boundaryKey, name, destination: _valueShots);
+      });
+    }
     void checkGeometry(WidgetTester tester) {
       final card = find.byType(TransactionValueCard);
       final boundary = tester.getRect(card).inflate(.1);
@@ -526,7 +536,7 @@ void main() {
         await tester.runAsync(() => fx.sync(FiatCode.USD));
         final marketRequests = List.of(fx.requests);
         expect(marketRequests, isNotEmpty);
-        final blockTimes = BlockTimestampBackfill(repo, node, entitlement, mainnet: true, walletIds: () => {1});
+        final blockTimes = BlockTimestampBackfill(repo, node, mainnet: true, walletIds: () => {1});
         addTearDown(blockTimes.dispose);
         expect(node.headerRequests, [
           {legacy.blockHeight},
@@ -607,7 +617,7 @@ void main() {
       });
     }
 
-    testWidgets('learning entitlement and free both keep the original fiat line', (tester) async {
+    testWidgets('learning entitlement keeps the original fiat line with cached prices', (tester) async {
       final (:service, :storeCalls) = await m14Entitlement(tester, NetworkType.regtest);
       await openDetail(
         tester,
@@ -615,9 +625,11 @@ void main() {
         record: valueRecord(),
         prices: _Prices('₩ 1,493,140'),
         entitlement: service,
+        history: FixedPriceHistory(const HistoricalClose(CloseStatus.available, price: 123400000)),
       );
       expect(find.byType(TransactionValueCard), findsNothing);
       expect(find.byType(FiatPrice), findsOneWidget);
+      await saveYubikeyRender(tester, boundaryKey, 'regtest', destination: _valueShots);
       if (m14Training(NetworkType.regtest)) {
         expect(storeCalls, isEmpty);
       } else {
@@ -627,53 +639,54 @@ void main() {
       }
     });
 
-    testWidgets('empty, recent and 2017 wallets make identical scheduled requests and detail never fetches', (
+    testWidgets('empty, recent and 2017 wallets make the same price requests across subscription states', (
       tester,
     ) async {
-      final traces = <List<String>>[];
-      for (final date in [null, DateTime.utc(2026, 11, 23), DateTime.utc(2017, 8, 18)]) {
-        final fx = HistoryFixture();
-        final preferences = _Preferences(FiatCode.USD);
-        final entitlement = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
-        final schedule = PriceHistorySchedule(
-          preferences,
-          entitlement,
-          mainnet: true,
-          store: fx.store,
-          now: () => fx.now,
-        );
-        schedule.didChangeAppLifecycleState(AppLifecycleState.resumed);
-        for (var i = 0; i < 10; i++) {
-          await tester.pump(const Duration(milliseconds: 10));
+      List<Uri>? baseline;
+      for (final status in [PremiumStatus.none, PremiumStatus.active, PremiumStatus.expired]) {
+        for (final date in [null, DateTime.utc(2026, 11, 23), DateTime.utc(2017, 8, 18)]) {
+          final fx = HistoryFixture();
+          final preferences = _Preferences(FiatCode.USD);
+          final entitlement = FakeEntitlementService(initial: PremiumState(status));
+          final schedule = PriceHistorySchedule(preferences, mainnet: true, store: fx.store, now: () => fx.now);
+          schedule.didChangeAppLifecycleState(AppLifecycleState.resumed);
+          await tester.pump(const Duration(milliseconds: 100));
+          baseline ??= List.of(fx.requests);
+          expect(baseline, hasLength(4));
+          expect(fx.requests, baseline, reason: '$status, $date');
+
+          if (date != null) {
+            await openDetail(
+              tester,
+              _normalTransaction,
+              record: valueRecord(at: date),
+              history: schedule.quotes,
+              entitlement: entitlement,
+              preferences: preferences,
+              prices: _Prices('', 100, FiatCode.USD),
+            );
+            if (status == PremiumStatus.active) {
+              final context = tester.element(find.byType(TransactionValueCard));
+              (context.read<TransactionProvider>() as _Transactions).replaceRecord(valueRecord(at: DateTime.utc(2011)));
+              await tester.pump();
+              expect(find.text(t.transaction_detail_screen.fiat_value.no_record), findsOneWidget);
+              await tester.tap(find.byType(TransactionValueCard));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 350));
+              entitlement.emit(const PremiumState(PremiumStatus.expired));
+              await tester.pump();
+            }
+            expect(find.byType(TransactionValueCard), findsNothing);
+            expect(find.byType(FiatPrice), findsOneWidget);
+          }
+          expect(schedule.quotes.closeOn(FiatCode.USD, usdHistory.firstDay).price, 100);
+          expect(fx.memory.files[usdHistory]?.values[usdHistory.firstDay], 100);
+          expect(fx.requests, baseline);
+          await tester.pumpWidget(const SizedBox());
+          schedule.dispose();
+          entitlement.dispose();
         }
-        final scheduled = List.of(fx.requests);
-        expect(scheduled.length, 4);
-        if (date != null) {
-          await openDetail(
-            tester,
-            _normalTransaction,
-            record: valueRecord(at: date),
-            history: schedule.quotes,
-            entitlement: entitlement,
-            preferences: preferences,
-            prices: _Prices('', 100, FiatCode.USD),
-          );
-          final context = tester.element(find.byType(TransactionValueCard));
-          expect(find.byKey(const ValueKey('fiat-historical')), findsOneWidget);
-          (context.read<TransactionProvider>() as _Transactions).replaceRecord(valueRecord(at: DateTime.utc(2011)));
-          await tester.pump();
-          expect(find.text(t.transaction_detail_screen.fiat_value.no_record), findsOneWidget);
-          await tester.tap(find.byType(TransactionValueCard));
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 350));
-        }
-        expect(fx.requests, scheduled);
-        traces.add(fx.requests.map((u) => u.toString()).toList());
-        await tester.pumpWidget(const SizedBox());
-        schedule.dispose();
       }
-      expect(traces[1], traces[0]);
-      expect(traces[2], traces[0]);
     });
   });
 

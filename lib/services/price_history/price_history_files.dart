@@ -91,7 +91,7 @@ class PriceHistoryFiles {
     final temp = File('${file.path}.tmp');
     try {
       await temp.writeAsString(jsonEncode(json), flush: true);
-      // No await between the final entitlement/currency check and atomic replacement.
+      // No await between the final cancellation check and atomic replacement.
       if (isCurrent()) temp.renameSync(file.path);
     } finally {
       if (temp.existsSync()) temp.deleteSync();

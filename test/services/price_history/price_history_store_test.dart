@@ -208,8 +208,8 @@ void main() {
     expect(fx.store.quotes.closeOn(FiatCode.USD, first + 3).price, 100);
   });
 
-  test('concurrent syncs coalesce and a changed currency or entitlement discards a late response', () async {
-    for (final target in [FiatCode.KRW, null]) {
+  test('concurrent syncs coalesce and changing currency or backgrounding discards a late response', () async {
+    for (final changeCurrency in [true, false]) {
       final fx = HistoryFixture(clock: dayStart(usdHistory.firstDay + 2));
       final started = Completer<void>(), late = Completer<List<Object>>();
       fx.reply = (u) {
@@ -219,7 +219,11 @@ void main() {
       final one = fx.sync(FiatCode.USD), two = fx.sync(FiatCode.USD);
       expect(identical(one, two), isTrue);
       await started.future;
-      fx.store.select(target);
+      if (changeCurrency) {
+        fx.store.select(FiatCode.KRW);
+      } else {
+        fx.store.cancelSync();
+      }
       late.complete([HistoryFixture.candle(usdHistory.firstDay)]);
       await Future.wait([one, two]);
       expect(fx.requests.length, 1);

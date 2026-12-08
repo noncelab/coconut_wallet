@@ -147,11 +147,8 @@ List<SingleChildWidget> buildAppProviders({
       Provider<PriceHistorySchedule>(
         lazy: false,
         create:
-            (context) => PriceHistorySchedule(
-              context.read<PreferenceProvider>(),
-              context.read<EntitlementService>(),
-              mainnet: networkType == NetworkType.mainnet,
-            ),
+            (context) =>
+                PriceHistorySchedule(context.read<PreferenceProvider>(), mainnet: networkType == NetworkType.mainnet),
         dispose: (_, schedule) => schedule.dispose(),
       ),
       ChangeNotifierProvider<BlockTimestampBackfill>(
@@ -161,7 +158,6 @@ List<SingleChildWidget> buildAppProviders({
           return BlockTimestampBackfill(
             context.read<TransactionRepository>(),
             context.read<NodeProvider>(),
-            context.read<EntitlementService>(),
             mainnet: networkType == NetworkType.mainnet,
             walletIds: () => wallets.walletItemList.map((wallet) => wallet.id).toSet(),
           );

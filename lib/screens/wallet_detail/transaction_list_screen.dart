@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
@@ -28,6 +29,8 @@ import 'package:coconut_wallet/providers/transaction_provider.dart';
 import 'package:coconut_wallet/providers/price_provider.dart';
 import 'package:coconut_wallet/providers/view_model/wallet_detail/transaction_list_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
+import 'package:coconut_wallet/screens/wallet_detail/transaction_export_bottom_sheet.dart';
+import 'package:coconut_wallet/services/report/report_file_service.dart';
 import 'package:coconut_wallet/utils/amimation_util.dart';
 import 'package:coconut_wallet/widgets/common/loading/loading_indicator.dart';
 import 'package:coconut_wallet/widgets/features/transaction/card/transaction_item_card.dart';
@@ -37,6 +40,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import 'package:tuple/tuple.dart';
 
@@ -208,6 +212,25 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                         ),
                       ],
                     ),
+                  // 거래 기록 내보내기(CSV, 라벨, PDF 리포트). 지갑 기본값은 이 지갑
+                  Semantics(
+                    button: true,
+                    label: t.tx_export.title,
+                    child: GestureDetector(
+                      key: const ValueKey('tx-list-export'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => TransactionExportBottomSheet.open(context, walletId: widget.id),
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 12, top: 6, bottom: 6),
+                        child: SvgPicture.asset(
+                          CommonActionIconPath.export,
+                          width: 18,
+                          height: 18,
+                          colorFilter: ColorFilter.mode(context.coconutColors.iconPrimary, BlendMode.srcIn),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -273,6 +296,8 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
     if (Platform.isIOS) {
       _enableStatusBarTapScroll();
     }
+    // 예전에 내보내고 남은 임시 파일과 오래된 공유용 복사본을 치운다
+    unawaited(const ReportFileService().sweepExpired().catchError((_) {}));
   }
 
   @override

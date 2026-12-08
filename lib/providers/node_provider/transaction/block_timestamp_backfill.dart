@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/repository/realm/transaction_repository.dart';
-import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/foundation.dart';
 
@@ -11,20 +10,17 @@ import 'package:flutter/foundation.dart';
 class BlockTimestampBackfill extends ChangeNotifier {
   BlockTimestampBackfill(
     this._transactions,
-    this._node,
-    this._entitlement, {
+    this._node, {
     required bool mainnet,
     required Set<int> Function() walletIds,
   }) : _mainnet = mainnet,
        _walletIds = walletIds {
     _sync = _node.syncStateStream.listen((_) => _schedule());
-    _entitlement.state.addListener(_schedule);
     _schedule();
   }
 
   final TransactionRepository _transactions;
   final NodeProvider _node;
-  final EntitlementService _entitlement;
   final bool _mainnet;
   final Set<int> Function() _walletIds;
   late final StreamSubscription<NodeSyncState> _sync;
@@ -32,12 +28,11 @@ class BlockTimestampBackfill extends ChangeNotifier {
   bool _running = false;
   bool _disposed = false;
 
-  bool get _active => !_disposed && _mainnet && _entitlement.showsPremium && _entitlement.state.value.isActive;
   bool isPending(int height) => _pending.contains(height);
 
   Future<void> _schedule() async {
-    if (_disposed) return;
-    if (!_active || (!_node.isConnected && !_node.isInitializing)) {
+    if (_disposed || !_mainnet) return;
+    if (!_node.isConnected && !_node.isInitializing) {
       _clearPending();
       return;
     }
@@ -61,15 +56,15 @@ class BlockTimestampBackfill extends ChangeNotifier {
   Future<void> _fetch() async {
     _running = true;
     try {
-      while (_active && _node.isConnected && _pending.isNotEmpty) {
+      while (!_disposed && _node.isConnected && _pending.isNotEmpty) {
         final pending = _pending;
         final batch = pending.take(50).toSet();
         final missing = _transactions.missingBlockTimestampHeights(_walletIds(), heights: batch);
         if (missing.isNotEmpty) {
           final result = await _node.fetchBlocksByHeight(missing);
-          // The connection or entitlement may have been lost and restored during this request.
+          // The node may have disconnected and reconnected during this request.
           if (!identical(pending, _pending)) continue;
-          if (!_active || !_node.isConnected || result.isFailure) break;
+          if (_disposed || !_node.isConnected || result.isFailure) break;
           await _transactions.backfillBlockTimestamps(result.value, _walletIds());
           // The write can wait for Realm's lock; a reconnect meanwhile re-queued what this batch did not write.
           if (!identical(pending, _pending)) continue;
@@ -87,7 +82,6 @@ class BlockTimestampBackfill extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _sync.cancel();
-    _entitlement.state.removeListener(_schedule);
     super.dispose();
   }
 }

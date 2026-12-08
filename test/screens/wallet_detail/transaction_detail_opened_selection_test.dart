@@ -564,23 +564,22 @@ void main() {
 
   testWidgets('selecting actual RBF chips and a corrected block day never starts price HTTP', (tester) async {
     final fixture = HistoryFixture();
-    final entitled = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
-    final schedule = PriceHistorySchedule(
-      _Preferences(),
-      entitled,
-      mainnet: true,
-      store: fixture.store,
-      now: () => fixture.now,
-    );
+    final entitlement = FakeEntitlementService();
+    final schedule = PriceHistorySchedule(_Preferences(), mainnet: true, store: fixture.store, now: () => fixture.now);
     schedule.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await settle(tester);
     final requests = List.of(fixture.requests);
     expect(requests.length, 4);
-    final env = await open(tester, hash: _t, records: pending(), history: schedule.quotes, entitlement: entitled);
-    await tapChip(tester, newFee);
-    expect(selected(tester), _t2);
-    await tapChip(tester, existingFee);
-    expect(selected(tester), _t);
+    final env = await open(tester, hash: _t, records: pending(), history: schedule.quotes, entitlement: entitlement);
+    for (final status in [PremiumStatus.none, PremiumStatus.expired, PremiumStatus.active]) {
+      entitlement.emit(PremiumState(status));
+      await settle(tester);
+      await tapChip(tester, newFee);
+      expect(selected(tester), _t2);
+      await tapChip(tester, existingFee);
+      expect(selected(tester), _t);
+      expect(fixture.requests, requests, reason: status.name);
+    }
     // The same transaction and height can gain a real timestamp and a corrected amount.
     final old = env.txs.records[_t]!;
     TransactionRecord corrected(DateTime at, int sats) => TransactionRecord(
@@ -609,6 +608,7 @@ void main() {
     expect(fixture.requests, requests);
     await tester.pumpWidget(const SizedBox());
     schedule.dispose();
+    entitlement.dispose();
   });
 
   testWidgets('pull-to-refresh keeps the selected transaction whether the lookup works or fails', (tester) async {
