@@ -5,6 +5,7 @@ import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/extensions/int_extensions.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/report/transaction_report.dart';
+import 'package:coconut_wallet/services/price_history/daily_price_history.dart';
 import 'package:coconut_wallet/services/report/transaction_csv.dart';
 import 'package:coconut_wallet/utils/numeric_input_formatters.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,9 @@ const reportPageSize = Size(794, 1123);
 /// 거래 표 한 쪽에 싣는 줄 수, 지갑별 쪽에 싣는 지갑 수
 const reportRowsPerPage = 40;
 const reportWalletsPerPage = 2;
+
+/// 연도별 표 한 쪽에 싣는 해 수. 표는 기간이 두 해 이상에 걸칠 때만 있다(한 해면 요약 쪽과 같은 숫자다)
+const reportYearsPerPage = 30;
 
 // ponytail: 거래 표는 최근 400건(10쪽)까지만 싣는다. 쪽마다 그림 한 장이라 더 늘리면 파일과 만드는 시간이 커진다.
 // 더 필요해지면 PDF 패키지로 글자를 직접 그리는 방식으로 바꾼다. 전체 기록은 CSV에 있다.
@@ -54,6 +58,24 @@ String reportDate(DateTime day) =>
 
 String reportFiat(int? value, FiatCode fiat) =>
     value == null ? '–' : '${fiat.symbol} ${value.toThousandsSeparatedString()}';
+
+/// 요약 쪽의 기준일 가치 줄: 날짜를 적은 이름, 기간 마지막 날 종가로 본 가치(연도별 표의 마지막 줄과 같은 값),
+/// 값이 없을 때의 이유(거래 상세의 당시 가치와 같은 문구). 기간이 오늘(현지) 끝나면 줄이 없다(null).
+/// 미리 보기의 읽기 글도 이 값을 쓴다
+({String label, String value, String? reason})? reportEndValue(TransactionReport report) {
+  if (report.endsToday) return null;
+  final labels = t.transaction_detail_screen.fiat_value;
+  return (
+    label: t.tx_export.report.end_value(date: reportDate(report.end)),
+    value: reportFiat(report.years.last.value, report.fiat),
+    reason: switch (report.endCloseStatus) {
+      CloseStatus.available => null,
+      CloseStatus.awaitingClose => labels.tomorrow,
+      CloseStatus.noRecord => labels.no_record,
+      CloseStatus.unavailable => labels.unavailable,
+    },
+  );
+}
 
 /// [signed]면 늘어난 양에 +를 붙인다. [full]이면 BTC를 소수 8자리까지 채운다(표에서 자리를 맞추려고)
 String reportAmount(int sats, BitcoinUnit unit, {bool signed = false, bool full = false}) {
@@ -515,6 +537,9 @@ class ReportSummaryPage extends StatelessWidget {
 
     String valueSum(int? value) => r.value_at_time_sum(amount: reportFiat(value, report.fiat));
 
+    // 기간이 오늘 끝나면 줄을 빼고 현재 가치만 보여 준다
+    final endValue = reportEndValue(report);
+
     return _Frame(
       page: 1,
       pageCount: pageCount,
@@ -580,6 +605,37 @@ class ReportSummaryPage extends StatelessWidget {
                   ],
                 ),
               ),
+              if (endValue != null) ...[
+                const SizedBox(height: 9),
+                Row(
+                  key: const ValueKey('report-end-value'),
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        endValue.label,
+                        style: _text(10.5, color: _g400),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(endValue.value, style: _text(13, color: Colors.white, number: true)),
+                    if (endValue.reason != null) ...[
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          endValue.reason!,
+                          style: _text(10.5, color: _g400),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
               const SizedBox(height: 16),
               Container(height: 1, color: _g800),
               const SizedBox(height: 14),
@@ -659,6 +715,111 @@ class ReportSummaryPage extends StatelessWidget {
               ? '${r.summary_note} ${r.missing_note(count: report.missingValueCount)}'
               : r.summary_note,
         ),
+      ],
+    );
+  }
+}
+
+/// 연도별 표: 해마다 받은·보낸·수수료의 당시 가치 합계와 연말 보유량, 연말 가치. 숫자는 Premium CSV의 연도별 요약과 같다
+class ReportYearsPage extends StatelessWidget {
+  const ReportYearsPage({
+    super.key,
+    required this.report,
+    required this.years,
+    required this.unit,
+    required this.createdAt,
+    required this.page,
+    required this.pageCount,
+  });
+
+  final TransactionReport report;
+  final List<ReportYear> years;
+  final BitcoinUnit unit;
+  final DateTime createdAt;
+  final int page, pageCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = t.tx_export.report;
+    final h = t.tx_export.csv;
+    final fiat = report.fiat;
+
+    Widget head(String text, {bool right = true}) {
+      final child = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Text(
+          text,
+          style: _text(9.5, bold: true, color: _g600),
+          textAlign: right ? TextAlign.right : TextAlign.left,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+      return right ? SizedBox(width: 112, child: child) : Expanded(child: child);
+    }
+
+    // 숫자는 잘리지 않게, 칸보다 길면 줄여서 넣는다
+    Widget cell(String text, {bool right = true, bool bold = false}) {
+      final child = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: right ? Alignment.centerRight : Alignment.centerLeft,
+          child: Text(text, style: _text(10.5, number: true, bold: bold), maxLines: 1),
+        ),
+      );
+      return right ? SizedBox(width: 112, child: child) : Expanded(child: child);
+    }
+
+    final missing = years.fold(0, (sum, y) => sum + y.totals.missing);
+
+    // 그해에 해당 거래가 없으면 0, 거래는 있는데 가치를 하나도 모르면 –(CSV와 같다)
+    String sum(int? value, int sats) => reportFiat(value ?? (sats == 0 ? 0 : null), fiat);
+
+    return _Frame(
+      page: page,
+      pageCount: pageCount,
+      createdAt: createdAt,
+      children: [
+        _pageTitle(r.yearly_title, '${reportDate(report.start)} – ${reportDate(report.end)}'),
+        Container(
+          padding: const EdgeInsets.only(bottom: 6),
+          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _black, width: 1.5))),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              head(h.year, right: false),
+              head(h.received_value(fiat: fiat.code)),
+              head(h.sent_value(fiat: fiat.code)),
+              head(h.fee_value(fiat: fiat.code)),
+              head(h.year_end_holdings(unit: unit.symbol)),
+              head(h.year_end_value(fiat: fiat.code)),
+            ],
+          ),
+        ),
+        for (final y in years)
+          Container(
+            height: 26,
+            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _g200))),
+            child: Row(
+              children: [
+                cell(
+                  '${y.partial ? h.year_until(year: y.year, month: report.end.month, day: report.end.day) : y.year}'
+                  '${y.totals.missing > 0 ? ' *' : ''}',
+                  right: false,
+                  bold: true,
+                ),
+                cell(sum(y.totals.receivedValue, y.totals.received)),
+                cell(sum(y.totals.sentValue, y.totals.sent)),
+                cell(sum(y.totals.feeValue, y.totals.fees)),
+                cell(reportAmount(y.holdings, unit, full: true), bold: true),
+                cell(reportFiat(y.value, fiat)),
+              ],
+            ),
+          ),
+        _note(r.yearly_note),
+        // 이 쪽에 있는 해의 건수만 적는다
+        if (missing > 0) _note(r.yearly_missing(count: missing)),
       ],
     );
   }
@@ -1190,17 +1351,19 @@ class ReportSafetyPage extends StatelessWidget {
 
 /// 구역마다 첫 쪽 번호와 전체 쪽 수. 시트 문구와 미리 보기 축소판이 같은 값을 쓴다
 ({int wallets, int transactions, int safety, int total}) reportPageNumbers(TransactionReport report) {
+  final yearPages = report.years.length < 2 ? 0 : (report.years.length / reportYearsPerPage).ceil();
   final walletPages = math.max(1, (report.wallets.length / reportWalletsPerPage).ceil());
   final rowPages = (report.rows.length / reportRowsPerPage).ceil().clamp(1, reportMaxRowPages);
+  final wallets = 2 + yearPages;
   return (
-    wallets: 2,
-    transactions: 2 + walletPages,
-    safety: 2 + walletPages + rowPages,
-    total: 2 + walletPages + rowPages,
+    wallets: wallets,
+    transactions: wallets + walletPages,
+    safety: wallets + walletPages + rowPages,
+    total: wallets + walletPages + rowPages,
   );
 }
 
-/// 리포트 전체 쪽: 요약, 지갑별(두 지갑씩), 거래(40건씩), 안전
+/// 리포트 전체 쪽: 요약, 연도별(기간이 두 해 이상에 걸칠 때만), 지갑별(두 지갑씩), 거래(40건씩), 안전
 List<Widget> buildReportPages({
   required TransactionReport report,
   required ReportSafety safety,
@@ -1211,6 +1374,18 @@ List<Widget> buildReportPages({
   final omitted = math.max(0, report.rows.length - reportRowsPerPage * reportMaxRowPages);
   final rows = report.rows.sublist(omitted);
   final pages = <Widget>[ReportSummaryPage(report: report, unit: unit, createdAt: createdAt, pageCount: numbers.total)];
+  for (var i = 0; report.years.length > 1 && i < report.years.length; i += reportYearsPerPage) {
+    pages.add(
+      ReportYearsPage(
+        report: report,
+        years: report.years.skip(i).take(reportYearsPerPage).toList(),
+        unit: unit,
+        createdAt: createdAt,
+        page: pages.length + 1,
+        pageCount: numbers.total,
+      ),
+    );
+  }
   for (var i = 0; i == 0 || i < report.wallets.length; i += reportWalletsPerPage) {
     pages.add(
       ReportWalletsPage(

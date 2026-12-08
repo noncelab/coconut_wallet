@@ -368,11 +368,11 @@ void main() {
       expect(find.byType(ReportSummaryPage), findsOneWidget);
       expect(find.text(t.tx_export.report.tx_count(count: 7)), findsWidgets);
       expect(find.textContaining(t.tx_export.preview_summary(wallets: 2, count: 7)), findsOneWidget);
-      // 나머지 쪽은 제목만
+      // 나머지 쪽은 제목만. 기간이 두 해(2025, 2026)에 걸치면 작은 그림은 연도별 표부터다(연도별, 지갑별, 거래)
       for (final (page, title) in [
-        (2, t.tx_export.report.wallets_title),
-        (3, t.tx_export.report.tx_title),
-        (4, t.tx_export.report.safety_title),
+        (2, t.tx_export.report.yearly_title),
+        (3, t.tx_export.report.wallets_title),
+        (4, t.tx_export.report.tx_title),
       ]) {
         final tile = find.byKey(ValueKey('tx-report-section-${page - 2}'));
         expect(find.descendant(of: tile, matching: find.text(t.tx_export.preview_page(page: page))), findsOneWidget);
@@ -388,7 +388,7 @@ void main() {
       expect(summary, contains(t.tx_export.report.tx_count(count: 7)));
       expect(
         tester.getSemantics(find.byKey(const ValueKey('tx-report-section-0'))).label,
-        '${t.tx_export.preview_page(page: 2)}, ${t.tx_export.report.wallets_title}',
+        '${t.tx_export.preview_page(page: 2)}, ${t.tx_export.report.yearly_title}',
       );
       semantics.dispose();
 
@@ -401,7 +401,7 @@ void main() {
       entitlement.emit(const PremiumState(PremiumStatus.active));
       Navigator.of(tester.element(find.byType(PremiumPaywallScreen))).pop(true);
       await _settle(tester);
-      expect(files.pdfPageCounts, [4]);
+      expect(files.pdfPageCounts, [5]);
       expect(files.shared.single, 'coconut_report_2025-06-01_2026-12-07.pdf application/pdf');
       expect(find.text(t.tx_export.preview_ready), findsOneWidget);
       expect(find.byType(ImageFiltered), findsNothing, reason: '결제 뒤에는 흐림을 걷는다');
@@ -1072,6 +1072,429 @@ void main() {
     });
   });
 
+  group('PDF 연도별 표와 기준일 가치', () {
+    final created = reportNow;
+
+    /// [from]년부터 2026년까지 해마다 받기 하나와 보내기 하나
+    List<ReportWalletInput> manyYears(int from) => [
+      ReportWalletInput(
+        id: 1,
+        name: '일상용',
+        kind: '핫월렛',
+        transactions: [
+          for (var year = from; year <= 2026; year++) ...[
+            reportTx(
+              'r$year',
+              DateTime(year, 3, 5, 10),
+              TransactionType.received,
+              12000000 + year * 1000,
+              blockHeight: 1000 + (year - 1990) * 20000,
+            ),
+            reportTx(
+              's$year',
+              DateTime(year, 9, 9, 10),
+              TransactionType.sent,
+              -3000500,
+              fee: 500,
+              blockHeight: 11000 + (year - 1990) * 20000,
+            ),
+          ],
+        ],
+      ),
+    ];
+
+    /// 해마다 오르는 시세. 2014년과 2019년은 기록이 없다
+    double? closeByYear(FiatCode fiat, int day) {
+      final year = int.parse(isoDay(day).substring(0, 4));
+      return year == 2014 || year == 2019 ? null : 700000.0 * (year - 2012) * (year - 2012);
+    }
+
+    TransactionReport fourteenYears({DateTime? end}) => buildReport(
+      kind: ReportPeriodKind.custom,
+      wallets: manyYears(2013),
+      customStart: DateTime(2013),
+      customEnd: end ?? DateTime(2026, 11, 30),
+      closeOn: closeByYear,
+    );
+
+    TransactionReport sample({DateTime? end, HistoricalCloseLookup closeOn = sampleClose}) => buildReport(
+      kind: ReportPeriodKind.custom,
+      wallets: sampleWallets(),
+      customStart: DateTime(2025, 12),
+      customEnd: end ?? DateTime(2026, 11, 30),
+      closeOn: closeOn,
+      currentPrice: 162000000,
+    );
+
+    List<Widget> pagesOf(TransactionReport report) =>
+        buildReportPages(report: report, safety: sampleSafety, unit: BitcoinUnit.btc, createdAt: created);
+
+    Future<void> pumpPage(WidgetTester tester, Widget page) async {
+      _useSize(tester, reportPageSize);
+      await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: page));
+    }
+
+    /// 쪽 내용이 쪽 높이 안에 있다(넘치는 내용은 잘려서 오류가 나지 않으므로 높이를 직접 잰다)
+    void expectFitsPage(WidgetTester tester) {
+      expect(tester.takeException(), isNull);
+      final box = tester.renderObject<RenderBox>(find.byType(OverflowBox));
+      final content = tester.renderObject<RenderBox>(
+        find.descendant(of: find.byType(OverflowBox), matching: find.byType(Column)).first,
+      );
+      expect(content.size.height, lessThanOrEqualTo(box.size.height));
+    }
+
+    test('한 해 기간에는 연도별 쪽이 없고, 두 해 이상이면 요약 다음에 온다', () {
+      final oneYear = buildReport(wallets: sampleWallets());
+      expect(oneYear.years.length, 1);
+      expect(pagesOf(oneYear).whereType<ReportYearsPage>(), isEmpty);
+      expect(reportPageNumbers(oneYear), (wallets: 2, transactions: 3, safety: 4, total: 4));
+
+      final twoYears = sample();
+      final pages = pagesOf(twoYears);
+      expect(pages[1], isA<ReportYearsPage>());
+      expect(pages.whereType<ReportYearsPage>().single.years.map((y) => y.year), [2025, 2026]);
+      expect(reportPageNumbers(twoYears), (wallets: 3, transactions: 4, safety: 5, total: 5));
+      expect(pages.length, 5);
+      expect(pages[2], isA<ReportWalletsPage>());
+      expect((pages[2] as ReportWalletsPage).page, 3);
+      expect(pages.last, isA<ReportSafetyPage>());
+      expect((pages.last as ReportSafetyPage).page, 5);
+    });
+
+    test('열네 해는 한 쪽에, 서른 해가 넘으면 쪽을 나눈다(쪽 번호와 전체 쪽 수가 맞다)', () {
+      final fourteen = pagesOf(fourteenYears());
+      final table = fourteen.whereType<ReportYearsPage>().single;
+      expect(table.years.length, 14);
+      expect((table.page, table.pageCount), (2, fourteen.length));
+
+      final long = buildReport(
+        kind: ReportPeriodKind.custom,
+        wallets: manyYears(1990),
+        customStart: DateTime(1990),
+        customEnd: DateTime(2026, 11, 30),
+        closeOn: closeByYear,
+      );
+      final pages = pagesOf(long);
+      final tables = pages.whereType<ReportYearsPage>().toList();
+      expect(tables.map((page) => page.years.length), [reportYearsPerPage, 37 - reportYearsPerPage]);
+      expect(tables.map((page) => page.page), [2, 3]);
+      expect(tables.expand((page) => page.years.map((y) => y.year)), [for (var y = 1990; y <= 2026; y++) y]);
+      expect(tables.every((page) => page.pageCount == pages.length), isTrue);
+      expect(reportPageNumbers(long).wallets, 4);
+      expect(reportPageNumbers(long).total, pages.length);
+      expect((pages[3] as ReportWalletsPage).page, 4);
+    });
+
+    for (final locale in AppLocale.values) {
+      final tag = locale.languageCode;
+      final skip = locale == AppLocale.th && !hasThaiTestFont;
+
+      testWidgets('요약 쪽의 기준일 가치 $tag', (tester) async {
+        LocaleSettings.setLocaleSync(locale);
+        final r = t.tx_export.report;
+        final line = find.byKey(const ValueKey('report-end-value'));
+        Finder inLine(String text) => find.descendant(of: line, matching: find.text(text));
+
+        // 기간이 오늘 끝나면 그날 종가가 아직 없다: 줄이 없고 현재 가치만 보인다
+        await pumpPage(tester, pagesOf(sample(end: reportNow)).first);
+        expect(line, findsNothing);
+        expect(find.text(r.current_value), findsOneWidget);
+        expectFitsPage(tester);
+
+        // 지난 날에 끝나면 날짜를 적은 줄에 그날 종가로 본 가치
+        final report = sample();
+        await pumpPage(tester, pagesOf(report).first);
+        final label = r.end_value(date: '2026.11.30');
+        expect(inLine(label), findsOneWidget);
+        expect(inLine(reportFiat(report.years.last.value, FiatCode.KRW)), findsOneWidget);
+        expect(report.years.last.value, isNotNull);
+        expect(find.descendant(of: line, matching: find.byType(Text)), findsNWidgets(2), reason: '이름과 값뿐');
+        expect(tester.renderObject<RenderParagraph>(inLine(label)).didExceedMaxLines, isFalse);
+        expect(find.text(r.current_value), findsOneWidget);
+        expectFitsPage(tester);
+        if (const ['ko', 'de', 'th'].contains(tag)) await _shot(tester, 'summary-after-$tag');
+
+        // 그날 종가가 없으면 –와 이유(이유별 문구는 아래 '수정 1차')
+        final missingDay = utcDay(DateTime.utc(2026, 11, 30));
+        await pumpPage(
+          tester,
+          pagesOf(sample(closeOn: (fiat, day) => day == missingDay ? null : sampleClose(fiat, day))).first,
+        );
+        expect(inLine(label), findsOneWidget);
+        expect(inLine('–'), findsOneWidget);
+        final reason = inLine(t.transaction_detail_screen.fiat_value.unavailable);
+        expect(tester.renderObject<RenderParagraph>(reason).didExceedMaxLines, isFalse);
+        expectFitsPage(tester);
+      }, skip: skip);
+
+      testWidgets('연도별 표 쪽: 열네 해가 넘치지 않고 글자가 잘리지 않는다 $tag', (tester) async {
+        LocaleSettings.setLocaleSync(locale);
+        final r = t.tx_export.report;
+        final report = fourteenYears();
+        final page = pagesOf(report)[1];
+        await pumpPage(tester, page);
+        expectFitsPage(tester);
+        for (final paragraph in tester.renderObjectList<RenderParagraph>(find.byType(RichText))) {
+          expect(paragraph.didExceedMaxLines, isFalse, reason: paragraph.text.toPlainText());
+        }
+        // 숫자 칸은 줄어들지 않고 제 크기로 들어간다
+        for (final fitted in tester.renderObjectList<RenderFittedBox>(find.byType(FittedBox))) {
+          expect(fitted.child!.size.width, lessThanOrEqualTo(fitted.size.width + 0.01));
+        }
+        expect(find.text(r.yearly_title), findsOneWidget);
+        // 가치를 모르는 거래가 있는 해(2014, 2019)는 표시하고 표 아래에 건수를 적는다
+        expect(find.text('2014 *'), findsOneWidget);
+        expect(find.text('2019 *'), findsOneWidget);
+        expect(find.text('2015'), findsOneWidget);
+        expect(report.missingValueCount, 4);
+        expect(find.text(r.yearly_missing(count: 4)), findsOneWidget);
+        // 마지막 해는 기간 끝을 적고, 그날 종가로 본 가치는 요약 쪽의 기준일 가치와 같다
+        expect(find.text(t.tx_export.csv.year_until(year: 2026, month: 11, day: 30)), findsOneWidget);
+        expect(find.text(reportFiat(report.years.last.value, FiatCode.KRW)), findsOneWidget);
+        expect(find.text(reportAmount(report.endHoldings, BitcoinUnit.btc, full: true)), findsOneWidget);
+        if (const ['ko', 'de', 'th'].contains(tag)) await _shot(tester, 'yearly-$tag');
+
+        // 서른 해를 꽉 채운 쪽도 넘치지 않는다
+        final long = buildReport(
+          kind: ReportPeriodKind.custom,
+          wallets: manyYears(1990),
+          customStart: DateTime(1990),
+          customEnd: DateTime(2026, 11, 30),
+          closeOn: closeByYear,
+        );
+        await pumpPage(tester, pagesOf(long)[1]);
+        expectFitsPage(tester);
+
+        // 가치를 모르는 거래가 없으면 표시도 안내도 없다
+        await pumpPage(tester, pagesOf(sample())[1]);
+        expect(find.textContaining('*'), findsNothing);
+        expect(find.text('2025'), findsOneWidget);
+        expectFitsPage(tester);
+      }, skip: skip);
+    }
+
+    group('수정 1차', () {
+      final line = find.byKey(const ValueKey('report-end-value'));
+      Finder inLine(String text) => find.descendant(of: line, matching: find.text(text));
+
+      // 서울처럼 UTC보다 이른 곳: 1월 1일 02:00은 UTC로 아직 12월 31일이다
+      testWidgets(
+        '끝 날(현지)이 어제면 UTC로는 아직 그날이어도 기준일 가치 줄이 있다(종가는 내일 표시)',
+        (tester) async {
+          final now = DateTime(2026, 1, 1, 2);
+          final report = buildReport(
+            kind: ReportPeriodKind.custom,
+            wallets: sampleWallets(),
+            customStart: DateTime(2025, 12),
+            customEnd: DateTime(2025, 12, 31),
+            closeOn: sampleClose,
+            now: now,
+          );
+          await pumpPage(tester, pagesOf(report).first);
+          expect(inLine(t.tx_export.report.end_value(date: '2025.12.31')), findsOneWidget);
+          expect(inLine('–'), findsOneWidget);
+          expect(inLine(t.transaction_detail_screen.fiat_value.tomorrow), findsOneWidget);
+          expectFitsPage(tester);
+        },
+        skip: utcDay(DateTime(2026, 1, 1, 2)) != utcDay(DateTime.utc(2025, 12, 31)),
+      );
+
+      // LA처럼 UTC보다 늦은 곳(TZ=America/Los_Angeles로 돌린다): 12월 31일 20:00은 UTC로 이미 1월 1일이다
+      testWidgets('끝 날(현지)이 오늘이면 UTC로는 지난 날이어도 기준일 가치 줄이 없다', (tester) async {
+        final now = DateTime(2025, 12, 31, 20);
+        for (final end in [null, now]) {
+          final report = buildReport(
+            kind: end == null ? ReportPeriodKind.all : ReportPeriodKind.custom,
+            wallets: sampleWallets(),
+            customStart: DateTime(2025, 12),
+            customEnd: end,
+            closeOn: sampleClose,
+            now: now,
+          );
+          expect(reportDate(report.end), '2025.12.31');
+          await pumpPage(tester, pagesOf(report).first);
+          expect(line, findsNothing);
+          expect(find.text(t.tx_export.report.current_value), findsOneWidget);
+        }
+      }, skip: utcDay(DateTime(2025, 12, 31, 20)) != utcDay(DateTime.utc(2026)));
+
+      for (final locale in AppLocale.values) {
+        testWidgets(
+          '끝 날의 종가가 없는 이유를 구분해 적는다: 내일 표시, 불러오지 못함, 기록 없음 ${locale.languageCode}',
+          (tester) async {
+            LocaleSettings.setLocaleSync(locale);
+            final labels = t.transaction_detail_screen.fiat_value;
+            final endDay = utcDay(DateTime.utc(2026, 12, 6));
+            for (final (status, reason) in [
+              (CloseStatus.awaitingClose, labels.tomorrow),
+              (CloseStatus.unavailable, labels.unavailable),
+              (CloseStatus.noRecord, labels.no_record),
+            ]) {
+              final viewModel = TransactionExportViewModel(
+                walletProvider: _Wallets(sampleWallets()),
+                preferenceProvider: _Preferences(),
+                priceProvider: _Prices(),
+                entitlement: _premium(),
+                safety: (_) => sampleSafety,
+                closeOn: (fiat, day) => day == endDay ? null : sampleClose(fiat, day),
+                quoteOn:
+                    (fiat, day) =>
+                        day == endDay
+                            ? HistoricalClose(status)
+                            : HistoricalClose(CloseStatus.available, price: sampleClose(fiat, day)),
+                fileService: _Files(),
+                now: () => reportNow,
+              );
+              viewModel
+                ..selectPeriod(ReportPeriodKind.custom)
+                ..setCustomRange(start: DateTime(2025, 12), end: DateTime(2026, 12, 6));
+              await pumpPage(tester, pagesOf(viewModel.report).first);
+              expect(inLine(t.tx_export.report.end_value(date: '2026.12.06')), findsOneWidget);
+              expect(inLine('–'), findsOneWidget);
+              expect(inLine(reason), findsOneWidget, reason: '$status');
+              expect(tester.renderObject<RenderParagraph>(inLine(reason)).didExceedMaxLines, isFalse);
+              expectFitsPage(tester);
+              if (locale == AppLocale.ko) await _shot(tester, 'summary-${status.name}-ko');
+              viewModel.dispose();
+              await tester.pumpWidget(const SizedBox());
+            }
+          },
+          skip: locale == AppLocale.th && !hasThaiTestFont,
+        );
+      }
+
+      testWidgets('미리 보기 1쪽의 읽기 글에 기준일 가치가 있고, 한 해 기간의 작은 그림은 지갑별, 거래, 안전이다', (tester) async {
+        _useSize(tester, const Size(393, 852));
+        await tester.pumpWidget(_app(entitlement: _free(), files: _Files()));
+        await _openSheet(tester);
+        await tester.tap(find.text(t.tx_export.all_wallets));
+        await _settle(tester);
+        await tester.tap(find.text(t.tx_export.last_year));
+        await _settle(tester);
+        await tester.tap(_pdfRow);
+        await _settle(tester);
+        expect(find.byType(TransactionReportPreviewScreen), findsOneWidget);
+        // 2025년 말 보유량 0.001 BTC × 그날 종가 1억 3070만
+        expect(find.text('₩ 130,700'), findsOneWidget);
+        final semantics = tester.ensureSemantics();
+        final summary = tester.getSemantics(find.byKey(const ValueKey('tx-report-page-1'))).label;
+        expect(summary, contains('${t.tx_export.report.end_value(date: '2025.12.31')} ₩ 130,700'));
+        for (final (i, page, title) in [
+          (0, 2, t.tx_export.report.wallets_title),
+          (1, 3, t.tx_export.report.tx_title),
+          (2, 4, t.tx_export.report.safety_title),
+        ]) {
+          expect(
+            tester.getSemantics(find.byKey(ValueKey('tx-report-section-$i'))).label,
+            '${t.tx_export.preview_page(page: page)}, $title',
+          );
+        }
+        semantics.dispose();
+      });
+
+      testWidgets('미리 보기 1쪽의 읽기 글: 기간이 오늘 끝나면 기준일 가치가 없고, 종가가 없으면 이유를 읽는다', (tester) async {
+        _useSize(tester, const Size(393, 852));
+        final semantics = tester.ensureSemantics();
+        await tester.pumpWidget(_app(entitlement: _free(), files: _Files()));
+        await _openSheet(tester);
+        await tester.tap(_pdfRow);
+        await _settle(tester);
+        final label = t.tx_export.report.end_value(date: '2026.12.07');
+        expect(tester.getSemantics(find.byKey(const ValueKey('tx-report-page-1'))).label, isNot(contains(label)));
+        await tester.pumpWidget(const SizedBox());
+
+        await tester.pumpWidget(_app(entitlement: _free(), files: _Files(), quotes: _NoQuotes()));
+        await _openSheet(tester);
+        await tester.tap(find.text(t.tx_export.all_wallets));
+        await _settle(tester);
+        await tester.tap(find.text(t.tx_export.last_year));
+        await _settle(tester);
+        await tester.tap(_pdfRow);
+        await _settle(tester);
+        expect(
+          tester.getSemantics(find.byKey(const ValueKey('tx-report-page-1'))).label,
+          contains(
+            '${t.tx_export.report.end_value(date: '2025.12.31')} ${t.transaction_detail_screen.fiat_value.unavailable}',
+          ),
+        );
+        semantics.dispose();
+      });
+
+      testWidgets('연도별 표가 두 쪽이면 쪽마다 그 쪽에 있는 해의 건수만 적고, 표시가 없는 쪽에는 그 줄이 없다', (tester) async {
+        final r = t.tx_export.report;
+        TransactionReport long(Set<int> unknownYears) => buildReport(
+          kind: ReportPeriodKind.custom,
+          wallets: manyYears(1990),
+          customStart: DateTime(1990),
+          customEnd: DateTime(2026, 11, 30),
+          closeOn:
+              (fiat, day) => unknownYears.contains(int.parse(isoDay(day).substring(0, 4))) ? null : 50000000.0 + day,
+        );
+        // 앞쪽(1990~2019)에 한 해, 뒤쪽(2020~2026)에 두 해
+        final both = pagesOf(long({2000, 2022, 2023}));
+        await pumpPage(tester, both[1]);
+        expect(find.text(r.yearly_missing(count: 2)), findsOneWidget);
+        expect(find.textContaining('*'), findsNWidgets(2));
+        await _shot(tester, 'yearly-two-pages-1-ko');
+        await pumpPage(tester, both[2]);
+        expect(find.text(r.yearly_missing(count: 4)), findsOneWidget);
+        expect(find.textContaining('*'), findsNWidgets(3));
+        await _shot(tester, 'yearly-two-pages-2-ko');
+
+        // 뒤쪽에만 표시가 있으면 앞쪽에는 안내 줄이 없다
+        final onlyLast = pagesOf(long({2025}));
+        await pumpPage(tester, onlyLast[1]);
+        expect(find.textContaining('*'), findsNothing);
+        await pumpPage(tester, onlyLast[2]);
+        expect(find.text(r.yearly_missing(count: 2)), findsOneWidget);
+      });
+
+      test('새 문구: 1건일 때 복수형이 나오지 않고, 시세 기록이 시작되기 전의 –를 설명하고, 종가 한 용어를 쓴다', () {
+        for (final locale in [AppLocale.en, AppLocale.de, AppLocale.es]) {
+          LocaleSettings.setLocaleSync(locale);
+          expect(
+            t.tx_export.report.yearly_missing(count: 1),
+            isNot(matches(RegExp(r'\b1 (transactions|Transaktionen|transacciones)\b'))),
+          );
+          expect(t.tx_export.report.yearly_missing(count: 1), contains('1'));
+        }
+        final before = <AppLocale, String>{
+          AppLocale.ko: '시세 기록이 시작되기 전',
+          AppLocale.en: 'before price records begin',
+          AppLocale.ja: '相場の記録が始まる前',
+          AppLocale.es: 'antes de que empiecen los registros de precios',
+          AppLocale.de: 'vor Beginn der Kursdaten',
+          AppLocale.th: 'ก่อนเริ่มมีบันทึกราคา',
+          AppLocale.id: 'sebelum catatan harga dimulai',
+        };
+        for (final locale in AppLocale.values) {
+          LocaleSettings.setLocaleSync(locale);
+          expect(t.tx_export.report.yearly_note, contains(before[locale]), reason: locale.languageCode);
+        }
+        LocaleSettings.setLocaleSync(AppLocale.ko);
+        expect(t.tx_export.report.summary_note, contains('종가'));
+        expect(t.tx_export.report.summary_note, isNot(contains('마감 시세')));
+      });
+
+      testWidgets('Premium 시트의 PDF 설명: 두 해 이상이면 연도별 표를 알리고, 쪽 수는 기간을 따라 바뀐다', (tester) async {
+        _useSize(tester, const Size(393, 852));
+        await tester.pumpWidget(_app(entitlement: _premium(), files: _Files()));
+        await _openSheet(tester);
+        Finder inPdfRow(String text) => find.descendant(of: _pdfRow, matching: find.textContaining(text));
+        // 일상용 지갑, 전체 기간: 2026년 한 해 → 4쪽, 연도별 표 없음
+        expect(inPdfRow(t.tx_export.pdf_body_premium(count: 4)), findsOneWidget);
+        expect(inPdfRow(t.tx_export.report.yearly_title), findsNothing);
+        // 전체 지갑: 2025~2026 두 해 → 5쪽, 연도별 표
+        await tester.tap(find.text(t.tx_export.all_wallets));
+        await _settle(tester);
+        expect(inPdfRow(t.tx_export.report.yearly_title), findsOneWidget);
+        expect(inPdfRow('5쪽'), findsOneWidget);
+        expect(inPdfRow(t.tx_export.pdf_body_premium(count: 5)), findsNothing);
+      });
+    });
+  });
+
   testWidgets('예시 데이터로 실제 PDF를 만들고, 그동안 네트워크 요청은 0건이다', (tester) async {
     final http = _CountingHttp();
     final previousHttp = HttpOverrides.current;
@@ -1103,7 +1526,8 @@ void main() {
       addTearDown(viewModel.dispose);
       viewModel.setCustomRange(start: DateTime(2025, 12), end: DateTime(2026, 11, 30));
       expect(viewModel.report.rows.length, 40);
-      expect(viewModel.pageNumbers.total, 4);
+      // 요약, 연도별(2025와 2026), 지갑별, 거래, 안전
+      expect(viewModel.pageNumbers.total, 5);
       await tester.runAsync(() async {
         pdfOutcome = await viewModel.exportPdf(tester.view);
         csvOutcome = await viewModel.exportCsv();
@@ -1125,8 +1549,8 @@ void main() {
       final pdf = File('$out/coconut_report_2025-12-01_2026-11-30.pdf');
       final text = String.fromCharCodes(await pdf.readAsBytes());
       expect(text.startsWith('%PDF-1.4'), isTrue);
-      expect(text, contains('/Type /Pages /Count 4 '));
-      expect(RegExp(r'/Width 1240 /Height 1754 ').allMatches(text).length, 4);
+      expect(text, contains('/Type /Pages /Count 5 '));
+      expect(RegExp(r'/Width 1240 /Height 1754 ').allMatches(text).length, 5);
       // Premium CSV: 머리글 + 거래 40줄, 빈 줄, 연도 머리글 + 2025와 2026 줄
       final csv = await File('$out/coconut_transactions_premium_2025-12-01_2026-11-30.csv').readAsString();
       final tables = csv.split('\r\n\r\n');

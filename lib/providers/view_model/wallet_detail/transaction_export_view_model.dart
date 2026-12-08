@@ -116,6 +116,7 @@ class TransactionExportViewModel extends ChangeNotifier {
       now: _now(),
       currentPrice: _priceProvider.getBitcoinPriceForFiat(fiat),
       closeOn: _closeOn,
+      closeStatusOn: _quoteOn == null ? null : (fiat, day) => _quoteOn(fiat, day).status,
       ownedAddresses: (walletId, addresses) => _walletProvider.filterOwnedAddresses(walletId, addresses),
       addressColumn: withAddresses,
     );

@@ -347,7 +347,9 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
                         title: e.pdf_title,
                         body:
                             vm.isPremium
-                                ? e.pdf_body_premium(count: vm.pageNumbers.total)
+                                ? (vm.report.years.length > 1
+                                    ? e.pdf_body_premium_yearly(count: vm.pageNumbers.total)
+                                    : e.pdf_body_premium(count: vm.pageNumbers.total))
                                 : e.pdf_body_free(count: vm.pageNumbers.total),
                         selected: vm.isPremium && vm.format == TransactionExportFormat.pdf,
                         premium: vm.isPremium,

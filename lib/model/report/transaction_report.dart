@@ -242,6 +242,60 @@ class ReportTotals {
   int? receivedValue, sentValue, feeValue;
 }
 
+/// 리포트의 연도 줄 하나(PDF의 연도별 표와 Premium CSV의 연도별 요약이 같은 값을 쓴다).
+/// 기간에 걸친 해마다 기간 안의 거래만 더한다
+class ReportYear {
+  const ReportYear({
+    required this.year,
+    required this.partial,
+    required this.totals,
+    required this.holdings,
+    required this.close,
+  });
+
+  final int year;
+
+  /// 기간이 이 해 중간에서 끝난다(마지막 해만). 연말 값 자리에는 기간 끝 날의 값을 쓴다
+  final bool partial;
+  final ReportTotals totals;
+
+  /// 연말(또는 기간 끝)의 보유량
+  final int holdings;
+
+  /// 12월 31일(UTC) 종가, [partial]이면 기간 끝 날의 종가. 그날이 오늘(UTC)이거나 그 뒤면 아직 없다(null)
+  final double? close;
+
+  int? get value => TransactionReport.fiatValue(holdings, close);
+
+  /// [closeOn]은 [today](UTC 날 번호)보다 앞선 날만 묻는다
+  static List<ReportYear> list({
+    required List<ReportRow> rows,
+    required DateTime start,
+    required DateTime end,
+    required int startHoldings,
+    required int today,
+    required double? Function(int utcDay) closeOn,
+  }) {
+    var holdings = startHoldings;
+    return [
+      for (var year = start.year; year <= end.year; year++)
+        () {
+          final inYear = rows.where((r) => r.time.year == year).toList();
+          holdings += inYear.fold(0, (sum, r) => sum + r.net);
+          final partial = year == end.year && !(end.month == 12 && end.day == 31);
+          final day = utcDay(partial ? DateTime.utc(year, end.month, end.day) : DateTime.utc(year, 12, 31));
+          return ReportYear(
+            year: year,
+            partial: partial,
+            totals: ReportTotals(inYear),
+            holdings: holdings,
+            close: day >= today ? null : closeOn(day),
+          );
+        }(),
+    ];
+  }
+}
+
 class TransactionReport {
   const TransactionReport({
     required this.start,
@@ -262,6 +316,9 @@ class TransactionReport {
     required this.buckets,
     required this.bucketMonths,
     required this.wallets,
+    required this.years,
+    required this.endsToday,
+    required this.endCloseStatus,
   });
 
   /// 받은 양 − 보낸 양 − 수수료. 모든 거래 금액의 합과 같다
@@ -290,6 +347,15 @@ class TransactionReport {
   final int bucketMonths;
   final List<ReportWalletSection> wallets;
 
+  /// 기간에 걸친 해마다 한 줄(적어도 하나). 마지막 줄의 값이 기간 마지막 날 종가로 본 가치다
+  final List<ReportYear> years;
+
+  /// 기간이 오늘(현지 날짜) 끝난다. 그날은 아직 끝나지 않아서 요약 쪽에 기준일 가치 줄을 두지 않는다
+  final bool endsToday;
+
+  /// 기간 마지막 날 종가의 상태. 값이 없을 때 이유(내일 표시, 불러오지 못함, 기록 없음)를 가른다
+  final CloseStatus endCloseStatus;
+
   /// 거래 상세의 당시 가치·현재 가치와 같은 환산 함수
   static int? fiatValue(int sats, num? price) =>
       price == null || price <= 0 ? null : FiatUtil.calculateFiatAmount(sats, price);
@@ -302,6 +368,7 @@ class TransactionReport {
   }
 
   /// [wallets]는 고른 지갑만. 보유량은 기간 밖 거래까지 모두 더해 구한다.
+  /// [closeStatusOn]은 기간 마지막 날의 종가가 없을 때 그 이유를 묻는다. 없으면 불러오지 못한 것으로 친다.
   /// [ownedAddresses]를 주면 기간 안 거래의 주소 칸을 채우고(지갑마다 한 번만 묻는다), 같은 계정의 지갑들이
   /// 다르게 적은 거래를 다시 계산한다. [addressColumn]이 false면 주소 칸은 비운다.
   factory TransactionReport.build({
@@ -311,6 +378,7 @@ class TransactionReport {
     required DateTime now,
     required int? currentPrice,
     required HistoricalCloseLookup closeOn,
+    CloseStatus Function(FiatCode fiat, int utcDay)? closeStatusOn,
     Set<String> Function(int walletId, Set<String> addresses)? ownedAddresses,
     bool addressColumn = true,
   }) {
@@ -589,6 +657,18 @@ class TransactionReport {
       );
     }
 
+    final years = ReportYear.list(
+      rows: rows,
+      start: start,
+      end: end,
+      startHoldings: startHoldings,
+      today: today,
+      closeOn: (day) => closeOn(fiat, day),
+    );
+    // 기간 마지막 날의 종가는 UTC 날짜로 찾는다(연도 줄과 같다)
+    final endDay = utcDay(DateTime.utc(end.year, end.month, end.day));
+    final missing = endDay >= today ? CloseStatus.awaitingClose : closeStatusOn?.call(fiat, endDay);
+
     return TransactionReport(
       start: start,
       end: end,
@@ -608,6 +688,14 @@ class TransactionReport {
       buckets: buckets,
       bucketMonths: step,
       wallets: sections,
+      years: years,
+      endsToday: !end.isBefore(todayLocal),
+      endCloseStatus:
+          years.last.close != null
+              ? CloseStatus.available
+              : missing == null || missing == CloseStatus.available
+              ? CloseStatus.unavailable
+              : missing,
     );
   }
 }

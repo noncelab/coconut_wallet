@@ -676,4 +676,89 @@ void main() {
       expect(ownedAddressCalls, isEmpty);
     });
   });
+
+  group('연도 줄과 기준일 가치', () {
+    test('해마다 한 줄: 지난 해는 12월 31일(UTC) 종가, 오늘 끝나는 해는 종가를 기다린다', () {
+      final asked = <int>[];
+      final report = buildReport(
+        kind: ReportPeriodKind.all,
+        closeOn: (fiat, day) {
+          asked.add(day);
+          return 100000000;
+        },
+      );
+      expect(report.years.map((y) => (y.year, y.partial)), [(2025, false), (2026, true)]);
+      expect((report.endsToday, report.endCloseStatus), (true, CloseStatus.awaitingClose));
+      final [first, last] = report.years;
+      expect(first.holdings, 100000);
+      expect(first.close, 100000000);
+      expect(first.value, 100000);
+      expect(first.totals.received, 100000);
+      expect(asked, contains(utcDay(DateTime.utc(2025, 12, 31))));
+      // 오늘(UTC)과 그 뒤의 종가는 묻지 않는다
+      expect(asked.every((day) => day < utcDay(reportNow)), isTrue);
+
+      // 마지막 줄 = 기간 끝: 보유량은 리포트의 마지막 보유량, 종가는 아직 없다
+      expect(last.holdings, report.endHoldings);
+      expect(last.close, isNull);
+      expect(last.value, isNull);
+      // 해마다의 합계를 더하면 리포트 합계
+      expect(first.totals.received + last.totals.received, report.received);
+      expect(first.totals.sent + last.totals.sent, report.sent);
+      expect(first.totals.fees + last.totals.fees, report.fees);
+      expect(first.totals.missing + last.totals.missing, report.missingValueCount);
+      expect(last.totals.missing, 2);
+    });
+
+    test('기간이 지난 날에 끝나면 그날 종가로 본 가치가 있다(해 중간이든 12월 31일이든)', () {
+      double? close(FiatCode fiat, int day) => day == utcDay(DateTime.utc(2026, 3, 31)) ? 50000000 : 100000000;
+      final midYear = buildReport(
+        kind: ReportPeriodKind.custom,
+        customStart: DateTime(2025),
+        customEnd: DateTime(2026, 3, 31),
+        closeOn: close,
+      );
+      expect(midYear.years.map((y) => (y.year, y.partial)), [(2025, false), (2026, true)]);
+      final last = midYear.years.last;
+      expect((midYear.endsToday, midYear.endCloseStatus), (false, CloseStatus.available));
+      expect(last.holdings, midYear.endHoldings);
+      expect(last.close, 50000000);
+      expect(last.value, TransactionReport.fiatValue(midYear.endHoldings, 50000000));
+      // 기간 안의 거래만 더한다(4월의 지갑 사이 이동은 없다)
+      expect(last.totals.fees, 141 + 200);
+
+      final lastYear = buildReport(kind: ReportPeriodKind.lastYear);
+      final only = lastYear.years.single;
+      expect((only.year, only.partial, lastYear.endsToday), (2025, false, false));
+      expect(only.value, lastYear.endHoldings);
+    });
+
+    test('끝 날의 종가 기록이 없으면 값은 없지만 기다리는 것은 아니다', () {
+      final report = buildReport(
+        kind: ReportPeriodKind.custom,
+        customStart: DateTime(2026),
+        customEnd: DateTime(2026, 3, 31),
+        closeOn: (fiat, day) => day == utcDay(DateTime.utc(2026, 3, 31)) ? null : 100000000,
+      );
+      final only = report.years.single;
+      // 이유를 알려 주는 조회가 없으면 불러오지 못한 것으로 친다
+      expect((report.endsToday, report.endCloseStatus), (false, CloseStatus.unavailable));
+      expect(only.close, isNull);
+      expect(only.value, isNull);
+      expect(only.holdings, report.endHoldings);
+    });
+
+    test('거래가 없는 해도 줄이 있고 보유량은 그대로 이어진다', () {
+      final report = buildReport(
+        kind: ReportPeriodKind.custom,
+        customStart: DateTime(2023),
+        customEnd: DateTime(2025, 12, 31),
+      );
+      expect(report.years.map((y) => (y.year, y.holdings, y.totals.received)), [
+        (2023, 0, 0),
+        (2024, 0, 0),
+        (2025, 100000, 100000),
+      ]);
+    });
+  });
 }

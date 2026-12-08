@@ -1,6 +1,7 @@
 import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
+import 'package:coconut_wallet/extensions/int_extensions.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/report/transaction_report.dart';
@@ -402,6 +403,29 @@ void main() {
         '0',
       ]);
       expect(asked.last, utcDay(DateTime.utc(2026, 3, 31)));
+    });
+
+    test('연도 줄은 리포트의 연도 줄(PDF의 연도별 표)과 같은 숫자다', () {
+      for (final report in [
+        buildReport(),
+        buildReport(kind: ReportPeriodKind.all),
+        buildReport(kind: ReportPeriodKind.lastYear),
+        buildReport(kind: ReportPeriodKind.custom, customStart: DateTime(2023, 5), customEnd: DateTime(2026, 3, 31)),
+      ]) {
+        final (_, years) = tables(premium(report));
+        expect(years.length - 1, report.years.length);
+        for (final (i, y) in report.years.indexed) {
+          final line = years[i + 1];
+          expect(line.first, startsWith('${y.year}'));
+          expect(line.first.contains('('), y.partial);
+          expect(line[1], TransactionCsv.amount(y.totals.received, BitcoinUnit.btc));
+          expect(line[3], TransactionCsv.amount(y.totals.sent, BitcoinUnit.btc));
+          expect(line[5], TransactionCsv.amount(y.totals.fees, BitcoinUnit.btc));
+          expect(line[7], TransactionCsv.amount(y.holdings, BitcoinUnit.btc));
+          expect(line[9], y.value?.toThousandsSeparatedString() ?? '–');
+          expect(line[10], '${y.totals.missing}');
+        }
+      }
     });
 
     test('sats 단위는 정수로 쓴다', () {
