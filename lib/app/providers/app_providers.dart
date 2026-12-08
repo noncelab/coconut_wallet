@@ -93,6 +93,7 @@ List<SingleChildWidget> buildAppProviders({
       create: (context) {
         final preferences = context.read<PreferenceProvider>();
         final arkWallet = context.read<ArkWalletProvider>();
+        ArkFeature.keepActivatedWhileInUse(preferences, arkWallet);
         return CcosFeatureStatusRegistry()
           ..register(
             CoconutThemeFeature.id,

@@ -9,6 +9,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_wallet_home_widget.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_send_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_home_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_entrance.dart';
@@ -65,6 +66,19 @@ class ArkFeature {
       wallet.hasWallet
           ? CcosFeatureStatus(inUse: true, removeBlockedReason: t.ark_wallet.remove_blocked)
           : const CcosFeatureStatus();
+
+  /// 지갑이 있는데 기능이 꺼져 있으면 켬. 스토어는 "사용 중"인데 홈에서 잠기는 상태 방지
+  static void keepActivatedWhileInUse(PreferenceProvider preferences, ArkWalletProvider wallet) {
+    void sync() {
+      if (!preferences.isCcosRuntimeReady || !wallet.hasWallet) return;
+      if (preferences.getCcosFeatureAvailability(id).isActivated) return;
+      preferences.activateCcosFeature(id);
+    }
+
+    preferences.addListener(sync);
+    wallet.addListener(sync);
+    sync();
+  }
 
   /// 아크 지갑 홈이 쌓여 있으면 그 화면으로 돌아가고, 없으면 새로 염. [sendInput]이 있으면 그 값으로 보내기까지
   static void openWalletFrom(NavigatorState navigator, {String? sendInput}) {
