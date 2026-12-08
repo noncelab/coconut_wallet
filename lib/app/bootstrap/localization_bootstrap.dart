@@ -49,4 +49,10 @@ void setupPluralResolvers() {
     language: AppLanguage.th.code,
     cardinalResolver: (n, {zero, one, two, few, many, other}) => other ?? '',
   );
+
+  // 인도네시아어도 복수형이 따로 없습니다(태국어와 같음). slang에 기본 규칙이 없어 등록합니다.
+  LocaleSettings.setPluralResolverSync(
+    language: AppLanguage.id.code,
+    cardinalResolver: (n, {zero, one, two, few, many, other}) => other ?? '',
+  );
 }

@@ -611,6 +611,7 @@ utxo_order_enums:
   amt_asc: "Bajo"
   time_desc: "Nuevo"
   time_asc: "Antiguo"
+  address_index_asc: "Índice"
 
 #lib/screens/common
 pin_check_screen:
@@ -697,13 +698,16 @@ wallet_home_screen:
     scan_seed_qr: "Escanear Seed QR"
     enter_mnemonic: "Introducir mnemónica"
     seed_qr_guide: "Escanea tu código Seed QR. (21x21 o 25x25)"
-    seed_qr_scanned: "Seed QR escaneado"
-    seed_qr_word_count(count): "$count palabras"
-    rescan_seed_qr: "Escanear de nuevo"
     seed_qr_invalid_title: "Comprobar Seed QR"
     seed_qr_invalid: "Este código Seed QR no es válido."
-    switch_to_mnemonic_title: "Cambiar a entrada manual"
-    switch_to_mnemonic_description: "¿Borrar los datos escaneados e introducir la mnemónica manualmente?"
+    secret_unavailable_title: "Mnemónico no encontrado"
+    secret_unavailable_description: "Este dispositivo no tiene el mnemónico de esta billetera. Restáurala de nuevo."
+    secret_unavailable_restore: "Restaurar"
+    duplicate_wallet_sentence_end: "."
+    duplicate_wallet_secret_unavailable: "Este dispositivo no tiene el mnemónico de esta billetera."
+    reconnect: "Reconectar"
+    descriptor_mismatch_title: "Mnemónico de otra billetera"
+    descriptor_mismatch_description: "Introduce el mnemónico de esta billetera."
   hot_wallet_setup:
     wallet_created_title: "¡Tu nueva billetera caliente\nestá lista!"
     backup_title: "Guardar el mnemónico"
@@ -1146,6 +1150,7 @@ send_screen:
   max_mode_insufficient_balance: "Saldo insuficiente"
   unintended_dust_fee: "El cambio de ${unintendedDustFee} sat será usado como comisión." 
   fee_rate_too_low: "El valor mínimo permitido es 0.1"
+  drag_to_add_address: "Desliza hacia la izquierda para añadir una dirección de destino"
   dialog:
     load_draft_failed: "Error al cargar"
   toast:
@@ -1382,6 +1387,14 @@ settings_screen:
   export_all_labels_description: "Las notas grabadas en Coconut Wallet se pueden aplicar\nde la misma manera en otros dispositivos.\n\n¿Desea continuar con la exportación?"
   export_labels_failed: "Error al exportar memos"
   utxo_tier_theme: "Color de moneda"
+  locales:
+    korean: "한국어"
+    english: "English"
+    japanese: "日本語"
+    spanish: "Español"
+    german: "Deutsch"
+    thai: "ไทย"
+    indonesian: "Bahasa Indonesia"
   electrum_server:
     title: "Configuración del servidor Electrum"
     server_address: "Dirección del servidor"
@@ -2206,13 +2219,14 @@ fiat_names(map):
   ZAR: "Rand sudafricano"
 
 language_bottom_sheet:
-  title: "Configuración de idioma"
+  title: "Elegir idioma"
   korean: "한국어"
   english: "English"
   japanese: "日本語"
   spanish: "Español"
   german: "Deutsch"
   thai: "ไทย"
+  indonesian: "Bahasa Indonesia"
 
 number_format_bottom_sheet:
   title: "Formato numérico"

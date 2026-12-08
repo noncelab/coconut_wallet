@@ -21,6 +21,26 @@ Widget _host(void Function(BuildContext) onOpen, {bool thaiFont = false}) => Mat
 );
 
 void main() {
+  // 다시 연결 팝업(hot_wallet_restore_screen)의 첫 문장 = 설명(앞 조각 + 이름(종류) + 뒤 조각) + 문장 끝 조각.
+  // 뒤 조각과 문장 끝 조각에 마침표가 둘 다 있으면 두 번 찍힌다
+  test('reconnect popup sentence ends with a single full stop in every locale', () {
+    addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+    String sentence(AppLocale locale) {
+      LocaleSettings.setLocaleSync(locale);
+      final strings = t.wallet_home_screen.hot_wallet_restore;
+      return buildDuplicateWalletDescriptionSpan(name: 'Daily', type: strings.hot_wallet_type).toPlainText() +
+          strings.duplicate_wallet_sentence_end;
+    }
+
+    for (final locale in AppLocale.values) {
+      expect(sentence(locale), isNot(matches(RegExp(r'[.。]\s*[.。]$'))), reason: locale.languageCode);
+    }
+    expect(
+      sentence(AppLocale.id),
+      'Dompet ini sama dengan Daily(${t.wallet_home_screen.hot_wallet_restore.hot_wallet_type}).',
+    );
+  });
+
   testWidgets('both add paths share the duplicate popup: ticking removal reveals the mnemonic warning', (tester) async {
     ({bool removeHotWallet})? choice;
     var closed = false;
@@ -130,7 +150,15 @@ void main() {
 
     // 태국어: 제목·경고·버튼은 태국 글꼴로 그린다. 설명은 주변 스타일을 물려받지 않는 RichText라 테스트에서는 글자마다
     // 1em 빈 칸으로 그려져 실제보다 길다. 그 길이로도 경고가 다 보이면 기기에서도 보인다
-    for (final locale in [AppLocale.ko, AppLocale.en, AppLocale.ja, AppLocale.es, AppLocale.de, AppLocale.th]) {
+    for (final locale in [
+      AppLocale.ko,
+      AppLocale.en,
+      AppLocale.ja,
+      AppLocale.es,
+      AppLocale.de,
+      AppLocale.th,
+      AppLocale.id,
+    ]) {
       for (final (screen, scale) in [
         (const Size(320, 568), 2.0),
         (const Size(360, 640), 3.0),

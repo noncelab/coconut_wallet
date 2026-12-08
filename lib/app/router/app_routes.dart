@@ -265,7 +265,11 @@ Map<String, WidgetBuilder> buildAppRoutes() {
           ),
         ),
     AppRouteNames.hotWalletCreate: (context) => const HotWalletCreateScreen(),
-    AppRouteNames.hotWalletRestore: (context) => const HotWalletRestoreScreen(),
+    AppRouteNames.hotWalletRestore:
+        (context) => _buildScreenWithArgs<HotWalletRestoreRouteArgs?>(
+          context,
+          (args) => HotWalletRestoreScreen(hotWalletIdToReplaceSecret: args?.hotWalletIdToReplaceSecret),
+        ),
     AppRouteNames.hotWalletMnemonicBackupGuide:
         (context) => _buildScreenWithArgs<HotWalletMnemonicBackupGuideRouteArgs>(
           context,

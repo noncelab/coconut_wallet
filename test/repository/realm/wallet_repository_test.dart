@@ -410,7 +410,105 @@ void main() {
       expect((await walletRepository.getWalletItemList()).single.hasLocalKey, isFalse);
     });
 
-    test('active가 아닌 핫월렛은 지갑 목록에 포함하지 않음', () async {
+    test('니모닉이 없는 핫월렛에 같은 시드의 secret을 다시 연결하면 지갑 ID와 정보가 유지됨', () async {
+      final hotWallet = await walletRepository.addHotWallet(
+        createSinglesigWallet(name: 'Moved Hot Wallet'),
+        secureStorageKey: 'hot_wallet_secret_previous',
+        backupVerified: false,
+        enterPassphraseWhenSigning: false,
+        createdAt: DateTime.utc(2026, 9, 9),
+        lifecycleState: HotWalletLifecycleState.recoveryRequired,
+      );
+      final replacedAt = DateTime.utc(2026, 11, 28);
+
+      final replaced = await walletRepository.replaceHotWalletSecret(
+        hotWallet.id,
+        expectedDescriptor: hotWallet.descriptor,
+        secureStorageKey: 'hot_wallet_secret_replaced',
+        enterPassphraseWhenSigning: true,
+        replacedAt: replacedAt,
+      );
+
+      expect(replaced.id, hotWallet.id);
+      expect(replaced.name, 'Moved Hot Wallet');
+      final metadata = walletRepository.getHotWalletMetadata(hotWallet.id)!;
+      expect(metadata.secureStorageKey, 'hot_wallet_secret_replaced');
+      expect(metadata.enterPassphraseWhenSigning, isTrue);
+      expect(metadata.backupVerified, isTrue);
+      expect(metadata.backupVerifiedAt, replacedAt);
+      expect(metadata.lifecycleState, HotWalletLifecycleState.active);
+      expect((await walletRepository.getWalletItemList()).single.id, hotWallet.id);
+    });
+
+    test('생성·삭제 중인 핫월렛에는 secret을 교체하지 않음', () async {
+      final deleting = await walletRepository.addHotWallet(
+        createSinglesigWallet(),
+        secureStorageKey: 'hot_wallet_secret_deleting',
+        backupVerified: true,
+        enterPassphraseWhenSigning: false,
+        createdAt: DateTime.utc(2026, 9, 9),
+        lifecycleState: HotWalletLifecycleState.deleting,
+      );
+
+      await expectLater(
+        walletRepository.replaceHotWalletSecret(
+          deleting.id,
+          expectedDescriptor: deleting.descriptor,
+          secureStorageKey: 'hot_wallet_secret_new',
+          enterPassphraseWhenSigning: false,
+          replacedAt: DateTime.utc(2026, 11, 30),
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      final metadata = walletRepository.getHotWalletMetadata(deleting.id)!;
+      expect(metadata.secureStorageKey, 'hot_wallet_secret_deleting');
+      expect(metadata.lifecycleState, HotWalletLifecycleState.deleting);
+    });
+
+    test('지정한 핫월렛과 descriptor가 같은지 비교', () async {
+      final hotWallet = await walletRepository.addHotWallet(
+        createSinglesigWallet(),
+        secureStorageKey: 'hot_wallet_secret_compare',
+        backupVerified: true,
+        enterPassphraseWhenSigning: false,
+        createdAt: DateTime.utc(2026, 9, 9),
+        lifecycleState: HotWalletLifecycleState.recoveryRequired,
+      );
+
+      expect(walletRepository.hasSameHotWalletDescriptor(hotWallet.id, hotWallet.descriptor), isTrue);
+      expect(
+        walletRepository.hasSameHotWalletDescriptor(hotWallet.id, SingleSignatureVault.random().descriptor),
+        isFalse,
+      );
+      expect(walletRepository.hasSameHotWalletDescriptor(hotWallet.id + 100, hotWallet.descriptor), isFalse);
+    });
+
+    test('다른 시드로 secret 교체를 시도하면 기존 핫월렛을 변경하지 않음', () async {
+      final hotWallet = await walletRepository.addHotWallet(
+        createSinglesigWallet(),
+        secureStorageKey: 'hot_wallet_secret_previous',
+        backupVerified: true,
+        enterPassphraseWhenSigning: false,
+        createdAt: DateTime.utc(2026, 9, 9),
+        lifecycleState: HotWalletLifecycleState.active,
+      );
+
+      await expectLater(
+        walletRepository.replaceHotWalletSecret(
+          hotWallet.id,
+          expectedDescriptor: SingleSignatureVault.random().descriptor,
+          secureStorageKey: 'hot_wallet_secret_other_seed',
+          enterPassphraseWhenSigning: false,
+          replacedAt: DateTime.utc(2026, 11, 28),
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(walletRepository.getHotWalletMetadata(hotWallet.id)!.secureStorageKey, 'hot_wallet_secret_previous');
+    });
+
+    test('생성·삭제 중인 핫월렛은 목록에서 빼고, 니모닉 없는 recoveryRequired 핫월렛은 보여 줌', () async {
       final creating = await walletRepository.addHotWallet(
         createSinglesigWallet(name: 'Creating Wallet'),
         secureStorageKey: 'hot_wallet_secret_creating',
@@ -445,10 +543,9 @@ void main() {
 
       final wallets = await walletRepository.getWalletItemList();
 
-      expect(wallets.map((wallet) => wallet.id), [active.id]);
+      expect(wallets.map((wallet) => wallet.id), unorderedEquals([active.id, recoveryRequired.id]));
       expect(wallets.map((wallet) => wallet.id), isNot(contains(creating.id)));
       expect(wallets.map((wallet) => wallet.id), isNot(contains(deleting.id)));
-      expect(wallets.map((wallet) => wallet.id), isNot(contains(recoveryRequired.id)));
     });
 
     test('lifecycle 상태를 active로 변경하면 지갑 목록에 포함됨', () async {

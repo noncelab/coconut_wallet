@@ -72,12 +72,20 @@ class _UtxoOrganizerScreenState extends State<UtxoOrganizerScreen> with SelfLogg
             unselectedTextColor: context.coconutColors.segmentedControlUnselectedText,
             labelPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             children: [
-              Text(
-                t.utxo_organizer_screen.merge,
-                key: const Key('utxo-organizer-merge-tab'),
-                style: canMerge ? null : TextStyle(color: context.coconutColors.mutedText),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  t.utxo_organizer_screen.merge,
+                  key: const Key('utxo-organizer-merge-tab'),
+                  style: canMerge ? null : TextStyle(color: context.coconutColors.mutedText),
+                  maxLines: 1,
+                  softWrap: false,
+                ),
               ),
-              Text(t.utxo_organizer_screen.split),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(t.utxo_organizer_screen.split, maxLines: 1, softWrap: false),
+              ),
             ],
           ),
         ),

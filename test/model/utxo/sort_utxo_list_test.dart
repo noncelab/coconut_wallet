@@ -140,5 +140,53 @@ void main() {
       expect(utxos[3].timestamp, ascendingOrderTimestampForConfirmed[0]);
       expect(utxos[4].timestamp, ascendingOrderTimestampForConfirmed[1]);
     });
+
+    test('sort by address index ascending', () {
+      final utxos = makeTestUtxos();
+      UtxoState.sortUtxo(utxos, UtxoOrder.byAddressIndexAsc);
+
+      expect(utxos[0].isPending, true);
+      expect(utxos[1].isPending, true);
+      expect(utxos[2].isPending, true);
+      expect(utxos[3].isPending, false);
+      expect(utxos[4].isPending, false);
+
+      // 같은 주소(3번)에 있는 두 UTXO는 최신순
+      expect(utxos[0].amount, 3100);
+      expect(utxos[1].amount, 3000);
+      expect(utxos[2].derivationPath, "m/84'/0'/0'/0/4");
+      expect(utxos[3].derivationPath, "m/84'/0'/0'/0/1");
+      expect(utxos[4].derivationPath, "m/84'/0'/0'/0/2");
+    });
+
+    test('sort by address index ignores receive/change and breaks ties with receive first', () {
+      UtxoState confirmed(String derivationPath, int amount) => UtxoState(
+        amount: amount,
+        timestamp: ascendingOrderTimestampForConfirmed[0],
+        blockHeight: 700000,
+        status: UtxoStatus.unspent,
+        derivationPath: derivationPath,
+        transactionHash: amount.toRadixString(16).padLeft(64, '0'),
+        index: 0,
+        to: 'address',
+      );
+
+      final utxos = [
+        confirmed("m/84'/0'/0'/1/0", 1000),
+        confirmed("m/84'/0'/0'/0/12", 2000),
+        confirmed("m/84'/0'/0'/1/7", 3000),
+        confirmed("m/84'/0'/0'/1/2", 5000),
+        confirmed("m/84'/0'/0'/0/2", 4000),
+      ];
+      UtxoState.sortUtxo(utxos, UtxoOrder.byAddressIndexAsc);
+
+      expect(utxos.map((utxo) => utxo.derivationPath).toList(), [
+        "m/84'/0'/0'/1/0",
+        "m/84'/0'/0'/0/2",
+        "m/84'/0'/0'/1/2",
+        "m/84'/0'/0'/1/7",
+        "m/84'/0'/0'/0/12",
+      ]);
+    });
   });
 }
