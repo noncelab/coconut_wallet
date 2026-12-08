@@ -85,6 +85,10 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   /// 막대 탭 이동 요청의 세대 번호. 새 탭, 막대 선택 해제, 사용자 스크롤이 시작되면 올라가서 진행 중인 이동이 취소된다.
   int _moveToken = 0;
 
+  /// 지금 진행 중인 이동 요청의 번호. [_moveToken]과 같으면 이동 중이다(끝나거나 취소되면 달라진다).
+  int _movingToken = -1;
+  bool get _moving => _movingToken == _moveToken;
+
   HodlInsightsViewModel get vm => widget.viewModel;
 
   @override
@@ -109,6 +113,9 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   }
 
   void _openTransaction(ActivityEntry entry) {
+    // 진행 중인 막대 탭 이동은 정리하고 지금 위치를 유지한다(복귀했을 때 위치가 바뀌지 않게).
+    _moveToken++;
+    if (_scrollController.hasClients) _scrollController.jumpTo(_scrollController.position.pixels);
     Navigator.pushNamed(
       context,
       AppRouteNames.transactionDetail,
@@ -141,18 +148,27 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     bool active() => mounted && token == _moveToken;
     if (!active()) return false;
     final key = _dateKeys[day];
-    final index = _headerItemIndex[day];
-    if (key == null || index == null) return false;
+    if (key == null || _headerItemIndex[day] == null) return false;
+    _movingToken = token;
     final instant = MediaQuery.disableAnimationsOf(context);
-    if (!await _buildItem(index, key, active: active) || !active()) return false;
+    // 이동 중 새 거래가 들어와 목록이 바뀌어도 날짜 머리글의 현재 항목 번호를 다시 읽는다.
+    final built = await _buildItem(() => _headerItemIndex[day], key, active: active);
+    if (!built || !active()) {
+      if (active()) _movingToken = -1;
+      return false;
+    }
     final keyContext = key.currentContext;
-    if (keyContext == null || !keyContext.mounted) return false;
+    if (keyContext == null || !keyContext.mounted) {
+      if (active()) _movingToken = -1;
+      return false;
+    }
     await Scrollable.ensureVisible(
       keyContext,
       alignment: 0.1,
       duration: instant ? Duration.zero : const Duration(milliseconds: 300),
       curve: Curves.easeOutCubic,
     );
+    if (active()) _movingToken = -1;
     return true;
   }
 
@@ -160,9 +176,12 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   /// 지금 만들어진 항목 번호 범위와 목표 번호를 비교해 위·아래 어느 쪽이든 옮기고, 추정이 빗나가면 반대로도 돌아온다.
   /// 평균 항목 높이는 목록이 아는 전체 길이를 항목 수로 나눠 추정한다(날짜별 거래 수 편차와 무관).
   /// [active]가 false가 되면(요청이 새 요청으로 대체되거나 사용자가 스크롤을 시작함) 더 옮기지 않고 false로 끝낸다.
-  Future<bool> _buildItem(int index, GlobalKey key, {required bool Function() active}) async {
+  Future<bool> _buildItem(int? Function() indexOf, GlobalKey key, {required bool Function() active}) async {
     for (var attempt = 0; attempt < 400; attempt++) {
       if (!mounted || !active() || !_scrollController.hasClients) return false;
+      // 목록이 바뀌면(항목 번호가 밀리면) 목표 번호를 매번 다시 해석한다. 목표가 사라졌으면 끝낸다.
+      final index = indexOf();
+      if (index == null) return false;
       if (key.currentContext != null) return true;
       final position = _scrollController.position;
       final indexes = [for (final marker in _markers) marker.widget.index];
@@ -197,7 +216,8 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   ({String id, double dy})? _pendingAnchor;
 
   void _rememberAnchor() {
-    if (_suppressAnchor || !_scrollController.hasClients) return;
+    // 막대 탭 이동 중에는 이동 목표가 우선이라 읽던 위치를 따로 맞추지 않는다.
+    if (_suppressAnchor || _moving || !_scrollController.hasClients) return;
     final position = _scrollController.position;
     // 맨 위에 있으면 새 거래가 위에 보이는 기존 동작을 유지한다.
     if (position.pixels <= 1) return;
@@ -227,12 +247,11 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     final anchor = _pendingAnchor;
     if (anchor == null || token != _anchorToken || !mounted) return;
     final key = _rowKeys[anchor.id];
-    final index = _rowItemIndex[anchor.id];
-    if (key == null || index == null) return; // 필터 등으로 행이 사라졌다.
+    if (key == null || _rowItemIndex[anchor.id] == null) return; // 필터 등으로 행이 사라졌다.
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     final viewBox = position.context.storageContext.findRenderObject();
-    if (!await _buildItem(index, key, active: () => mounted && token == _anchorToken)) return;
+    if (!await _buildItem(() => _rowItemIndex[anchor.id], key, active: () => mounted && token == _anchorToken)) return;
     if (token != _anchorToken || !mounted || !_scrollController.hasClients) return;
     final box = key.currentContext?.findRenderObject();
     if (box is! RenderBox || viewBox is! RenderBox || !box.attached || !viewBox.attached) return;
