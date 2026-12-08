@@ -57,7 +57,7 @@ class ArkWalletHomeWidget extends HomeItemDefinition {
             overflow: TextOverflow.ellipsis,
             style:
                 wallet.hasWallet
-                    ? CoconutTypography.heading4_18_Bold.setColor(colors.primaryText)
+                    ? CoconutTypography.heading4_18_NumberBold.setColor(colors.primaryText)
                     : CoconutTypography.body2_14.setColor(colors.secondaryText),
           ),
         ],
