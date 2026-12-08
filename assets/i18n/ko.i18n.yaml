@@ -1373,6 +1373,19 @@ utxo_list_screen:
   reused_address: "재사용 주소 UTXO를 우선 사용해 주세요"
 
 transaction_detail_screen:
+  fiat_value:
+    at_time: "당시 가치"
+    current: "현재 가치"
+    pending: "승인 대기"
+    checking: "확인 중…"
+    tomorrow: "내일 표시돼요"
+    no_record: "기록 없음"
+    unavailable: "불러오지 못했어요"
+    basis_title: "가치 계산 기준"
+    basis: "거래한 날(UTC)의 하루 마감 시세로 계산해요."
+    source: "$date (UTC) · $market"
+    fx_source: "Binance BTC/USDT × Frankfurter 환율"
+    fx_date: "환율 기준일 $date"
   input_output_detail_title: "입출력 상세 보기"
   coinbase_input: "채굴 보상으로 새로 발행된 비트코인이라 입력이 없어요."
   confirmation: "$height ($count승인)"

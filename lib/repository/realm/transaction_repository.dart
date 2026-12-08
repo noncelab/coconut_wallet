@@ -205,6 +205,7 @@ class TransactionRepository extends BaseRepository {
           final fetchedTx = fetchedTxMap[tx.transactionHash]!;
           tx.blockHeight = fetchedTx.height;
           tx.timestamp = blockTimestampMap[fetchedTx.height]!.timestamp;
+          if (fetchedTx.height > 0) realm.add(RealmBlockTimestamp(fetchedTx.height, tx.timestamp), update: true);
         }
       }
     });
@@ -252,6 +253,9 @@ class TransactionRepository extends BaseRepository {
     }
 
     await realm.writeAsync(() {
+      for (final tx in txList) {
+        _rememberBlockTime(tx);
+      }
       // 새 트랜잭션 추가
       if (newTxsToAdd.isNotEmpty) {
         realm.addAll<RealmTransaction>(newTxsToAdd);
@@ -274,6 +278,43 @@ class TransactionRepository extends BaseRepository {
         .query<RealmTransaction>('walletId == $walletId AND blockHeight > 0')
         .map((tx) => tx.transactionHash)
         .toSet();
+  }
+
+  Set<int> missingBlockTimestampHeights(Set<int> walletIds, {Set<int>? heights}) {
+    if (walletIds.isEmpty) return {};
+    realm.refresh();
+    final confirmed = realm.query<RealmTransaction>(
+      heights == null
+          ? r'walletId IN $0 AND blockHeight > 0 DISTINCT(blockHeight)'
+          : r'walletId IN $0 AND blockHeight > 0 AND blockHeight IN $1 DISTINCT(blockHeight)',
+      [walletIds, if (heights != null) heights],
+    );
+    final missing = confirmed.map((tx) => tx.blockHeight).toSet();
+    if (missing.isNotEmpty) {
+      final cached = realm.query<RealmBlockTimestamp>(r'blockHeight IN $0', [missing]);
+      missing.removeAll(cached.map((block) => block.blockHeight));
+    }
+    return missing;
+  }
+
+  /// Apply a fetched header only to transactions still confirmed at that height.
+  /// A newer header saved by regular sync while the request was in flight wins.
+  Future<void> backfillBlockTimestamps(Map<int, BlockTimestamp> blocks, Set<int> walletIds) async {
+    if (blocks.isEmpty || walletIds.isEmpty) return;
+    await realm.writeAsync(() {
+      final rows = realm.query<RealmTransaction>(r'walletId IN $0 AND blockHeight IN $1', [
+        walletIds,
+        blocks.keys.toSet(),
+      ]);
+      for (final tx in rows) {
+        final block = blocks[tx.blockHeight]!;
+        if (block.height != tx.blockHeight || block.height <= 0) continue;
+        final known = realm.find<RealmBlockTimestamp>(tx.blockHeight);
+        if (known != null && !known.timestamp.isAtSameMomentAs(block.timestamp)) continue;
+        if (known == null) realm.add(RealmBlockTimestamp(block.height, block.timestamp));
+        if (!tx.timestamp.isAtSameMomentAs(block.timestamp)) tx.timestamp = block.timestamp;
+      }
+    });
   }
 
   /// 특정 트랜잭션 조회
@@ -302,7 +343,11 @@ class TransactionRepository extends BaseRepository {
       );
     }
 
-    return mapRealmTransactionToTransaction(realmTransaction, memo: realmTransactionMemo?.memo);
+    return mapRealmTransactionToTransaction(
+      realmTransaction,
+      memo: realmTransactionMemo?.memo,
+      verifiedBlockTime: realm.find<RealmBlockTimestamp>(realmTransaction.blockHeight)?.timestamp,
+    );
   }
 
   bool hasTransactionConfirmed(int walletId, String transactionHash) {
@@ -528,6 +573,12 @@ class TransactionRepository extends BaseRepository {
     });
   }
 
+  void _rememberBlockTime(TransactionRecord tx) {
+    if (tx.blockHeight > 0 && tx.hasVerifiedBlockTime) {
+      realm.add(RealmBlockTimestamp(tx.blockHeight, tx.timestamp), update: true);
+    }
+  }
+
   Future<void> updateTransactionRecord(int walletId, String txHash, TransactionRecord updatedTx) async {
     final realmTransaction = realm.find<RealmTransaction>(getRealmTransactionId(walletId, txHash));
 
@@ -536,6 +587,7 @@ class TransactionRepository extends BaseRepository {
     }
 
     await realm.writeAsync(() {
+      _rememberBlockTime(updatedTx);
       realm.delete(realmTransaction);
       realm.add(mapTransactionToRealmTransaction(updatedTx, walletId, getRealmTransactionId(walletId, txHash)));
       Logger.log('[TransactionRepository] updateTransactionRecord: $txHash');

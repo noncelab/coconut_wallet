@@ -3,6 +3,7 @@ import 'package:coconut_wallet/analytics/hot_wallet_usage_tracker.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
+import 'package:coconut_wallet/providers/node_provider/transaction/block_timestamp_backfill.dart';
 import 'package:coconut_wallet/providers/preferences/block_explorer_provider.dart';
 import 'package:coconut_wallet/providers/preferences/electrum_server_provider.dart';
 import 'package:coconut_wallet/providers/preferences/feature_settings_provider.dart';
@@ -30,6 +31,8 @@ import 'package:coconut_wallet/repository/shared_preference/wallet_appearance_re
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder_sync.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/price_history/daily_price_history.dart';
+import 'package:coconut_wallet/services/price_history/price_history_schedule.dart';
 import 'package:coconut_wallet/services/security/yubikey_expiry_notice.dart';
 import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
@@ -141,6 +144,30 @@ List<SingleChildWidget> buildAppProviders({
         },
         dispose: (_, service) => service.dispose(),
       ),
+      Provider<PriceHistorySchedule>(
+        lazy: false,
+        create:
+            (context) => PriceHistorySchedule(
+              context.read<PreferenceProvider>(),
+              context.read<EntitlementService>(),
+              mainnet: networkType == NetworkType.mainnet,
+            ),
+        dispose: (_, schedule) => schedule.dispose(),
+      ),
+      ChangeNotifierProvider<BlockTimestampBackfill>(
+        lazy: false,
+        create: (context) {
+          final wallets = context.read<WalletProvider>();
+          return BlockTimestampBackfill(
+            context.read<TransactionRepository>(),
+            context.read<NodeProvider>(),
+            context.read<EntitlementService>(),
+            mainnet: networkType == NetworkType.mainnet,
+            walletIds: () => wallets.walletItemList.map((wallet) => wallet.id).toSet(),
+          );
+        },
+      ),
+      ListenableProvider<PriceHistoryQuotes>(create: (context) => context.read<PriceHistorySchedule>().quotes),
       ChangeNotifierProvider<YubikeySubscription>(
         lazy: false,
         create: (context) => YubikeySubscription(context.read<EntitlementService>()),

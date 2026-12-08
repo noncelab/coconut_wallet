@@ -28,6 +28,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/utxo/utxo_tag.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
+import 'package:coconut_wallet/providers/node_provider/transaction/block_timestamp_backfill.dart';
 import 'package:coconut_wallet/providers/preferences/block_explorer_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/transaction_provider.dart';
@@ -47,6 +48,7 @@ import 'package:coconut_wallet/widgets/features/send/send_transaction_flow_card.
 import 'package:coconut_wallet/widgets/features/transaction/card/transaction_input_output_card.dart';
 import 'package:coconut_wallet/widgets/features/transaction/card/underline_button_item_card.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
+import 'package:coconut_wallet/widgets/features/transaction/transaction_value_card.dart';
 import 'package:coconut_wallet/widgets/common/info/highlighted_info_area.dart';
 import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
 import 'package:flutter/material.dart';
@@ -103,6 +105,7 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
           Provider.of<AddressRepository>(context, listen: false),
           Provider.of<ConnectivityProvider>(context, listen: false),
           Provider.of<BlockExplorerProvider>(context, listen: false),
+          blockTimes: context.read<BlockTimestampBackfill?>(),
         );
 
         _viewModel.showDialogNotifier.addListener(_showDialogListener);
@@ -754,9 +757,15 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
             ),
           ),
           CoconutLayout.spacing_100h,
-          FiatPrice(
-            satoshiAmount: tx.amount.abs(),
-            textStyle: CoconutTypography.body2_14_Number.setColor(amountColor.withValues(alpha: 0.7)),
+          TransactionValueSlot(
+            tx: tx,
+            blockTimePending: _viewModel.isBlockTimePending(tx.blockHeight),
+            amountKnown:
+                tx.inputAddressList.isNotEmpty || (_viewModel.isCoinbase && tx.transactionHash == widget.txHash),
+            child: FiatPrice(
+              satoshiAmount: tx.amount.abs(),
+              textStyle: CoconutTypography.body2_14_Number.setColor(amountColor.withValues(alpha: 0.7)),
+            ),
           ),
         ],
       ),

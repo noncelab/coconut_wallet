@@ -56,6 +56,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/price_history/daily_price_history.dart';
+import 'package:coconut_wallet/services/price_history/price_history_schedule.dart';
+import '../../fixtures/price_history_fixture.dart';
 import '../../fixtures/yubikey/yubikey_fakes.dart';
 import '../../mock/utxo_mock.dart';
 import '../../repository/realm/test_realm_manager.dart';
@@ -164,7 +168,7 @@ class _Transactions extends Fake with ChangeNotifier implements TransactionProvi
   }
 }
 
-class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
+class _Preferences extends HistoryPreferences {
   @override
   BitcoinUnit get currentUnit => BitcoinUnit.btc;
   @override
@@ -181,6 +185,10 @@ class _Connectivity extends Fake with ChangeNotifier implements ConnectivityProv
 }
 
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {
+  @override
+  DateTime? priceReceivedAt(FiatCode fiat) => null;
+  @override
+  bool isPriceStale(FiatCode fiat) => true;
   @override
   String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => '';
 }
@@ -373,6 +381,8 @@ void main() {
     required String hash,
     required Map<String, TransactionRecord> records,
     List<SafetyIncident> safetyIncidents = const [],
+    PriceHistoryQuotes? history,
+    EntitlementService? entitlement,
     TransactionDetailPurpose? purpose,
   }) async {
     _wallet = SinglesigWalletItem(
@@ -398,6 +408,8 @@ void main() {
     await tester.pumpWidget(
       MultiProvider(
         providers: [
+          if (history != null) ChangeNotifierProvider<PriceHistoryQuotes>.value(value: history),
+          if (entitlement != null) Provider<EntitlementService>.value(value: entitlement),
           ChangeNotifierProvider<WalletProvider>.value(value: env.wallets),
           ChangeNotifierProvider<TransactionProvider>.value(value: env.txs),
           ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences()),
@@ -548,6 +560,55 @@ void main() {
     env.wallets.ping();
     await settle(tester);
     expect(selected(tester), _t);
+  });
+
+  testWidgets('selecting actual RBF chips and a corrected block day never starts price HTTP', (tester) async {
+    final fixture = HistoryFixture();
+    final entitled = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
+    final schedule = PriceHistorySchedule(
+      _Preferences(),
+      entitled,
+      mainnet: true,
+      store: fixture.store,
+      now: () => fixture.now,
+    );
+    schedule.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await settle(tester);
+    final requests = List.of(fixture.requests);
+    expect(requests.length, 4);
+    final env = await open(tester, hash: _t, records: pending(), history: schedule.quotes, entitlement: entitled);
+    await tapChip(tester, newFee);
+    expect(selected(tester), _t2);
+    await tapChip(tester, existingFee);
+    expect(selected(tester), _t);
+    // The same transaction and height can gain a real timestamp and a corrected amount.
+    final old = env.txs.records[_t]!;
+    TransactionRecord corrected(DateTime at, int sats) => TransactionRecord(
+      _t,
+      at,
+      974401,
+      old.transactionType,
+      null,
+      sats,
+      old.fee,
+      old.inputAddressList,
+      old.outputAddressList,
+      old.vSize,
+      old.createdAt,
+      hasVerifiedBlockTime: true,
+      rbfHistoryList: old.rbfHistoryList,
+    );
+    env.txs.records[_t] = corrected(DateTime.utc(2017, 7), -100000000);
+    env.wallets.ping();
+    await settle(tester);
+    expect(find.text(t.transaction_detail_screen.fiat_value.no_record), findsOneWidget);
+    env.txs.records[_t] = corrected(DateTime.utc(2017, 9), -200000000);
+    env.wallets.ping();
+    await settle(tester);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('fiat-historical'))).data, r'$ 200');
+    expect(fixture.requests, requests);
+    await tester.pumpWidget(const SizedBox());
+    schedule.dispose();
   });
 
   testWidgets('pull-to-refresh keeps the selected transaction whether the lookup works or fails', (tester) async {

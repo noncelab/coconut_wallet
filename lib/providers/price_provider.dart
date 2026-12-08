@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:coconut_wallet/enums/fiat_enums.dart';
-import 'package:coconut_wallet/extensions/int_extensions.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/services/coingecko_price_service.dart';
@@ -296,8 +295,6 @@ class PriceProvider extends ChangeNotifier {
       return '';
     }
 
-    final amount = FiatUtil.calculateFiatAmount(satoshiAmount, price).toThousandsSeparatedString();
-
-    return showCurrencySymbol ? '${targetFiat.symbol} $amount' : amount;
+    return FiatUtil.formatSatoshiAmount(satoshiAmount, price, targetFiat, showCurrencySymbol: showCurrencySymbol);
   }
 }

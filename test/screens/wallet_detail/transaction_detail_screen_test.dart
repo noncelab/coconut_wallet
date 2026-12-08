@@ -21,6 +21,7 @@ import 'package:coconut_wallet/model/wallet/transaction_record.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
+import 'package:coconut_wallet/providers/node_provider/transaction/block_timestamp_backfill.dart';
 import 'package:coconut_wallet/providers/node_provider/transaction/transaction_record_service.dart';
 import 'package:coconut_wallet/providers/preferences/block_explorer_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
@@ -29,6 +30,9 @@ import 'package:coconut_wallet/providers/transaction_provider.dart';
 import 'package:coconut_wallet/providers/utxo_tag_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/address_repository.dart';
+import 'package:coconut_wallet/repository/realm/converter/transaction.dart';
+import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
+import 'package:coconut_wallet/repository/realm/transaction_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/providers/view_model/wallet_detail/transaction_detail_view_model.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_detail_screen.dart';
@@ -37,11 +41,23 @@ import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/services/electrum_service.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:coconut_wallet/services/network/socket/socket_manager.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutPopup;
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/price_history/daily_price_history.dart';
+import 'package:coconut_wallet/services/price_history/price_history_schedule.dart';
+import 'package:coconut_wallet/utils/fiat_util.dart';
+import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
+import 'package:coconut_wallet/widgets/features/transaction/transaction_value_card.dart';
+import '../../fixtures/m14_entitlement.dart';
+import '../safety/safety_test_harness.dart' show findText, findTextContaining;
+import '../../fixtures/price_history_fixture.dart';
+import '../../fixtures/yubikey/yubikey_render.dart';
 import '../../fixtures/cjk_test_font.dart';
 import '../../fixtures/detail_action_layout.dart';
 import '../../fixtures/thai_test_font.dart';
@@ -99,21 +115,46 @@ class _Transactions extends Fake with ChangeNotifier implements TransactionProvi
   }
 }
 
-class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
+class _Preferences extends HistoryPreferences {
+  _Preferences([super.selectedFiat = FiatCode.KRW]);
   @override
   BitcoinUnit get currentUnit => BitcoinUnit.btc;
   @override
-  String get language => 'ko';
+  String get language => LocaleSettings.currentLocale.languageCode;
 }
 
 class _Connectivity extends Fake with ChangeNotifier implements ConnectivityProvider {
   @override
-  bool get isInternetOn => true;
+  bool get isInternetOn => online;
+  bool online = true;
+  void setOnline(bool next) {
+    online = next;
+    notifyListeners();
+  }
 }
 
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {
+  _Prices([this.quote = '', this.rate, this.fiat = FiatCode.KRW]);
+  final String quote;
+  final int? rate;
+  final FiatCode fiat;
+  final DateTime received = DateTime.now();
   @override
-  String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => '';
+  DateTime? priceReceivedAt(FiatCode fiatCode) => rate == null ? null : received;
+  @override
+  bool isPriceStale(FiatCode fiatCode) => rate == null;
+  @override
+  int? getBitcoinPriceForFiat(FiatCode fiatCode) => rate;
+  @override
+  String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) =>
+      rate == null
+          ? quote
+          : FiatUtil.formatSatoshiAmount(
+            satoshiAmount,
+            rate!,
+            fiatCode ?? fiat,
+            showCurrencySymbol: showCurrencySymbol,
+          );
 }
 
 class _Explorer extends Fake with ChangeNotifier implements BlockExplorerProvider {}
@@ -130,6 +171,15 @@ class _Node extends Fake with ChangeNotifier implements NodeProvider {
   final _walletStates = StreamController<Map<int, WalletUpdateInfo>>.broadcast();
   Map<int, WalletUpdateInfo> _registered = {};
   TransactionRecord? refreshedRecord;
+  final headerRequests = <Set<int>>[];
+  late final headers = Completer<Result<Map<int, BlockTimestamp>>>();
+  @override
+  bool get isConnected => true;
+  @override
+  Future<Result<Map<int, BlockTimestamp>>> fetchBlocksByHeight(Set<int> heights) {
+    headerRequests.add(heights);
+    return headers.future;
+  }
 
   @override
   Future<Result<TransactionRecord>> getTransactionRecord(
@@ -169,6 +219,7 @@ class _Node extends Fake with ChangeNotifier implements NodeProvider {
       _walletStates.stream.map((wallets) => wallets[walletId]).where((state) => state != null).cast<WalletUpdateInfo>();
 }
 
+const _valueShots = String.fromEnvironment('P1_SHOTS');
 const _captureDir = String.fromEnvironment('TX_DETAIL_CAPTURE_DIR');
 
 void main() {
@@ -222,6 +273,14 @@ void main() {
     int blockHeight = 974348,
     List<TransactionAddress>? inputAddressList,
     List<TransactionAddress>? outputAddressList,
+    TransactionRecord? record,
+    _Prices? prices,
+    _Preferences? preferences,
+    _Connectivity? connectivity,
+    EntitlementService? entitlement,
+    PriceHistoryQuotes? history,
+    TransactionProvider? transactions,
+    BlockTimestampBackfill? blockTimes,
     Size size = const Size(393, 852),
   }) async {
     _txHex = hex;
@@ -238,17 +297,19 @@ void main() {
       ElectrumService(socketManager: SocketManager()),
       _Addresses(),
     ).processTransactionDetails(tx, const [], 1);
-    _tx = TransactionRecord.fromTransactions(
-      transactionHash: tx.transactionHash,
-      timestamp: DateTime(2026, 11, 3),
-      blockHeight: blockHeight,
-      transactionType: details.txType,
-      amount: details.amount,
-      fee: details.fee,
-      inputAddressList: inputAddressList ?? details.inputAddressList,
-      outputAddressList: outputAddressList ?? details.outputAddressList,
-      vSize: tx.getVirtualByte(),
-    );
+    _tx =
+        record ??
+        TransactionRecord.fromTransactions(
+          transactionHash: tx.transactionHash,
+          timestamp: DateTime(2026, 11, 3),
+          blockHeight: blockHeight,
+          transactionType: details.txType,
+          amount: details.amount,
+          fee: details.fee,
+          inputAddressList: inputAddressList ?? details.inputAddressList,
+          outputAddressList: outputAddressList ?? details.outputAddressList,
+          vSize: tx.getVirtualByte(),
+        );
     final tags = UtxoTagProvider(UtxoRepository(manager));
     addTearDown(tags.dispose);
     tester.view.devicePixelRatio = 3;
@@ -258,11 +319,14 @@ void main() {
     await tester.pumpWidget(
       MultiProvider(
         providers: [
+          if (entitlement != null) Provider<EntitlementService>.value(value: entitlement),
+          if (history != null) ChangeNotifierProvider<PriceHistoryQuotes>.value(value: history),
+          if (blockTimes != null) ChangeNotifierProvider<BlockTimestampBackfill>.value(value: blockTimes),
           ChangeNotifierProvider<WalletProvider>(create: (_) => _Wallets()),
-          ChangeNotifierProvider<TransactionProvider>(create: (_) => _Transactions()),
-          ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences()),
-          ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
-          ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
+          ChangeNotifierProvider<TransactionProvider>(create: (_) => transactions ?? _Transactions()),
+          ChangeNotifierProvider<PreferenceProvider>(create: (_) => preferences ?? _Preferences()),
+          ChangeNotifierProvider<ConnectivityProvider>(create: (_) => connectivity ?? _Connectivity()),
+          ChangeNotifierProvider<PriceProvider>(create: (_) => prices ?? _Prices()),
           ChangeNotifierProvider<BlockExplorerProvider>(create: (_) => _Explorer()),
           ChangeNotifierProvider<NodeProvider>.value(value: node),
           ChangeNotifierProvider<UtxoTagProvider>.value(value: tags),
@@ -274,9 +338,9 @@ void main() {
             debugShowCheckedModeBanner: false,
             theme: withThaiFontFallback(
               buildCoconutThemeData(variant: CoconutThemeVariant.dark),
-              before: const [cjkTestFontFamily],
+              before: const ['Pretendard', cjkTestFontFamily],
             ),
-            home: TransactionDetailScreen(id: 1, txHash: tx.transactionHash),
+            home: TransactionDetailScreen(id: 1, txHash: _tx.transactionHash),
             onGenerateRoute: (settings) {
               pushedRoutes.add(settings.name);
               pushedArguments.add(settings.arguments);
@@ -290,6 +354,328 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
   }
+
+  TransactionRecord valueRecord({bool sent = false, DateTime? at, int height = 974348, int? satsOverride}) {
+    final parsed = Transaction.parse(_normalTransaction);
+    final own = parsed.outputs.single.scriptPubKey.getAddress();
+    final other = _knownInputs.single.address;
+    final sats = satsOverride ?? (sent ? -321875 : 1000000);
+    return TransactionRecord.fromTransactions(
+      transactionHash: parsed.transactionHash,
+      timestamp: at ?? DateTime.utc(2026, 11, 23, 5, 2),
+      blockHeight: height,
+      hasVerifiedBlockTime: height > 0,
+      transactionType: sent ? TransactionType.sent : TransactionType.received,
+      amount: sats,
+      fee: 150,
+      inputAddressList: [TransactionAddress(sent ? own : other, sent ? -sats : sats + 150)],
+      outputAddressList: [TransactionAddress(sent ? other : own, sent ? -sats - 150 : sats)],
+      vSize: parsed.getVirtualByte(),
+    );
+  }
+
+  group('historical fiat detail', () {
+    setUpAll(() async {
+      await loadYubikeyRenderFonts();
+      await loadCjkTestFont();
+      await loadThaiTestFont();
+    });
+
+    testWidgets('free screen reference', (tester) async {
+      await openDetail(tester, _normalTransaction, record: valueRecord(), prices: _Prices('₩ 1,493,140'));
+      expect(find.text('₩ 1,493,140'), findsOneWidget);
+      await saveYubikeyRender(tester, boundaryKey, 'free', destination: _valueShots);
+    });
+    void checkGeometry(WidgetTester tester) {
+      final card = find.byType(TransactionValueCard);
+      final boundary = tester.getRect(card).inflate(.1);
+      final paragraphs = tester.renderObjectList<RenderParagraph>(
+        find.descendant(of: card, matching: find.byType(RichText)),
+      );
+      final previous = <Rect>[];
+      for (final p in paragraphs) {
+        expect(p.didExceedMaxLines, isFalse);
+        final boxes = p.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: p.text.toPlainText().length));
+        final rects = boxes.map((b) => b.toRect().shift(p.localToGlobal(Offset.zero))).toList();
+        for (final rect in rects) {
+          expect(
+            boundary.contains(rect.topLeft) && boundary.contains(rect.bottomRight),
+            isTrue,
+            reason: p.text.toPlainText(),
+          );
+          expect(previous.any((r) => r.overlaps(rect.deflate(.1))), isFalse, reason: p.text.toPlainText());
+        }
+        previous.addAll(rects);
+      }
+      expect(tester.takeException(), isNull);
+    }
+
+    Future<void> fullShot(WidgetTester tester, String name) async {
+      if (_valueShots.isEmpty) return;
+      final physical = tester.view.physicalSize;
+      final position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      tester.view.physicalSize = Size(
+        physical.width,
+        physical.height + position.maxScrollExtent.ceil() * tester.view.devicePixelRatio,
+      );
+      await tester.pump();
+      await saveYubikeyRender(tester, boundaryKey, name, destination: _valueShots);
+      tester.view.physicalSize = physical;
+      await tester.pump();
+    }
+
+    for (final locale in AppLocale.values) {
+      for (final (width, scale) in [(393.0, 1.0), (320.0, 2.0)]) {
+        for (final sent in [false, true]) {
+          final name = '${sent ? 'send' : 'receive'}-${locale.languageCode}-${width.toInt()}-${scale.toInt()}x';
+          testWidgets('real fonts $name', (tester) async {
+            LocaleSettings.setLocaleSync(locale);
+            addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+            final entitlement = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
+            final fiat = locale == AppLocale.en ? FiatCode.USD : FiatCode.KRW;
+            final rate = fiat == FiatCode.USD ? 106652 : 149314000;
+            final then = fiat == FiatCode.USD ? (sent ? 114250.0 : 88142.0) : (sent ? 159950000.0 : 123400000.0);
+            final quotes = FixedPriceHistory(HistoricalClose(CloseStatus.available, price: then));
+            final online = _Connectivity();
+            final tx = valueRecord(sent: sent);
+            await openDetail(
+              tester,
+              _normalTransaction,
+              record: tx,
+              prices: _Prices('', rate, fiat),
+              preferences: _Preferences(fiat),
+              history: quotes,
+              entitlement: entitlement,
+              connectivity: online,
+              size: Size(width, 852),
+            );
+            Finder field(String key) => find.byKey(ValueKey('fiat-$key'));
+            String textOf(String key) => tester.widget<Text>(field(key)).data!;
+            final labels = t.transaction_detail_screen.fiat_value;
+            expect(textOf('change'), sent ? '-7%' : '+21%');
+            expect(textOf('historical'), FiatUtil.formatSatoshiAmount(tx.amount.abs(), then, fiat));
+            expect(textOf('current'), FiatUtil.formatSatoshiAmount(tx.amount.abs(), rate, fiat));
+            expect(find.byType(FiatPrice), findsNothing);
+            final context = tester.element(find.byType(TransactionValueCard));
+            final colors = context.coconutColors;
+            expect(tester.widget<Text>(field('change')).style?.color, sent ? colors.priceDownText : colors.priceUpText);
+            expect(MediaQuery.textScalerOf(context).scale(12), 12 * scale);
+            if (locale == AppLocale.th && hasThaiTestFont) expectThaiGlyphs(tester, find.byType(TransactionValueCard));
+            checkGeometry(tester);
+            final height = tester.getSize(find.byType(TransactionValueCard)).height;
+            if (locale == AppLocale.ko || locale == AppLocale.en) await fullShot(tester, name);
+            final txs = context.read<TransactionProvider>() as _Transactions;
+            Future<void> state(String key, String expected) async {
+              await tester.pump();
+              expect(textOf('historical'), expected);
+              expect(field('change'), findsNothing);
+              expect(tester.getSize(find.byType(TransactionValueCard)).height, closeTo(height, .1), reason: key);
+              checkGeometry(tester);
+              if (locale == AppLocale.ko && !sent && scale == 1) await fullShot(tester, 'state-$key-ko');
+            }
+
+            txs.replaceRecord(valueRecord(sent: sent, height: 0));
+            await state('pending', labels.pending);
+            txs.replaceRecord(valueRecord(sent: sent, at: dayStart(quotes.today)));
+            await state('today', labels.tomorrow);
+            txs.replaceRecord(tx);
+            quotes.publish(const HistoricalClose(CloseStatus.noRecord));
+            await state('no-record', labels.no_record);
+            quotes.publish(const HistoricalClose(CloseStatus.unavailable));
+            await state('unavailable', labels.unavailable);
+            quotes.publish(HistoricalClose(CloseStatus.available, price: then));
+            online.setOnline(false);
+            await state('offline', FiatUtil.formatSatoshiAmount(tx.amount.abs(), then, fiat));
+            expect(textOf('current'), '–');
+            online.setOnline(true);
+            await tester.pump();
+            await tester.tap(field('historical'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 350));
+            expect(findText(labels.basis_title), findsOneWidget);
+            expect(find.byType(CoconutPopup), findsOneWidget);
+            expect(findTextContaining(isoDay(utcDay(tx.timestamp))), findsOneWidget);
+            await tester.tap(findText(t.OK));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 350));
+            entitlement.emit(const PremiumState(PremiumStatus.expired));
+            await tester.pump();
+            expect(find.byType(TransactionValueCard), findsNothing);
+            expect(find.byType(FiatPrice), findsOneWidget);
+          });
+        }
+      }
+    }
+
+    for (final found in [true, false]) {
+      testWidgets('an open legacy detail shows checking until its Electrum header settles (found=$found)', (
+        tester,
+      ) async {
+        final legacy = valueRecord(at: DateTime.utc(2010));
+        final header = BlockTimestamp(legacy.blockHeight, DateTime.utc(2020, 3, 4));
+        final repo = TransactionRepository(manager);
+        manager.realm.write(
+          () => manager.realm.add(
+            mapTransactionToRealmTransaction(legacy, 1, getRealmTransactionId(1, legacy.transactionHash)),
+          ),
+        );
+        final entitlement = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
+        final fx = HistoryFixture();
+        await tester.runAsync(() => fx.sync(FiatCode.USD));
+        final marketRequests = List.of(fx.requests);
+        expect(marketRequests, isNotEmpty);
+        final blockTimes = BlockTimestampBackfill(repo, node, entitlement, mainnet: true, walletIds: () => {1});
+        addTearDown(blockTimes.dispose);
+        expect(node.headerRequests, [
+          {legacy.blockHeight},
+        ]);
+        await openDetail(
+          tester,
+          _normalTransaction,
+          record: legacy,
+          prices: _Prices('', 150, FiatCode.USD),
+          preferences: _Preferences(FiatCode.USD),
+          entitlement: entitlement,
+          history: fx.store.quotes,
+          transactions: TransactionProvider(repo),
+          blockTimes: blockTimes,
+        );
+        final labels = t.transaction_detail_screen.fiat_value;
+        expect(find.text(labels.checking), findsOneWidget);
+        expect(find.text(labels.unavailable), findsNothing);
+        expect(find.byKey(const ValueKey('fiat-change')), findsNothing);
+        node.headers.complete(Result.success(found ? {header.height: header} : {}));
+        // The header write is a real Realm writeAsync: give it real time, then flush the fake zone's continuations.
+        for (var i = 0; i < 100 && blockTimes.isPending(header.height); i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+          await tester.pump();
+        }
+        await tester.pump();
+        expect(blockTimes.isPending(header.height), isFalse);
+        expect(repo.getTransactionRecord(1, legacy.transactionHash)!.hasVerifiedBlockTime, found);
+        final atTime = tester.widget<Text>(find.byKey(const ValueKey('fiat-historical'))).data;
+        expect(
+          atTime,
+          found ? FiatUtil.formatSatoshiAmount(legacy.amount.abs(), 100, FiatCode.USD) : labels.unavailable,
+        );
+        expect(find.text(labels.checking), findsNothing);
+        expect(node.headerRequests, [
+          {legacy.blockHeight},
+        ]);
+        expect(fx.requests, marketRequests);
+      });
+    }
+
+    for (final fiat in [FiatCode.VND, FiatCode.IDR]) {
+      testWidgets('large ${fiat.code} values, neutral change and FX basis fit at double text size', (tester) async {
+        final tx = valueRecord(satsOverride: 987654321000);
+        final basis = utcDay(tx.timestamp) - 2;
+        final quotes = FixedPriceHistory(
+          HistoricalClose(CloseStatus.available, price: 100000000, fxReferenceDay: basis),
+        );
+        final entitlement = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await openDetail(
+          tester,
+          _normalTransaction,
+          record: tx,
+          preferences: _Preferences(fiat),
+          entitlement: entitlement,
+          history: quotes,
+          prices: _Prices('', 1334000000, fiat),
+          size: const Size(320, 852),
+        );
+        expect(find.text('+1,234%'), findsOneWidget);
+        checkGeometry(tester);
+        await tester.tap(find.byType(TransactionValueCard));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(findTextContaining('Frankfurter'), findsOneWidget);
+        expect(findTextContaining(isoDay(basis)), findsOneWidget);
+        await tester.tap(findText(t.OK));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        quotes.publish(HistoricalClose(CloseStatus.available, price: 1334000001, fxReferenceDay: basis));
+        await tester.pump();
+        final change = tester.widget<Text>(find.byKey(const ValueKey('fiat-change')));
+        expect(change.data, '0%');
+        expect(change.style!.color, tester.element(find.byType(TransactionValueCard)).coconutColors.secondaryText);
+        checkGeometry(tester);
+      });
+    }
+
+    testWidgets('learning entitlement and free both keep the original fiat line', (tester) async {
+      final (:service, :storeCalls) = await m14Entitlement(tester, NetworkType.regtest);
+      await openDetail(
+        tester,
+        _normalTransaction,
+        record: valueRecord(),
+        prices: _Prices('₩ 1,493,140'),
+        entitlement: service,
+      );
+      expect(find.byType(TransactionValueCard), findsNothing);
+      expect(find.byType(FiatPrice), findsOneWidget);
+      if (m14Training(NetworkType.regtest)) {
+        expect(storeCalls, isEmpty);
+      } else {
+        await service.setDebugOverride(true);
+        await tester.pump();
+        expect(find.byType(TransactionValueCard), findsOneWidget);
+      }
+    });
+
+    testWidgets('empty, recent and 2017 wallets make identical scheduled requests and detail never fetches', (
+      tester,
+    ) async {
+      final traces = <List<String>>[];
+      for (final date in [null, DateTime.utc(2026, 11, 23), DateTime.utc(2017, 8, 18)]) {
+        final fx = HistoryFixture();
+        final preferences = _Preferences(FiatCode.USD);
+        final entitlement = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
+        final schedule = PriceHistorySchedule(
+          preferences,
+          entitlement,
+          mainnet: true,
+          store: fx.store,
+          now: () => fx.now,
+        );
+        schedule.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+        final scheduled = List.of(fx.requests);
+        expect(scheduled.length, 4);
+        if (date != null) {
+          await openDetail(
+            tester,
+            _normalTransaction,
+            record: valueRecord(at: date),
+            history: schedule.quotes,
+            entitlement: entitlement,
+            preferences: preferences,
+            prices: _Prices('', 100, FiatCode.USD),
+          );
+          final context = tester.element(find.byType(TransactionValueCard));
+          expect(find.byKey(const ValueKey('fiat-historical')), findsOneWidget);
+          (context.read<TransactionProvider>() as _Transactions).replaceRecord(valueRecord(at: DateTime.utc(2011)));
+          await tester.pump();
+          expect(find.text(t.transaction_detail_screen.fiat_value.no_record), findsOneWidget);
+          await tester.tap(find.byType(TransactionValueCard));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
+        }
+        expect(fx.requests, scheduled);
+        traces.add(fx.requests.map((u) => u.toString()).toList());
+        await tester.pumpWidget(const SizedBox());
+        schedule.dispose();
+      }
+      expect(traces[1], traces[0]);
+      expect(traces[2], traces[0]);
+    });
+  });
 
   Future<void> expandInputOutput(WidgetTester tester) async {
     await tester.tap(find.text(t.transaction_detail_screen.input_output_detail_title));

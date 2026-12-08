@@ -1377,6 +1377,19 @@ utxo_list_screen:
   reused_address: "Por favor, use primero los UTXOs de dirección reutilizada"
 
 transaction_detail_screen:
+  fiat_value:
+    at_time: "Valor en ese momento"
+    current: "Valor actual"
+    pending: "Pendiente"
+    checking: "Comprobando…"
+    tomorrow: "Se mostrará mañana"
+    no_record: "Sin registro"
+    unavailable: "No se pudo cargar"
+    basis_title: "Cómo se calcula el valor"
+    basis: "Se utiliza el precio de cierre del día de la transacción (UTC)."
+    source: "$date (UTC) · $market"
+    fx_source: "Binance BTC/USDT × tipo de cambio de Frankfurter"
+    fx_date: "Fecha del tipo de cambio: $date"
   input_output_detail_title: "Ver detalles de entrada/salida"
   coinbase_input: "Es bitcoin recién minado como recompensa de bloque, por eso no tiene entradas."
   confirmation: "$height ($count confirmaciones)"

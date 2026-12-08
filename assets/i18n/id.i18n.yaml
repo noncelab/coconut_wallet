@@ -1400,6 +1400,19 @@ utxo_list_screen:
   reused_address: "Gunakan lebih dahulu UTXO dari alamat yang dipakai ulang"
 
 transaction_detail_screen:
+  fiat_value:
+    at_time: "Nilai saat itu"
+    current: "Nilai saat ini"
+    pending: "Menunggu konfirmasi"
+    checking: "Memeriksa…"
+    tomorrow: "Tersedia besok"
+    no_record: "Tidak ada data"
+    unavailable: "Gagal memuat"
+    basis_title: "Cara menghitung nilai"
+    basis: "Nilai dihitung dari harga penutupan pada tanggal transaksi (UTC)."
+    source: "$date (UTC) · $market"
+    fx_source: "Binance BTC/USDT × kurs Frankfurter"
+    fx_date: "Tanggal acuan kurs: $date"
   input_output_detail_title: "Lihat detail input dan output"
   coinbase_input: "Bitcoin ini baru diterbitkan sebagai imbalan penambangan sehingga tidak memiliki input."
   confirmation: "$height ($count konfirmasi)"
