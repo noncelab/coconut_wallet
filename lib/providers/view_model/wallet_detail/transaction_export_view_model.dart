@@ -12,6 +12,7 @@ import 'package:coconut_wallet/providers/price_provider.dart';
 import 'package:coconut_wallet/providers/view_model/settings/label_export_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/services/price_history/daily_price_history.dart';
 import 'package:coconut_wallet/services/report/report_file_service.dart';
 import 'package:coconut_wallet/services/report/transaction_csv.dart';
 import 'package:coconut_wallet/widgets/features/report/report_pages.dart';
@@ -31,6 +32,7 @@ class TransactionExportViewModel extends ChangeNotifier {
     required EntitlementService? entitlement,
     required ReportSafety Function(Set<int> walletIds) safety,
     required HistoricalCloseLookup closeOn,
+    HistoricalClose Function(FiatCode fiat, int utcDay)? quoteOn,
     int? Function()? currentBlockHeight,
     Future<void> Function()? beforeExport,
     int? initialWalletId,
@@ -42,6 +44,7 @@ class TransactionExportViewModel extends ChangeNotifier {
        _entitlement = entitlement,
        _safety = safety,
        _closeOn = closeOn,
+       _quoteOn = quoteOn,
        _currentBlockHeight = currentBlockHeight,
        _beforeExport = beforeExport,
        _fileService = fileService,
@@ -59,6 +62,9 @@ class TransactionExportViewModel extends ChangeNotifier {
   final EntitlementService? _entitlement;
   final ReportSafety Function(Set<int> walletIds) _safety;
   final HistoricalCloseLookup _closeOn;
+
+  /// 종가와 함께 없는 이유, 환율 기준일까지(Premium CSV의 시세 기준 칸). 없으면 [_closeOn]의 값만 쓴다
+  final HistoricalClose Function(FiatCode fiat, int utcDay)? _quoteOn;
   final int? Function()? _currentBlockHeight;
 
   /// 파일을 만들기 전에 기다릴 일(아직 끝나지 않은 저장 시세 읽기)
@@ -114,6 +120,9 @@ class TransactionExportViewModel extends ChangeNotifier {
       addressColumn: withAddresses,
     );
   }
+
+  /// Premium CSV는 거래가 없어도 그 기간 내내 보유했다면 연도별 요약(연말 보유량과 가치)만으로 내보낸다
+  bool get exportsSummaryOnly => isPremium && report.rows.isEmpty && report.startHoldings > 0;
 
   ({int wallets, int transactions, int safety, int total}) get pageNumbers => reportPageNumbers(report);
 
@@ -242,11 +251,31 @@ class TransactionExportViewModel extends ChangeNotifier {
       _outcome(await _shareFile(pending, mimeType, origin));
 
   Future<TransactionExportOutcome> exportCsv({ui.Rect? sharePositionOrigin}) => _run(() async {
-    if (report.rows.isEmpty) return TransactionExportOutcome.nothingToExport;
+    if (report.rows.isEmpty && !exportsSummaryOnly) return TransactionExportOutcome.nothingToExport;
     final current = _build(withAddresses: true);
-    final csv = TransactionCsv.build(current, unit: unit, currentBlockHeight: _currentBlockHeight?.call());
+    // Premium은 상세 칸과 연도별 요약이 든 파일을, 무료·만료·학습용은 지금의 11칸 파일을 받는다
+    final premium = isPremium;
+    final height = _currentBlockHeight?.call();
+    final csv =
+        premium
+            ? TransactionCsv.buildPremium(
+              current,
+              unit: unit,
+              currentBlockHeight: height,
+              quoteOn:
+                  _quoteOn ??
+                  (fiat, day) {
+                    final price = _closeOn(fiat, day);
+                    return HistoricalClose(
+                      price == null ? CloseStatus.unavailable : CloseStatus.available,
+                      price: price,
+                    );
+                  },
+              now: _now(),
+            )
+            : TransactionCsv.build(current, unit: unit, currentBlockHeight: height);
     return _share(
-      _fileService.writeText(csv, _fileName(current, 'transactions', 'csv')),
+      _fileService.writeText(csv, _fileName(current, premium ? 'transactions_premium' : 'transactions', 'csv')),
       'text/csv',
       sharePositionOrigin,
     );

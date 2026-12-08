@@ -20,6 +20,24 @@ class TransactionValue {
     return '${change!.sign > 0 ? '+' : ''}$text%';
   }
 
+  /// 시세 출처와 날짜, 환산 통화면 환율 기준일까지(Premium CSV의 시세 기준 칸도 같은 문구를 쓴다)
+  static List<String> sourceLines(FiatCode fiat, int day, HistoricalClose quote) {
+    final labels = t.transaction_detail_screen.fiat_value;
+    final market =
+        usesFx(fiat, day)
+            ? labels.fx_source
+            : switch (fiat) {
+              FiatCode.USD => 'Binance BTC/USDT (USDT ≈ USD)',
+              FiatCode.EUR => 'Binance BTC/EUR',
+              FiatCode.KRW => 'Upbit KRW-BTC',
+              _ => 'bitFlyer BTC_JPY',
+            };
+    return [
+      labels.source(date: isoDay(day), market: market),
+      if (quote.fxReferenceDay != null) labels.fx_date(date: isoDay(quote.fxReferenceDay!)),
+    ];
+  }
+
   factory TransactionValue.forRecord(
     TransactionRecord tx,
     FiatCode fiat,
@@ -41,20 +59,7 @@ class TransactionValue {
 
     final day = utcDay(tx.timestamp);
     final quote = history?.closeOn(fiat, day) ?? const HistoricalClose(CloseStatus.unavailable);
-    final source =
-        usesFx(fiat, day)
-            ? labels.fx_source
-            : switch (fiat) {
-              FiatCode.USD => 'Binance BTC/USDT (USDT ≈ USD)',
-              FiatCode.EUR => 'Binance BTC/EUR',
-              FiatCode.KRW => 'Upbit KRW-BTC',
-              _ => 'bitFlyer BTC_JPY',
-            };
-    final basis = [
-      labels.basis,
-      labels.source(date: isoDay(day), market: source),
-      if (quote.fxReferenceDay != null) labels.fx_date(date: isoDay(quote.fxReferenceDay!)),
-    ].join('\n');
+    final basis = [labels.basis, ...sourceLines(fiat, day, quote)].join('\n');
     final atTime = switch (quote.status) {
       CloseStatus.awaitingClose => labels.tomorrow,
       CloseStatus.noRecord => labels.no_record,
