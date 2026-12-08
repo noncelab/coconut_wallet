@@ -18,6 +18,7 @@ import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart'
 import 'package:coconut_wallet/screens/home/transaction_activity_screen.dart';
 import 'package:coconut_wallet/utils/utxo_tier_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tuple/tuple.dart';
 
@@ -124,6 +125,9 @@ Future<HodlInsightsViewModel> _pump(
       builder:
           (context, child) =>
               MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
+      onGenerateRoute:
+          (settings) =>
+              MaterialPageRoute<void>(settings: settings, builder: (_) => const Scaffold(body: Text('detail'))),
       home: TransactionActivityScreen(viewModel: vm),
     ),
   );
@@ -539,5 +543,62 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    for (final count in [1, 600]) {
+      testWidgets('이동 중 새 거래 $count건이 앞에 들어와도 목표 날짜에 닿는다 (QI-020)', (tester) async {
+        final vm = await _pump(tester, records: {31: uneven()});
+        await tester.tap(barOf(vm, 2));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        _wallets.records[31]!.insertAll(0, [
+          for (var i = 0; i < count; i++)
+            _tx('incoming$i', TransactionType.sent, at: DateTime(2026, 12, 4, 10).add(Duration(seconds: i))),
+        ]);
+        _updates.notifyListeners();
+        await tester.pumpAndSettle();
+
+        final row = find.byKey(const Key('transaction-activity-row-31-target'));
+        expect(row, findsOneWidget);
+        expect(tester.getTopLeft(row).dy, inInclusiveRange(0, 844));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('이동 중 접근성 탭으로 상세에 들어갔다 돌아와도 위치가 바뀌지 않는다 (QI-021)', (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        final vm = await _pump(tester, records: {31: uneven()});
+        await tester.tap(barOf(vm, 2));
+        await tester.pump();
+        Key? chosen;
+        for (var i = 0; i < 20 && chosen == null; i++) {
+          await tester.pump(const Duration(milliseconds: 8));
+          for (final element
+              in find.byWidgetPredicate((w) => w.key.toString().contains('transaction-activity-row-')).evaluate()) {
+            final finder = find.byKey(element.widget.key!);
+            final y = tester.getTopLeft(finder).dy;
+            if (y > 100 && y + tester.getSize(finder).height < 750 && list(tester).position.isScrollingNotifier.value) {
+              chosen = element.widget.key;
+              break;
+            }
+          }
+        }
+        expect(chosen, isNotNull, reason: '이동 중에 보이는 행을 확보');
+        final before = list(tester).offset;
+        final node = tester.getSemantics(find.byKey(chosen!));
+        // 렌더 뷰의 시맨틱스 소유자는 deprecated된 binding.pipelineOwner 쪽에서만 닿는다(rootPipelineOwner는 비어 있다).
+        // ignore: deprecated_member_use
+        tester.binding.pipelineOwner.semanticsOwner!.performAction(node.id, SemanticsAction.tap);
+        await tester.pumpAndSettle();
+        expect(find.text('detail'), findsOneWidget);
+        Navigator.of(tester.element(find.text('detail'))).pop();
+        await tester.pumpAndSettle();
+
+        expect(list(tester).offset, closeTo(before, 1));
+        expect(tester.takeException(), isNull);
+      } finally {
+        handle.dispose();
+      }
+    });
   });
 }
