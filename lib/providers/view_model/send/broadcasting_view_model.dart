@@ -276,7 +276,9 @@ class BroadcastingViewModel extends ChangeNotifier {
   /// receiver to take from our change.
   void applyPayjoinProposal(String signedProposalPsbt, PayjoinCheckedProposal checked) {
     final original = Psbt.parse(_sendInfoProvider.txWaitingForSign!);
-    final proposal = Psbt.parse(signedProposalPsbt).getSignedTransaction(walletAddressType!);
+    final proposal = Psbt.parse(
+      signedProposalPsbt,
+    ).getSignedTransaction(walletAddressType!, allowFinalizedInputs: true);
     bool isOurs(TransactionOutput output) => _walletProvider.containsAddress(_walletId!, output.getAddress());
     TransactionIntentValidator.ensurePayjoinProposalMatches(
       original.unsignedTransaction,
@@ -655,7 +657,7 @@ class BroadcastingViewModel extends ChangeNotifier {
       signedPsbt = Psbt.parse(_sendInfoProvider.signedResult!);
       TransactionIntentValidator.ensureMatches(expectedTransaction, signedPsbt.unsignedTransaction);
 
-      final finalizedTransaction = signedPsbt.getSignedTransaction(walletAddressType!);
+      final finalizedTransaction = signedPsbt.getSignedTransaction(walletAddressType!, allowFinalizedInputs: true);
       TransactionIntentValidator.ensureMatches(expectedTransaction, finalizedTransaction);
       _signedTx = finalizedTransaction;
     } else {

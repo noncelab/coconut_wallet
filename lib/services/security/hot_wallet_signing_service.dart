@@ -173,7 +173,7 @@ String _signHotWalletInBackground(_HotWalletSigningArguments arguments) {
       allowFinalizedForeignInputs: finalization.allowFinalizedForeignInputs,
     );
     final finalized = Psbt.parse(signedPsbt).finalizeInputs(keepDerivations: finalization.keepDerivations);
-    if (finalization.verifyForeignInputs) finalized.getSignedTransaction(addressType);
+    if (finalization.verifyForeignInputs) finalized.getSignedTransaction(addressType, allowFinalizedInputs: true);
     return finalized.serialize();
   } finally {
     vault?.keyStore.wipeSeed();
