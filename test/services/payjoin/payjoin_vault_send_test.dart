@@ -64,7 +64,9 @@ void main() {
     expect(originalInput.isFinalized, isTrue, reason: 'the receiver must be able to broadcast it');
     expect(originalInput.bip32Derivation, hasLength(1), reason: 'payjoin restores these on the proposal');
     expect(finalizeOriginalForPayjoin(originalPsbt), originalPsbt);
-    final signedOriginal = Psbt.parse(originalPsbt).getSignedTransaction(AddressType.p2wpkh);
+    final signedOriginal = Psbt.parse(
+      originalPsbt,
+    ).getSignedTransaction(AddressType.p2wpkh, allowFinalizedInputs: true);
     expect(signedOriginal.transactionHash, original.transactionHash);
 
     // The receiver adds an input and signs it; payjoin hands the sender the
@@ -90,7 +92,7 @@ void main() {
 
     final secondAnswer = senderVault.addSignatureToPsbt(forVault, allowFinalizedForeignInputs: true);
     final signedProposal = finalizeDeviceSignedPsbt(secondAnswer, shownPsbtBase64: forVault);
-    final payjoin = Psbt.parse(signedProposal).getSignedTransaction(AddressType.p2wpkh);
+    final payjoin = Psbt.parse(signedProposal).getSignedTransaction(AddressType.p2wpkh, allowFinalizedInputs: true);
     expect(payjoin.inputs, hasLength(2));
     expect(
       () => TransactionIntentValidator.ensurePayjoinProposalMatches(

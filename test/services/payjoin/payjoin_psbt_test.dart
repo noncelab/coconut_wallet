@@ -131,7 +131,10 @@ void main() {
       final psbt = Psbt.parse(finalized);
       expect(psbt.inputs.every((input) => input.isFinalized), isTrue);
       expect(psbt.inputs.every((input) => input.bip32Derivation?.length == 1), isTrue);
-      expect(psbt.getSignedTransaction(AddressType.p2wpkh).transactionHash, transaction.transactionHash);
+      expect(
+        psbt.getSignedTransaction(AddressType.p2wpkh, allowFinalizedInputs: true).transactionHash,
+        transaction.transactionHash,
+      );
     });
   });
 
@@ -153,7 +156,7 @@ void main() {
         );
         final signedOriginal = Psbt.parse(
           sender.addSignatureToPsbt(Psbt.fromTransaction(originalTx, senderWallet).serialize()),
-        ).finalizeInputs().getSignedTransaction(AddressType.p2wpkh);
+        ).finalizeInputs().getSignedTransaction(AddressType.p2wpkh, allowFinalizedInputs: true);
         final originalBytes = Uint8List.fromList(hex.decode(signedOriginal.serialize()));
 
         // The proposal payjoin gives the receiver: the sender's input unsigned,
@@ -218,7 +221,7 @@ void main() {
           hex.decode(
             Psbt.parse(
               sender.addSignatureToPsbt(Psbt.fromTransaction(originalTx, senderWallet).serialize()),
-            ).finalizeInputs().getSignedTransaction(AddressType.p2wpkh).serialize(),
+            ).finalizeInputs().getSignedTransaction(AddressType.p2wpkh, allowFinalizedInputs: true).serialize(),
           ),
         );
         const ourCoin = 20000;
