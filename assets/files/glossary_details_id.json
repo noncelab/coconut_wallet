@@ -223,6 +223,20 @@
       "BIP-39"
     ]
   },
+  "Payjoin": {
+    "en": "Payjoin",
+    "content": "Payjoin adalah pembayaran yang dibuat bersama oleh pengirim dan penerima. Penerima ikut menambahkan satu koin miliknya. Karena itu, tidak tepat lagi menganggap pengirim memiliki semua koin yang masuk ke transaksi tersebut. Pihak luar pun lebih sulit mengetahui siapa yang mengirim dan berapa jumlahnya.\n\nSebagai gantinya, pengirim bisa melihat koin yang ditambahkan penerima. Pengirim juga membayar biaya tambahan.",
+    "synonym": [
+      "P2EP",
+      "BIP-77",
+      "BIP-78"
+    ],
+    "related": [
+      "UTXO",
+      "Transaksi",
+      "Biaya transaksi"
+    ]
+  },
   "PSBT": {
     "en": "Partially Signed Bitcoin Transaction",
     "content": "PSBT adalah format file standar untuk mengirim transaksi Bitcoin sebelum semua tanda tangannya lengkap.\n\nFormat ini digunakan saat penandatanganan berlangsung dalam beberapa tahap, terutama pada multisig atau antarperangkat air-gapped. File PSBT memuat informasi yang diperlukan, termasuk input, output, dan data UTXO transaksi.\n\nAnda dapat mengirim PSBT ke perangkat atau peserta yang berwenang menandatangani. Setelah semua tanda tangan terkumpul, transaksi yang sudah lengkap dapat disiarkan.",
