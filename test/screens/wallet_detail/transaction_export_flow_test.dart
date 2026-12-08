@@ -326,6 +326,8 @@ void main() {
       await _openSheet(tester);
 
       expect(find.text(t.tx_export.title), findsOneWidget);
+      expect(find.text(t.tx_export.csv_body), findsOneWidget);
+      expect(find.text(t.tx_export.csv_body_premium), findsNothing);
       expect(find.descendant(of: _pdfRow, matching: find.byType(PremiumChip)), findsOneWidget);
       // 전체 기간, 일상용 지갑: 금고로 옮긴 것도 이 지갑에서는 보내기라 6건
       expect(find.text(t.tx_export.count_csv(count: 6)), findsOneWidget);
@@ -344,6 +346,7 @@ void main() {
       await tester.tap(_submit);
       await _settle(tester);
       expect(files.csv.single.split('\r\n').where((line) => line.isNotEmpty).length, 2);
+      expect(files.csv.single.contains('\r\n\r\n'), isFalse, reason: '무료 CSV에는 연도별 요약이 없다');
       expect(files.shared.single, 'coconut_transactions_2025-01-01_2025-12-31.csv text/csv');
       expect(find.byType(TransactionExportBottomSheet), findsNothing, reason: '공유가 끝나면 시트를 닫는다');
     });
@@ -427,6 +430,193 @@ void main() {
   });
 
   group('Premium', () {
+    testWidgets('CSV 줄은 Premium CSV를 알리고, 파일 하나에 거래 표와 연도별 요약을 담아 공유한다', (tester) async {
+      _useSize(tester, const Size(393, 852));
+      final files = _Files();
+      await tester.pumpWidget(_app(entitlement: _premium(), files: files));
+      await _openSheet(tester);
+
+      expect(find.text(t.tx_export.csv_body_premium), findsOneWidget);
+      expect(find.text(t.tx_export.csv_body), findsNothing);
+      await tester.tap(find.text(t.tx_export.all_wallets));
+      await _settle(tester);
+      await tester.tap(_submit);
+      await _settle(tester);
+
+      expect(files.shared.single, startsWith('coconut_transactions_premium_2025-06-01_'));
+      expect(files.shared.single, endsWith('.csv text/csv'));
+      final tables = files.csv.single.split('\r\n\r\n');
+      expect(tables.length, 2);
+      final rows = tables.first.split('\r\n'), years = tables.last.trimRight().split('\r\n');
+      expect(rows.length, 1 + 7);
+      expect(rows.first, endsWith(',${t.tx_export.csv.fee_rate},${t.tx_export.csv.basis}'));
+      // 시세 기준은 거래 상세와 같은 시세 저장소의 답으로 채운다
+      expect(rows[1], endsWith(',2025-06-01 (UTC) · Upbit KRW-BTC'));
+      expect(rows.last, endsWith(',${t.transaction_detail_screen.fiat_value.pending}'));
+      expect(years.map((line) => line.split(',').first), [t.tx_export.csv.year, '2025', '2026 (12/7까지)']);
+      // 앞 11칸은 같은 시트에서 무료로 받은 CSV와 줄마다 같다
+      await tester.pumpWidget(const SizedBox());
+      final freeFiles = _Files();
+      await tester.pumpWidget(_app(entitlement: _free(), files: freeFiles));
+      await _openSheet(tester);
+      await tester.tap(find.text(t.tx_export.all_wallets));
+      await _settle(tester);
+      await tester.tap(_submit);
+      await _settle(tester);
+      final free = freeFiles.csv.single.trimRight().split('\r\n');
+      expect(free.length, rows.length);
+      for (final (i, line) in free.indexed) {
+        expect(rows[i], startsWith('$line,'));
+      }
+    });
+
+    for (final (locale, size, scale) in [
+      (AppLocale.ko, const Size(393, 852), 1.0),
+      (AppLocale.ko, const Size(320, 568), 2.0),
+      (AppLocale.en, const Size(393, 852), 1.0),
+      (AppLocale.en, const Size(320, 568), 2.0),
+    ]) {
+      final tag = '${locale.languageCode}-${size.width.toInt()}x${scale.toStringAsFixed(1)}';
+      testWidgets('거래 없이 보유만 한 해: Premium CSV는 연도별 요약만으로 내보내고, 무료 CSV와 PDF는 그대로 꺼져 있다 $tag', (tester) async {
+        _useSize(tester, size);
+        LocaleSettings.setLocaleSync(locale);
+        debugDisableShadows = false;
+        List<ReportWalletInput> wallets() => [
+          ReportWalletInput(
+            id: 1,
+            name: '금고',
+            kind: '보기 전용',
+            transactions: [reportTx('old', DateTime(2024, 5, 1, 9), TransactionType.received, 1000000)],
+          ),
+        ];
+        final e = t.tx_export;
+
+        final files = _Files();
+        await tester.pumpWidget(_app(entitlement: _premium(), files: files, wallets: wallets(), scale: scale));
+        await _openSheet(tester);
+        await tester.tap(find.text(e.last_year));
+        await _settle(tester);
+        final note = tester.renderObject<RenderParagraph>(find.text(e.count_csv_summary_only));
+        expect(note.didExceedMaxLines, isFalse);
+        expect(note.size.width, lessThanOrEqualTo(size.width - 40));
+        expect(find.text(e.empty), findsNothing);
+        final view = Offset.zero & size;
+        expect(view.contains(tester.getRect(_submit).topLeft), isTrue);
+        expect(view.contains(tester.getRect(_submit).bottomRight), isTrue);
+        expect(tester.takeException(), isNull);
+        await _shot(tester, 'sheet-premium-summary-only-$tag');
+
+        // PDF를 고르면 지금처럼 내보낼 거래가 없다
+        await tester.ensureVisible(_pdfRow);
+        await tester.tap(_pdfRow);
+        await _settle(tester);
+        expect(find.text(e.empty), findsOneWidget);
+        await tester.tap(_submit);
+        await _settle(tester);
+        expect(files.shared, isEmpty);
+
+        await tester.ensureVisible(find.byKey(const ValueKey('tx-export-format-csv')));
+        await tester.tap(find.byKey(const ValueKey('tx-export-format-csv')));
+        await _settle(tester);
+        await tester.tap(_submit);
+        await _settle(tester);
+        expect(files.shared.single, 'coconut_transactions_premium_2025-01-01_2025-12-31.csv text/csv');
+        final tables = files.csv.single.split('\r\n\r\n');
+        expect(tables.first.split('\r\n').length, 1, reason: '거래 표는 머리글뿐');
+        expect(
+          tables.last.trimRight().split('\r\n').last,
+          startsWith('2025,0.00000000,0,0.00000000,0,0.00000000,0,0.01000000,'),
+        );
+
+        // 무료: 버튼이 꺼져 있고 아무것도 만들지 않는다
+        await tester.pumpWidget(const SizedBox());
+        final freeFiles = _Files();
+        await tester.pumpWidget(_app(entitlement: _free(), files: freeFiles, wallets: wallets(), scale: scale));
+        await _openSheet(tester);
+        await tester.tap(find.text(e.last_year));
+        await _settle(tester);
+        expect(find.text(e.empty), findsOneWidget);
+        expect(find.text(e.count_csv_summary_only), findsNothing);
+        await tester.tap(_submit);
+        await _settle(tester);
+        expect(freeFiles.csv, isEmpty);
+        expect(freeFiles.shared, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+        debugDisableShadows = true;
+      });
+    }
+
+    testWidgets('메모리 시세가 비어 있어도 저장소가 기록 없음이라고 아는 날은 시세 기준에 그렇게 적는다', (tester) async {
+      _useSize(tester, const Size(393, 852));
+      final directory = (await tester.runAsync(() => Directory.systemTemp.createTemp('stored_prices')))!;
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final priceFiles = PriceHistoryFiles(directory: () async => directory);
+      // 1월 9~11일을 조회했고 10일 종가만 없다
+      final day = utcDay(DateTime(2026, 1, 10, 9));
+      await tester.runAsync(
+        () => priceFiles.write(
+          (source: HistorySource.upbit, fiat: FiatCode.KRW),
+          DailySeries(day - 1, day + 1, {day - 1: 100000000, day + 1: 100000000}),
+          () => true,
+        ),
+      );
+      final files = _Files();
+      await tester.pumpWidget(_app(entitlement: _premium(), files: files, quotes: _NoQuotes(), priceFiles: priceFiles));
+      await _openSheet(tester);
+      await tester.tap(_submit);
+      for (var i = 0; i < 20 && files.csv.isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump();
+      }
+      await _settle(tester);
+      final rows = files.csv.single.split('\r\n');
+      final labels = t.transaction_detail_screen.fiat_value;
+      expect(rows[1], contains(',a1,'));
+      expect(rows[1], endsWith(',${labels.no_record}'));
+      // 저장소도 모르는 날은 그대로 불러오지 못했어요
+      expect(rows[2], endsWith(',${labels.unavailable}'));
+    });
+
+    testWidgets('Premium이 켜지고 꺼지면 열려 있는 시트의 CSV도 바로 바뀐다(만료는 무료 CSV)', (tester) async {
+      _useSize(tester, const Size(393, 852));
+      final files = _Files()..result = ReportShareResult.dismissed;
+      final entitlement = _free();
+      await tester.pumpWidget(_app(entitlement: entitlement, files: files));
+      await _openSheet(tester);
+
+      Future<String> export() async {
+        await tester.tap(_submit);
+        await _settle(tester);
+        return files.csv.last;
+      }
+
+      final free = await export();
+      expect(free.contains('\r\n\r\n'), isFalse);
+      expect(free.split('\r\n').first.split(',').length, 11);
+      expect(files.shared.last, startsWith('coconut_transactions_2026'));
+
+      entitlement.emit(const PremiumState(PremiumStatus.active));
+      await _settle(tester);
+      expect(find.text(t.tx_export.csv_body_premium), findsOneWidget);
+      final premium = await export();
+      expect(premium, startsWith(free.trimRight().split('\r\n').first));
+      expect(premium.split('\r\n\r\n').length, 2);
+      expect(files.shared.last, startsWith('coconut_transactions_premium_'));
+
+      for (final status in [
+        PremiumStatus.expired,
+        PremiumStatus.none,
+        PremiumStatus.verifying,
+        PremiumStatus.pending,
+      ]) {
+        entitlement.emit(PremiumState(status));
+        await _settle(tester);
+        expect(find.text(t.tx_export.csv_body), findsOneWidget, reason: '$status');
+        expect(await export(), free, reason: '$status');
+        expect(files.shared.last, startsWith('coconut_transactions_2026'), reason: '$status');
+      }
+    });
+
     testWidgets('PDF 줄을 고르고 내보내면 미리 보기 없이 바로 만든다', (tester) async {
       _useSize(tester, const Size(393, 852));
       final files = _Files();
@@ -502,9 +692,13 @@ void main() {
     expect(find.byKey(const ValueKey('tx-export-format-labels')), findsOneWidget);
     expectNoPremiumCopy();
 
+    expect(find.text(t.tx_export.csv_body), findsOneWidget);
     await tester.tap(_submit);
     await _settle(tester);
-    expect(files.csv.length, 1);
+    // 학습용에는 Premium이 없어 무료 CSV만 받는다
+    expect(files.csv.single.contains('\r\n\r\n'), isFalse);
+    expect(files.csv.single.split('\r\n').first.split(',').length, 11);
+    expect(files.shared.single, startsWith('coconut_transactions_2026'));
   }, skip: m14Qa);
 
   group('실제 글꼴 배치', () {
@@ -527,6 +721,7 @@ void main() {
               _app(entitlement: entitlement, files: files, scale: scale, wallets: sampleWallets()),
             );
             await _openSheet(tester);
+            expect(find.text(premium ? t.tx_export.csv_body_premium : t.tx_export.csv_body), findsOneWidget);
             // 제목은 잘리지 않는다
             final title = tester.renderObject<RenderParagraph>(find.text(t.tx_export.title));
             expect(title.didExceedMaxLines, isFalse);
@@ -563,6 +758,10 @@ void main() {
               await _settle(tester);
               expect(tester.takeException(), isNull);
               expect(find.byType(TransactionReportPreviewScreen), findsOneWidget);
+              // Premium CSV 안내 한 줄: 잘리지 않고 화면 폭 안에 있다
+              final note = tester.renderObject<RenderParagraph>(find.text(t.tx_export.preview_premium_csv));
+              expect(note.didExceedMaxLines, isFalse);
+              expect(note.size.width, lessThanOrEqualTo(size.width - 40));
               // 받기 버튼과 CSV 링크는 스크롤 없이 보인다
               for (final finder in [_get, _csvLink]) {
                 expect(view.contains(tester.getRect(finder).topLeft), isTrue);
@@ -678,8 +877,11 @@ void main() {
 
     testWidgets('컨펌 수는 노드가 아는 블록 높이로 채운다', (tester) async {
       final files = _Files();
-      await viewModel(_Wallets(reportWallets()), files, walletId: 1).exportCsv();
+      await viewModel(_Wallets(reportWallets()), files, walletId: 1, entitlement: _free()).exportCsv();
       expect(files.csv.single.split('\r\n')[1], endsWith(',a1,10'));
+      // Premium CSV에서도 같은 칸에 같은 값이 들어간다
+      await viewModel(_Wallets(reportWallets()), files, walletId: 1).exportCsv();
+      expect(files.csv.last.split('\r\n')[1], contains(',a1,10,'));
     });
 
     testWidgets('파일은 화면에 보이던 값이 아니라 만드는 순간의 거래로 만든다', (tester) async {
@@ -911,7 +1113,10 @@ void main() {
     expect(pdfOutcome, TransactionExportOutcome.shared);
     expect(csvOutcome, TransactionExportOutcome.shared);
     expect(http.clients, 0, reason: '내보내기는 네트워크를 쓰지 않는다');
-    expect(share.shared.map((name) => name.split('.').last), ['pdf', 'csv']);
+    expect(share.shared, [
+      'coconut_report_2025-12-01_2026-11-30.pdf',
+      'coconut_transactions_premium_2025-12-01_2026-11-30.csv',
+    ]);
 
     await tester.runAsync(() async {
       // 공유가 끝나면 임시 파일을 지운다
@@ -922,8 +1127,12 @@ void main() {
       expect(text.startsWith('%PDF-1.4'), isTrue);
       expect(text, contains('/Type /Pages /Count 4 '));
       expect(RegExp(r'/Width 1240 /Height 1754 ').allMatches(text).length, 4);
-      final csv = await File('$out/coconut_transactions_2025-12-01_2026-11-30.csv').readAsString();
-      expect(csv.split('\r\n').where((line) => line.isNotEmpty).length, 41);
+      // Premium CSV: 머리글 + 거래 40줄, 빈 줄, 연도 머리글 + 2025와 2026 줄
+      final csv = await File('$out/coconut_transactions_premium_2025-12-01_2026-11-30.csv').readAsString();
+      final tables = csv.split('\r\n\r\n');
+      expect(tables.map((table) => table.trimRight().split('\r\n').length), [41, 3]);
+      expect(tables.last, contains('\r\n2025,'));
+      expect(tables.last, contains('\r\n2026 (11/30까지),'));
 
       if (Platform.isMacOS) {
         final png = '$out/sips-check.png';
@@ -1030,9 +1239,23 @@ List<ReportWalletInput> sampleWallets() {
     }
   }
   final base = reportWallets();
+  // 블록 높이는 시각을 따라 다르게 둔다(한 시간에 6블록). 같은 거래는 두 지갑에서 같은 블록이다
+  List<TransactionRecord> mined(List<TransactionRecord> records) => [
+    for (final tx in records)
+      reportTx(
+        tx.transactionHash,
+        tx.timestamp,
+        tx.transactionType,
+        tx.amount,
+        fee: tx.fee,
+        memo: tx.memo,
+        outputs: tx.outputAddressList,
+        blockHeight: 735000 + tx.timestamp.difference(DateTime(2025, 10)).inHours * 6,
+      ),
+  ];
   return [
-    ReportWalletInput(id: 1, name: '일상용', kind: '핫월렛', transactions: daily, utxos: base.first.utxos),
-    ReportWalletInput(id: 2, name: '금고', kind: '보기 전용', transactions: vault),
+    ReportWalletInput(id: 1, name: '일상용', kind: '핫월렛', transactions: mined(daily), utxos: base.first.utxos),
+    ReportWalletInput(id: 2, name: '금고', kind: '보기 전용', transactions: mined(vault)),
   ];
 }
 

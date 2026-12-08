@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutToast, CoconutToastLevel;
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
+import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/report/transaction_report.dart';
 import 'package:coconut_wallet/model/safety/safety_check.dart';
@@ -90,6 +91,14 @@ class TransactionExportBottomSheet extends StatefulWidget {
     PriceHistoryQuotes? stored;
     late final Future<void> reading;
     late final TransactionExportViewModel viewModel;
+    // 값이 있는 쪽을 쓴다(메모리 먼저). 둘 다 없으면 없는 이유를 아는 쪽(기록 없음, 내일 표시)을 따른다
+    HistoricalClose quoteOn(FiatCode fiat, int day) {
+      final known = [quotes?.closeOn(fiat, day), stored?.closeOn(fiat, day)].nonNulls;
+      return known.where((quote) => quote.price != null).firstOrNull ??
+          known.where((quote) => quote.status != CloseStatus.unavailable).firstOrNull ??
+          const HistoricalClose(CloseStatus.unavailable);
+    }
+
     viewModel = TransactionExportViewModel(
       walletProvider: context.read<WalletProvider>(),
       preferenceProvider: context.read<PreferenceProvider>(),
@@ -97,7 +106,8 @@ class TransactionExportBottomSheet extends StatefulWidget {
       entitlement: context.read<EntitlementService?>(),
       safety: (walletIds) => reportSafetyOf(context, walletIds),
       // 거래 상세와 같은 시세 저장소를 읽기만 한다. 여기서 시세를 받지 않는다
-      closeOn: (fiat, day) => quotes?.closeOn(fiat, day).price ?? stored?.closeOn(fiat, day).price,
+      closeOn: (fiat, day) => quoteOn(fiat, day).price,
+      quoteOn: quoteOn,
       // 노드가 이미 알고 있는 블록 높이. 내보내려고 다시 묻지 않는다
       currentBlockHeight: () => (node?.currentBlockHeight ?? 0) > 0 ? node!.currentBlockHeight : null,
       beforeExport: () => reading,
@@ -207,8 +217,10 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
         final labels = vm.format == TransactionExportFormat.labels;
         final custom = vm.periodKind == ReportPeriodKind.custom;
         final count = report.rows.length;
+        final summaryOnly = vm.format == TransactionExportFormat.csv && vm.exportsSummaryOnly;
         final summary = switch (vm.format) {
           TransactionExportFormat.labels => e.count_labels,
+          _ when summaryOnly => e.count_csv_summary_only,
           _ when count == 0 => e.empty,
           TransactionExportFormat.csv => e.count_csv(count: count),
           TransactionExportFormat.pdf => e.count_pdf(count: count),
@@ -318,7 +330,7 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
                     _FormatRow(
                       key: const ValueKey('tx-export-format-csv'),
                       title: 'CSV',
-                      body: e.csv_body,
+                      body: vm.isPremium ? e.csv_body_premium : e.csv_body,
                       selected: vm.format == TransactionExportFormat.csv,
                       onTap: () => vm.selectFormat(TransactionExportFormat.csv),
                     ),
@@ -385,7 +397,7 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
                   CoconutLayout.spacing_300h,
                   InlineActionButton(
                     key: const ValueKey('tx-export-submit'),
-                    isActive: !vm.isBusy && (labels || count > 0),
+                    isActive: !vm.isBusy && (labels || count > 0 || summaryOnly),
                     onPressed: _export,
                     text: vm.isBusy ? null : t.export,
                     child:

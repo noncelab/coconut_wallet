@@ -160,6 +160,14 @@ class _TransactionReportPreviewScreenState extends State<TransactionReportPrevie
                           '${e.preview_summary(wallets: report.walletNames.length, count: report.rows.length)}',
                           style: CoconutTypography.body3_12.setColor(colors.secondaryText),
                         ),
+                        if (!premium) ...[
+                          CoconutLayout.spacing_100h,
+                          Text(
+                            e.preview_premium_csv,
+                            key: const ValueKey('tx-report-premium-csv-note'),
+                            style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                          ),
+                        ],
                         CoconutLayout.spacing_400h,
                         _PageThumbnail(
                           key: const ValueKey('tx-report-page-1'),

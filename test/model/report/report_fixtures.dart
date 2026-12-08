@@ -21,6 +21,7 @@ TransactionRecord reportTx(
   String? memo,
   List<TransactionAddress>? outputs,
   bool verified = true,
+  double vSize = 141,
 }) => TransactionRecord(
   txid,
   time,
@@ -31,7 +32,7 @@ TransactionRecord reportTx(
   fee,
   [],
   outputs ?? [],
-  141,
+  vSize,
   time,
   hasVerifiedBlockTime: verified && blockHeight > 0,
 );
@@ -41,68 +42,82 @@ double? flatClose(FiatCode fiat, int utcDay) => 100000000;
 
 /// 지갑 A(일상용): 받기 2 + 승인 대기 받기 1, 보내기 1, 지갑 안 이동 1, 금고로 보내기 1
 /// 지갑 B(금고): 2025년 받기 1, A에서 받기 1
-List<ReportWalletInput> reportWallets() => [
-  ReportWalletInput(
-    id: 1,
-    name: '일상용',
-    kind: '핫월렛',
-    tagsByTxid: const {
-      'a1': ['모으기'],
-    },
-    utxos: [
-      ReportUtxo(amount: 50000, time: reportNow.subtract(const Duration(days: 3)), tags: const ['모으기']),
-      ReportUtxo(amount: 500000, time: reportNow.subtract(const Duration(days: 100))),
-      ReportUtxo(amount: 5000000, time: reportNow.subtract(const Duration(days: 200)), tags: const ['모으기', '생활비']),
-      ReportUtxo(amount: 50000000, time: reportNow.subtract(const Duration(days: 400))),
-    ],
-    transactions: [
-      reportTx(
-        'a1',
-        DateTime(2026, 1, 10, 9),
-        TransactionType.received,
-        1000000,
-        fee: 300,
-        memo: '거래소에서 출금',
-        outputs: [TransactionAddress(mineA, 1000000), TransactionAddress(outside, 5)],
-      ),
-      reportTx(
-        'a2',
-        DateTime(2026, 2, 5, 9),
-        TransactionType.sent,
-        -300141,
-        fee: 141,
-        memo: 'a, "b"',
-        outputs: [TransactionAddress(outside, 300000), TransactionAddress(mineA, 7)],
-      ),
-      reportTx('a3', DateTime(2026, 3, 1, 9), TransactionType.self, -200, fee: 200),
-      reportTx(
-        'x',
-        DateTime(2026, 4, 2, 9),
-        TransactionType.sent,
-        -400150,
-        fee: 150,
-        outputs: [TransactionAddress(mineB, 400000)],
-      ),
-      reportTx('a5', reportNow.subtract(const Duration(hours: 1)), TransactionType.received, 500000),
-      reportTx('a6', reportNow, TransactionType.received, 50000, blockHeight: 0),
-    ],
-  ),
-  ReportWalletInput(
-    id: 2,
-    name: '금고',
-    kind: '보기 전용',
-    transactions: [
-      reportTx('b1', DateTime(2025, 6, 1, 9), TransactionType.received, 100000),
-      reportTx(
-        'x',
-        DateTime(2026, 4, 2, 9),
-        TransactionType.received,
-        400000,
-        outputs: [TransactionAddress(mineB, 400000)],
-      ),
-    ],
-  ),
-];
+/// [distinctBlocks]면 거래마다 블록이 다르다(기본은 모두 800000)
+List<ReportWalletInput> reportWallets({bool distinctBlocks = false}) {
+  int block(int n) => distinctBlocks ? 800000 + n : 800000;
+  return [
+    ReportWalletInput(
+      id: 1,
+      name: '일상용',
+      kind: '핫월렛',
+      tagsByTxid: const {
+        'a1': ['모으기'],
+      },
+      utxos: [
+        ReportUtxo(amount: 50000, time: reportNow.subtract(const Duration(days: 3)), tags: const ['모으기']),
+        ReportUtxo(amount: 500000, time: reportNow.subtract(const Duration(days: 100))),
+        ReportUtxo(amount: 5000000, time: reportNow.subtract(const Duration(days: 200)), tags: const ['모으기', '생활비']),
+        ReportUtxo(amount: 50000000, time: reportNow.subtract(const Duration(days: 400))),
+      ],
+      transactions: [
+        reportTx(
+          'a1',
+          DateTime(2026, 1, 10, 9),
+          TransactionType.received,
+          1000000,
+          fee: 300,
+          memo: '거래소에서 출금',
+          outputs: [TransactionAddress(mineA, 1000000), TransactionAddress(outside, 5)],
+          blockHeight: block(1),
+        ),
+        reportTx(
+          'a2',
+          DateTime(2026, 2, 5, 9),
+          TransactionType.sent,
+          -300141,
+          fee: 141,
+          memo: 'a, "b"',
+          outputs: [TransactionAddress(outside, 300000), TransactionAddress(mineA, 7)],
+          blockHeight: block(2),
+        ),
+        reportTx('a3', DateTime(2026, 3, 1, 9), TransactionType.self, -200, fee: 200, blockHeight: block(3)),
+        reportTx(
+          'x',
+          DateTime(2026, 4, 2, 9),
+          TransactionType.sent,
+          -400150,
+          fee: 150,
+          outputs: [TransactionAddress(mineB, 400000)],
+          blockHeight: block(4),
+        ),
+        reportTx(
+          'a5',
+          reportNow.subtract(const Duration(hours: 1)),
+          TransactionType.received,
+          500000,
+          blockHeight: block(5),
+        ),
+        reportTx('a6', reportNow, TransactionType.received, 50000, blockHeight: 0),
+      ],
+    ),
+    ReportWalletInput(
+      id: 2,
+      name: '금고',
+      kind: '보기 전용',
+      transactions: [
+        reportTx('b1', DateTime(2025, 6, 1, 9), TransactionType.received, 100000, blockHeight: block(-10)),
+        reportTx(
+          'x',
+          DateTime(2026, 4, 2, 9),
+          TransactionType.received,
+          400000,
+          outputs: [TransactionAddress(mineB, 400000)],
+          blockHeight: block(4),
+        ),
+      ],
+    ),
+  ];
+}
 
 TransactionReport buildReport({
   ReportPeriodKind kind = ReportPeriodKind.thisYear,

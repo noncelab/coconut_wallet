@@ -67,6 +67,8 @@ class ReportRow {
     required this.blockHeight,
     required this.valueAtTime,
     required this.closeAtTime,
+    this.feeVSize,
+    this.hasVerifiedBlockTime = true,
   });
 
   final DateTime time;
@@ -91,6 +93,18 @@ class ReportRow {
   /// 그날 종가로 본 거래 금액(통화의 정수 단위). 없으면 null(칸에는 `–`)
   final int? valueAtTime;
   final double? closeAtTime;
+
+  /// 수수료를 낸 거래의 크기(vB). 받기는 null
+  final double? feeVSize;
+
+  /// sat/vB(거래 상세처럼 0.01 단위로 올림). 받기이거나 크기를 모르면(0이거나 유한하지 않으면) null.
+  /// Premium CSV만 읽는다
+  double? get feeRate {
+    final size = feeVSize;
+    return fee == null || size == null || !size.isFinite || size <= 0 ? null : (fee! / size * 100).ceil() / 100;
+  }
+
+  final bool hasVerifiedBlockTime;
 
   bool get isPending => blockHeight <= 0;
 }
@@ -196,6 +210,36 @@ class ReportWalletSection {
   final List<int> byAge;
   final List<ReportUtxoGroup> byTag;
   final int untaggedCount;
+}
+
+/// 거래 줄의 합계(리포트 1쪽과 Premium CSV의 연도 줄이 같은 규칙을 쓴다).
+/// 내 지갑끼리 옮긴 양은 받은 양과 보낸 양에서 빼고 수수료만 넣는다. 당시 가치를 모르는 거래는 가치 합계에서 빠진다
+class ReportTotals {
+  ReportTotals(Iterable<ReportRow> rows) {
+    for (final r in rows) {
+      final fee = r.fee ?? 0;
+      switch (r.type) {
+        case ReportRowType.received:
+          received += r.amount;
+          if (r.valueAtTime != null) receivedValue = (receivedValue ?? 0) + r.valueAtTime!;
+        case ReportRowType.sent:
+          sent += -r.net - fee;
+          final value = TransactionReport.fiatValue(-r.net - fee, r.closeAtTime);
+          if (value != null) sentValue = (sentValue ?? 0) + value;
+          fees += fee;
+        case ReportRowType.internal:
+          fees += fee;
+      }
+      if (r.type != ReportRowType.received) {
+        final value = TransactionReport.fiatValue(fee, r.closeAtTime);
+        if (value != null) feeValue = (feeValue ?? 0) + value;
+      }
+      if (r.closeAtTime == null) missing++;
+    }
+  }
+
+  int received = 0, sent = 0, fees = 0, missing = 0;
+  int? receivedValue, sentValue, feeValue;
 }
 
 class TransactionReport {
@@ -320,6 +364,7 @@ class TransactionReport {
               amount: leg.tx.amount,
               net: leg.tx.amount,
               fee: type == ReportRowType.received ? null : leg.tx.fee,
+              feeSource: leg.tx,
               label: leg.wallet.name,
               receivers: [leg],
             ),
@@ -340,6 +385,7 @@ class TransactionReport {
             amount: receivers.fold<int>(0, (sum, l) => sum + l.tx.amount),
             net: net,
             fee: fee,
+            feeSource: senders.first.tx,
             label: '$names → ${receivers.map((l) => l.wallet.name).join(', ')}',
             receivers: receivers,
           ),
@@ -354,6 +400,7 @@ class TransactionReport {
             amount: net,
             net: net,
             fee: net < 0 ? fee : null,
+            feeSource: senders.first.tx,
             label: names,
             receivers: legs,
           ),
@@ -424,32 +471,13 @@ class TransactionReport {
           blockHeight: tx.blockHeight,
           valueAtTime: fiatValue(entry.amount.abs(), close),
           closeAtTime: close,
+          feeVSize: entry.fee == null ? null : entry.feeSource.vSize,
+          hasVerifiedBlockTime: tx.hasVerifiedBlockTime,
         ),
       );
     }
 
-    var received = 0, sent = 0, fees = 0, missing = 0;
-    int? receivedValue, sentValue, feeValue;
-    for (final r in rows) {
-      final fee = r.fee ?? 0;
-      switch (r.type) {
-        case ReportRowType.received:
-          received += r.amount;
-          if (r.valueAtTime != null) receivedValue = (receivedValue ?? 0) + r.valueAtTime!;
-        case ReportRowType.sent:
-          sent += -r.net - fee;
-          final value = fiatValue(-r.net - fee, r.closeAtTime);
-          if (value != null) sentValue = (sentValue ?? 0) + value;
-          fees += fee;
-        case ReportRowType.internal:
-          fees += fee;
-      }
-      if (r.type != ReportRowType.received) {
-        final value = fiatValue(fee, r.closeAtTime);
-        if (value != null) feeValue = (feeValue ?? 0) + value;
-      }
-      if (r.closeAtTime == null) missing++;
-    }
+    final totals = ReportTotals(rows);
 
     // 달 구간: 12개를 넘지 않게 여러 달을 묶는다
     final monthCount = (end.year - start.year) * 12 + end.month - start.month + 1;
@@ -568,13 +596,13 @@ class TransactionReport {
       currentPrice: currentPrice,
       rows: rows,
       walletNames: wallets.map((w) => w.name).toList(),
-      received: received,
-      sent: sent,
-      fees: fees,
-      receivedValue: receivedValue,
-      sentValue: sentValue,
-      feeValue: feeValue,
-      missingValueCount: missing,
+      received: totals.received,
+      sent: totals.sent,
+      fees: totals.fees,
+      receivedValue: totals.receivedValue,
+      sentValue: totals.sentValue,
+      feeValue: totals.feeValue,
+      missingValueCount: totals.missing,
       startHoldings: startHoldings,
       endHoldings: total.last,
       buckets: buckets,
@@ -741,6 +769,7 @@ class _Entry {
     required this.amount,
     required this.net,
     required this.fee,
+    required this.feeSource,
     required this.label,
     required this.receivers,
   });
@@ -750,6 +779,9 @@ class _Entry {
   final ReportRowType type;
   final int amount, net;
   final int? fee;
+
+  /// 수수료를 읽은 기록(보낸 쪽). 수수료율의 거래 크기도 여기서 읽는다
+  final TransactionRecord feeSource;
   final String label;
 
   /// 받은 쪽 지갑(주소 칸에 쓴다)
