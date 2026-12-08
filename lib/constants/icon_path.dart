@@ -204,6 +204,18 @@ abstract final class FeatureWalletIconPath {
   static const String vault = 'assets/svg/features/wallet/vault.svg'; // 코코넛 볼트 아이콘이 아님. 금고 아이콘
 }
 
+/// Coconut Premium 소개의 기능 아이콘(24 격자, 선 2, 단색: 테마 색으로 칠한다)
+abstract final class FeaturePremiumIconPath {
+  static const String respond = 'assets/svg/features/premium/respond.svg';
+  static const String rescue = 'assets/svg/features/premium/rescue.svg';
+  static const String help = 'assets/svg/features/premium/help.svg';
+  static const String summary = 'assets/svg/features/premium/summary.svg';
+  static const String yubikey = 'assets/svg/features/premium/yubikey.svg';
+  static const String value = 'assets/svg/features/premium/value.svg';
+  static const String pdf = 'assets/svg/features/premium/pdf.svg';
+  static const String csv = 'assets/svg/features/premium/csv.svg';
+}
+
 abstract final class FeatureWalletHealthIconPath {
   static const String ambulance = 'assets/svg/features/wallet-health/ambulance.svg';
   static const String check = 'assets/svg/features/wallet-health/check.svg';

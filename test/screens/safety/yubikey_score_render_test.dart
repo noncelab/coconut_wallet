@@ -452,6 +452,9 @@ void main() {
         await Scrollable.ensureVisible(tester.element(heading));
         await tester.pumpAndSettle();
         expect(heading.hitTestable(), findsOneWidget);
+        // 비교표가 Premium 기능을 모두 담아 길어졌다: 안내문은 표 아래로 더 내려가야 보인다
+        await Scrollable.ensureVisible(tester.element(note), alignment: 0.78);
+        await tester.pumpAndSettle();
       } else {
         await Scrollable.ensureVisible(tester.element(note), alignment: 0.78);
         await tester.pumpAndSettle();

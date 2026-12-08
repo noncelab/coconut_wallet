@@ -9,6 +9,7 @@ import 'package:coconut_wallet/enums/number_format_preset.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
+import 'package:coconut_wallet/screens/premium/premium_intro.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
 import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
 import 'package:coconut_wallet/screens/settings/app_settings/app_settings_screen.dart';
@@ -20,6 +21,7 @@ import 'package:coconut_wallet/widgets/common/buttons/single_button.dart';
 import 'package:coconut_wallet/widgets/common/loading/loading_indicator.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader, PlatformException, rootBundle;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -167,6 +169,7 @@ void main() {
     double textScale = 1,
     PaywallSource source = PaywallSource.subscription,
     ScreenViewRecorder? recorder,
+    bool settle = true,
   }) async {
     final result = ValueNotifier<bool?>(null);
     await tester.pumpWidget(
@@ -187,7 +190,7 @@ void main() {
       ),
     );
     await tester.tap(find.text('open'));
-    if (premium is _SlowPremium) {
+    if (premium is _SlowPremium || !settle) {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600)); // 화면 전환
     } else {
@@ -501,19 +504,13 @@ void main() {
       );
       expect(checks.map((c) => c.colorFilter).toSet(), {tint(colors.iconPrimary), tint(colors.premiumText)});
       expect(tester.widgetList<Text>(findText('–')).map((d) => d.style!.color).toSet(), {colors.iconSecondary});
-      // 가치 행 아이콘은 premiumText, 비상 이동만 컬러 구급차 그대로
-      for (final icon in [FeatureShortcutIconPath.transactionDraft, FeatureShortcutIconPath.tutorial]) {
-        expect(
-          tester.widget<SvgPicture>(find.byWidgetPredicate((w) => isAsset(w, icon))).colorFilter,
-          tint(colors.premiumText),
-        );
+      // 기능 아이콘은 모두 premiumText로 칠한 단색 그림(위 아이콘 줄 + 카드 제목 옆), 컬러 구급차는 쓰지 않는다
+      for (final feature in PremiumFeature.values) {
+        final icons = tester.widgetList<SvgPicture>(find.byWidgetPredicate((w) => isAsset(w, feature.iconPath)));
+        expect(icons, hasLength(2), reason: feature.name);
+        expect(icons.map((icon) => icon.colorFilter).toSet(), {tint(colors.premiumText)});
       }
-      expect(
-        tester
-            .widget<SvgPicture>(find.byWidgetPredicate((w) => isAsset(w, FeatureWalletHealthIconPath.ambulance)))
-            .colorFilter,
-        isNull,
-      );
+      expect(find.byWidgetPredicate((w) => isAsset(w, FeatureWalletHealthIconPath.ambulance)), findsNothing);
       // 고름 표시는 UtxoSelectionCard와 같은 circleCheck(고름 borderStrong, 안 고름 iconSecondary)
       ColorFilter? marker(PremiumPeriod period) =>
           tester
@@ -589,9 +586,230 @@ void main() {
       );
       expect(scaleOf(plan), moreOrLessEquals(13));
       final headline = find.byWidgetPredicate(
-        (w) => w is RichText && plain(w.text.toPlainText()) == t.premium.paywall.headline,
+        (w) => w is RichText && plain(w.text.toPlainText()) == t.premium.intro.headline,
       );
       expect(scaleOf(headline), moreOrLessEquals(20));
+    });
+
+    group('소개', () {
+      ScrollPosition position(WidgetTester tester) =>
+          tester
+              .state<ScrollableState>(
+                find.descendant(of: find.byKey(const Key('premium-paywall')), matching: find.byType(Scrollable)).first,
+              )
+              .position;
+      Iterable<double> opacities(WidgetTester tester, Finder of) =>
+          tester.widgetList<Opacity>(find.descendant(of: of, matching: find.byType(Opacity))).map((o) => o.opacity);
+
+      for (final (source, featured) in [
+        (PaywallSource.whCard, [PremiumFeature.respond]),
+        (PaywallSource.whCritical, [PremiumFeature.respond]),
+        (PaywallSource.guideStep2, [PremiumFeature.respond]),
+        (PaywallSource.assist, [PremiumFeature.respond]),
+        (PaywallSource.rescue, [PremiumFeature.rescue]),
+        (PaywallSource.subscription, <PremiumFeature>[]),
+        (PaywallSource.report, [PremiumFeature.pdf, PremiumFeature.csv]),
+        (PaywallSource.yubikey, [PremiumFeature.yubikey]),
+      ]) {
+        testWidgets('${source.name}로 들어오면 그 기능이 맨 위 강조 카드로 오고 나머지가 순서대로 이어진다', (tester) async {
+          await pumpPaywall(tester, FakeEntitlementService(products: _products), source: source);
+
+          final cards = tester.widgetList<PremiumFeatureCard>(find.byType(PremiumFeatureCard)).toList();
+          // 기능은 하나도 빠지거나 겹치지 않는다
+          expect(
+            [for (final card in cards) ...card.features],
+            [...featured, ...PremiumFeature.values.where((feature) => !featured.contains(feature))],
+          );
+          expect(cards.where((card) => card.featured).map((card) => card.features), [
+            if (featured.isNotEmpty) featured,
+          ]);
+          expect(cards.first.featured, featured.isNotEmpty);
+          expect(findText(t.premium.intro.featured_label), featured.isEmpty ? findsNothing : findsOneWidget);
+          expect(findText(t.premium.intro.more_title), featured.isEmpty ? findsNothing : findsOneWidget);
+          if (source == PaywallSource.report) expect(findText(t.premium.intro.report_title), findsOneWidget);
+        });
+      }
+
+      test('머리말의 개수는 기능 수와 같다', () {
+        expect(PremiumFeature.values, hasLength(8));
+        expect(t.premium.intro.headline, contains('여덟'));
+      });
+
+      testWidgets('동작 줄이기면 화면이 뜨자마자 완성된 모습이고 움직이는 것이 없다', (tester) async {
+        await pumpPaywall(tester, FakeEntitlementService(products: _products), reduceMotion: true, settle: false);
+
+        // 소개 카드와 비교표(PremiumReveal 아래)가 모두 다 나타난 상태
+        expect(opacities(tester, find.byType(PremiumReveal)), isNotEmpty);
+        expect(opacities(tester, find.byType(PremiumReveal)), everyElement(1.0));
+        // 화면 전환(스프링)이 끝나면 돌아가는 것이 하나도 없다
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(tester.binding.transientCallbackCount, 0);
+      });
+
+      testWidgets('카드는 숨은 채 시작해 화면에 들어올 때 한 번 나타나고, 영웅 반짝임은 화면 밖에서 멈춘다', (tester) async {
+        usePhoneSize(tester);
+        final result = ValueNotifier<bool?>(null);
+        await tester.pumpWidget(
+          app(
+            FakeEntitlementService(products: _products),
+            Builder(
+              builder:
+                  (context) => Scaffold(
+                    body: TextButton(
+                      onPressed:
+                          () async =>
+                              result.value = await PremiumPaywallScreen.open(context, source: PaywallSource.assist),
+                      child: const Text('open'),
+                    ),
+                  ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pump();
+        await tester.pump();
+        // 첫 프레임에 보였다가 사라지는 것이 없다
+        expect(opacities(tester, find.byType(PremiumIntro)), everyElement(0.0));
+
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        final first = find.byKey(const Key('premium-intro-featured'));
+        final last = find.byKey(const Key('premium-intro-csv'));
+        expect(opacities(tester, first), everyElement(1.0));
+        expect(opacities(tester, last), everyElement(0.0));
+        expect(tester.binding.transientCallbackCount, greaterThan(0)); // 영웅 반짝임
+
+        await Scrollable.ensureVisible(tester.element(last), alignment: .3);
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(opacities(tester, last), everyElement(1.0));
+        expect(tester.binding.transientCallbackCount, 0);
+
+        // 다시 올라오면 이어서 반짝이다가 세 번 뒤에 쉰다(끝없이 돌지 않는다)
+        position(tester).jumpTo(0);
+        await tester.pump();
+        expect(tester.binding.transientCallbackCount, greaterThan(0));
+        await tester.pumpAndSettle();
+        expect(tester.binding.transientCallbackCount, 0);
+      });
+
+      /// [of] 아래 첫 PremiumRise가 따르는 등장 진행값(0~1)
+      double progress(WidgetTester tester, Finder of) =>
+          tester.widget<PremiumRise>(find.descendant(of: of, matching: find.byType(PremiumRise)).first).progress.value;
+      Widget launcher(PaywallSource source) => Builder(
+        builder:
+            (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => PremiumPaywallScreen.open(context, source: source),
+                child: const Text('open'),
+              ),
+            ),
+      );
+
+      testWidgets('리뷰 1-1: 빠르게 지나가 화면을 벗어난 카드는 멈췄다가 다시 보일 때 이어서 나타난다', (tester) async {
+        usePhoneSize(tester);
+        await tester.pumpWidget(app(FakeEntitlementService(products: _products), launcher(PaywallSource.assist)));
+        await tester.tap(find.text('open'));
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        final help = find.byKey(const Key('premium-intro-help'));
+        final summary = find.byKey(const Key('premium-intro-summary'));
+        double revealOffset(Finder card) {
+          final box = tester.renderObject<RenderBox>(card);
+          return RenderAbstractViewport.of(box).getOffsetToReveal(box, 0).offset;
+        }
+
+        final scroll = position(tester);
+        expect(progress(tester, help), 0);
+        // 도움 채널 카드가 화면에 들어와 나타나기 시작한다
+        scroll.jumpTo(revealOffset(help) - scroll.viewportDimension + 200);
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        final started = progress(tester, help);
+        expect(started, allOf(greaterThan(0), lessThan(1)));
+
+        // 플랜까지 한 번에 내려간다: 지나간 카드는 화면 밖에서 완성되지 않는다
+        scroll.jumpTo(scroll.maxScrollExtent);
+        await tester.pump(const Duration(milliseconds: 16));
+        final paused = progress(tester, help);
+        for (var i = 0; i < 92; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(progress(tester, help), paused);
+        expect(paused, lessThan(1));
+        // 한 번도 화면에 머문 적 없이 지나친 카드는 시작도 하지 않았다
+        expect(progress(tester, summary), 0);
+
+        // 돌아오면 멈춘 곳에서 이어 끝까지 나타난다
+        scroll.jumpTo(revealOffset(help) - 100);
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(progress(tester, help), allOf(greaterThanOrEqualTo(paused), lessThan(1)));
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(progress(tester, help), 1);
+        expect(progress(tester, summary), 1);
+      });
+
+      for (final (name, wait) in [('머리말이 나타나는 중', 400), ('등장을 기다리는 중', 50)]) {
+        testWidgets('리뷰 1-2: $name에 동작 줄이기를 켜면 그 프레임에 완성된 모습이 되고 더 움직이지 않는다', (tester) async {
+          usePhoneSize(tester);
+          final premium = FakeEntitlementService(products: _products);
+          final home = launcher(PaywallSource.assist);
+          await tester.pumpWidget(app(premium, home));
+          await tester.tap(find.text('open'));
+          await tester.pump();
+          for (var elapsed = 0; elapsed < wait; elapsed += 10) {
+            await tester.pump(const Duration(milliseconds: 10));
+          }
+          final hero = find.byType(PremiumIntroHero);
+          final before = progress(tester, hero);
+          expect(before, wait > 250 ? allOf(greaterThan(0), lessThan(1)) : 0);
+
+          await tester.pumpWidget(app(premium, home, reduceMotion: true));
+
+          expect(progress(tester, hero), 1);
+          expect(opacities(tester, find.byType(PremiumReveal)), everyElement(1.0));
+          for (var i = 0; i < 20; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+            expect(progress(tester, hero), 1);
+          }
+          // 영웅 반짝임과 예약된 등장까지 모두 멈췄다(화면 전환이 끝난 뒤 돌아가는 것이 없다)
+          expect(tester.binding.transientCallbackCount, 0);
+        });
+      }
+
+      testWidgets('유비키 화면에서 온 구독 화면은 플랜 보기에서 유비키 경로를 넘긴다', (tester) async {
+        await tester.pumpWidget(
+          app(
+            FakeEntitlementService(products: _products),
+            Builder(
+              builder:
+                  (context) => Scaffold(
+                    body: TextButton(
+                      onPressed: () => PremiumSubscriptionScreen.open(context, paywallSource: PaywallSource.yubikey),
+                      child: const Text('open'),
+                    ),
+                  ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('premium-subscription-see-plans')));
+        await tester.pumpAndSettle();
+
+        expect(tester.widget<PremiumPaywallScreen>(find.byType(PremiumPaywallScreen)).source, PaywallSource.yubikey);
+        expect(tester.widget<PremiumFeatureCard>(find.byKey(const Key('premium-intro-featured'))).features, [
+          PremiumFeature.yubikey,
+        ]);
+      });
     });
   });
 

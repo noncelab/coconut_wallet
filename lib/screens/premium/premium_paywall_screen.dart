@@ -10,6 +10,7 @@ import 'package:coconut_wallet/constants/external_links.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/screens/premium/premium_intro.dart';
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -56,7 +57,22 @@ enum PaywallSource {
 
   /// 거래 기록 내보내기의 PDF 리포트 미리 보기
   report,
+
+  /// 유비키 잠금(설정 행·만료 뒤 다시 구독). 구독 화면을 거쳐 온다
+  yubikey,
 }
+
+/// 들어온 경로의 기능을 소개 맨 위에 올린다(report는 PDF와 CSV를 한 장으로)
+List<PremiumFeature> premiumFeaturedFor(PaywallSource source) => switch (source) {
+  PaywallSource.whCard ||
+  PaywallSource.whCritical ||
+  PaywallSource.guideStep2 ||
+  PaywallSource.assist => const [PremiumFeature.respond],
+  PaywallSource.rescue => const [PremiumFeature.rescue],
+  PaywallSource.report => const [PremiumFeature.pdf, PremiumFeature.csv],
+  PaywallSource.yubikey => const [PremiumFeature.yubikey],
+  PaywallSource.subscription => const [],
+};
 
 /// Coconut Premium 페이월(PA1 소개 → PA2 무료와 비교 → PA3 플랜을 한 화면에). Premium 카드·칩·설정에서만 연다
 class PremiumPaywallScreen extends StatefulWidget {
@@ -338,9 +354,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
       await _premium.restore();
       final status = _premium.state.value.status;
       emptyRestore =
-          restoringPending &&
-          _checkout == null &&
-          (status == PremiumStatus.none || status == PremiumStatus.expired);
+          restoringPending && _checkout == null && (status == PremiumStatus.none || status == PremiumStatus.expired);
       if (emptyRestore) {
         message = t.premium.toast.nothing_to_restore;
       } else if (status == PremiumStatus.pending) {
@@ -548,110 +562,107 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     );
   }
 
-  /// PA1 소개
-  List<Widget> _intro(BuildContext context) {
-    final colors = context.coconutColors;
-    return [
-      const Center(child: PremiumHero()),
-      CoconutLayout.spacing_500h,
-      Text(
-        t.premium.assist_name,
-        textAlign: TextAlign.center,
-        style: CoconutTypography.body3_12_Bold.setColor(colors.premiumText),
-      ),
-      CoconutLayout.spacing_100h,
-      Semantics(
-        header: true,
-        child: Text(
-          safetyKoText(t.premium.paywall.headline),
-          textAlign: TextAlign.center,
-          style: CoconutTypography.heading3_21_Bold.setColor(colors.primaryText),
-        ),
-      ),
-      CoconutLayout.spacing_600h,
-      // 이번 빌드에 있는 것만(상시 감시·푸시·도난 방지 같은 말 금지)
-      _ValueRow(
-        iconPath: FeatureShortcutIconPath.transactionDraft,
-        title: t.premium.paywall.value_respond_title,
-        body: t.premium.paywall.value_respond_body,
-      ),
-      CoconutLayout.spacing_300h,
-      _ValueRow(
-        iconPath: FeatureWalletHealthIconPath.ambulance,
-        tint: false,
-        title: t.premium.rescue.name,
-        body: t.premium.paywall.value_rescue_body,
-      ),
-      CoconutLayout.spacing_300h,
-      _ValueRow(
-        iconPath: FeatureShortcutIconPath.tutorial,
-        title: t.premium.paywall.value_guide_title,
-        body: t.premium.paywall.value_guide_body,
-      ),
-    ];
-  }
+  /// PA1 소개: 영웅 영역 + 들어온 경로의 기능 + 나머지 기능(premium_intro.dart)
+  List<Widget> _intro(BuildContext context) => [PremiumIntro(featured: premiumFeaturedFor(widget.source))];
 
-  /// PA2 무료와 Premium
+  /// PA2 무료와 Premium. 함께 쓰는 것을 먼저, Premium에서만 되는 것을 그다음에 둔다(소개 카드와 같은 순서)
   List<Widget> _compare(BuildContext context) {
     final colors = context.coconutColors;
     final paywall = t.premium.paywall;
+    final intro = t.premium.intro;
+    final both = [intro.row_detect, paywall.row_guide, paywall.row_build_yourself, intro.row_csv];
+    final premiumOnly = [
+      PremiumFeature.respond.title,
+      paywall.row_rescue,
+      paywall.row_help,
+      PremiumFeature.summary.title,
+      PremiumFeature.yubikey.title,
+      intro.row_value,
+      PremiumFeature.pdf.title,
+      PremiumFeature.csv.title,
+    ];
+    Widget group(String text) => Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 4),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(safetyKoText(text), style: CoconutTypography.caption_10_Bold.setColor(colors.secondaryText)),
+      ),
+    );
     return [
       _sectionTitle(context, paywall.compare_title),
-      Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(16)),
-        child: Column(
-          children: [
-            _CompareRow(
-              label: '',
-              // 고정 칸의 열 제목은 줄여서 한 줄로("Kostenlos"가 단어 중간에서 끊기지 않게)
-              free: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  paywall.free,
-                  maxLines: 1,
-                  style: CoconutTypography.body3_12_Bold.setColor(colors.secondaryText),
+      PremiumReveal(
+        duration: const Duration(milliseconds: 1300),
+        builder: (context, progress) {
+          var index = 0;
+          // 줄이 위에서 아래로 차례로 나타난다(촤르륵)
+          Widget step(Widget child) {
+            final from = .12 + .04 * index++;
+            return PremiumRise(progress: progress, from: from, to: from + .3, dy: 8, child: child);
+          }
+
+          Widget row(String label, bool free) => step(
+            Column(
+              children: [
+                Divider(color: colors.border.withValues(alpha: 0.21), height: 1),
+                _CompareRow(
+                  label: label,
+                  free: _Mark(included: free),
+                  premium: const _Mark(included: true, premium: true),
                 ),
-              ),
-              premium: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const PremiumMark(size: 12),
-                    CoconutLayout.spacing_50w,
-                    Text(
-                      t.premium.badge,
-                      maxLines: 1,
-                      style: CoconutTypography.body3_12_Bold.setColor(colors.premiumText),
+              ],
+            ),
+          );
+          return PremiumRise(
+            progress: progress,
+            from: 0,
+            to: .3,
+            dy: 28,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              decoration: BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(16)),
+              child: Column(
+                children: [
+                  _CompareRow(
+                    label: '',
+                    // 고정 칸의 열 제목은 줄여서 한 줄로("Kostenlos"가 단어 중간에서 끊기지 않게)
+                    free: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        paywall.free,
+                        maxLines: 1,
+                        style: CoconutTypography.body3_12_Bold.setColor(colors.secondaryText),
+                      ),
                     ),
-                  ],
-                ),
+                    premium: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const PremiumMark(size: 12),
+                          CoconutLayout.spacing_50w,
+                          Text(
+                            t.premium.badge,
+                            maxLines: 1,
+                            style: CoconutTypography.body3_12_Bold.setColor(colors.premiumText),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  step(group(intro.group_both)),
+                  for (final label in both) row(label, true),
+                  step(group(intro.group_premium)),
+                  for (final label in premiumOnly) row(label, false),
+                ],
               ),
             ),
-            // Premium 칸은 늘 ✓. 무료도 직접 대응할 수 있다는 줄을 먼저 둔다
-            for (final (label, free) in [
-              (paywall.row_detect, true),
-              (paywall.row_guide, true),
-              (paywall.row_build_yourself, true),
-              (paywall.row_auto_prepare, false),
-              (paywall.row_rescue, false),
-              (paywall.row_help, false),
-            ]) ...[
-              Divider(color: colors.border.withValues(alpha: 0.21), height: 1),
-              _CompareRow(
-                label: label,
-                free: _Mark(included: free),
-                premium: const _Mark(included: true, premium: true),
-              ),
-            ],
-          ],
-        ),
+          );
+        },
       ),
       CoconutLayout.spacing_300h,
       Text(safetyKoText(paywall.compare_note), style: CoconutTypography.body3_12.setColor(colors.secondaryText)),
       CoconutLayout.spacing_200h,
-      // 가치 행은 모두 정적이고, 도움 채널은 결제 없이 여기서 연다(도움은 무료)
+      // 도움 채널은 결제 없이 여기서 연다(도움은 무료)
       Align(
         alignment: Alignment.centerLeft,
         child: CoconutUnderlinedButton(
@@ -770,55 +781,6 @@ Future<bool> restorePremiumPurchases(
     CoconutToast.showToast(context: context, text: text, isVisibleIcon: true, iconPath: CommonStateIconPath.circleInfo);
   }
   return restored;
-}
-
-/// WalletOnboardingView 항목 행과 같은 비율. 세 행 모두 같은 모양의 정적 행(도움 채널 링크는 비교표 아래)
-class _ValueRow extends StatelessWidget {
-  const _ValueRow({required this.iconPath, required this.title, required this.body, this.tint = true});
-
-  final String iconPath;
-
-  /// false면 컬러 아이콘을 원래 색 그대로
-  final bool tint;
-  final String title;
-  final String body;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.coconutColors;
-    return DecoratedBox(
-      decoration: BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-        child: Row(
-          children: [
-            SizedBox.square(
-              dimension: 28,
-              child: Center(
-                child: SvgPicture.asset(
-                  iconPath,
-                  width: 24,
-                  height: 24,
-                  colorFilter: tint ? ColorFilter.mode(colors.premiumText, BlendMode.srcIn) : null,
-                ),
-              ),
-            ),
-            CoconutLayout.spacing_400w,
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(safetyKoText(title), style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText)),
-                  CoconutLayout.spacing_50h,
-                  Text(safetyKoText(body), style: CoconutTypography.body3_12.setColor(colors.secondaryText)),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _CompareRow extends StatelessWidget {

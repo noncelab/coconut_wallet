@@ -14,6 +14,7 @@ import 'package:coconut_wallet/providers/view_model/settings/yubikey_management_
 import 'package:coconut_wallet/providers/view_model/settings/yubikey_recovery_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
+import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart' show PaywallSource;
 import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
 import 'package:coconut_wallet/screens/settings/pin_setting_screen.dart';
 import 'package:coconut_wallet/screens/settings/yubikey/yubikey_add_key_screen.dart';
@@ -109,7 +110,7 @@ class YubikeyLockSettingsButton extends StatelessWidget {
                                   ).openPremium
                                   : row.openPremium;
                           if (openPremium && premium != null) {
-                            PremiumSubscriptionScreen.open(context);
+                            PremiumSubscriptionScreen.open(context, paywallSource: PaywallSource.yubikey);
                           } else {
                             YubikeyLockScreen.open(context);
                           }
@@ -997,7 +998,7 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
 
   Future<void> _resubscribe() => _routeAction(() async {
     if (_model.expired && _model.premium != null && ModalRoute.isCurrentOf(context) != false) {
-      await PremiumSubscriptionScreen.open(context);
+      await PremiumSubscriptionScreen.open(context, paywallSource: PaywallSource.yubikey);
     }
   });
 

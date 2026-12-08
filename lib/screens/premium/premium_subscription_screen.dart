@@ -22,7 +22,10 @@ import 'package:shimmer/shimmer.dart';
 
 /// 앱 설정 > Coconut Premium. 상태·구매 복원·스토어 구독 관리
 class PremiumSubscriptionScreen extends StatelessWidget {
-  const PremiumSubscriptionScreen({super.key});
+  const PremiumSubscriptionScreen({super.key, this.paywallSource = PaywallSource.subscription});
+
+  /// 플랜 보기로 여는 페이월에 넘길 경로(유비키 화면에서 왔으면 유비키)
+  final PaywallSource paywallSource;
 
   /// 스토어 구독 관리를 못 열면 알린다(해지하려는 사용자가 아무 반응 없이 멈추지 않게)
   static Future<void> _openManage(BuildContext context, EntitlementService premium) async {
@@ -41,12 +44,12 @@ class PremiumSubscriptionScreen extends StatelessWidget {
     }
   }
 
-  static Future<void> open(BuildContext context) async {
+  static Future<void> open(BuildContext context, {PaywallSource paywallSource = PaywallSource.subscription}) async {
     if (context.read<EntitlementService?>()?.showsPremium != true) return;
     await Navigator.of(context).push<void>(
       CupertinoPageRoute<void>(
         settings: const RouteSettings(name: '/premium/manage'),
-        builder: (_) => const CustomLoadingOverlay(child: PremiumSubscriptionScreen()),
+        builder: (_) => CustomLoadingOverlay(child: PremiumSubscriptionScreen(paywallSource: paywallSource)),
       ),
     );
   }
@@ -71,7 +74,7 @@ class PremiumSubscriptionScreen extends StatelessWidget {
                   (context, state, _) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _StatusCard(state: state),
+                      _StatusCard(state: state, paywallSource: paywallSource),
                       // 만료돼도 이미 만든 지갑·초안은 그대로 쓴다(SPEC v2)
                       if (state.status == PremiumStatus.expired) ...[
                         CoconutLayout.spacing_300h,
@@ -129,9 +132,10 @@ String premiumStatusLabel(PremiumState state) => switch (state.status) {
 };
 
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.state});
+  const _StatusCard({required this.state, required this.paywallSource});
 
   final PremiumState state;
+  final PaywallSource paywallSource;
 
   @override
   Widget build(BuildContext context) {
@@ -156,7 +160,7 @@ class _StatusCard extends StatelessWidget {
     Widget plans(String text) => InlineActionButton(
       key: const Key('premium-subscription-see-plans'),
       text: text,
-      onPressed: () => PremiumPaywallScreen.open(context, source: PaywallSource.subscription),
+      onPressed: () => PremiumPaywallScreen.open(context, source: paywallSource),
     );
     final children = switch (state.status) {
       // 갱신일은 쓰지 않는다: 자동 갱신을 껐는지 기기에서 알 수 없다
