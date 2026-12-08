@@ -822,6 +822,16 @@ void main() {
           await _settle(tester);
           expect(tester.widget<Text>(hint).data!.replaceAll('\u2060', ''), t.premium.purchased.report_hint);
           expect(files.pdfPageCounts, isEmpty, reason: '확인을 누르기 전에는 만들지 않는다');
+          // 버튼 이름이 곧 다음 할 일이다: "PDF 리포트 만들기"
+          expect(
+            find.descendant(
+              of: confirm,
+              matching: find.byWidgetPredicate(
+                (w) => w is Text && (w.data ?? '').replaceAll('\u2060', '') == t.premium.purchased.report_button,
+              ),
+            ),
+            findsOneWidget,
+          );
 
           final scroll =
               tester

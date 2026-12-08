@@ -482,6 +482,7 @@ class SafetyResultPage extends StatefulWidget {
     this.progress,
     this.icon,
     this.badge,
+    this.topInset,
   });
 
   final String title;
@@ -497,6 +498,9 @@ class SafetyResultPage extends StatefulWidget {
 
   /// 아이콘과 제목 사이 표시(예: Premium 구매 완료의 PremiumChip). 없으면 자리도 없다
   final Widget? badge;
+
+  /// 내용 위 여백. 없으면 104(보조 줄이 있으면 128). 내용이 긴 화면(Premium 환영)은 줄여서 한 화면에 담는다
+  final double? topInset;
 
   @override
   State<SafetyResultPage> createState() => _SafetyResultPageState();
@@ -566,7 +570,7 @@ class _SafetyResultPageState extends State<SafetyResultPage> with SingleTickerPr
                                     child: Padding(
                                       padding: EdgeInsets.fromLTRB(
                                         20,
-                                        widget.subWidget == null ? 104 : 128,
+                                        widget.topInset ?? (widget.subWidget == null ? 104 : 128),
                                         20,
                                         safetyFooterClearance(context, hasSubWidget: widget.subWidget != null),
                                       ),
