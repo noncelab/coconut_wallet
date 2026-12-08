@@ -57,11 +57,25 @@ void main() {
   });
 
   test('a watch-only wallet from Coconut Vault signs with the vault', () {
-    expect(payjoinSignerOf(singleSig()), PayjoinSigner.coconutVault);
+    expect(payjoinSignerOf(singleSig()), PayjoinSigner.airGapped);
+  });
+
+  test('air-gapped signers that read PSBTs sign over QR', () {
+    for (final source in [
+      WalletImportSource.keystone,
+      WalletImportSource.jade,
+      WalletImportSource.seedSigner,
+      WalletImportSource.coldCard,
+      WalletImportSource.krux,
+      WalletImportSource.passport,
+    ]) {
+      expect(payjoinSignerOf(singleSig(source: source)), PayjoinSigner.airGapped, reason: '$source');
+    }
   });
 
   test('other signers and multisig wallets take no part', () {
-    expect(payjoinSignerOf(singleSig(source: WalletImportSource.keystone)), isNull);
+    expect(payjoinSignerOf(singleSig(source: WalletImportSource.trezor)), isNull);
+    expect(payjoinSignerOf(singleSig(source: WalletImportSource.bitbox02)), isNull);
     expect(payjoinSignerOf(singleSig(source: WalletImportSource.extendedPublicKey)), isNull);
     expect(payjoinSignerOf(WalletMock.createMultiSigWalletItem()), isNull);
   });
@@ -75,7 +89,7 @@ void main() {
   test('each excluded wallet carries its reason', () {
     expect(payjoinUnavailableReason(singleSig(passphraseAtSigning: true)), isNull);
     expect(
-      payjoinUnavailableReason(singleSig(source: WalletImportSource.keystone)),
+      payjoinUnavailableReason(singleSig(source: WalletImportSource.trezor)),
       PayjoinUnavailableReason.unsupportedSigner,
     );
     expect(payjoinUnavailableReason(WalletMock.createMultiSigWalletItem()), PayjoinUnavailableReason.multisig);

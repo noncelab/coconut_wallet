@@ -12,6 +12,7 @@ import 'package:coconut_design_system/coconut_design_system.dart'
         CoconutToast,
         CoconutToastLevel,
         CoconutPopup;
+import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/constants/lottie_path.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -652,7 +653,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     }
 
     Future<String?> signProposal(PayjoinCheckedProposal proposal) async {
-      if (viewModel.payjoinSigner == PayjoinSigner.coconutVault) {
+      if (viewModel.payjoinSigner == PayjoinSigner.airGapped) {
         await closeDialog();
         return _signProposalWithVault(viewModel, proposal);
       }
@@ -737,7 +738,11 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
         builder:
             (_) => PayjoinVaultSignScreen(
               psbtBase64: psbtToSign,
-              instruction: t.payjoin.vault_sign_send(name: viewModel.walletName),
+              walletImportSource: viewModel.walletImportSource,
+              instruction:
+                  viewModel.walletImportSource == WalletImportSource.coconutVault
+                      ? t.payjoin.vault_sign_send(name: viewModel.walletName)
+                      : t.payjoin.device_sign_send(device: viewModel.walletImportSource.displayName),
               accept: (answer) => finalizeDeviceSignedPsbt(answer, shownPsbtBase64: psbtToSign),
               confirmLeave: (context) async {
                 final choice = await askStopSigning(context);

@@ -687,7 +687,7 @@ wallet_add_scanner_screen:
     next: " > "
     step4_em2: " Native Segwit" # TODO: check
     step5: "5. "
-    step5_em: " BlueWallet"
+    step5_em: " Animated (default)"
     step6: "6. メッセージを読んだ後、"
     step6_em: " I understand"
     step6_end: " > Export Xpub"
@@ -2236,6 +2236,12 @@ payjoin:
   vault_scan_guide: "署名後にCoconut Vaultに表示されるQRコードをスキャンしてください。"
   vault_waiting: "Vaultを待っています"
   vault_signature_mismatch: "署名済みの取引ではありません。署名後にCoconut Vaultに表示されるQRコードをスキャンしてください。"
+  device_sign_receive: "送る人が待っています。${device}でこのQRコードをスキャンして署名すると、自分の入力が加わります。"
+  device_sign_send: "受け取る人が入力を加えました。${device}でこのQRコードをスキャンして、もう一度署名してください。"
+  device_first_sign_note: "Payjoinで送るには、受け取る人が入力を加えた後に\nもう一度署名する必要があります"
+  device_scan_guide: "署名後に${device}に表示されるQRコードをスキャンしてください。"
+  device_waiting: "署名を待っています"
+  device_signature_mismatch: "署名済みの取引ではありません。署名後に${device}に表示されるQRコードをスキャンしてください。"
   label: "Payjoin"
   info:
     section: "Payjoin"

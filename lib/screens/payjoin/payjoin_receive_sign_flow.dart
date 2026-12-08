@@ -2,6 +2,7 @@ import 'package:coconut_design_system/coconut_design_system.dart';
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
+import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_receive_signing.dart';
 import 'package:coconut_wallet/screens/payjoin/payjoin_vault_sign_screen.dart';
@@ -25,7 +26,11 @@ Future<void> signPayjoinReceive(BuildContext context, PayjoinReceiveSigning payj
       builder:
           (_) => PayjoinVaultSignScreen(
             psbtBase64: psbtToSign,
-            instruction: t.payjoin.vault_sign_receive(name: wallet.name),
+            walletImportSource: wallet.walletImportSource,
+            instruction:
+                wallet.walletImportSource == WalletImportSource.coconutVault
+                    ? t.payjoin.vault_sign_receive(name: wallet.name)
+                    : t.payjoin.device_sign_receive(device: wallet.walletImportSource.displayName),
             accept: (answer) => finalizeDeviceSignedPsbt(answer, shownPsbtBase64: psbtToSign),
           ),
     ),

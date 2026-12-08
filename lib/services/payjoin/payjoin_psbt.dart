@@ -105,20 +105,70 @@ String finalizeDeviceSignedPsbt(String signedPsbtBase64, {required String shownP
   }
   final Psbt finalized;
   try {
-    finalized = signed.finalizeInputs();
+    finalized = _withShownWitnessUtxos(signed, shown).finalizeInputs();
   } on PsbtException catch (e) {
     throw PayjoinSignedPsbtMismatch('an input could not be finalized: $e');
   }
   return finalized.serialize();
 }
 
+/// [signed] with each input's spent output and key origins copied from
+/// [shown] where the device dropped them, as SeedSigner does to keep its QR
+/// small.
+Psbt _withShownWitnessUtxos(Psbt signed, Psbt shown) {
+  final signedMaps = signed.toKeyMap()['inputs'] as List<dynamic>;
+  final shownMaps = shown.toKeyMap()['inputs'] as List<dynamic>;
+  var changed = false;
+  for (var i = 0; i < signedMaps.length; i++) {
+    final signedMap = signedMaps[i] as Map<String, dynamic>;
+    final shownMap = shownMaps[i] as Map<String, dynamic>;
+    for (final entry in shownMap.entries) {
+      if (entry.key != '01' && !entry.key.startsWith('06')) continue;
+      if (signedMap.containsKey(entry.key)) continue;
+      signedMap[entry.key] = entry.value;
+      changed = true;
+    }
+  }
+  return changed ? Psbt.parse(signed.serialize()) : signed;
+}
+
+/// The Original as a PSBT, from a signer that answered [unsignedPsbtBase64]
+/// with the signed transaction itself ([signedTxHex]), as Coldcard does when
+/// it signs every input.
+String originalPsbtFromSignedTransaction(String signedTxHex, {required String unsignedPsbtBase64}) {
+  final psbt = Psbt.parse(unsignedPsbtBase64);
+  final tx = Transaction.parse(signedTxHex);
+  if (tx.transactionHash != psbt.unsignedTransaction!.transactionHash) {
+    throw const PayjoinSignedPsbtMismatch('the signed transaction is for another transaction');
+  }
+  final inputMaps = psbt.toKeyMap()['inputs'] as List<dynamic>;
+  for (var i = 0; i < tx.inputs.length; i++) {
+    final map = inputMaps[i] as Map<String, dynamic>;
+    map.removeWhere((key, _) => key.startsWith('02'));
+    map['08'] = _serializeWitness(tx.inputs[i].witnessList);
+    final scriptSig = _finalScriptSig(tx.inputs[i]);
+    if (scriptSig != null) map['07'] = scriptSig;
+  }
+  return Psbt.parse(psbt.serialize()).serialize();
+}
+
 /// The Original a payjoin sender posts, from [signedPsbtBase64]: every
 /// input finalized, so the receiver can broadcast it as the fallback, and
 /// the key origins kept, so payjoin can restore them on our inputs of the
-/// receiver's proposal for the second signature.
-String finalizeOriginalForPayjoin(String signedPsbtBase64) {
-  final psbt = Psbt.parse(signedPsbtBase64);
-  if (psbt.inputs.every((input) => input.isFinalized)) return signedPsbtBase64;
+/// receiver's proposal for the second signature. [unsignedPsbtBase64], the
+/// PSBT the signer was shown, fills in what the signer dropped from its
+/// answer.
+String finalizeOriginalForPayjoin(String signedPsbtBase64, {String? unsignedPsbtBase64}) {
+  var psbt = Psbt.parse(signedPsbtBase64);
+  if (unsignedPsbtBase64 == null && psbt.inputs.every((input) => input.isFinalized)) return signedPsbtBase64;
+  if (unsignedPsbtBase64 != null) {
+    final unsigned = Psbt.parse(unsignedPsbtBase64);
+    if (psbt.unsignedTransaction?.transactionHash != unsigned.unsignedTransaction!.transactionHash) {
+      throw const PayjoinSignedPsbtMismatch('the signed PSBT is for another transaction');
+    }
+    psbt = _withShownWitnessUtxos(psbt, unsigned);
+  }
+  if (psbt.inputs.every((input) => input.isFinalized)) return psbt.serialize();
   return psbt.finalizeInputs(keepDerivations: true).serialize();
 }
 
@@ -171,8 +221,8 @@ String withCounterpartyInputsFinal(String psbtBase64, Uint8List originalTx) {
     if (original == null) continue;
     final map = inputMaps[i] as Map<String, dynamic>;
     map['08'] = _serializeWitness(original.witnessList);
-    final scriptSig = original.scriptSig.rawSerialize();
-    if (scriptSig.isNotEmpty) map['07'] = scriptSig;
+    final scriptSig = _finalScriptSig(original);
+    if (scriptSig != null) map['07'] = scriptSig;
   }
   return Psbt.parse(psbt.serialize()).serialize();
 }
@@ -194,6 +244,14 @@ String withoutCounterpartyFinals(String psbtBase64, Uint8List originalTx) {
 Transaction _parseTx(Uint8List raw) => Transaction.parse(_hex(raw));
 
 String _outpoint(TransactionInput input) => '${input.transactionHash}:${input.index}';
+
+/// The input's scriptSig for a PSBT's final script, or null when it is empty,
+/// as for native segwit. coconut_lib parses an empty scriptSig as a single
+/// OP_0.
+String? _finalScriptSig(TransactionInput input) {
+  final raw = input.scriptSig.rawSerialize();
+  return raw.isEmpty || raw == '00' ? null : raw;
+}
 
 /// BIP 141 witness serialization: item count, then each item with its length.
 /// coconut_lib parses an empty witness item as "00".

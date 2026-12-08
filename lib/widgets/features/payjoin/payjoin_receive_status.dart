@@ -256,7 +256,6 @@ class _HintText extends StatelessWidget {
     final painter = TextPainter(
       text: TextSpan(text: time.replaceAll(RegExp(r'[0-9]'), '0'), style: style),
       textDirection: TextDirection.ltr,
-      textScaler: MediaQuery.textScalerOf(context),
     )..layout();
     final width = painter.width.ceilToDouble() + 1;
     painter.dispose();
@@ -270,7 +269,14 @@ class _HintText extends StatelessWidget {
             baseline: TextBaseline.alphabetic,
             child: SizedBox(
               width: width,
-              child: Text(time, style: style, maxLines: 1, softWrap: false, overflow: TextOverflow.visible),
+              child: Text(
+                time,
+                style: style,
+                textScaler: TextScaler.noScaling,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.visible,
+              ),
             ),
           ),
           TextSpan(text: text.substring(slot + 1)),

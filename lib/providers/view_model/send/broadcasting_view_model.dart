@@ -195,14 +195,20 @@ class BroadcastingViewModel extends ChangeNotifier {
 
   /// The signed, finalized Original: the transaction a payjoin replaces, and
   /// the one to send if it does not happen. Coconut Vault returns its
-  /// signatures unfinalized, so they are finalized here.
+  /// signatures unfinalized, so they are finalized here; Coldcard returns
+  /// the signed transaction, which is turned back into a PSBT.
   String? get signedOriginalPsbt {
     final signed = _sendInfoProvider.signedResult;
-    if (signed == null || !isPsbt(signed)) return signed;
-    return finalizeOriginalForPayjoin(signed);
+    if (signed == null) return null;
+    if (!isPsbt(signed)) {
+      return originalPsbtFromSignedTransaction(signed, unsignedPsbtBase64: _sendInfoProvider.txWaitingForSign!);
+    }
+    return finalizeOriginalForPayjoin(signed, unsignedPsbtBase64: _sendInfoProvider.txWaitingForSign);
   }
 
   String get walletName => _walletProvider.getWalletById(_walletId!).name;
+
+  WalletImportSource get walletImportSource => _walletProvider.getWalletById(_walletId!).walletImportSource;
 
   PayjoinSigner? get payjoinSigner => payjoinSignerOf(_walletProvider.getWalletById(_walletId!));
 

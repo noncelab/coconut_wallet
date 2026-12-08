@@ -110,4 +110,104 @@ void main() {
       throwsA(isA<PayjoinSignedPsbtMismatch>()),
     );
   });
+
+  ({Transaction original, String unsigned, String forDevice}) sendThroughProposal() {
+    final original = Transaction.forSinglePayment(
+      [Utxo(List.filled(32, '11').join(), 0, 100000, '${senderVault.derivationPath}/0/0')],
+      receiver.getAddress(0),
+      '${senderVault.derivationPath}/1/0',
+      40000,
+      2,
+      senderVault,
+    );
+    final unsigned = Psbt.fromTransaction(original, senderWallet).serialize();
+    final signedOriginal = Psbt.parse(
+      finalizeOriginalForPayjoin(senderVault.addSignatureToPsbt(unsigned)),
+    ).getSignedTransaction(AddressType.p2wpkh, allowFinalizedInputs: true);
+    final proposalPsbt = receiverProposal(
+      original,
+      Uint8List.fromList(hex.decode(signedOriginal.serialize())),
+      receiver: receiver,
+      receiverWallet: receiverWallet,
+      senderSpends: TransactionOutput.forPayment(100000, senderVault.getAddress(0)),
+    );
+    final forDevice = addOwnDerivations(
+      proposalPsbt,
+      wallet: senderWallet,
+      derivationPathOf: pathsOf(senderWallet, senderVault.derivationPath),
+    );
+    return (original: original, unsigned: unsigned, forDevice: forDevice);
+  }
+
+  test('an answer trimmed to its signatures and final scripts, as SeedSigner sends it, is finalized', () {
+    final trip = sendThroughProposal();
+    final answer = Psbt.parse(senderVault.addSignatureToPsbt(trip.forDevice, allowFinalizedForeignInputs: true));
+    final keyMap = answer.toKeyMap();
+    for (final input in keyMap['inputs'] as List<dynamic>) {
+      (input as Map<String, dynamic>).removeWhere((key, _) => !key.startsWith('02') && key != '08');
+    }
+    for (final output in keyMap['outputs'] as List<dynamic>) {
+      (output as Map<String, dynamic>).clear();
+    }
+    final trimmed = Psbt.parse(answer.serialize()).serialize();
+    expect(Psbt.parse(trimmed).inputs.every((input) => input.witnessUtxo == null), isTrue);
+
+    final signed = finalizeDeviceSignedPsbt(trimmed, shownPsbtBase64: trip.forDevice);
+    final payjoin = Psbt.parse(signed).getSignedTransaction(AddressType.p2wpkh, allowFinalizedInputs: true);
+    expect(payjoin.inputs, hasLength(2));
+  });
+
+  test('an Original trimmed to its signatures, as SeedSigner sends it, is finalized from the PSBT it was shown', () {
+    final trip = sendThroughProposal();
+    final answer = Psbt.parse(senderVault.addSignatureToPsbt(trip.unsigned));
+    final keyMap = answer.toKeyMap();
+    for (final input in keyMap['inputs'] as List<dynamic>) {
+      (input as Map<String, dynamic>).removeWhere((key, _) => !key.startsWith('02'));
+    }
+    for (final output in keyMap['outputs'] as List<dynamic>) {
+      (output as Map<String, dynamic>).clear();
+    }
+    final trimmed = Psbt.parse(answer.serialize()).serialize();
+    expect(() => finalizeOriginalForPayjoin(trimmed), throwsA(isA<PsbtException>()));
+
+    final originalPsbt = finalizeOriginalForPayjoin(trimmed, unsignedPsbtBase64: trip.unsigned);
+    final input = Psbt.parse(originalPsbt).inputs.single;
+    expect(input.isFinalized, isTrue);
+    expect(input.witnessUtxo, isNotNull);
+    expect(input.bip32Derivation, hasLength(1), reason: 'payjoin restores these on the proposal');
+    expect(
+      Psbt.parse(originalPsbt).getSignedTransaction(AddressType.p2wpkh, allowFinalizedInputs: true).transactionHash,
+      trip.original.transactionHash,
+    );
+  });
+
+  test('an Original signed into a transaction, as Coldcard returns it, becomes the PSBT payjoin posts', () {
+    final trip = sendThroughProposal();
+    final signedTx = Psbt.parse(senderVault.addSignatureToPsbt(trip.unsigned)).getSignedTransaction(AddressType.p2wpkh);
+
+    final originalPsbt = originalPsbtFromSignedTransaction(signedTx.serialize(), unsignedPsbtBase64: trip.unsigned);
+    final input = Psbt.parse(originalPsbt).inputs.single;
+    expect(input.isFinalized, isTrue);
+    expect(input.finalScriptSig, isNull, reason: 'a native segwit input spends with an empty scriptSig');
+    expect((Psbt.parse(originalPsbt).toKeyMap()['inputs'] as List).single, isNot(contains('07')));
+    expect(input.bip32Derivation, hasLength(1), reason: 'payjoin restores these on the proposal');
+    expect(finalizeOriginalForPayjoin(originalPsbt), originalPsbt);
+    expect(
+      Psbt.parse(originalPsbt).getSignedTransaction(AddressType.p2wpkh, allowFinalizedInputs: true).serialize(),
+      signedTx.serialize(),
+    );
+
+    final otherTx = Transaction.forSinglePayment(
+      [Utxo(List.filled(32, '22').join(), 0, 100000, '${senderVault.derivationPath}/0/0')],
+      receiver.getAddress(0),
+      '${senderVault.derivationPath}/1/0',
+      40000,
+      2,
+      senderVault,
+    );
+    expect(
+      () => originalPsbtFromSignedTransaction(otherTx.serialize(), unsignedPsbtBase64: trip.unsigned),
+      throwsA(isA<PayjoinSignedPsbtMismatch>()),
+    );
+  });
 }

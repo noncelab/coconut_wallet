@@ -1,6 +1,7 @@
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/scan_data_handler/bb_qr_scan_data_handler.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/scan_data_handler/bc_ur_qr_scan_data_handler.dart';
+import 'package:coconut_wallet/widgets/features/qr/animated_qr/scan_data_handler/hex_psbt_data_handler.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/scan_data_handler/i_fragmented_qr_scan_data_handler.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/scan_data_handler/i_qr_scan_data_handler.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/scan_data_handler/raw_signed_transaction_data_handler.dart';
@@ -9,7 +10,8 @@ import 'package:coconut_wallet/widgets/features/qr/animated_qr/scan_data_handler
 /// 1. bc_ur (fragmented QR)
 /// 2. bb_qr (fragmented QR)
 /// 3. raw hex string (single QR)
-enum SignedPsbtScanDataType { ur, bbqr, raw }
+/// 4. PSBT hex string (single QR)
+enum SignedPsbtScanDataType { ur, bbqr, raw, psbtHex }
 
 class SignedPsbtScanDataHandler extends IFragmentedQrScanDataHandler<Object> {
   final BcUrQrScanDataHandler _bcUrQrScanDataHandler = BcUrQrScanDataHandler(
@@ -17,6 +19,7 @@ class SignedPsbtScanDataHandler extends IFragmentedQrScanDataHandler<Object> {
   );
   final BbQrScanDataHandler _bbQrScanDataHandler = BbQrScanDataHandler();
   final RawSignedTransactionDataHandler _rawSignedTransactionDataHandler = RawSignedTransactionDataHandler();
+  final HexPsbtDataHandler _hexPsbtDataHandler = HexPsbtDataHandler();
 
   IQrScanDataHandler<Object>? _currentScanDataHandler;
   SignedPsbtScanDataType? _currentScanDataType;
@@ -50,6 +53,7 @@ class SignedPsbtScanDataHandler extends IFragmentedQrScanDataHandler<Object> {
     _bcUrQrScanDataHandler.reset();
     _bbQrScanDataHandler.reset();
     _rawSignedTransactionDataHandler.reset();
+    _hexPsbtDataHandler.reset();
     _currentScanDataHandler = null;
     _currentScanDataType = null;
   }
@@ -103,6 +107,8 @@ class SignedPsbtScanDataHandler extends IFragmentedQrScanDataHandler<Object> {
       return SignedPsbtScanDataType.ur;
     } else if (_rawSignedTransactionDataHandler.validateFormat(data)) {
       return SignedPsbtScanDataType.raw;
+    } else if (_hexPsbtDataHandler.validateFormat(data)) {
+      return SignedPsbtScanDataType.psbtHex;
     }
     return null;
   }
@@ -116,6 +122,8 @@ class SignedPsbtScanDataHandler extends IFragmentedQrScanDataHandler<Object> {
         _currentScanDataHandler = _bcUrQrScanDataHandler;
       case SignedPsbtScanDataType.raw:
         _currentScanDataHandler = _rawSignedTransactionDataHandler;
+      case SignedPsbtScanDataType.psbtHex:
+        _currentScanDataHandler = _hexPsbtDataHandler;
     }
   }
 }

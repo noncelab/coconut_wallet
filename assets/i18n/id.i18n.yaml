@@ -691,7 +691,7 @@ wallet_add_scanner_screen:
     next: " > "
     step4_em2: "Native Segwit"
     step5: "5. "
-    step5_em: " BlueWallet"
+    step5_em: " Animated (default)"
     step6: "6. Setelah membaca pesan, pilih "
     step6_em: "I understand"
     step6_end: " > Export Xpub"
