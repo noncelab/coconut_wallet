@@ -1,3 +1,3 @@
 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M12 5V19M6 13L12 19L18 13" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="rotate(180 12 12) translate(12 12) scale(0.9) translate(-16 -14.75)" d="M16.36 8.09C16.21 7.8 15.79 7.8 15.64 8.09L8.73 20.8C8.59 21.08 8.78 21.41 9.1 21.41H22.9C23.22 21.41 23.41 21.08 23.27 20.8L16.36 8.09Z" fill="white"/>
 </svg>

@@ -59,10 +59,13 @@ enum _RestoreInputMode { mnemonic, seedQr }
 
 /// 지갑을 저장하지 않고 12단어만 받아 넘기는 복원. 패스프레이즈·이름 입력 없음
 class MnemonicOnlyRestore {
-  const MnemonicOnlyRestore({required this.title, required this.submitLabel, required this.onSubmit});
+  const MnemonicOnlyRestore({required this.title, required this.submitLabel, required this.onSubmit, this.notice});
 
   final String title;
   final String submitLabel;
+
+  /// 12단어 입력 아래 안내
+  final String? notice;
   final Future<void> Function(Uint8List mnemonic) onSubmit;
 }
 
@@ -455,7 +458,10 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
                                   : viewModel.isMnemonicValid && viewModel.mnemonicWordCount == 12) &&
                               !_isSubmitting &&
                               !_isLeavingScreen,
-                          subWidget: _inputMode == _RestoreInputMode.mnemonic ? _buildMnemonicError(viewModel) : null,
+                          subWidget:
+                              _inputMode == _RestoreInputMode.mnemonic
+                                  ? _buildMnemonicError(viewModel) ?? _buildMnemonicOnlyNotice()
+                                  : null,
                           surroundingsColor: context.coconutColors.background,
                           onButtonClicked: _restore,
                         ),
@@ -879,6 +885,20 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget? _buildMnemonicOnlyNotice() {
+    final notice = widget.mnemonicOnly?.notice;
+    if (notice == null) return null;
+    return Padding(
+      key: const Key('mnemonic-only-notice'),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Text(
+        TextUtils.preventLineBreakInsideWords(notice),
+        textAlign: TextAlign.center,
+        style: CoconutTypography.body2_14.setColor(context.coconutColors.secondaryText),
       ),
     );
   }

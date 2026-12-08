@@ -233,7 +233,7 @@ void main() {
     await _pump(tester, ArkFeature.id);
     final author = find.text(ArkFeature.listing.author);
     expect(author, findsOneWidget);
-    expect(find.textContaining(t.ccos.store.category.layer2), findsNothing);
+    expect(find.text(t.ccos.store.category.payment), findsNothing);
     final authorRect = tester.getRect(author);
     final action = tester.getRect(find.byKey(const ValueKey('ccos-detail-action')));
     expect(action.top - authorRect.bottom, inInclusiveRange(0, 12));

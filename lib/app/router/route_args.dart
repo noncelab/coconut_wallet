@@ -180,6 +180,7 @@ class HotWalletMnemonicBackupRouteArgs {
   final bool enterPassphraseWhenSigning;
   final int? walletId;
   final bool continueToAppLockGuide;
+  final String? notice;
 
   const HotWalletMnemonicBackupRouteArgs({
     required this.mnemonic,
@@ -187,6 +188,7 @@ class HotWalletMnemonicBackupRouteArgs {
     this.enterPassphraseWhenSigning = false,
     this.walletId,
     this.continueToAppLockGuide = false,
+    this.notice,
   });
 }
 

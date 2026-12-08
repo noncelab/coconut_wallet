@@ -1,5 +1,6 @@
 import 'package:coconut_design_system/coconut_design_system.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_feature_copy.dart';
+import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
@@ -33,19 +34,28 @@ class ArkWalletWelcomeView extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Opacity(
-                    key: const Key('ark-welcome-image'),
-                    opacity: splash?.covering == true ? 0 : 1,
-                    child: SizedBox(
-                      key: splash?.target,
-                      width: arkIllustrationWidth,
-                      height: arkIllustrationWidth / arkIllustrationAspect,
-                      child: SvgPicture.asset(
-                        arkIllustrationAsset,
-                        fit: BoxFit.contain,
-                        theme: SvgTheme(currentColor: colors.primaryText),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _RailChip(iconPath: FeatureArkIconPath.railLightning, color: colors.surface),
+                      CoconutLayout.spacing_400w,
+                      Opacity(
+                        key: const Key('ark-welcome-image'),
+                        opacity: splash?.covering == true ? 0 : 1,
+                        child: SizedBox(
+                          key: splash?.target,
+                          width: arkWelcomeLogoSize,
+                          height: arkWelcomeLogoSize,
+                          child: SvgPicture.asset(
+                            FeatureArkIconPath.barkWalletLogo,
+                            fit: BoxFit.contain,
+                            theme: SvgTheme(currentColor: colors.primaryText),
+                          ),
+                        ),
                       ),
-                    ),
+                      CoconutLayout.spacing_400w,
+                      _RailChip(iconPath: FeatureArkIconPath.railArk, color: colors.surface),
+                    ],
                   ),
                   CoconutLayout.spacing_500h,
                   Text(
@@ -73,6 +83,24 @@ class ArkWalletWelcomeView extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _RailChip extends StatelessWidget {
+  const _RailChip({required this.iconPath, required this.color});
+
+  final String iconPath;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: arkWelcomeLogoSize,
+      height: arkWelcomeLogoSize,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(20)),
+      child: SvgPicture.asset(iconPath, width: 32, height: 32),
     );
   }
 }

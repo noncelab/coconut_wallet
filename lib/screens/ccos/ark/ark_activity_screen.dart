@@ -107,6 +107,7 @@ class _ArkActivityScreenState extends State<ArkActivityScreen> {
                           now: now,
                           showAllTransactions: true,
                           monochrome: true,
+                          iconKeepsColor: true,
                           iconPathOf: (tx) => arkMovementIconPath(group.movements, tx),
                           timeDetailOf: (tx) => arkMovementTimeDetail(group.movements, tx),
                           statusTextOf: (tx) => arkMovementStatusTextOf(group.movements, tx),

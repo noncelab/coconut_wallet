@@ -286,7 +286,7 @@ void main() {
   });
 
   testWidgets(
-    'settings credit the Bark team at Second.tech and show the bark version, and the credit introduces Second.tech',
+    'settings credit Second and show the bark version, and the credit page links the source and the community',
     (tester) async {
       final wallet = await fakeArkWalletProvider(backend: FakeArkBackend(), reminder: FakeArkReminder());
       await wallet.restore(Uint8List.fromList(utf8.encode('${'abandon ' * 11}about')));
@@ -306,14 +306,19 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text(ArkFeature.listing.author), findsOneWidget);
       expect(find.text(t.ark_wallet.creator_tagline), findsOneWidget);
-      expect(t.ark_wallet.creator_tagline, contains('Second.tech'));
-      expect(find.byKey(const Key('ark-creator-github')), findsOneWidget);
+      expect(t.ark_wallet.creator_tagline, contains('Bark'));
+      expect(find.byKey(const Key('ark-creator-source')), findsOneWidget);
+      expect(find.byKey(const Key('ark-creator-website')), findsOneWidget);
+      expect(find.byKey(const Key('ark-creator-community')), findsOneWidget);
       expect(
-        find.ancestor(of: find.byKey(const Key('ark-creator-github')), matching: find.byType(ButtonGroup)),
-        findsNothing,
+        find.ancestor(of: find.byKey(const Key('ark-creator-community')), matching: find.byType(ButtonGroup)),
+        findsOneWidget,
       );
-      expect(find.text(t.ark_wallet.creator_github), findsOneWidget);
-      expect(GITHUB_URL_BARK, 'https://github.com/ark-bitcoin/bark');
+      expect(find.text(t.ark_wallet.creator_community), findsOneWidget);
+      expect(SECOND_COMMUNITY_URL, 'https://community.second.tech');
+      expect(find.text(t.ark_wallet.creator_source), findsOneWidget);
+      expect(BARK_SOURCE_URL, 'https://gitlab.com/ark-bitcoin/bark');
+      expect(SECOND_WEBSITE_URL, 'https://second.tech');
       for (final paragraph in ArkFeatureCopySource.current.companyParagraphs) {
         expect(find.text(paragraph), findsOneWidget);
       }
@@ -321,15 +326,16 @@ void main() {
     },
   );
 
-  test('every language introduces Bark as Ark on Bitcoin first and the Second.tech community last', () {
+  test('every language introduces Second and Bark first and the community link last, with names in English', () {
     for (final locale in AppLocale.values) {
       LocaleSettings.setLocaleSync(locale);
-      final paragraphs = ArkFeatureCopySource.current.companyParagraphs;
-      expect(paragraphs, hasLength(3), reason: locale.languageCode);
-      expect(paragraphs.first, contains('Ark on Bitcoin'), reason: locale.languageCode);
       final copy = ArkFeatureCopySource.current;
-      expect([...copy.companyParagraphs, ...copy.creatorParagraphs].join(), isNot(contains('Bitcoin Ark')));
-      expect(paragraphs.last, contains('Second.tech'), reason: locale.languageCode);
+      final paragraphs = copy.companyParagraphs;
+      expect(paragraphs, hasLength(3), reason: locale.languageCode);
+      expect(paragraphs.first, allOf(contains('Second'), contains('Bark')), reason: locale.languageCode);
+      expect(paragraphs.last, contains('https://community.second.tech'), reason: locale.languageCode);
+      expect(copy.title, 'Bark Wallet', reason: locale.languageCode);
+      expect(copy.author, 'Second', reason: locale.languageCode);
     }
     LocaleSettings.setLocaleSync(AppLocale.ko);
   });

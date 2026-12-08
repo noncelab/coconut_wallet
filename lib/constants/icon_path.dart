@@ -177,10 +177,16 @@ abstract final class FeatureTransactionIconPath {
 
 abstract final class FeatureArkIconPath {
   static const String boat = 'assets/svg/features/ark/boat.svg';
+
+  /// Bark Wallet 로고, 라이트닝·아크 아이콘(자체 색이라 색 입히지 않음)
+  static const String barkWalletLogo = 'assets/svg/features/ark/bark-wallet-logo.svg';
+  static const String railLightning = 'assets/svg/features/ark/rail-lightning.svg';
+  static const String railArk = 'assets/svg/features/ark/rail-ark.svg';
   static const String receive = 'assets/svg/features/ark/receive.svg';
   static const String send = 'assets/svg/features/ark/send.svg';
+  static const String flowDown = 'assets/svg/features/ark/flow-down.svg';
 
-  /// 아크 거래 줄 상태 아이콘. 코코넛 상태 아이콘과 같은 모양이고 원 채움 진하기만 상태끼리 같음
+  /// 거래 줄 아이콘. 결제 종류 색 원, 아크는 삼각형 방향, 라이트닝은 삼각형 배지로 받기·보내기. 진행 중은 테두리 원
   static const String txReceived = 'assets/svg/features/ark/tx-received.svg';
   static const String txReceiving = 'assets/svg/features/ark/tx-receiving.svg';
   static const String txSent = 'assets/svg/features/ark/tx-sent.svg';
@@ -190,13 +196,16 @@ abstract final class FeatureArkIconPath {
   static const String txLightningSent = 'assets/svg/features/ark/tx-lightning-sent.svg';
   static const String txLightningSending = 'assets/svg/features/ark/tx-lightning-sending.svg';
 
-  /// 채우기(+)·내보내기와 서버 없이 출금(−). 진행 중은 라이트닝처럼 원 테두리만 없음
+  /// 한 색으로 칠하는 토스트용 선 모양
+  static const String txLightningReceivedLine = 'assets/svg/features/ark/tx-lightning-received-line.svg';
+
+  /// 채우기(+)·내보내기와 서버 없이 출금(−), 온체인 주황
   static const String txFilled = 'assets/svg/features/ark/tx-filled.svg';
   static const String txFilling = 'assets/svg/features/ark/tx-filling.svg';
   static const String txExported = 'assets/svg/features/ark/tx-exported.svg';
   static const String txExporting = 'assets/svg/features/ark/tx-exporting.svg';
 
-  /// 갱신, 내 지갑 안 이동과 같은 모양
+  /// 갱신, 회색 원
   static const String txRenewed = 'assets/svg/features/ark/tx-renewed.svg';
   static const String txRenewing = 'assets/svg/features/ark/tx-renewing.svg';
 }

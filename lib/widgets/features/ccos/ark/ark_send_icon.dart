@@ -1,12 +1,11 @@
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/constants/lottie_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
-import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lottie/lottie.dart';
 
-/// 보내기 확인·결과 위 아이콘. 거래 내역 줄과 같은 단색, 보내기 전·보내는 중에는 아크는 화살표 로티, 라이트닝은 번개 둘레 링
+/// 보내기 확인·결과 위 아이콘. 거래 내역 줄과 같은 컬러 아이콘, 보내는 중에는 아크는 화살표 로티, 라이트닝은 번개 둘레 링
 class ArkSendIcon extends StatelessWidget {
   const ArkSendIcon({super.key, required this.lightning, required this.sending});
 
@@ -14,6 +13,7 @@ class ArkSendIcon extends StatelessWidget {
   final bool sending;
 
   static const double _size = 56;
+  static const double _iconSize = 48;
 
   @override
   Widget build(BuildContext context) {
@@ -31,17 +31,12 @@ class ArkSendIcon extends StatelessWidget {
         ),
       );
     }
-    final path = switch ((lightning, sending)) {
-      (true, true) => FeatureArkIconPath.txLightningSending,
-      (true, false) => FeatureArkIconPath.txLightningSent,
-      (false, _) => FeatureArkIconPath.txSent,
-    };
-    final icon = SvgPicture.asset(
-      path,
-      key: Key('ark-send-icon-$path'),
-      width: _size,
-      height: _size,
-      colorFilter: monochromeIconFilter(colors.primaryText),
+    final path = lightning ? FeatureArkIconPath.txLightningSent : FeatureArkIconPath.txSent;
+    final icon = SizedBox.square(
+      dimension: _size,
+      child: Center(
+        child: SvgPicture.asset(path, key: Key('ark-send-icon-$path'), width: _iconSize, height: _iconSize),
+      ),
     );
     if (!(lightning && sending)) return icon;
     return SizedBox.square(

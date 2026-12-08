@@ -28,6 +28,9 @@ class RecentTransactionsView extends StatelessWidget {
   /// 줄마다 상태 아이콘 대신 쓸 아이콘, null이면 상태 아이콘
   final String? Function(HomeRecentTransaction tx)? iconPathOf;
 
+  /// [iconPathOf] 아이콘을 칠하지 않고 제 색 그대로
+  final bool iconKeepsColor;
+
   /// 줄마다 시각 옆에 붙일 말(예: 경로), null이면 시각만
   final String? Function(HomeRecentTransaction tx)? timeDetailOf;
 
@@ -62,6 +65,7 @@ class RecentTransactionsView extends StatelessWidget {
     this.rows = defaultRows,
     this.monochrome = false,
     this.iconPathOf,
+    this.iconKeepsColor = false,
     this.timeDetailOf,
     this.statusTextOf,
   });
@@ -127,6 +131,7 @@ class RecentTransactionsView extends StatelessWidget {
                     showWalletName: showWalletName,
                     monochrome: monochrome,
                     iconPath: iconPathOf?.call(tx),
+                    iconKeepsColor: iconKeepsColor,
                     timeDetail: timeDetailOf?.call(tx),
                     statusText: statusTextOf?.call(tx),
                     height: 64,
@@ -168,6 +173,7 @@ class RecentTransactionsView extends StatelessWidget {
                     showWalletName: showWalletName,
                     monochrome: monochrome,
                     iconPath: iconPathOf?.call(tx),
+                    iconKeepsColor: iconKeepsColor,
                     timeDetail: timeDetailOf?.call(tx),
                     statusText: statusTextOf?.call(tx),
                     height: rowHeight,
@@ -212,6 +218,7 @@ class _TransactionRow extends StatelessWidget {
   final String? iconPath;
   final String? timeDetail;
   final String? statusText;
+  final bool iconKeepsColor;
   final VoidCallback? onTap;
 
   const _TransactionRow({
@@ -223,6 +230,7 @@ class _TransactionRow extends StatelessWidget {
     this.showWalletName = true,
     this.monochrome = false,
     this.iconPath,
+    this.iconKeepsColor = false,
     this.timeDetail,
     this.statusText,
     this.onTap,
@@ -286,7 +294,9 @@ class _TransactionRow extends StatelessWidget {
                 width: 30,
                 height: 30,
                 colorFilter:
-                    monochrome
+                    iconKeepsColor && iconPath != null
+                        ? null
+                        : monochrome
                         ? monochromeIconFilter(colors.secondaryText)
                         : ColorFilter.mode(switch (status) {
                           TransactionStatus.sent || TransactionStatus.sending => colors.sendingColor,

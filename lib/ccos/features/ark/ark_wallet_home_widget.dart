@@ -15,6 +15,8 @@ import 'package:provider/provider.dart';
 
 /// 아크 지갑 잔액. 지갑이 없으면 만들기 안내, 학습용 빌드는 메인넷 전용
 class ArkWalletHomeWidget extends HomeItemDefinition {
+  static const iconKey = ValueKey('ark-wallet-home-widget-icon');
+
   ArkWalletHomeWidget()
     : super(
         id: 'ark_wallet',
@@ -39,7 +41,8 @@ class ArkWalletHomeWidget extends HomeItemDefinition {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           HomeWidgetHeader(
-            iconPath: FeatureArkIconPath.boat,
+            iconPath: FeatureArkIconPath.barkWalletLogo,
+            iconKey: iconKey,
             title: displayName(),
             style: CoconutTypography.body1_16_Bold,
           ),

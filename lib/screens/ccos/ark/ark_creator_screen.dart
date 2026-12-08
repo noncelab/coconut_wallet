@@ -8,12 +8,11 @@ import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:coconut_wallet/analytics/analytics_parameter_values.dart';
 import 'package:coconut_wallet/constants/external_links.dart';
-import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/utils/uri_launcher.dart';
+import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
 import 'package:coconut_wallet/widgets/common/buttons/single_button.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
-/// 아크 지갑을 만든 사람. Bark 팀과 Second.tech 소개
+/// Bark Wallet을 만든 사람. Second와 Bark 소개
 class ArkCreatorScreen extends StatelessWidget {
   const ArkCreatorScreen({super.key});
 
@@ -46,19 +45,31 @@ class ArkCreatorScreen extends StatelessWidget {
             CoconutLayout.spacing_300h,
           ],
           CoconutLayout.spacing_300h,
-          SingleButton(
-            key: const Key('ark-creator-github'),
-            enableShrinkAnim: true,
-            buttonPosition: SingleButtonPosition.none,
-            title: t.ark_wallet.creator_github,
-            leftElement: SvgPicture.asset(
-              CommonCommunicationIconPath.githubLogoWhite,
-              width: 24,
-              height: 24,
-              fit: BoxFit.cover,
-              colorFilter: ColorFilter.mode(colors.iconPrimary, BlendMode.srcIn),
-            ),
-            onPressed: () => launchURL(context, GITHUB_URL_BARK, destination: ExternalLinkDestination.github),
+          ButtonGroup(
+            buttons: [
+              SingleButton(
+                key: const Key('ark-creator-source'),
+                enableShrinkAnim: true,
+                buttonPosition: SingleButtonPosition.top,
+                title: t.ark_wallet.creator_source,
+                onPressed: () => launchURL(context, BARK_SOURCE_URL, destination: ExternalLinkDestination.sourceCode),
+              ),
+              SingleButton(
+                key: const Key('ark-creator-community'),
+                enableShrinkAnim: true,
+                buttonPosition: SingleButtonPosition.middle,
+                title: t.ark_wallet.creator_community,
+                onPressed:
+                    () => launchURL(context, SECOND_COMMUNITY_URL, destination: ExternalLinkDestination.community),
+              ),
+              SingleButton(
+                key: const Key('ark-creator-website'),
+                enableShrinkAnim: true,
+                buttonPosition: SingleButtonPosition.bottom,
+                title: t.ark_wallet.creator_website,
+                onPressed: () => launchURL(context, SECOND_WEBSITE_URL, destination: ExternalLinkDestination.website),
+              ),
+            ],
           ),
         ],
       ),

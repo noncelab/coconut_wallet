@@ -336,6 +336,7 @@ class _ArkWalletBodyState extends State<_ArkWalletBody> {
                         now: DateTime.now(),
                         emptyMessage: t.ark_wallet.no_activity,
                         monochrome: true,
+                        iconKeepsColor: true,
                         iconPathOf: (tx) => arkMovementIconPath(recent, tx),
                         timeDetailOf: (tx) => arkMovementTimeDetail(recent, tx),
                         statusTextOf: (tx) => arkMovementStatusTextOf(recent, tx),

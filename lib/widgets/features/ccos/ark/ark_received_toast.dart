@@ -44,7 +44,7 @@ class _ArkReceivedToastState extends State<ArkReceivedToast> {
 
   /// 받은 경로 아이콘. 라이트닝은 번개, 아크는 배, 온체인은 비트코인
   static String _iconFor(ArkMovement movement) => switch (arkMovementRail(movement)) {
-    ArkActivityRail.lightning => FeatureArkIconPath.txLightningReceived,
+    ArkActivityRail.lightning => FeatureArkIconPath.txLightningReceivedLine,
     ArkActivityRail.onchain => FeatureWalletIconPath.bitcoin,
     _ => FeatureArkIconPath.boat,
   };

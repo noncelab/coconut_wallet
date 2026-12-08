@@ -4,7 +4,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 extension CcosStoreCategoryLabel on CcosFeatureCategory {
   String get label => switch (this) {
     CcosFeatureCategory.theme => t.ccos.store.category.theme,
-    CcosFeatureCategory.layer2 => t.ccos.store.category.layer2,
+    CcosFeatureCategory.payment => t.ccos.store.category.payment,
     CcosFeatureCategory.analysis => t.ccos.store.category.analysis,
     CcosFeatureCategory.tool => t.ccos.store.category.tool,
     CcosFeatureCategory.widget => t.ccos.store.category.widget,

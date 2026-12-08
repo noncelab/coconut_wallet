@@ -36,9 +36,9 @@ enum CcosFeatureCategory {
   /// 홈 화면 등에 카드/위젯 형태로 붙는 표시 전용 모듈.
   widget,
 
-  /// 온체인과 따로 쓰는 레이어 2 지갑.
+  /// 라이트닝·아크 같은 결제 지갑.
   /// host surface: 홈 바로가기·위젯([CcosFeatureListing.homeShortcut], [CcosFeatureListing.homeWidget]).
-  layer2,
+  payment,
 }
 
 /// 기능 상세 FEATURE 장의 스틸 사진. 한국어 외 언어는 영어 사진

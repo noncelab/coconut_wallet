@@ -26,7 +26,7 @@ class ArkFeature {
     final copy = ArkFeatureCopySource.current;
     return CcosFeatureListing(
       id: id,
-      category: CcosFeatureCategory.layer2,
+      category: CcosFeatureCategory.payment,
       title: copy.title,
       description: copy.description,
       author: copy.author,
@@ -37,7 +37,7 @@ class ArkFeature {
       priceType: CcosListingPriceType.free,
       tags: copy.tags,
       subtitle: copy.subtitle,
-      iconPath: FeatureArkIconPath.boat,
+      iconPath: FeatureArkIconPath.barkWalletLogo,
       screenshots: [
         for (var i = 0; i < _screenshotNames.length; i++)
           CcosFeatureScreenshot(
@@ -49,11 +49,11 @@ class ArkFeature {
       creatorStory: CcosCreatorStory(paragraphs: copy.creatorParagraphs, belief: copy.belief),
       isListed: () => ArkServerConfig.isConfigured || ArkServerConfig.isMainnetOnlyPreview,
       unavailableNotice: () => ArkServerConfig.isMainnetOnlyPreview ? t.ark_wallet.store_mainnet_only : null,
-      thumbnailImagePath: 'assets/images/ccos/ark_illustration.png',
+      thumbnailImagePath: 'assets/images/ccos/bark_wallet_listing.png',
       homeShortcut: CcosHomeShortcut(
         id: 'ark_wallet',
         label: () => ArkFeatureCopySource.current.title,
-        iconPath: FeatureArkIconPath.boat,
+        iconPath: FeatureArkIconPath.barkWalletLogo,
         launch: openWallet,
         addToHomeOnActivate: true,
       ),
@@ -79,6 +79,12 @@ class ArkFeature {
 
   static void openWallet(BuildContext context) {
     final navigator = Navigator.of(context);
-    FeatureEntryRoutes.instance.launching(() => navigator.push(ArkWalletEntrance.route(const ArkWalletHomeScreen())));
+    final origin = ArkWalletEntrance.originIn(context, {
+      const ValueKey('shortcut-icon-ark_wallet'),
+      ArkWalletHomeWidget.iconKey,
+    });
+    FeatureEntryRoutes.instance.launching(
+      () => navigator.push(ArkWalletEntrance.route(const ArkWalletHomeScreen(), origin: origin)),
+    );
   }
 }

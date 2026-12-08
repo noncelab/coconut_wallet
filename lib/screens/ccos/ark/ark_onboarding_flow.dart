@@ -1,7 +1,7 @@
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
-import 'package:coconut_wallet/screens/ccos/ark/ark_consent_sheet.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_consent_popup.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/hot_wallet_restore_screen.dart';
 import 'package:coconut_wallet/services/notification/local_notification_service.dart';
 import 'package:coconut_wallet/utils/logger.dart';
@@ -16,7 +16,6 @@ class ArkOnboardingFlow {
   final BuildContext context;
 
   Future<void> createNew() async {
-    if (!await showArkConsentSheet(context) || !context.mounted) return;
     _run((wallet) => wallet.createNew());
   }
 
@@ -30,8 +29,9 @@ class ArkOnboardingFlow {
               mnemonicOnly: MnemonicOnlyRestore(
                 title: t.ark_wallet.restore_title,
                 submitLabel: t.ark_wallet.restore_button,
+                notice: t.ark_wallet.restore_one_wallet,
                 onSubmit: (mnemonic) async {
-                  if (!await showArkConsentSheet(navigator.context, restoring: true)) {
+                  if (!await showArkRestoreConsentPopup(navigator.context)) {
                     mnemonic.fillRange(0, mnemonic.length, 0);
                     return;
                   }
@@ -47,7 +47,7 @@ class ArkOnboardingFlow {
   void _backToWallet(NavigatorState navigator) =>
       navigator.popUntil((route) => route.settings.name == AnalyticsScreenNames.ccosArkWalletHome || route.isFirst);
 
-  /// 만들거나 복원한 뒤 만료 알림을 받을 수 있게 알림 권한을 물음(동의 시트에서 알린 내용)
+  /// 만들거나 복원한 뒤 만료 알림을 받을 수 있게 알림 권한을 물음
   Future<void> _run(Future<void> Function(ArkWalletProvider wallet) action) async {
     try {
       await action(context.read<ArkWalletProvider>());

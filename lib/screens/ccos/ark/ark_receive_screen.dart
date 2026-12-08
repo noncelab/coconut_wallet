@@ -16,7 +16,6 @@ import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_box_text.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:coconut_wallet/widgets/features/qr/input_and_share_overlay.dart';
-import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
 import 'package:coconut_wallet/widgets/features/qr/qrcode_info.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -317,12 +316,16 @@ class _ArkReceivedView extends StatelessWidget {
             children: [
               CoconutLayout.spacing_400h,
               Center(
-                child: SvgPicture.asset(
-                  FeatureArkIconPath.txLightningReceived,
-                  key: const Key('ark-receive-received'),
-                  width: 56,
-                  height: 56,
-                  colorFilter: monochromeIconFilter(colors.primaryText),
+                child: SizedBox.square(
+                  dimension: 56,
+                  child: Center(
+                    child: SvgPicture.asset(
+                      FeatureArkIconPath.txLightningReceived,
+                      key: const Key('ark-receive-received'),
+                      width: 48,
+                      height: 48,
+                    ),
+                  ),
                 ),
               ),
               CoconutLayout.spacing_400h,

@@ -188,8 +188,6 @@ class _ArkSendConfirmScreenState extends State<ArkSendConfirmScreen> {
                       value: viewModel.destination ?? '',
                       isNumber: true,
                     ),
-                    if (viewModel.lightningMemo case final lightningMemo?)
-                      ArkInfoRow(label: t.ark_wallet.lightning_memo, value: lightningMemo),
                     if (outcome == null || outcome == ArkSendOutcome.pending)
                       ArkInfoRow(
                         label: t.ark_wallet.arrives,

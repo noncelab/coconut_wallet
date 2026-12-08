@@ -278,7 +278,7 @@ class ArkMoveRoute extends StatelessWidget {
           child: Row(
             children: [
               SvgPicture.asset(
-                FeatureArkIconPath.receive,
+                FeatureArkIconPath.flowDown,
                 width: 24,
                 colorFilter: ColorFilter.mode(colors.secondaryText, BlendMode.srcIn),
               ),

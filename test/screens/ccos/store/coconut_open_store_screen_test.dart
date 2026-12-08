@@ -153,7 +153,7 @@ void main() {
         .map((image) => image.image)
         .whereType<AssetImage>()
         .map((image) => image.assetName);
-    expect(images, contains('assets/images/ccos/ark_illustration.png'));
+    expect(images, contains('assets/images/ccos/bark_wallet_listing.png'));
   });
 
   testWidgets('card thumbnails sit on their own background', (tester) async {
@@ -170,7 +170,7 @@ void main() {
 
     final ark = find.byKey(ValueKey('ccos-store-card-${ArkFeature.id}'));
     final theme = find.byKey(ValueKey('ccos-store-card-${CoconutThemeFeature.id}'));
-    expect(find.descendant(of: ark, matching: find.text(t.ccos.store.category.layer2)), findsOneWidget);
+    expect(find.descendant(of: ark, matching: find.text(t.ccos.store.category.payment)), findsOneWidget);
     await tester.scrollUntilVisible(theme, 200, scrollable: find.byType(Scrollable).first);
     expect(find.descendant(of: theme, matching: find.text(t.ccos.store.category.theme)), findsOneWidget);
   });

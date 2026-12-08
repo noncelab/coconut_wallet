@@ -116,7 +116,7 @@ void main() {
       final shortcut = ArkFeature.listing.homeShortcut!;
 
       expect(shortcut.label(), ArkFeature.listing.title);
-      expect(shortcut.iconPath, FeatureArkIconPath.boat);
+      expect(shortcut.iconPath, FeatureArkIconPath.barkWalletLogo);
       expect(shortcut.addToHomeOnActivate, isTrue);
     });
 
@@ -135,11 +135,12 @@ void main() {
       expect(CcosFeatureRegistrySource.featuredListing.id, CoconutThemeFeature.id);
     });
 
-    test('ark is authored by the Bark team and has no quote', () {
+    test('ark is Bark Wallet by Second and has no quote', () {
       final listing = ArkFeature.listing;
 
-      expect(listing.author, 'Bark 팀');
-      expect(listing.iconPath, FeatureArkIconPath.boat);
+      expect(listing.title, 'Bark Wallet');
+      expect(listing.author, 'Second');
+      expect(listing.iconPath, FeatureArkIconPath.barkWalletLogo);
       expect(listing.creatorStory.quote, isNull);
       expect(listing.creatorStory.quoteAttribution, isNull);
       expect(listing.screenshots, hasLength(6));
@@ -174,7 +175,8 @@ void main() {
         LocaleSettings.setLocaleSync(locale);
         final listing = ArkFeature.listing;
 
-        expect(listing.author, contains('Bark'));
+        expect(listing.title, 'Bark Wallet');
+        expect(listing.author, 'Second');
         expect(listing.subtitle, isNotEmpty);
         expect(listing.screenshots.every((shot) => shot.caption.isNotEmpty), isTrue);
       });

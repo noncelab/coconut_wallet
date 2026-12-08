@@ -92,7 +92,7 @@ void main() {
 
     expect(find.byType(ArkSendConfirmScreen), findsOneWidget);
     expect(find.text(t.ark_wallet.confirm_lightning), findsOneWidget);
-    expect(find.byKey(const Key('ark-send-icon-${FeatureArkIconPath.txLightningSending}')), findsOneWidget);
+    expect(find.byKey(const Key('ark-send-icon-${FeatureArkIconPath.txLightningSent}')), findsOneWidget);
     expect(find.byKey(const Key('ark-send-icon-progress')), findsOneWidget);
     expect(find.descendant(of: find.byType(ArkInfoBox), matching: find.text(t.ark_wallet.invoice)), findsOneWidget);
     expect(find.text(t.ark_wallet.recipient), findsNothing);
@@ -104,7 +104,9 @@ void main() {
     expect(find.descendant(of: find.byType(ArkInfoBox), matching: find.text(t.ark_wallet.invoice)), findsOneWidget);
   });
 
-  testWidgets('an invoice description shows as the Lightning memo on confirm and result', (tester) async {
+  testWidgets('an invoice description fills the memo field and shows as the memo on confirm and result', (
+    tester,
+  ) async {
     ArkPaymentRequest.clock = () => DateTime.utc(2017, 6, 1, 11);
     NetworkType.setNetworkType(NetworkType.mainnet);
     await pump(
@@ -118,17 +120,24 @@ void main() {
       ).setAmount(1000),
     );
     await tester.pumpAndSettle(const Duration(seconds: 1));
-    expect(find.byKey(const Key('ark-send-lightning-memo')), findsOneWidget);
-    expect(find.textContaining('Please consider supporting this project'), findsOneWidget);
+    expect(find.byKey(const Key('ark-send-lightning-memo')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('ark-send-memo')),
+        matching: find.text('Please consider supporting this project'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text(t.next));
     await settle(tester);
 
     final box = find.byType(ArkInfoBox);
-    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.lightning_memo)), findsOneWidget);
+    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.lightning_memo)), findsNothing);
+    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.memo)), findsOneWidget);
     expect(find.descendant(of: box, matching: find.text('Please consider supporting this project')), findsOneWidget);
     await tester.tap(find.text(t.send).last);
     await settle(tester);
-    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.lightning_memo)), findsOneWidget);
+    expect(find.descendant(of: box, matching: find.text('Please consider supporting this project')), findsOneWidget);
   });
 
   testWidgets('the amount is typed in place, with the balance at the end of its label and no sending wallet card', (

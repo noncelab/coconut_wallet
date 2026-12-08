@@ -40,7 +40,9 @@ void main() {
         FakeArkBackend()
           ..vtxoList = [fakeVtxo('a:0', sats: 7500), fakeVtxo('b:0', sats: 3240), fakeVtxo('c:0', sats: 3240)]
           ..currentBalance = _balance(spendable: 13980, inRound: 13980)
-          ..movements = [_round(status: 'pending', inputs: ['a:0', 'b:0', 'c:0'])];
+          ..movements = [
+            _round(status: 'pending', inputs: ['a:0', 'b:0', 'c:0']),
+          ];
     final wallet = await fakeArkWalletProvider(backend: backend);
     await wallet.createNew();
     await wallet.syncNow();
@@ -53,7 +55,9 @@ void main() {
         FakeArkBackend()
           ..vtxoList = [fakeVtxo('a:0', sats: 7500, locked: true)]
           ..currentBalance = _balance(spendable: 0, inRound: 7500)
-          ..movements = [_round(status: 'pending', inputs: ['a:0'])];
+          ..movements = [
+            _round(status: 'pending', inputs: ['a:0']),
+          ];
     final wallet = await fakeArkWalletProvider(backend: backend);
     await wallet.createNew();
     await wallet.syncNow();

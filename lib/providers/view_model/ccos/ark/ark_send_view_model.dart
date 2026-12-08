@@ -33,8 +33,8 @@ class ArkSendViewModel extends ChangeNotifier {
 
   String get input => _input;
 
-  /// 나만 보는 메모. 직접 고치기 전에는 결제 요청(BIP21)에 담긴 메모
-  String get memo => _memo ?? _request?.message ?? '';
+  /// 나만 보는 메모. 직접 고치기 전에는 결제 요청(BIP21)이나 인보이스에 받는 쪽이 담은 메모
+  String get memo => _memo ?? _request?.message ?? lightningMemo ?? '';
 
   /// 받는 쪽이 인보이스에 담은 라이트닝 메모
   String? get lightningMemo => rail == ArkPaymentRail.lightningInvoice ? _request?.invoiceDescription : null;

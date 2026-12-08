@@ -139,14 +139,15 @@ void main() {
       expect(viewModel.memo, '');
     });
 
-    test('an invoice description is the Lightning memo, not my own memo', () {
+    test('an invoice description fills the memo until I edit it', () {
       ArkPaymentRequest.clock = () => DateTime.utc(2017, 6, 1, 11);
       final mainnet = ArkSendViewModel(wallet, network: NetworkType.mainnet, feeDelay: Duration.zero)
         ..setInput(_described);
       addTearDown(mainnet.dispose);
 
-      expect(mainnet.lightningMemo, 'Please consider supporting this project');
-      expect(mainnet.memo, '');
+      expect(mainnet.memo, 'Please consider supporting this project');
+      mainnet.setMemo('커피');
+      expect(mainnet.memo, '커피');
     });
 
     test('is saved on the movement the send made', () async {

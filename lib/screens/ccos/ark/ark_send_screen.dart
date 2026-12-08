@@ -142,14 +142,6 @@ class _ArkSendViewState extends State<_ArkSendView> {
                   rail == ArkPaymentRail.ark ? t.ark_wallet.parsed_ark : t.ark_wallet.parsed_lightning,
                   style: CoconutTypography.body3_12.setColor(colors.secondaryText),
                 ),
-                if (viewModel.lightningMemo case final lightningMemo?) ...[
-                  CoconutLayout.spacing_100h,
-                  Text(
-                    '${t.ark_wallet.lightning_memo}  $lightningMemo',
-                    key: const Key('ark-send-lightning-memo'),
-                    style: CoconutTypography.body3_12.setColor(colors.secondaryText),
-                  ),
-                ],
                 CoconutLayout.spacing_500h,
                 Row(
                   children: [
