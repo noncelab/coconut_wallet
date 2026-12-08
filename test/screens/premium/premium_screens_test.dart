@@ -392,9 +392,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(findText(t.premium.purchased.title), findsOneWidget);
       expect(premium.state.value.period, PremiumPeriod.yearly);
-      // POLISH G10: 제목 위 Premium 칩
+      // POLISH G10: 제목 위 Premium 표시(환영 화면은 칩보다 큰 글자)
       expect(
-        tester.getRect(find.byType(PremiumChip)).bottom,
+        tester.getRect(find.byKey(const Key('premium-result-mark'))).bottom,
         lessThanOrEqualTo(tester.getRect(findText(t.premium.purchased.title)).top),
       );
       // §4 D9: 본문 아래 비상 이동 목적지 안내 한 줄
@@ -433,7 +433,7 @@ void main() {
       await tester.tap(findText(t.premium.paywall.subscribe));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('premium-result-pending')), findsOneWidget);
-      expect(find.byType(PremiumChip), findsNothing); // 승인 전에는 Premium이 아니다
+      expect(find.byKey(const Key('premium-result-mark')), findsNothing); // 승인 전에는 Premium이 아니다
       expect(find.byKey(const Key('premium-result-rescue-hint')), findsNothing);
       expect(findText(t.premium.purchased.pending_title), findsOneWidget);
       expect(findText(t.premium.purchased.pending_body), findsOneWidget);
@@ -443,6 +443,158 @@ void main() {
       await tester.pumpAndSettle();
       expect(result.value, isFalse);
       expect(find.byKey(const Key('premium-paywall')), findsNothing);
+    });
+
+    for (final source in PaywallSource.values) {
+      final report = source == PaywallSource.report;
+      testWidgets('${source.name}: 결과 화면의 PDF 안내는 리포트에서 결제했을 때만 맨 앞에 있다', (tester) async {
+        await pumpPaywall(tester, FakeEntitlementService(products: _products), source: source);
+        await tester.tap(findText(t.premium.paywall.subscribe));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('premium-result-purchased')), findsOneWidget);
+
+        final hint = find.byKey(const Key('premium-result-report-hint'));
+        expect(hint, report ? findsOneWidget : findsNothing);
+        if (!report) return;
+        expect(findText(t.premium.purchased.report_hint), findsOneWidget);
+        // 본문 > PDF 안내 > 비상 이동 안내 순서
+        expect(
+          tester.getRect(hint).top,
+          greaterThanOrEqualTo(tester.getRect(findText(t.premium.purchased.body)).bottom),
+        );
+        expect(
+          tester.getRect(hint).bottom,
+          lessThanOrEqualTo(tester.getRect(find.byKey(const Key('premium-result-rescue-hint'))).top),
+        );
+      });
+    }
+
+    // 환영 화면: 들어온 경로의 기능이 먼저, 그 밖에는 사고 대응, 비상 이동, PDF 리포트만(리포트는 두 줄, 그 밖에는 세 줄)
+    for (final (source, expected, button) in [
+      (PaywallSource.report, [PremiumFeature.pdf, PremiumFeature.csv], t.premium.purchased.report_button),
+      (PaywallSource.subscription, [PremiumFeature.respond, PremiumFeature.rescue, PremiumFeature.pdf], t.confirm),
+      (PaywallSource.yubikey, [PremiumFeature.yubikey, PremiumFeature.respond, PremiumFeature.rescue], t.confirm),
+      (PaywallSource.rescue, [PremiumFeature.rescue, PremiumFeature.respond, PremiumFeature.pdf], t.confirm),
+    ]) {
+      testWidgets('${source.name}: 환영 화면은 값을 내는 이유가 되는 기능만 차례로 보이고, 버튼 이름이 경로에 맞다', (tester) async {
+        await pumpPaywall(tester, FakeEntitlementService(products: _products), source: source);
+        await tester.tap(findText(t.premium.paywall.subscribe));
+        await tester.pumpAndSettle();
+
+        final card = find.byKey(const Key('premium-result-features'));
+        Finder inCard(String text) => find.descendant(of: card, matching: findText(text));
+        expect(findText(t.premium.purchased.title), findsOneWidget);
+        expect(findText(t.premium.purchased.body), findsOneWidget);
+        expect(inCard(t.premium.purchased.now_title), findsOneWidget);
+        for (final feature in PremiumFeature.values) {
+          expect(inCard(feature.title), expected.contains(feature) ? findsOneWidget : findsNothing);
+        }
+        for (final feature in expected) {
+          expect(inCard(feature.body), findsOneWidget);
+        }
+        var top = tester.getRect(inCard(t.premium.purchased.now_title)).bottom;
+        for (final feature in expected) {
+          final rect = tester.getRect(inCard(feature.title));
+          expect(rect.top, greaterThanOrEqualTo(top));
+          top = rect.bottom;
+        }
+        expect(
+          find.descendant(of: find.byKey(const Key('safety-result-button')), matching: findText(button)),
+          findsOneWidget,
+        );
+      });
+    }
+
+    for (final source in [PaywallSource.report, PaywallSource.subscription]) {
+      testWidgets('${source.name}: 환영 화면의 꾸밈 아이콘은 화면 읽기에서 그림으로 읽히지 않고, 제목, 기능, 안내, 버튼 순서로 읽는다', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpPaywall(tester, FakeEntitlementService(products: _products), source: source);
+        await tester.tap(findText(t.premium.paywall.subscribe));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('premium-result-purchased')), findsOneWidget);
+
+        final labels = <String>[];
+        var images = 0;
+        void visit(SemanticsNode node) {
+          final data = node.getSemanticsData();
+          if (data.flagsCollection.isImage) images++;
+          if (data.label.isNotEmpty) labels.add(plain(data.label));
+          node.debugListChildrenInOrder(DebugSemanticsDumpOrder.traversalOrder).forEach(visit);
+        }
+
+        visit(tester.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!);
+        expect(images, 0, reason: labels.join(' | '));
+
+        final report = source == PaywallSource.report;
+        final features =
+            report
+                ? [PremiumFeature.pdf, PremiumFeature.csv]
+                : [PremiumFeature.respond, PremiumFeature.rescue, PremiumFeature.pdf];
+        final expected = [
+          t.premium.purchased.title,
+          t.premium.purchased.now_title,
+          for (final feature in features) '${feature.title}\n${feature.body}',
+          if (report) t.premium.purchased.report_hint,
+          t.premium.purchased.rescue_hint,
+          report ? t.premium.purchased.report_button : t.confirm,
+        ];
+        var from = 0;
+        for (final label in expected) {
+          final index = labels.indexOf(label, from);
+          expect(index, greaterThanOrEqualTo(0), reason: '"$label" 순서: ${labels.join(' | ')}');
+          from = index + 1;
+        }
+        handle.dispose();
+      });
+    }
+
+    for (final reduce in [false, true]) {
+      testWidgets('환영 화면의 다이아는 ${reduce ? '동작 줄이기면 처음부터 켜져 있다' : '꺼진 채 들어와 한 번 켜지고 멈춘다'}', (tester) async {
+        await pumpPaywall(tester, FakeEntitlementService(products: _products), reduceMotion: reduce);
+        final page = find.byKey(const Key('premium-result-purchased'));
+        final off = find.descendant(of: page, matching: find.byWidgetPredicate((w) => w is PremiumMark && w.muted));
+        final on = find.descendant(of: page, matching: find.byWidgetPredicate((w) => w is PremiumMark && !w.muted));
+        await tester.tap(findText(t.premium.paywall.subscribe));
+        for (var i = 0; i < 20 && page.evaluate().isEmpty; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        // 화면이 들어오는 중
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(page, findsOneWidget);
+        expect(off, reduce ? findsNothing : findsOneWidget);
+        expect(on, reduce ? findsOneWidget : findsNothing);
+
+        // 다 들어온 뒤 1.2초면 끝난다(반복 없음: 더 예약된 프레임이 없다)
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 1250));
+        await tester.pump();
+        expect(off, findsNothing);
+        expect(on, findsOneWidget);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      });
+    }
+
+    testWidgets('리포트에서 승인 대기면 PDF 안내가 없고, 그사이 승인되면 성공 화면에 나온다', (tester) async {
+      final premium = FakeEntitlementService(products: _products, purchaseOutcome: PurchaseOutcome.pending);
+      final result = await pumpPaywall(tester, premium, source: PaywallSource.report);
+      final hint = find.byKey(const Key('premium-result-report-hint'));
+
+      await tester.tap(findText(t.premium.paywall.subscribe));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('premium-result-pending')), findsOneWidget);
+      expect(hint, findsNothing);
+
+      premium.emit(const PremiumState(PremiumStatus.active));
+      await tester.tap(findText(t.confirm));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('premium-result-purchased')), findsOneWidget);
+      expect(hint, findsOneWidget);
+
+      // 리포트에서 왔으면 버튼 이름이 다음 할 일이다(동작은 확인과 같다)
+      await tester.tap(findText(t.premium.purchased.report_button));
+      await tester.pumpAndSettle();
+      expect(result.value, isTrue);
     });
 
     testWidgets('G-M4: 구매가 예외로 끝나도 로딩을 걷고 실패 안내, 다시 누를 수 있다', (tester) async {
@@ -1149,6 +1301,52 @@ void main() {
       expect(planRing(tester, PremiumPeriod.monthly), colors.mainnetLogoGradient);
       expect(tester.takeException(), isNull);
     });
+
+    for (final locale in AppLocale.values) {
+      for (final (size, scale) in [(const Size(393, 852), 1.0), (const Size(320, 568), 2.0)]) {
+        testWidgets('${locale.name} ${size.width.toInt()}x$scale: 환영 화면(구독 경로)은 넘치지 않고, 끝까지 내리면 안내가 버튼 위에 보인다', (
+          tester,
+        ) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          LocaleSettings.setLocaleSync(locale);
+          final result = await pumpPaywall(tester, FakeEntitlementService(products: _products), textScale: scale);
+          await tester.tap(findText(t.premium.paywall.subscribe));
+          await tester.pumpAndSettle();
+          final page = find.byKey(const Key('premium-result-purchased'));
+          final button = find.byKey(const Key('safety-result-button'));
+          expect(page, findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          final scroll =
+              tester
+                  .state<ScrollableState>(find.descendant(of: page, matching: find.byType(Scrollable)).first)
+                  .position;
+          // 한국어와 영어는 기본 글자 크기에서 스크롤 없이 다 보인다(다른 언어는 이 시험에 글꼴이 없어 폭이 다르다)
+          if (scale == 1 && (locale == AppLocale.ko || locale == AppLocale.en)) expect(scroll.maxScrollExtent, 0);
+          scroll.jumpTo(scroll.maxScrollExtent);
+          await tester.pump();
+          for (final finder in [
+            find.byKey(const Key('premium-result-features')),
+            find.byKey(const Key('premium-result-rescue-hint')),
+          ]) {
+            final rect = tester.getRect(finder);
+            expect(rect.left, greaterThanOrEqualTo(0));
+            expect(rect.right, lessThanOrEqualTo(size.width));
+          }
+          expect(
+            tester.getRect(find.byKey(const Key('premium-result-rescue-hint'))).bottom,
+            lessThanOrEqualTo(tester.getRect(button).top),
+          );
+          expect(tester.takeException(), isNull);
+
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          expect(result.value, isTrue);
+        });
+      }
+    }
 
     /// 그려진 RichText와 같은 글·글꼴·배율·너비로 줄 수를 센다
     int lineCount(WidgetTester tester, Finder finder) {

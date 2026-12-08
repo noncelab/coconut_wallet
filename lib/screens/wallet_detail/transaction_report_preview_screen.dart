@@ -10,6 +10,7 @@ import 'package:coconut_wallet/model/report/transaction_report.dart';
 import 'package:coconut_wallet/providers/view_model/wallet_detail/transaction_export_view_model.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_export_bottom_sheet.dart';
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToast, CoconutToastLevel;
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
@@ -19,6 +20,7 @@ import 'package:coconut_wallet/widgets/features/report/report_pages.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 /// PDF 리포트 미리 보기(무료 사용자가 시트의 PDF 줄을 누르면 열린다).
 /// 1쪽은 내 실제 숫자로 또렷하게, 나머지 쪽은 흐린 축소판과 제목만 보여 준다.
@@ -88,22 +90,45 @@ class _TransactionReportPreviewScreenState extends State<TransactionReportPrevie
     return box is RenderBox && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null;
   }
 
+  void _toast(String text) => CoconutToast.showToast(
+    context: context,
+    text: text,
+    isVisibleIcon: true,
+    iconPath: CommonStateIconPath.circleInfo,
+    level: CoconutToastLevel.info,
+  );
+
   void _handle(TransactionExportOutcome outcome) {
-    if (!mounted || outcome != TransactionExportOutcome.failed) return;
-    CoconutToast.showToast(
-      context: context,
-      text: t.tx_export.failed,
-      isVisibleIcon: true,
-      iconPath: CommonStateIconPath.circleInfo,
-      level: CoconutToastLevel.info,
-    );
+    if (!mounted) return;
+    switch (outcome) {
+      case TransactionExportOutcome.failed:
+        _toast(t.tx_export.failed);
+      // 결제하는 사이 내보낼 거래가 없어졌을 때도 조용히 끝내지 않는다(시트와 같은 안내)
+      case TransactionExportOutcome.nothingToExport:
+        _toast(t.tx_export.empty);
+      case TransactionExportOutcome.shared:
+      case TransactionExportOutcome.dismissed:
+    }
   }
 
   Future<void> _getPdf() async {
     if (!_viewModel.isPremium) {
+      // 결제 화면에 있는 동안 Premium이 켜진 적이 있는지(완료 화면이 PDF를 예고했는지)
+      var turnedOn = false;
+      void watch() => turnedOn |= _viewModel.isPremium;
+      _viewModel.addListener(watch);
       await PremiumPaywallScreen.open(context, source: PaywallSource.report);
+      _viewModel.removeListener(watch);
+      if (!mounted) return;
       // 결제(또는 복원)가 끝나 Premium이 켜졌을 때만 이어서 만든다
-      if (!mounted || !_viewModel.isPremium) return;
+      if (!_viewModel.isPremium) {
+        // 켜졌다가 확인 전에 꺼졌으면 PDF가 안 나오는 이유를 알린다. 결제하지 않고 닫았으면 아무 안내도 없다
+        if (turnedOn) {
+          final expired = context.read<EntitlementService?>()?.state.value.status == PremiumStatus.expired;
+          _toast(expired ? t.premium.subscription.expired_title : t.premium.subscription.none_title);
+        }
+        return;
+      }
     }
     _handle(await _viewModel.exportPdf(View.of(context), sharePositionOrigin: _shareOrigin));
   }

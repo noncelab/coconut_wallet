@@ -3044,8 +3044,11 @@ premium:
     google: "구독 요금은 Google Play를 통해 Google 계정으로 결제돼요. 현재 결제 기간이 끝나기 전에 해지하지 않으면 같은 기간과 가격으로 자동 갱신돼요. Google Play 스토어의 구독 메뉴에서 언제든 해지할 수 있고, 해지해도 현재 결제 기간이 끝날 때까지는 계속 쓸 수 있어요."
     google_trial: "무료 체험이 끝나면 위에 표시된 가격으로 유료 구독이 자동으로 시작돼요."
   purchased:
-    title: "Premium을 시작했어요"
-    body: "사건이 생기면 대응 거래와 PSBT를 준비해 드려요. 서명과 전송은 직접 해요."
+    title: "Premium에 오신 걸 환영해요"
+    body: "구독해 주셔서 고마워요."
+    report_hint: "아래 버튼을 누르면 PDF 리포트를 만들어 공유 창을 열어요."
+    report_button: "PDF 리포트 만들기"
+    now_title: "이제 이런 걸 해 드려요"
     rescue_hint: "비상 이동 초안은 목적지를 정해야 만들어져요. 지갑 상태의 '비상 이동 준비'에서 정해 주세요."
     pending_title: "결제 승인을 기다리고 있어요"
     pending_body: "결제가 승인되면 Premium이 자동으로 켜져요."

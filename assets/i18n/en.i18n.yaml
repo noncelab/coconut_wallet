@@ -3044,8 +3044,11 @@ premium:
     google: "Your subscription is charged to your Google account through Google Play. It renews automatically for the same period and price unless you cancel before the current billing period ends. You can cancel anytime under Subscriptions in the Google Play Store and keep access until the end of the current billing period."
     google_trial: "When the free trial ends, the paid subscription starts automatically at the price shown above."
   purchased:
-    title: "Premium is on"
-    body: "If an incident happens, Coconut prepares the response transaction and PSBT. You sign and send yourself."
+    title: "Welcome to Premium"
+    body: "Thank you for subscribing."
+    report_hint: "Tap the button below to make your PDF report and open the share sheet."
+    report_button: "Make PDF report"
+    now_title: "Here's what we do for you now"
     rescue_hint: "Rescue drafts are made once you set a destination. Set one in Wallet Health under “Rescue-ready”."
     pending_title: "Waiting for payment approval"
     pending_body: "Premium turns on automatically once the payment is approved."

@@ -336,10 +336,10 @@ class SafetyActionPill extends StatelessWidget {
 }
 
 /// Premium 브랜드 표시(POLISH §2.3): 다이아를 로고 그라데이션으로 칠한다(`CoconutLogoIcon`과 같은 ShaderMask).
-/// 크기는 12·20·32뿐. [muted]는 구독 없음·만료 카드에만 쓰는 단색 `iconSecondary`
+/// 크기는 12·20·32, 구독 환영 화면만 40. [muted]는 구독 없음·만료 카드에만 쓰는 단색 `iconSecondary`
 class PremiumMark extends StatelessWidget {
   const PremiumMark({super.key, required this.size, this.muted = false})
-    : assert(size == 12 || size == 20 || size == 32);
+    : assert(size == 12 || size == 20 || size == 32 || size == 40);
 
   final double size;
   final bool muted;

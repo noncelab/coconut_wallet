@@ -11,6 +11,7 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/premium/premium_intro.dart';
+import 'package:coconut_wallet/screens/premium/premium_welcome.dart';
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -285,20 +286,20 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     return helpClosed;
   }
 
-  /// 구독 결과(§10.4). 승인 대기는 체크 대신 정보 아이콘
+  /// 구독 결과(§10.4). 성공은 환영 화면, 승인 대기는 체크 대신 정보 아이콘(아직 Premium이 아니라 Premium 표시·안내가 없다)
   Future<void> _showResult(NavigatorState navigator, {required bool pending}) {
     final colors = context.coconutColors;
     return navigator.push(
       CupertinoPageRoute<void>(
         settings: RouteSettings(name: pending ? '/premium/pending' : '/premium/purchased'),
         builder:
-            (resultContext) => SafetyResultPage(
-              key: Key(pending ? 'premium-result-pending' : 'premium-result-purchased'),
-              title: safetyKoText(pending ? t.premium.purchased.pending_title : t.premium.purchased.title),
-              description: safetyKoText(pending ? t.premium.purchased.pending_body : t.premium.purchased.body),
-              icon:
-                  pending
-                      ? SafetyIconCircle(
+            (resultContext) =>
+                pending
+                    ? SafetyResultPage(
+                      key: const Key('premium-result-pending'),
+                      title: safetyKoText(t.premium.purchased.pending_title),
+                      description: safetyKoText(t.premium.purchased.pending_body),
+                      icon: SafetyIconCircle(
                         size: 64,
                         background: colors.iconBackgroundSubtle,
                         icon: SvgPicture.asset(
@@ -307,27 +308,17 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
                           height: 32,
                           colorFilter: ColorFilter.mode(colors.iconPrimary, BlendMode.srcIn),
                         ),
-                      )
-                      : null,
-              // 승인 대기는 아직 Premium이 아니라 칩·비상 이동 안내가 없다
-              badge: pending ? null : const PremiumChip(),
-              buttonText: t.confirm,
-              onButton: () => Navigator.of(resultContext).pop(),
-              children: [
-                // POLISH §4 D9: 목적지를 정해야 초안이 생긴다(정하는 곳 안내). "서명과 전송은 직접"은 본문에 그대로
-                if (!pending)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(
-                      safetyKoText(t.premium.purchased.rescue_hint),
-                      key: const Key('premium-result-rescue-hint'),
-                      textAlign: TextAlign.center,
-                      // 다음 단계 안내라 위계를 지킨다: 제목 > 본문 > 안내(R5의 secondaryTextStrong은 안전 필독 글 전용)
-                      style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                      ),
+                      buttonText: t.confirm,
+                      onButton: () => Navigator.of(resultContext).pop(),
+                    )
+                    : PremiumWelcomePage(
+                      key: const Key('premium-result-purchased'),
+                      featured: premiumFeaturedFor(widget.source),
+                      // 리포트에서 결제했으면 버튼을 누르는 대로 PDF를 만들어 공유로 이어진다
+                      fromReport: widget.source == PaywallSource.report,
+                      onButton: () => Navigator.of(resultContext).pop(),
                     ),
-                  ),
-              ],
-            ),
       ),
     );
   }
