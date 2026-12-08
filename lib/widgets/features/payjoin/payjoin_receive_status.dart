@@ -269,9 +269,8 @@ class _HintText extends StatelessWidget {
             baseline: TextBaseline.alphabetic,
             child: SizedBox(
               width: width,
-              child: Text(
-                time,
-                style: style,
+              child: Text.rich(
+                TextSpan(text: time, style: style),
                 textScaler: TextScaler.noScaling,
                 maxLines: 1,
                 softWrap: false,
