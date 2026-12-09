@@ -37,7 +37,8 @@ import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart
 import 'package:coconut_wallet/widgets/common/overlays/custom_loading_overlay.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_expiry_banner.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_layout.dart';
-import 'package:coconut_wallet/widgets/features/yubikey/yubikey_setup_page.dart' show YubikeyReadingNotice;
+import 'package:coconut_wallet/widgets/features/yubikey/yubikey_setup_page.dart'
+    show YubikeyReadingNotice, YubikeySetupForm;
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -140,7 +141,6 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
   late final YubikeyManagementViewModel _model;
   late final AppLifecycleListener _lifecycle;
   YubikeyRouteAttempt? _attempt;
-  YubikeyEnrollmentChecklist? _checklistWhileAway;
   ({String message, YubikeyRouteAttempt route})? _pauseStopNotice;
   bool _busy = false;
   bool _resuming = false;
@@ -181,8 +181,9 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
   Future<void> _openEnrollment() => _routeAction(() async {
     final attempt = YubikeyRouteAttempt(context);
     try {
-      if (!_model.subscribed ||
-          !await _model.confirmPinStored() ||
+      if (!_model.subscribed) return;
+      if (!await _model.confirmPinStored() ||
+          !_model.subscribed ||
           !_model.requirements.allHotWalletsBackedUp ||
           !mounted ||
           !attempt.canOpenRoute()) {
@@ -191,27 +192,29 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
     } finally {
       attempt.dispose();
     }
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder:
-            (_) => ListenableBuilder(
-              listenable: _model,
-              builder:
-                  (context, _) => YubikeyEnableScreen(
-                    service: _model.lock,
-                    walletsLoaded: () => _model.walletsLoaded,
-                    requirements: () => _model.requirements,
-                    management: _model,
-                    confirmPinStored: _model.confirmPinStored,
-                  ),
-            ),
+    await _runChecklistRoute(
+      () => Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder:
+              (_) => ListenableBuilder(
+                listenable: _model,
+                builder:
+                    (context, _) => YubikeyEnableScreen(
+                      service: _model.lock,
+                      walletsLoaded: () => _model.walletsLoaded,
+                      requirements: () => _model.requirements,
+                      management: _model,
+                      confirmPinStored: _model.confirmPinStored,
+                    ),
+              ),
+        ),
       ),
     );
   });
 
   Future<void> _openWalletBackup(int walletId) => _routeAction(() async {
     final metadata = _model.enrollmentBackupFor(walletId);
-    if (metadata == null || ModalRoute.of(context)?.isCurrent != true) return;
+    if (_model.pin != YubikeyPinAccess.ready || metadata == null || ModalRoute.of(context)?.isCurrent != true) return;
     await _runChecklistRoute(
       () => Navigator.of(context).pushNamed<void>(
         AppRouteNames.hotWalletMnemonicBackupGuide,
@@ -249,22 +252,17 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
   });
 
   Future<void> _runChecklistRoute(Future<void> Function() open) async {
-    // Keep the card visible until the return transition finishes, so its collapse can be seen.
-    final origin = ModalRoute.of(context);
     final navigator = Navigator.of(context);
-    _checklistWhileAway = _model.enrollmentChecklist;
-    try {
-      final popped = open();
-      TransitionRoute<dynamic>? opened;
-      navigator.popUntil((route) {
-        if (route != origin && route is TransitionRoute<dynamic>) opened = route;
-        return true;
-      });
-      await popped;
-      await opened?.completed;
-    } finally {
-      if (mounted) setState(() => _checklistWhileAway = null);
-    }
+    final origin = ModalRoute.of(context);
+    final popped = open();
+    TransitionRoute<dynamic>? opened;
+    navigator.popUntil((route) {
+      if (route != origin && route is TransitionRoute<dynamic>) opened = route;
+      return true;
+    });
+    await popped;
+    // Keep rapid taps from opening a second route during its return transition.
+    await opened?.completed;
   }
 
   Future<void> _addKey() => _routeAction(() async {
@@ -620,7 +618,19 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
     final colors = context.coconutColors;
     return Scaffold(
       backgroundColor: colors.background,
-      appBar: CoconutAppBar.build(context: context, title: t.yubikey_lock.title),
+      appBar: CoconutAppBar.build(
+        context: context,
+        title: t.yubikey_lock.title,
+        onBackPressed: () {
+          // A second back tap can reach the checklist before its child finishes sliding out.
+          if (_model.body == YubikeyLockBody.off &&
+              _busy &&
+              ModalRoute.of(context)?.secondaryAnimation?.isDismissed == false) {
+            return;
+          }
+          Navigator.pop(context);
+        },
+      ),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: _model,
@@ -682,18 +692,18 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
     );
   }
 
-  Widget _lockSwitch({required bool on, VoidCallback? change}) {
+  Widget _lockSwitch(VoidCallback? change) {
     final colors = context.coconutColors;
     final copy = t.yubikey_lock.manage;
     return SingleButton(
-      title: on ? copy.on : copy.off,
+      title: copy.on,
       rightElement: Semantics(
         enabled: change != null,
         label: t.yubikey_lock.title,
         child: IgnorePointer(
           ignoring: change == null,
           child: CoconutSwitch(
-            isOn: on,
+            isOn: true,
             onChanged: (_) => change?.call(),
             scale: .75,
             activeTrackColor: colors.switchActiveTrack,
@@ -708,150 +718,116 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
 
   Widget _off() {
     final copy = t.yubikey_lock;
-    final requirements = _model.requirements;
-    return _list([
-      _lockSwitch(
-        on: false,
-        change:
-            !_busy && requirements.subscriptionIsActive && requirements.hasPin && requirements.allHotWalletsBackedUp
-                ? _openEnrollment
-                : null,
-      ),
-      const SizedBox(height: 12),
-      _message(copy.manage.off_description),
-      if (!requirements.subscriptionIsActive) _message(copy.premium_required),
-      if (!_model.walletsLoaded) _message(copy.wallets_loading),
-      _enrollmentChecklist(),
-      ..._pinNotices(showMissingPin: false),
-    ]);
-  }
+    final flow = copy.enrollment_flow;
+    if (!_model.walletsLoaded) return _list([_message(copy.wallets_loading)]);
 
-  Widget _enrollmentChecklist() {
-    final checklist = _model.walletsLoaded ? _checklistWhileAway ?? _model.enrollmentChecklist : null;
-    final copy = t.yubikey_lock.before_enabling;
+    final wallets = _model.enrollmentWallets.toList();
+    final nextWallet = wallets.where((wallet) => !wallet.backedUp).firstOrNull;
+    final pin = _model.pin;
+    if (pin == null) return const Center(child: InlineLoadingIndicator());
+    final pinReady = pin == YubikeyPinAccess.ready;
+    final canRegister = pinReady && nextWallet == null;
+    final (label, next) = switch (pin) {
+      YubikeyPinAccess.absent => (flow.pin_action, _openPinSetup),
+      YubikeyPinAccess.unknown => (copy.retry, _model.refreshPin),
+      YubikeyPinAccess.flagMismatch => (copy.manage.verify_existing_pin, _repairPin),
+      YubikeyPinAccess.ready when nextWallet != null => (flow.backup_action, () => _openWalletBackup(nextWallet.id)),
+      YubikeyPinAccess.ready => (flow.start, _model.subscribed ? _openEnrollment : null),
+    };
+    final pinHint = switch (pin) {
+      YubikeyPinAccess.absent => flow.pin_hint,
+      YubikeyPinAccess.unknown => copy.errors.storage_error,
+      YubikeyPinAccess.flagMismatch => copy.manage.pin_flag_mismatch,
+      YubikeyPinAccess.ready => null,
+    };
     final colors = context.coconutColors;
-    final canAct = !_busy && !_model.reading;
-    final duration = _fade;
-    final needsPin = checklist?.needsPin == true;
-    final pinTask = _enrollmentTask(
-      label: copy.password,
-      status: copy.set_up,
-      done: false,
-      onTap: canAct && needsPin ? _openPinSetup : null,
-    );
-    return YubikeyFadeSwap(
-      key: const ValueKey('yubikey-enrollment-checklist-slot'),
-      alignment: Alignment.topCenter,
-      duration: duration,
-      transitionBuilder: _checklistTransition,
-      child:
-          checklist == null
-              ? const SizedBox.shrink(key: ValueKey(false))
-              : Column(
-                key: const ValueKey(true),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Material(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
-                          child: Semantics(
-                            header: true,
-                            child: Text(
-                              copy.title,
-                              style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText),
-                            ),
-                          ),
-                        ),
-                        for (final wallet in checklist.wallets)
-                          _enrollmentTask(
-                            label: wallet.name,
-                            status: wallet.backedUp ? t.done : copy.backup,
-                            done: wallet.backedUp,
-                            onTap: canAct && !wallet.backedUp ? () => _openWalletBackup(wallet.id) : null,
-                          ),
-                        if (duration != Duration.zero)
-                          AnimatedCrossFade(
-                            duration: duration,
-                            firstCurve: const Interval(0, .55, curve: Curves.easeOut),
-                            crossFadeState: needsPin ? CrossFadeState.showFirst : CrossFadeState.showSecond,
-                            firstChild: pinTask,
-                            secondChild: const SizedBox.shrink(),
-                          )
-                        else if (needsPin)
-                          pinTask,
-                        const SizedBox(height: 4),
-                      ],
-                    ),
-                  ),
-                  _message(copy.reason),
-                ],
-              ),
+    return YubikeySetupForm(
+      topInset: 16,
+      horizontalInset: 16,
+      actionLabel: label,
+      onAction: next,
+      actionPending: _busy || _model.reading,
+      content: [
+        Semantics(
+          header: true,
+          child: Text(copy.before_enabling.title, style: CoconutTypography.body2_14.setColor(colors.secondaryText)),
+        ),
+        const SizedBox(height: 10),
+        _enrollmentTask(
+          label: flow.pin,
+          hint: pinHint,
+          done: pinReady,
+          position: SingleButtonPosition.top,
+          onTap: pinReady ? null : next,
+        ),
+        for (final wallet in wallets)
+          _enrollmentTask(
+            label: flow.backup,
+            hint: wallet.name,
+            done: wallet.backedUp,
+            onTap: pinReady && wallet.id == nextWallet?.id ? next : null,
+          ),
+        _enrollmentTask(
+          label: flow.register,
+          hint:
+              !_model.subscribed
+                  ? copy.premium_required
+                  : canRegister
+                  ? flow.supplies
+                  : null,
+          done: false,
+          position: SingleButtonPosition.bottom,
+          hintColor: !_model.subscribed ? colors.secondaryText : null,
+          onTap: canRegister ? next : null,
+        ),
+      ],
     );
   }
-
-  static Widget _checklistTransition(Widget child, Animation<double> animation) =>
-      SizeTransition(sizeFactor: animation, axisAlignment: -1, child: yubikeyFadeTransition(child, animation));
 
   Widget _enrollmentTask({
     required String label,
-    required String status,
     required bool done,
     required VoidCallback? onTap,
+    String? hint,
+    Color? hintColor,
+    SingleButtonPosition position = SingleButtonPosition.middle,
   }) {
     final colors = context.coconutColors;
-    final statusStyle = CoconutTypography.body2_14_Bold.setColor(
-      done || onTap == null ? colors.secondaryText : colors.primaryText,
-    );
-    final titleStyle = CoconutTypography.body2_14.setColor(colors.primaryText);
-    final title = Text(label, style: titleStyle);
-    final trailing = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(child: Text(status, textAlign: TextAlign.end, style: statusStyle)),
-        const SizedBox(width: 4),
-        Icon(done ? Icons.check : Icons.chevron_right, size: 18, color: done ? colors.success : statusStyle.color),
-      ],
-    );
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            const gap = 8.0;
-            const iconAndGap = 22.0;
-            final titleWidth = measureYubikeyText(context, label, titleStyle, double.infinity).width;
-            final trailingWidth = measureYubikeyText(context, status, statusStyle, double.infinity).width + iconAndGap;
-            if (titleWidth + gap + trailingWidth > constraints.maxWidth) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  title,
-                  const SizedBox(height: 4),
-                  Align(alignment: AlignmentDirectional.centerEnd, child: trailing),
-                ],
-              );
-            }
-            return Row(children: [Expanded(child: title), const SizedBox(width: gap), trailing]);
-          },
+    final active = onTap != null;
+    final enabled = active && !_busy && !_model.reading;
+    final ink = done || active ? colors.primaryText : colors.tertiaryText;
+    return Semantics(
+      checked: done,
+      button: active,
+      enabled: enabled,
+      child: SingleButton(
+        title: label,
+        subtitle: hint,
+        isVerticalSubtitle: hint != null,
+        wrapTitle: true,
+        betweenGap: 4,
+        titleStyle: CoconutTypography.body2_14_Bold.setColor(ink),
+        subtitleStyle: CoconutTypography.body3_12.setColor(
+          hintColor ?? (done || active ? colors.secondaryText : colors.tertiaryText),
         ),
+        buttonPosition: position,
+        customPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+        leftElement: Icon(
+          done ? Icons.check_circle_outline : Icons.radio_button_unchecked,
+          size: 20,
+          color: done ? colors.success : ink,
+        ),
+        rightElement: active ? null : const SizedBox.shrink(),
+        onPressed: enabled ? onTap : null,
       ),
     );
   }
 
-  List<Widget> _pinNotices({bool showMissingPin = true}) {
+  List<Widget> _pinNotices() {
     final copy = t.yubikey_lock;
     final reading = _model.reading;
     return switch (_model.pin) {
-      YubikeyPinAccess.absent when showMissingPin => [_message(copy.pin_required, reading: reading)],
+      YubikeyPinAccess.absent => [_message(copy.pin_required, reading: reading)],
       YubikeyPinAccess.unknown => [
         _message(copy.errors.storage_error, reading: reading),
         SingleButton(title: copy.retry, onPressed: _model.unlessReading(_model.refreshPin)),
@@ -873,7 +849,7 @@ class _YubikeyLockScreenState extends State<YubikeyLockScreen> {
     final manage = !_busy && _model.canManage;
     final atLimit = keys.length >= YubikeyLockService.maximumKeys;
     return _list([
-      _lockSwitch(on: true, change: manage ? _disable : null),
+      _lockSwitch(manage ? _disable : null),
       _noticeSlot(
         _model.expired || _checkingPause
             ? YubikeyExpiryNoticeLine(

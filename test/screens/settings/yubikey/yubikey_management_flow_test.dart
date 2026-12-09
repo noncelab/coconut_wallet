@@ -36,6 +36,7 @@ import 'package:coconut_wallet/repository/secure_storage/hot_wallet_secret_repos
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/routes/route_observer.dart';
 import 'package:coconut_wallet/screens/common/hot_wallet_secret_view.dart';
+import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
 import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
 import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/hot_wallet_mnemonic_backup_guide_screen.dart';
@@ -62,6 +63,7 @@ import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/utils/hash_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/bottom_action_bar.dart';
+import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/single_button.dart';
 import 'package:coconut_wallet/widgets/common/icon/coconut_logo_icon.dart';
 import 'package:coconut_wallet/widgets/common/loading/loading_indicator.dart';
@@ -87,7 +89,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import '../../../fixtures/yubikey/yubikey_fakes.dart';
+import '../../../fixtures/cjk_test_font.dart';
+import '../../../fixtures/thai_test_font.dart';
 import '../../../fixtures/yubikey/yubikey_render.dart';
+
+part 'yubikey_setup_flow.dart';
+part 'yubikey_setup_layout.dart';
 
 class _PendingPremium extends FakeEntitlementService implements StoreOwnershipObservationSource {
   _PendingPremium({super.initial});
@@ -474,6 +481,7 @@ class _Harness {
     CoconutThemeVariant theme = CoconutThemeVariant.dark,
     double scale = 1,
     bool reduceMotion = false,
+    bool useSystemFonts = false,
     Map<String, WidgetBuilder> routes = const {},
   }) async {
     final observed = premium == null ? null : watchPremium(premium);
@@ -512,7 +520,10 @@ class _Harness {
             navigatorKey: navigator,
             navigatorObservers: [routeObserver],
             routes: routes,
-            theme: buildCoconutThemeData(variant: theme),
+            theme:
+                useSystemFonts
+                    ? withThaiFontFallback(buildCoconutThemeData(variant: theme), before: [cjkTestFontFamily])
+                    : buildCoconutThemeData(variant: theme),
             builder:
                 (context, child) => MediaQuery(
                   data: MediaQuery.of(
@@ -769,6 +780,8 @@ Set<int> _completionLiveRegions(WidgetTester tester, String label) {
 }
 
 void main() {
+  _setupFlowTests();
+  _setupLayoutTests();
   for (final action in ['off', 'last key', 'delete', 'add', 'replace', 'settings recovery', 'startup recovery']) {
     for (final destination in [
       'stay',
@@ -971,7 +984,16 @@ void main() {
             final surface =
                 isAppSettings ? find.byKey(const ValueKey('settings-yubikey-lock')) : find.byType(YubikeyLockScreen);
             expect(
-              find.descendant(of: surface, matching: find.text(saved.isEnabled ? copy.on : copy.off)),
+              find.descendant(
+                of: surface,
+                matching: find.text(
+                  saved.isEnabled
+                      ? copy.on
+                      : isAppSettings
+                      ? copy.off
+                      : t.yubikey_lock.before_enabling.title,
+                ),
+              ),
               findsOneWidget,
             );
           }
@@ -1059,7 +1081,7 @@ void main() {
     expect(ordinaryWasShowing, isTrue);
     expect(completionWasShowing, isFalse);
     expect(announcements, isEmpty);
-    expect(find.text(copy.off), findsOneWidget);
+    expect(find.text(t.yubikey_lock.before_enabling.title), findsOneWidget);
   });
 
   for (final backgroundTime in [null, const Duration(milliseconds: 400), const Duration(milliseconds: 1400)]) {
@@ -1174,13 +1196,18 @@ void main() {
       await h.manage();
       final add = t.yubikey_lock.manage.add_key;
       if (enabling) {
-        await h.tapLockSwitch();
+        await h.tapText(t.yubikey_lock.enrollment_flow.start);
         await h.settle(8);
       } else if (surface == 'add key') {
         await h.tapText(add);
         await h.settle(8);
       }
-      final action = surface == 'management' ? add : t.yubikey_lock.start;
+      final action =
+          surface == 'management'
+              ? add
+              : enabling
+              ? t.yubikey_lock.enrollment_flow.ready_connect
+              : t.yubikey_lock.start;
       final button = find.ancestor(
         of: find.text(action),
         matching: find.byType(surface == 'management' ? SingleButton : CoconutButton),
@@ -1711,10 +1738,10 @@ void main() {
     await h.setUp(enabled: false);
     await h.show();
     await h.manage();
-    await h.tapLockSwitch();
+    await h.tapText(t.yubikey_lock.enrollment_flow.start);
     await h.settle();
     final copy = t.yubikey_lock;
-    final description = find.text(copy.setup_description);
+    final description = find.text(copy.enrollment_flow.step_key);
     final advice = find.text(copy.pin_required);
     final storageError = find.text(copy.errors.storage_error);
     expect(description, findsOneWidget);
@@ -1751,7 +1778,7 @@ void main() {
       h.beforePinRead = null;
       await h.settle(6);
     }
-    expect(find.text(copy.start), findsOneWidget);
+    expect(find.text(copy.enrollment_flow.ready_connect), findsOneWidget);
     expect(storageError, findsNothing);
   });
 
@@ -1763,10 +1790,10 @@ void main() {
       await h.show(startup: startup);
       if (!startup) {
         await h.manage();
-        await h.tapLockSwitch();
+        await h.tapText(t.yubikey_lock.enrollment_flow.start);
         await h.settle();
         h.storage.failReads = true;
-        await h.tapText(t.yubikey_lock.start);
+        await h.tapText(t.yubikey_lock.enrollment_flow.ready_connect);
       }
       await h.settle();
       final copy = t.yubikey_lock;
@@ -2148,7 +2175,7 @@ void main() {
     h.navigator.currentState!.pop();
     await h.settle(10);
     expect(find.byType(YubikeyLockScreen), findsOneWidget);
-    expect(find.text(t.yubikey_lock.manage.off), findsOneWidget);
+    expect(find.text(t.yubikey_lock.before_enabling.title), findsOneWidget);
     expect(notice, findsNothing);
   });
 
@@ -2180,7 +2207,7 @@ void main() {
       final formTitle = find.descendant(of: form, matching: find.text(copy.recover_title, skipOffstage: false));
       final remaining = find.descendant(of: form, matching: find.text(copy.recover_attempts_left(count: 4)));
       final lock = find.byType(YubikeyLockScreen);
-      final off = find.descendant(of: lock, matching: find.text(copy.off));
+      final off = find.descendant(of: lock, matching: find.text(t.yubikey_lock.before_enabling.title));
       final toast = find.text(copy.disabled);
       final seen = <Element>{};
       final early = <String>{};
@@ -2664,7 +2691,7 @@ void main() {
           ..onRead = () => started = true;
       }
       if (enrolling) {
-        await h.tapLockSwitch();
+        await h.tapText(t.yubikey_lock.enrollment_flow.start);
       } else if (action == 'retry removal') {
         await h.tapText(t.yubikey_lock.retry);
       } else {
@@ -2720,12 +2747,12 @@ void main() {
     await h.setUp(enabled: false);
     await h.show();
     await h.manage();
-    await h.tapLockSwitch();
+    await h.tapText(t.yubikey_lock.enrollment_flow.start);
     await h.settle(6);
     final waiting = Completer<void>();
     var reads = 0;
     h.beforePinRead = () => ++reads == 2 ? waiting.future : Future<void>.value();
-    await h.tapText(t.yubikey_lock.start);
+    await h.tapText(t.yubikey_lock.enrollment_flow.ready_connect);
     await h.settle();
     expect(reads, 2);
     final navigator = h.navigator.currentState!;
@@ -2934,11 +2961,11 @@ void main() {
       await h.setUp(enabled: false);
       await h.show();
       await h.manage();
-      await h.tapLockSwitch();
+      await h.tapText(t.yubikey_lock.enrollment_flow.start);
       await h.settle(6);
       final transport = Completer<void>();
       h.native.response = (call, value) => call.method == 'capabilities' ? transport.future.then((_) => value) : value;
-      await h.tapText(t.yubikey_lock.start);
+      await h.tapText(t.yubikey_lock.enrollment_flow.ready_connect);
       await h.settle(6);
       expect(h.native.calls.where((call) => call.method == 'capabilities'), hasLength(1));
       final navigator = h.navigator.currentState!;
@@ -3502,7 +3529,7 @@ void main() {
         await h.settle();
         expect(h.unlocked, 1);
       } else {
-        expect(find.text('꺼짐'), findsOneWidget);
+        expect(find.text(t.yubikey_lock.before_enabling.title), findsOneWidget);
         expect(find.text(t.yubikey_lock.title), findsOneWidget);
         await h.settle(30);
       }
@@ -3704,7 +3731,7 @@ void main() {
     expect(titleColor(), muted);
     await h.manage();
     expect(find.text(t.yubikey_lock.premium_required), findsOneWidget);
-    await h.tapLockSwitch();
+    await h.tapText(t.yubikey_lock.enrollment_flow.start);
     await h.settle();
     expect(find.byType(YubikeyEnableScreen), findsNothing);
     expect(h.storage.writes, 0);
@@ -4830,8 +4857,7 @@ void main() {
     expect(find.text(t.yubikey_lock.wallets_loading), findsOneWidget);
     expect(find.text('켜기 전에 할 일'), findsNothing);
     final original = h.storage.writes;
-    await h.tapLockSwitch();
-    await h.settle();
+    expect(find.byType(CoconutButton), findsNothing);
     expect(find.byType(YubikeyEnableScreen), findsNothing);
     expect(h.storage.writes, original);
     await h.auth.savePinSet(generateHashString(_Harness.pin), 4);
@@ -4839,18 +4865,18 @@ void main() {
     h.wallets.walletItemListNotifier.value = [_ChecklistWallet(1, '매일 쓰는 지갑', backedUp: false)];
     await h.settle();
     expect(find.text('켜기 전에 할 일'), findsOneWidget);
-    await h.tapLockSwitch();
+    expect(find.text(t.yubikey_lock.enrollment_flow.backup_action), findsOneWidget);
     expect(find.byType(YubikeyEnableScreen), findsNothing);
     h.wallets.walletItemListNotifier.value = [];
     await h.settle();
-    await h.tapLockSwitch();
+    await h.tapText(t.yubikey_lock.enrollment_flow.start);
     await h.settle();
     expect(find.byType(YubikeyEnableScreen), findsOneWidget);
   });
 
   group('M16 enrollment checklist', () {
     const title = '켜기 전에 할 일';
-    const reason = '유비키와 복구 코드를 모두 잃으면 초기화해야 해서, 먼저 니모닉을 적어 두는 거예요.';
+
     const reviewRenders = String.fromEnvironment('YUBIKEY_M16_REVIEW_RENDER_DIR');
 
     for (final walletCount in [0, 1, 2]) {
@@ -4864,15 +4890,15 @@ void main() {
         await h.show();
         await h.manage();
 
-        expect(find.text(title), findsNothing);
-        expect(find.text(reason), findsNothing);
-        await h.tapLockSwitch();
+        expect(find.text(title), findsOneWidget);
+        expect(find.text(t.yubikey_lock.enrollment_flow.supplies), findsOneWidget);
+        await h.tapText(t.yubikey_lock.enrollment_flow.start);
         await h.settle();
         expect(find.byType(YubikeyEnableScreen), findsOneWidget);
       });
     }
 
-    testWidgets('opens the selected wallet backup and collapses smoothly after returning', (tester) async {
+    testWidgets('opens the selected wallet backup and marks it complete after returning', (tester) async {
       final render = reviewRenders.isNotEmpty;
       if (render) await tester.runAsync(loadYubikeyRenderFonts);
       final h = _Harness(tester);
@@ -4890,19 +4916,16 @@ void main() {
       await h.manage();
 
       final lock = find.byType(YubikeyLockScreen);
-      final slot = find.byKey(const ValueKey('yubikey-enrollment-checklist-slot'), skipOffstage: false);
       expect(find.text(title), findsOneWidget);
-      expect(find.text(reason), findsOneWidget);
+      expect(find.text(t.yubikey_lock.enrollment_flow.supplies), findsNothing);
       expect(find.text('저축 지갑'), findsOneWidget);
       expect(find.text('매일 쓰는 지갑'), findsOneWidget);
       expect(find.text('보기 전용 지갑'), findsNothing);
-      expect(find.text(t.done), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle_outline), findsNWidgets(2));
       if (render) await h.paint('backup-frames/00-checklist', reviewRenders, scale: 1);
-      await h.tapText(t.done);
+      await h.tapText('저축 지갑');
       expect(lock, findsOneWidget);
-      await h.tapLockSwitch();
-      expect(find.byType(YubikeyEnableScreen), findsNothing);
-      await h.tapText('백업');
+      await h.tapText('매일 쓰는 지갑');
       await h.settle();
 
       final guide = tester.widget<HotWalletMnemonicBackupGuideScreen>(find.byType(HotWalletMnemonicBackupGuideScreen));
@@ -4939,27 +4962,13 @@ void main() {
       expect(find.byType(MnemonicBackupCompleteScreen), findsOneWidget);
       if (render) await h.paint('backup-frames/02-confirmed', reviewRenders, scale: 1);
 
-      final initialHeight = tester.getSize(slot).height;
       await h.tapText(t.confirm);
-      final heights = <double>[];
-      for (var frame = 0; frame < 20; frame++) {
-        await tester.pump(const Duration(milliseconds: 50));
-        if (lock.hitTestable().evaluate().isEmpty) continue;
-        heights.add(tester.getSize(slot).height);
-        if (render) {
-          final name = heights.length.toString().padLeft(2, '0');
-          await h.paint('backup-frames/return-$name', reviewRenders, scale: 1);
-        }
-      }
+      await h.settle();
       expect(h.wallets.backupUpdates, [2]);
       expect(lock.hitTestable(), findsOneWidget);
-      expect(heights.last, 0);
-      expect(heights.any((height) => height > 0 && height < initialHeight), isTrue);
-      for (var frame = 1; frame < heights.length; frame++) {
-        expect(heights[frame], lessThanOrEqualTo(heights[frame - 1]));
-      }
-      expect(find.text(title), findsNothing);
-      await h.tapLockSwitch();
+      expect(find.byIcon(Icons.check_circle_outline), findsNWidgets(3));
+      expect(find.text(t.yubikey_lock.enrollment_flow.start).hitTestable(), findsOneWidget);
+      await h.tapText(t.yubikey_lock.enrollment_flow.start);
       await h.settle();
       expect(find.byType(YubikeyEnableScreen), findsOneWidget);
     });
@@ -4973,11 +4982,9 @@ void main() {
       await h.manage();
       expect(find.text(title), findsOneWidget);
       expect(find.text('저축 지갑'), findsOneWidget);
-      expect(find.text(t.done), findsOneWidget);
-      expect(find.text('비밀번호'), findsOneWidget);
-      await h.tapLockSwitch();
-      expect(find.byType(YubikeyEnableScreen), findsNothing);
-      await h.tapText('설정하기');
+      expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+      expect(find.text(t.yubikey_lock.enrollment_flow.pin_action), findsOneWidget);
+      await h.tapText(t.yubikey_lock.enrollment_flow.pin);
       await h.settle();
       expect(find.byType(PinSettingScreen), findsOneWidget);
 
@@ -4988,8 +4995,8 @@ void main() {
       expect(h.auth.isSetPin, isTrue);
       expect(find.byType(PinSettingScreen), findsNothing);
       expect(find.byType(YubikeyLockScreen).hitTestable(), findsOneWidget);
-      expect(find.text(title), findsNothing);
-      await h.tapLockSwitch();
+      expect(find.text(title), findsOneWidget);
+      await h.tapText(t.yubikey_lock.enrollment_flow.start);
       await h.settle();
       expect(find.byType(YubikeyEnableScreen), findsOneWidget);
     });
@@ -5005,15 +5012,14 @@ void main() {
           await h.show(routes: buildAppRoutes());
           await h.manage();
 
-          final copy = t.yubikey_lock.before_enabling;
           final sheet = find.byType(PinSettingScreen);
           bool canTap(String label) {
-            final row = find.ancestor(of: find.text(label), matching: find.byType(InkWell)).first;
-            return tester.widget<InkWell>(row).onTap != null;
+            final row = find.ancestor(of: find.text(label), matching: find.byType(SingleButton)).first;
+            return tester.widget<SingleButton>(row).onPressed != null;
           }
 
           if (afterSheet) {
-            await h.tapText(copy.set_up);
+            await h.tapText(t.yubikey_lock.enrollment_flow.pin);
             await h.settle();
             expect(sheet, findsOneWidget);
           }
@@ -5031,7 +5037,7 @@ void main() {
               h.navigator.currentState!.pop();
               await h.settle();
             } else {
-              await h.tapText(copy.set_up);
+              await h.tapText(t.yubikey_lock.enrollment_flow.pin);
             }
             expect(reads, 1);
             expect(sheet, findsNothing);
@@ -5041,22 +5047,27 @@ void main() {
             h.resume();
             await h.settle();
             expect(reads, 2);
-            expect(canTap(copy.set_up), isFalse);
-            expect(canTap(copy.backup), isFalse);
+            expect(canTap(t.yubikey_lock.enrollment_flow.pin), isFalse);
+            expect(canTap(t.yubikey_lock.enrollment_flow.backup), isFalse);
+            final pinRow = find.widgetWithText(SingleButton, t.yubikey_lock.enrollment_flow.pin);
+            expect(
+              find.descendant(of: pinRow, matching: find.byIcon(Icons.keyboard_arrow_right_rounded)),
+              findsOneWidget,
+            );
+            final action = find.widgetWithText(CoconutButton, t.yubikey_lock.enrollment_flow.pin_action);
+            expect(tester.widget<CoconutButton>(action).isActive, isTrue);
 
             latest.complete();
             await h.settle();
             await h.paint(afterSheet ? 'pin-postflight-resumed' : 'pin-preflight-resumed', reviewRenders);
-            expect(canTap(copy.set_up), isTrue);
-            expect(canTap(copy.backup), isTrue);
+            expect(canTap(t.yubikey_lock.enrollment_flow.pin), isTrue);
+            expect(canTap(t.yubikey_lock.enrollment_flow.backup), isFalse);
             expect(sheet, findsNothing);
 
-            await h.tapText(copy.backup);
+            await h.tapText(t.yubikey_lock.enrollment_flow.backup);
             await h.settle();
-            expect(find.byType(HotWalletMnemonicBackupGuideScreen), findsOneWidget);
-            h.navigator.currentState!.pop();
-            await h.settle();
-            await h.tapText(copy.set_up);
+            expect(find.byType(HotWalletMnemonicBackupGuideScreen), findsNothing);
+            await h.tapText(t.yubikey_lock.enrollment_flow.pin);
             await h.settle();
             expect(sheet, findsOneWidget);
 
@@ -5069,8 +5080,8 @@ void main() {
             h.navigator.currentState!.pop();
             await h.settle();
             expect(sheet, findsNothing);
-            expect(canTap(copy.set_up), isTrue);
-            expect(canTap(copy.backup), isTrue);
+            expect(canTap(t.yubikey_lock.enrollment_flow.pin), isTrue);
+            expect(canTap(t.yubikey_lock.enrollment_flow.backup), isFalse);
             expect(find.text(t.yubikey_lock.errors.storage_error), findsNothing);
           } finally {
             h.beforePinRead = null;
@@ -5084,7 +5095,7 @@ void main() {
     }
 
     for (final reduceMotion in [false, true]) {
-      testWidgets('M16 review shrinks the PIN row while the checklist stays (reduce motion: $reduceMotion)', (
+      testWidgets('M16 review marks the PIN complete and offers mnemonic backup (reduce motion: $reduceMotion)', (
         tester,
       ) async {
         final render = reviewRenders.isNotEmpty && !reduceMotion;
@@ -5096,53 +5107,16 @@ void main() {
         await h.show(reduceMotion: reduceMotion);
         await h.manage();
 
-        final slot = find.byKey(const ValueKey('yubikey-enrollment-checklist-slot'), skipOffstage: false);
-        final lock = find.byType(YubikeyLockScreen).hitTestable();
-        final copy = t.yubikey_lock.before_enabling;
-        final setUp = find.text(copy.set_up);
-        final pinFade = find.ancestor(of: setUp, matching: find.byType(FadeTransition));
-        final initialHeight = tester.getSize(slot).height;
-        if (render) await h.paint('pin-row-start', reviewRenders);
-        await h.tapText(copy.set_up);
+        await h.tapText(t.yubikey_lock.enrollment_flow.pin);
         await h.settle();
         expect(find.byType(PinSettingScreen), findsOneWidget);
         for (final digit in '${_Harness.pin}${_Harness.pin}'.split('')) {
           await h.tapText(digit);
         }
-
-        final heights = <double>[];
-        var fadesAsItShrinks = false;
-        for (var frame = 0; frame < 90; frame++) {
-          await tester.pump(const Duration(milliseconds: 50));
-          if (lock.evaluate().isEmpty || find.byType(PinSettingScreen).evaluate().isNotEmpty) continue;
-          final height = tester.getSize(slot).height;
-          if (height < initialHeight) {
-            fadesAsItShrinks |= tester.widgetList<FadeTransition>(pinFade).any((fade) {
-              final opacity = fade.opacity.value;
-              return opacity > 0 && opacity < 1;
-            });
-          }
-          heights.add(height);
-          if (render && heights.length <= 10) {
-            final name = heights.length.toString().padLeft(2, '0');
-            await h.paint('pin-row-frames/$name', reviewRenders, scale: 1);
-          }
-        }
-
-        expect(heights, isNotEmpty);
-        final finalHeight = heights.last;
-        expect(finalHeight, greaterThan(0));
-        expect(finalHeight, lessThan(initialHeight));
-        expect(find.text(copy.backup), findsOneWidget);
-        expect(setUp.hitTestable(), findsNothing);
+        await h.settle(45);
+        expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+        expect(find.text(t.yubikey_lock.enrollment_flow.backup_action).hitTestable(), findsOneWidget);
         if (render) await h.paint('pin-row-end', reviewRenders);
-        expect(heights.any((height) => height > finalHeight && height < initialHeight), !reduceMotion);
-        expect(fadesAsItShrinks, !reduceMotion);
-        for (var frame = 1; frame < heights.length; frame++) {
-          final step = heights[frame - 1] - heights[frame];
-          expect(step, isNonNegative);
-          if (!reduceMotion) expect(step, lessThan((initialHeight - finalHeight) / 2));
-        }
       });
     }
 
@@ -5153,11 +5127,11 @@ void main() {
         await tester.runAsync(loadYubikeyRenderFonts);
         final h = _Harness(tester);
         await h.setUp(enabled: false, locale: AppLocale.de, viewport: Size(width, 740));
-        h.wallets.walletItemListNotifier.value = [_ChecklistWallet(1, 'Ersparnisse', backedUp: false)];
+        h.wallets.walletItemListNotifier.value = [_ChecklistWallet(1, 'Ersparnisse', backedUp: true)];
         await h.show();
         await h.manage();
 
-        final reason = t.yubikey_lock.before_enabling.reason;
+        final reason = t.yubikey_lock.enrollment_flow.supplies;
         await h.scrollTo(reason);
         await h.paint('de-${width.toInt()}-1x-reason', reviewRenders);
         const word = 'Wiederherstellungscode';
@@ -5178,14 +5152,14 @@ void main() {
       await h.show();
       await h.manage();
       expect(find.text(t.yubikey_lock.errors.storage_error), findsOneWidget);
-      expect(find.text(title), findsNothing);
+      expect(find.text(title), findsOneWidget);
       expect(find.byType(PinSettingScreen), findsNothing);
 
       h.failPinRead = false;
       await h.tapText(t.yubikey_lock.retry);
       await h.settle();
       expect(find.text(title), findsOneWidget);
-      expect(find.text('설정하기'), findsOneWidget);
+      expect(find.text(t.yubikey_lock.enrollment_flow.pin_action), findsOneWidget);
       expect(find.text(t.yubikey_lock.errors.storage_error), findsNothing);
     });
 
@@ -5195,7 +5169,7 @@ void main() {
       h.wallets.walletItemListNotifier.value = [_ChecklistWallet(1, '저축 지갑', backedUp: false)];
       await h.show(routes: buildAppRoutes());
       await h.manage();
-      await h.tapText('백업');
+      await h.tapText(t.yubikey_lock.enrollment_flow.backup_action);
       await h.settle();
       h.background();
       h.pinHash = null;
@@ -5206,10 +5180,10 @@ void main() {
       await h.settle();
 
       expect(find.text(title), findsOneWidget);
-      expect(find.text('백업'), findsNothing);
-      expect(find.text(t.done), findsOneWidget);
-      expect(find.text('설정하기'), findsOneWidget);
-      await h.tapLockSwitch();
+      expect(find.text(t.yubikey_lock.enrollment_flow.backup_action), findsNothing);
+      expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+      expect(find.text(t.yubikey_lock.enrollment_flow.pin_action), findsOneWidget);
+      expect(find.text(t.yubikey_lock.enrollment_flow.start), findsNothing);
       expect(find.byType(YubikeyEnableScreen), findsNothing);
       expect(h.service.snapshot.value.state?.isEnabled, isFalse);
     });

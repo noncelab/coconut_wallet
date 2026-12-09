@@ -191,10 +191,10 @@ class SingleButton extends StatelessWidget {
               ),
               if (isVerticalSubtitle) ...{
                 SizedBox(height: betweenGap),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(subtitle!, style: _resolvedSubtitleStyle(context)),
-                ),
+                if (wrapTitle)
+                  Text(subtitle!, style: _resolvedSubtitleStyle(context))
+                else
+                  FittedBox(fit: BoxFit.scaleDown, child: Text(subtitle!, style: _resolvedSubtitleStyle(context))),
               },
             ],
           ),

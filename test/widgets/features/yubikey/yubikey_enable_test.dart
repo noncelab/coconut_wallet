@@ -124,7 +124,7 @@ void main() {
   Future<YubikeyRecoveryCode> reachRecovery(WidgetTester tester) async {
     localAuth.complete(true);
     await pumpSetup(tester);
-    await tap(tester, t.yubikey_lock.start);
+    await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
     await tester.pumpAndSettle();
     expect(find.text(t.yubikey_lock.recovery.write_down), findsOneWidget);
     expect(storage.writes, 0);
@@ -176,7 +176,7 @@ void main() {
     await pumpSetup(tester);
     expect(find.text(t.yubikey_lock.pin_required), findsOneWidget);
     expect(find.text(t.yubikey_lock.backup_required), findsOneWidget);
-    await tap(tester, t.yubikey_lock.start);
+    await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
     expect(hardware.calls, isEmpty);
     expect(storage.writes, 0);
   });
@@ -189,11 +189,11 @@ void main() {
       visibleText,
       unorderedEquals([
         copy.title,
-        copy.setup,
-        copy.setup_description,
+        copy.enrollment_flow.step_key,
+        '1/4',
         copy.nfc_placement,
         copy.usb_c_guide,
-        copy.start,
+        copy.enrollment_flow.ready_connect,
       ]),
     );
   });
@@ -210,15 +210,15 @@ void main() {
       ..nfcEnabled = false
       ..usb = false;
     await pumpSetup(tester);
-    await tap(tester, t.yubikey_lock.start);
+    await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
     await tester.pumpAndSettle();
     final copy = t.yubikey_lock;
     final notice = find.text(copy.errors.nfc_unavailable);
     final guide = find.byType(YubikeyRegistrationGuide);
-    expect(guide, findsOneWidget);
-    expect(tester.getTopLeft(notice).dy, greaterThan(tester.getBottomLeft(guide).dy));
+    expect(guide, findsNothing);
+    expect(find.byType(TextButton).hitTestable(), findsNothing);
     expect(tester.widget<Text>(notice).style?.color, tester.element(notice).coconutColors.dangerText);
-    expect(find.text(copy.retry).hitTestable(), findsOneWidget);
+    expect(find.text(copy.enrollment_flow.reconnect).hitTestable(), findsOneWidget);
     final scrollable = find.ancestor(of: notice, matching: find.byType(Scrollable));
     expect(tester.state<ScrollableState>(scrollable).position.maxScrollExtent, greaterThan(0));
     await tester.ensureVisible(notice);
@@ -232,7 +232,7 @@ void main() {
     hardware.hold = Completer<void>();
     await pumpSetup(tester);
     final copy = t.yubikey_lock;
-    await tap(tester, copy.start);
+    await tap(tester, copy.enrollment_flow.ready_connect);
     await tester.pump(const Duration(milliseconds: 300));
     hardware.elapse(const Duration(seconds: 60));
     for (var i = 0; i < 12; i++) {
@@ -241,10 +241,10 @@ void main() {
     expect(find.text(copy.errors.timeout), findsOneWidget);
     final registerCalls = hardware.calls.where((call) => call.method == 'register');
     expect(registerCalls, hasLength(1));
-    await tap(tester, copy.retry);
+    await tap(tester, copy.enrollment_flow.reconnect);
     await tester.pump(const Duration(milliseconds: 180));
     expect(find.text(copy.errors.timeout), findsOneWidget);
-    expect(find.text(copy.retry).hitTestable(), findsNothing);
+    expect(find.text(copy.enrollment_flow.reconnect).hitTestable(), findsNothing);
     expect(find.byType(YubikeyConnectSheet), findsNothing);
     expect(registerCalls, hasLength(1));
 
@@ -273,7 +273,7 @@ void main() {
       hardware.hold = Completer<void>();
       await pumpSetup(tester);
       final copy = t.yubikey_lock;
-      await tap(tester, copy.start);
+      await tap(tester, copy.enrollment_flow.ready_connect);
       await tester.pump(const Duration(milliseconds: 300));
       hardware.elapse(const Duration(seconds: 60));
       for (var i = 0; i < 12; i++) {
@@ -297,7 +297,7 @@ void main() {
       final nativeCalls = hardware.calls.length;
       final failure = find.text(alreadyEnabled ? copy.already_enabled : copy.errors.storage_error);
 
-      await tap(tester, copy.retry);
+      await tap(tester, copy.enrollment_flow.reconnect);
       for (var ms = 0; ms <= 480; ms += 40) {
         if (timeout.evaluate().isNotEmpty) expect(failure, findsNothing, reason: 'retry +${ms}ms');
         await tester.pump(const Duration(milliseconds: 40));
@@ -311,7 +311,7 @@ void main() {
   }
 
   for (final cancel in [true, false]) {
-    flowTest('the guide stays at the scroll end through retry and ${cancel ? 'cancellation' : 'a shorter error'}', (
+    flowTest('the reconnect button stays reachable after retry and ${cancel ? 'cancellation' : 'a shorter error'}', (
       tester,
     ) async {
       LocaleSettings.setLocaleSync(AppLocale.de);
@@ -324,7 +324,7 @@ void main() {
       hardware.hold = Completer<void>();
       await pumpSetup(tester);
       final copy = t.yubikey_lock;
-      await tap(tester, copy.start);
+      await tap(tester, copy.enrollment_flow.ready_connect);
       await tester.pump(const Duration(milliseconds: 300));
       hardware.elapse(const Duration(seconds: 60));
       for (var i = 0; i < 12; i++) {
@@ -334,26 +334,12 @@ void main() {
       expect(timeout, findsOneWidget);
       final timeoutHeight = tester.getSize(timeout).height;
 
-      final guide = find.byType(YubikeyRegistrationGuide);
-      final placement = find.descendant(of: guide, matching: find.text(copy.nfc_placement));
-      final scrollable = find.ancestor(of: guide, matching: find.byType(Scrollable));
-      final scroll = tester.state<ScrollableState>(scrollable).position;
-      final scrollEnd = scroll.maxScrollExtent;
-      expect(scrollEnd, greaterThan(0));
-      scroll.jumpTo(scrollEnd);
-      await tester.pump();
-      final top = tester.getTopLeft(placement).dy;
-
-      Future<void> expectStableGuide(String phase) async {
-        for (var elapsed = 0; elapsed <= 920; elapsed += 40) {
-          if (elapsed > 0) await tester.pump(const Duration(milliseconds: 40));
-          expect(tester.getTopLeft(placement).dy, closeTo(top, 0.01), reason: '$phase +${elapsed}ms');
-          expect(scroll.pixels, closeTo(scrollEnd, 0.01), reason: '$phase +${elapsed}ms');
-        }
-      }
-
-      await tap(tester, copy.retry);
-      await expectStableGuide('retry');
+      final reconnect = find.text(copy.enrollment_flow.reconnect);
+      final footer = tester.getRect(reconnect);
+      expect(reconnect.hitTestable(), findsOneWidget);
+      expect(find.byType(TextButton).hitTestable(), findsNothing);
+      await tap(tester, copy.enrollment_flow.reconnect);
+      await tester.pumpAndSettle();
       final sheet = find.byType(YubikeyConnectSheet);
       expect(ModalRoute.of(tester.element(sheet))!.animation!.isCompleted, isTrue);
       if (cancel) {
@@ -363,7 +349,8 @@ void main() {
         hardware.hold!.complete();
         await tester.pump();
       }
-      await expectStableGuide('return from the sheet');
+      await tester.pumpAndSettle();
+      expect(tester.getRect(reconnect), footer);
       expect(sheet, findsNothing);
       final notice = find.text(cancel ? copy.setup_cancelled : copy.errors.already_registered);
       expect(notice, findsOneWidget);
@@ -376,7 +363,7 @@ void main() {
       ..nfcEnabled = false
       ..hold = Completer<void>();
     await pumpSetup(tester);
-    await tap(tester, t.yubikey_lock.start);
+    await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
     expect(find.textContaining('NFC'), findsOneWidget);
@@ -394,7 +381,7 @@ void main() {
     flowTest('failed native register/confirmation (${error.code}) never starts local auth', (tester) async {
       hardware.error = PlatformException(code: error.code, details: {'reason': 'confirmFailed'});
       await pumpSetup(tester);
-      await tap(tester, t.yubikey_lock.start);
+      await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
       await tester.pumpAndSettle();
       await tester.pump();
       final errors = t.yubikey_lock.errors;
@@ -416,7 +403,7 @@ void main() {
       ..hold = Completer<void>()
       ..deliverLateReply = true;
     await pumpSetup(tester);
-    await tap(tester, t.yubikey_lock.start);
+    await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -438,10 +425,10 @@ void main() {
     final copy = t.yubikey_lock;
     final notice = find.text(copy.setup_cancelled);
     final guide = find.byType(YubikeyRegistrationGuide);
-    expect(guide, findsOneWidget);
-    expect(tester.getTopLeft(notice).dy, greaterThan(tester.getBottomLeft(guide).dy));
+    expect(guide, findsNothing);
+    expect(find.byType(TextButton).hitTestable(), findsNothing);
     expect(tester.widget<Text>(notice).style?.color, tester.element(notice).coconutColors.secondaryText);
-    expect(find.text(copy.start).hitTestable(), findsOneWidget);
+    expect(find.text(copy.enrollment_flow.reconnect).hitTestable(), findsOneWidget);
     expect(find.text(copy.retry), findsNothing);
     expect(authenticationStarts, 0);
     expect(storage.writes, 0);
@@ -450,7 +437,7 @@ void main() {
   flowTest('local authentication cancellation issues no draft', (tester) async {
     localAuth.complete(false);
     await pumpSetup(tester);
-    await tap(tester, t.yubikey_lock.start);
+    await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
     await tester.pumpAndSettle();
     expect(authenticationStarts, 1);
     expect(find.byType(YubikeyRecoveryCodeScreen), findsNothing);
@@ -458,15 +445,17 @@ void main() {
   });
 
   for (final error in [YubikeyError.cancelled, YubikeyError.timeout]) {
-    flowTest('the connection guide restarts at the first scene after ${error.code}', (tester) async {
+    flowTest('the connection error offers a retry after ${error.code}', (tester) async {
       hardware.hold = Completer<void>();
       await pumpSetup(tester);
       final copy = t.yubikey_lock;
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 8000));
       await tester.pump(const Duration(milliseconds: 460));
-      expect(find.text(copy.setup_lock_guide), findsOneWidget);
-      await tap(tester, copy.start);
+      expect(find.text(copy.recovery.confirm_code), findsNothing);
+      expect(find.text('확인하면 잠금이 켜져요.'), findsOneWidget);
+      expect(hardware.calls.where((call) => call.method == 'register'), isEmpty);
+      await tap(tester, copy.enrollment_flow.ready_connect);
       await tester.pumpAndSettle();
       hardware.error = PlatformException(code: error.code);
       hardware.hold!.complete();
@@ -476,22 +465,22 @@ void main() {
       }
       expect(notice, findsOneWidget);
       expect(find.text(copy.setup_lock_guide), findsNothing);
-      expect(find.text(copy.nfc_placement), findsOneWidget);
-      expect(find.text(copy.usb_c_guide), findsOneWidget);
+      expect(find.text(copy.enrollment_flow.reconnect), findsOneWidget);
+      expect(find.byType(TextButton).hitTestable(), findsNothing);
     });
   }
 
   flowTest('a slow local check shows progress before a recovery draft can open', (tester) async {
     await pumpSetup(tester);
     final copy = t.yubikey_lock;
-    await tap(tester, copy.start);
+    await tap(tester, copy.enrollment_flow.ready_connect);
     await pumpUntilLocalAuth(tester);
     expect(authenticationStarts, 1);
-    expect(find.text(copy.setup_in_progress), findsOneWidget);
+    expect(find.textContaining(copy.enrollment_flow.auth_status), findsOneWidget);
     expect(find.byType(InlineLoadingIndicator), findsNothing);
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(InlineLoadingIndicator), findsOneWidget);
-    expect(find.text(copy.start), findsNothing);
+    expect(find.text(copy.enrollment_flow.ready_connect), findsNothing);
     expect(find.byType(YubikeyRecoveryCodeScreen), findsNothing);
     expect(storage.writes, 0);
 
@@ -528,7 +517,7 @@ void main() {
     expect(find.byType(InlineLoadingIndicator), findsOneWidget);
     expect(find.text(copy.title), findsNothing);
     expect(find.byType(EditableText), findsNothing);
-    expect(find.text(copy.start), findsNothing);
+    expect(find.text(copy.enrollment_flow.ready_connect), findsNothing);
     expect(storage.writes, 0);
     final recoveryScreen = find.byType(YubikeyRecoveryCodeScreen);
     await Navigator.of(tester.element(recoveryScreen)).maybePop();
@@ -562,7 +551,7 @@ void main() {
           if (storage.reads == 1) unawaited(navigator.push(other));
         };
       }
-      await tap(tester, t.yubikey_lock.start);
+      await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
       if (duringCapabilities) {
         expect(hardware.calls.map((call) => call.method), ['capabilities']);
         unawaited(navigator.push(other));
@@ -582,7 +571,7 @@ void main() {
     holdIosUsbRequest();
     await pumpSetup(tester);
     final navigator = Navigator.of(tester.element(find.byType(YubikeyEnableScreen)));
-    await tap(tester, t.yubikey_lock.start);
+    await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
     await tester.pumpAndSettle();
     final id = service.platform.activeRequestId!;
     final deepLink = MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Deep link destination')));
@@ -605,7 +594,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     hardware.ios = true;
     await pumpSetup(tester);
-    await tap(tester, t.yubikey_lock.start);
+    await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
     await pumpUntilLocalAuth(tester);
     expect(authenticationStarts, 1);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -626,7 +615,7 @@ void main() {
       ..ios = true
       ..hold = Completer<void>();
     await pumpSetup(tester);
-    await tap(tester, t.yubikey_lock.start);
+    await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
     await tester.pumpAndSettle();
     expect(find.byType(YubikeyConnectSheet), findsNothing);
     final args = hardware.calls.singleWhere((call) => call.method == 'register').arguments as Map;
@@ -664,7 +653,7 @@ void main() {
       expect(find.text(copy.usb_c_guide), findsOneWidget);
       expect(hardware.calls, isEmpty);
 
-      await tap(tester, copy.start);
+      await tap(tester, copy.enrollment_flow.ready_connect);
       await tester.pumpAndSettle();
       expect(find.byType(YubikeyConnectSheet), findsNothing);
       hardware.emit(service.platform.activeRequestId!, 'connected', transport: 'usb');
@@ -683,7 +672,7 @@ void main() {
     final copy = t.yubikey_lock;
     final sheet = find.byType(YubikeyConnectSheet);
     await pumpSetup(tester);
-    await tap(tester, copy.start);
+    await tap(tester, copy.enrollment_flow.ready_connect);
     await tester.pumpAndSettle();
     final failedId = service.platform.activeRequestId!;
     hardware.emit(failedId, 'connected', transport: 'usb');
@@ -733,7 +722,7 @@ void main() {
       final sheet = find.byType(YubikeyConnectSheet);
       await pumpSetup(tester);
       final navigator = Navigator.of(tester.element(find.byType(YubikeyEnableScreen)));
-      await tap(tester, copy.start);
+      await tap(tester, copy.enrollment_flow.ready_connect);
       await tester.pumpAndSettle();
       final first = service.platform.activeRequestId!;
       hardware.emit(first, 'connected', transport: 'usb');
@@ -766,7 +755,7 @@ void main() {
       hardware
         ..error = null
         ..hold = Completer<void>();
-      await tap(tester, copy.start);
+      await tap(tester, copy.enrollment_flow.reconnect);
       await tester.pumpAndSettle();
       expect(hardware.calls.where((call) => call.method == 'register'), hasLength(2));
       expect(service.platform.activeRequestId, isNot(first));
@@ -790,7 +779,7 @@ void main() {
         hardware.hold = Completer<void>();
       }
       await pumpSetup(tester);
-      await tap(tester, t.yubikey_lock.start);
+      await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
       await tester.pumpAndSettle();
       if (transport != null) {
         hardware.emit(service.platform.activeRequestId!, 'connected', transport: transport);
@@ -810,7 +799,7 @@ void main() {
     flowTest('an iOS USB fallback can end without retrying (background: $background)', (tester) async {
       holdIosUsbRequest();
       await pumpSetup(tester);
-      await tap(tester, t.yubikey_lock.start);
+      await tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
       await tester.pumpAndSettle();
       // Native sends connected before replying, even if Flutter has not drawn the USB sheet yet.
       await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
@@ -1113,20 +1102,19 @@ void main() {
       }
 
       ScrollPosition scrollPosition() {
-        final scroll = find.ancestor(of: find.byType(YubikeyRegistrationGuide), matching: find.byType(Scrollable));
+        final scroll = find.ancestor(of: find.text(copy.enrollment_flow.step_key), matching: find.byType(Scrollable));
         return tester.state<ScrollableState>(scroll).position;
       }
 
-      await tap(tester, copy.start);
+      await tap(tester, copy.enrollment_flow.ready_connect);
       await tester.pump(const Duration(milliseconds: 300));
       hardware.elapse(const Duration(seconds: 60));
       await advanceAnimations();
       expect(find.text(copy.errors.timeout), findsOneWidget);
       final position = scrollPosition();
-      expect(position.maxScrollExtent, greaterThan(0));
       position.jumpTo(position.maxScrollExtent);
       await tester.pump();
-      await tap(tester, copy.retry);
+      await tap(tester, copy.enrollment_flow.reconnect);
       await advanceAnimations();
       await cancelConnection();
 
@@ -1142,7 +1130,7 @@ void main() {
       // A fresh cancellation at the new dimensions gives the natural scroll extent.
       await tester.pumpWidget(const SizedBox.shrink());
       await pumpSetup(tester);
-      await tap(tester, copy.start);
+      await tap(tester, copy.enrollment_flow.ready_connect);
       await advanceAnimations();
       await cancelConnection();
       final naturalExtent = scrollPosition().maxScrollExtent;

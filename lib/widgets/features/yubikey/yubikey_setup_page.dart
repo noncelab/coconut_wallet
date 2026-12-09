@@ -8,6 +8,31 @@ import 'package:coconut_wallet/widgets/features/yubikey/yubikey_layout.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_motion.dart';
 import 'package:flutter/material.dart';
 
+class YubikeyEnrollmentProgress extends StatelessWidget {
+  const YubikeyEnrollmentProgress({super.key, required this.step, required this.label});
+
+  static String stepNumber(int step) => '$step/4';
+
+  final int step;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.coconutColors;
+    return Semantics(
+      header: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(stepNumber(step), style: CoconutTypography.body2_14.setColor(colors.secondaryText)),
+          const SizedBox(width: 8),
+          Expanded(child: Text(label, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText))),
+        ],
+      ),
+    );
+  }
+}
+
 class YubikeySetupPage extends StatelessWidget {
   const YubikeySetupPage({
     super.key,
@@ -62,7 +87,9 @@ class YubikeySetupForm extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.hideAction = false,
+    this.actionPending = false,
     this.horizontalInset = horizontalPadding,
+    this.topInset = 36,
   });
 
   static const maxWidth = 460.0;
@@ -72,7 +99,9 @@ class YubikeySetupForm extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final bool hideAction;
+  final bool actionPending;
   final double horizontalInset;
+  final double topInset;
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +114,7 @@ class YubikeySetupForm extends StatelessWidget {
           children: [
             Expanded(
               child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(horizontalInset, 36, horizontalInset, 24),
+                padding: EdgeInsets.fromLTRB(horizontalInset, topInset, horizontalInset, 24),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: content),
               ),
             ),
@@ -97,7 +126,7 @@ class YubikeySetupForm extends StatelessWidget {
                   duration: yubikeyReduceMotion(context) ? Duration.zero : yubikeyRetryNoticeFade,
                   curve: Curves.easeOutCubic,
                   child: IgnorePointer(
-                    ignoring: hideAction,
+                    ignoring: hideAction || actionPending,
                     child: ExcludeSemantics(
                       excluding: hideAction,
                       child: CoconutButton(

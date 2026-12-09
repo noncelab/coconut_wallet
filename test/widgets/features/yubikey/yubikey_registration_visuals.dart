@@ -236,7 +236,10 @@ void _registrationVisuals() {
         for (final caption in [nfcCaption, copy.usb_c_guide, copy.nfc_hold_guide]) {
           final label = find.text(caption);
           expect(label.hitTestable(), findsOneWidget);
-          expect(tester.getBottomLeft(label).dy, lessThan(tester.getTopLeft(find.text(copy.start)).dy));
+          expect(
+            tester.getBottomLeft(label).dy,
+            lessThan(tester.getTopLeft(find.text(copy.enrollment_flow.ready_connect)).dy),
+          );
           final richText = find.descendant(of: label, matching: find.byType(RichText));
           final paragraph = tester.renderObject<RenderParagraph>(richText);
           for (final word in RegExp(r'\S+').allMatches(caption)) {

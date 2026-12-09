@@ -96,7 +96,7 @@ void main() {
     await _mount(tester, storage, guard: true);
     await _start(tester);
     expect(hardware.calls.map((call) => call.method), contains('register'));
-    expect(find.text(t.yubikey_lock.setup), findsNothing);
+    expect(find.text(t.yubikey_lock.enrollment_flow.step_key), findsNothing);
     expect(find.text(t.yubikey_lock.connect).hitTestable(), findsOneWidget);
     _state(tester, AppLifecycleState.inactive);
     await tester.pump();
@@ -104,7 +104,7 @@ void main() {
     expect(find.text(t.yubikey_lock.connect).hitTestable(), findsOneWidget);
     _leave(tester);
     expect(tester.binding.framesEnabled, isFalse);
-    expect(find.text(t.yubikey_lock.setup), findsNothing);
+    expect(find.text(t.yubikey_lock.enrollment_flow.step_key), findsNothing);
     _return(tester);
     hardware.hold!.complete();
     await tester.pumpAndSettle();
@@ -136,7 +136,7 @@ void main() {
       '.frames/ios-nfc-start/${frame.toString().padLeft(3, '0')}',
       destination: yubikeyDeltaRenderDir,
     );
-    final setupTitle = find.text(t.yubikey_lock.setup);
+    final setupTitle = find.text(t.yubikey_lock.enrollment_flow.step_key);
     double opacityOf(Finder label) {
       if (label.evaluate().isEmpty) return 0;
       return tester
@@ -161,7 +161,7 @@ void main() {
       await tester.pump(frameDuration);
       await capture(frame);
     }
-    await tester.tap(find.text(t.yubikey_lock.start));
+    await tester.tap(find.text(t.yubikey_lock.enrollment_flow.ready_connect));
     await tester.pump();
     for (var frame = guideFrames + 1; frame <= waitingEnd; frame++) {
       await tester.pump(frameDuration);
@@ -170,7 +170,7 @@ void main() {
       await capture(frame);
     }
     expect(hardware.calls.where((call) => call.method == 'register'), hasLength(1));
-    expect(find.text(t.yubikey_lock.setup), findsNothing);
+    expect(find.text(t.yubikey_lock.enrollment_flow.step_key), findsNothing);
     expect(find.text(t.yubikey_lock.connect).hitTestable(), findsOneWidget);
     _state(tester, AppLifecycleState.inactive);
     hardware.error = PlatformException(code: 'CANCELLED');
@@ -185,7 +185,7 @@ void main() {
       checkFadeStep(frame);
       await capture(frame);
     }
-    expect(find.text(t.yubikey_lock.setup).hitTestable(), findsOneWidget);
+    expect(find.text(t.yubikey_lock.enrollment_flow.step_key).hitTestable(), findsOneWidget);
     expect(find.text(t.yubikey_lock.connect), findsNothing);
   }, platform: TargetPlatform.iOS);
 
@@ -198,18 +198,18 @@ void main() {
           ..hold = Completer<void>()
           ..install();
     await _mount(tester, FakeLockStorage(), guard: true);
-    await tester.tap(find.text(t.yubikey_lock.start));
+    await tester.tap(find.text(t.yubikey_lock.enrollment_flow.ready_connect));
     for (var frame = 0; frame < 6; frame++) {
       await tester.pump();
     }
     expect(hardware.calls.where((call) => call.method == 'register'), hasLength(1));
-    expect(find.text(t.yubikey_lock.setup), findsNothing);
+    expect(find.text(t.yubikey_lock.enrollment_flow.step_key), findsNothing);
     expect(find.text(t.yubikey_lock.connect).hitTestable(), findsOneWidget);
     hardware.error = PlatformException(code: 'CANCELLED');
     hardware.hold!.complete();
     await tester.pumpAndSettle();
     expect(find.text(t.yubikey_lock.connect), findsNothing);
-    expect(find.text(t.yubikey_lock.setup).hitTestable(), findsOneWidget);
+    expect(find.text(t.yubikey_lock.enrollment_flow.step_key).hitTestable(), findsOneWidget);
   }, platform: TargetPlatform.iOS);
 
   for (final reduceMotion in [false, true]) {
@@ -290,7 +290,7 @@ void main() {
     await tester.pumpAndSettle();
     final copy = t.yubikey_lock;
     expect(find.text(copy.errors.timeout), findsOneWidget);
-    expect(find.text(copy.retry).hitTestable(), findsOneWidget);
+    expect(find.text(copy.enrollment_flow.reconnect).hitTestable(), findsOneWidget);
     expect(find.text(copy.setup_cancelled), findsNothing);
   }, platform: TargetPlatform.iOS);
 
@@ -311,7 +311,7 @@ void main() {
       }
       await _mount(tester, storage, auth: auth);
       final copy = t.yubikey_lock;
-      await tester.tap(find.text(copy.start));
+      await tester.tap(find.text(copy.enrollment_flow.ready_connect));
       await tester.pump();
       expect(storage.reads, 1);
       expect(hardware.calls.map((call) => call.method), waitForStorage ? isEmpty : ['capabilities']);
@@ -321,7 +321,7 @@ void main() {
       pending.complete();
       await tester.pumpAndSettle();
       expect(find.text(copy.setup_cancelled), findsOneWidget);
-      expect(find.text(copy.start).hitTestable(), findsOneWidget);
+      expect(find.text(copy.enrollment_flow.reconnect).hitTestable(), findsOneWidget);
       expect(find.text(waitForStorage ? copy.errors.storage_error : copy.errors.internal), findsNothing);
       expect(find.text(copy.retry), findsNothing);
       expect(hardware.calls.map((call) => call.method), waitForStorage ? isEmpty : ['capabilities']);
@@ -407,7 +407,7 @@ void main() {
         ..onCall = (call) {
           if (call.method != 'register') return;
           safeAtNativeStart =
-              find.text(t.yubikey_lock.setup).evaluate().isEmpty &&
+              find.text(t.yubikey_lock.enrollment_flow.step_key).evaluate().isEmpty &&
               find.text(t.yubikey_lock.connect).hitTestable().evaluate().length == 1;
         };
       var reachedPreflight = false;
@@ -447,7 +447,7 @@ void main() {
         await _mount(tester, storage, auth: auth);
         await _start(tester, until: () => auth.biometricRequested);
         expect(auth.biometricRequested, isTrue);
-        expect(find.text(t.yubikey_lock.setup_in_progress), findsOneWidget);
+        expect(find.textContaining(t.yubikey_lock.enrollment_flow.auth_status), findsOneWidget);
         if (pinAlreadyOpen) {
           auth.biometric.complete(false);
           await tester.pump();
@@ -524,7 +524,7 @@ Future<void> _mount(
 }
 
 Future<void> _start(WidgetTester tester, {bool Function()? until}) async {
-  final button = find.text(t.yubikey_lock.start);
+  final button = find.text(t.yubikey_lock.enrollment_flow.ready_connect);
   await tester.ensureVisible(button);
   await tester.tap(button);
   if (until == null) {

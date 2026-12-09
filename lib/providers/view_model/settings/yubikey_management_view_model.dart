@@ -20,7 +20,6 @@ enum YubikeyLockBody { loading, off, on, unreadable, paused }
 enum YubikeyAddKeyBlock { checking, storage, off, paused, pinRequired, pinMismatch, premium, limit }
 
 typedef YubikeyEnrollmentWallet = ({int id, String name, bool backedUp});
-typedef YubikeyEnrollmentChecklist = ({List<YubikeyEnrollmentWallet> wallets, bool needsPin});
 
 typedef YubikeySettingsRow = ({bool emphasized, bool? on, bool paused, bool openPremium});
 
@@ -133,16 +132,9 @@ class YubikeyManagementViewModel extends ChangeNotifier with YubikeyReadState {
 
   bool get _needsPin => pin == YubikeyPinAccess.absent;
 
-  YubikeyEnrollmentChecklist? get enrollmentChecklist {
-    if (!walletsLoaded || (requirements.allHotWalletsBackedUp && !_needsPin)) return null;
-    return (
-      wallets: [
-        for (final wallet in _hotWallets)
-          (id: wallet.id, name: wallet.name, backedUp: wallet.hotWalletMetadata!.backupVerified),
-      ],
-      needsPin: _needsPin,
-    );
-  }
+  Iterable<YubikeyEnrollmentWallet> get enrollmentWallets => _hotWallets.map(
+    (wallet) => (id: wallet.id, name: wallet.name, backedUp: wallet.hotWalletMetadata!.backupVerified),
+  );
 
   HotWalletMetadata? enrollmentBackupFor(int walletId) {
     if (body != YubikeyLockBody.off || !walletsLoaded || reading) return null;

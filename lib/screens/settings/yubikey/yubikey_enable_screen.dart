@@ -47,7 +47,6 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
   late final AppLifecycleListener _lifecycle;
   _EnableAttempt? _attempt;
   _EnableAttempt? _localAuthAttempt;
-  int _guideRevision = 0;
   String? _error;
   GlobalKey? _noticeKey;
   ({Size viewportSize, TextScaler textScaler})? _noticeLayout;
@@ -140,6 +139,7 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
             FlutterHotWalletAuthenticator(
               localContext,
               requireStoredPin: true,
+              onPinSheetOpened: () => setState(() => attempt.pinSheetOpen = true),
               isCurrent: () => origin.canOpenRoute() && _isCurrent(attempt),
             ).authenticate(),
         attempt.localAuthCancelled.future,
@@ -259,7 +259,6 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
       if (mounted) {
         setState(() {
           _attempt = null;
-          if (!enabled) _guideRevision++;
           _showCancellation = error == null && !enabled && (cancelled || attempt.cancelled);
           _error = error;
           _noticeKey = error != null || _showCancellation ? GlobalKey() : null;
@@ -291,6 +290,7 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
   Widget build(BuildContext context) {
     final copy = t.yubikey_lock;
     final colors = context.coconutColors;
+    final flow = copy.enrollment_flow;
     final missing = _missingRequirements();
     final localAuth = _localAuthAttempt;
     final retrying = _attempt?.retrying == true;
@@ -311,7 +311,12 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
         children: [
           YubikeySetupPage(
             title: copy.title,
-            actionLabel: retryRead || _error != null || retrying ? copy.retry : copy.start,
+            actionLabel:
+                retryRead
+                    ? copy.retry
+                    : _error != null || retrying || _showCancellation
+                    ? flow.reconnect
+                    : flow.ready_connect,
             onAction:
                 !guideVisible || checking
                     ? null
@@ -321,22 +326,26 @@ class _YubikeyEnableScreenState extends State<YubikeyEnableScreen> {
                     ? _start
                     : null,
             hideAction: retrying,
-            progressLabel: _attempt?.finishing == true ? copy.setup_in_progress : null,
+            progressLabel:
+                localAuth?.pinSheetOpen == true
+                    ? null
+                    : localAuth != null
+                    ? '${YubikeyEnrollmentProgress.stepNumber(2)}  ${flow.auth_status}'
+                    : _attempt?.finishing == true
+                    ? copy.setup_in_progress
+                    : null,
             content: [
-              Text(copy.setup, style: CoconutTypography.heading3_21_Bold.setColor(colors.primaryText)),
-              const SizedBox(height: 12),
-              Text(copy.setup_description, style: CoconutTypography.body1_16.setColor(colors.secondaryText)),
-              const SizedBox(height: 20),
-              if (missing.isEmpty)
+              YubikeyEnrollmentProgress(step: 1, label: flow.step_key),
+              const SizedBox(height: 16),
+              if (missing.isEmpty && notice == null && !retrying)
                 YubikeyAnimatedOpacity(
                   opacity: guideVisible ? 1 : 0,
                   duration: fade,
                   curve: Curves.easeOutCubic,
-                  child: TickerMode(
-                    enabled: _attempt == null,
-                    child: YubikeyRegistrationGuide(key: ValueKey(_guideRevision)),
-                  ),
-                ),
+                  child: TickerMode(enabled: _attempt == null, child: const YubikeyRegistrationGuide()),
+                )
+              else
+                const SizedBox.shrink(),
               if (checking) const Center(child: InlineLoadingIndicator(radius: 8)),
               for (final message in missing)
                 Padding(
@@ -410,5 +419,6 @@ class _EnableAttempt {
   VoidCallback? cancelConnection;
   bool cancelled = false;
   bool finishing = false;
+  bool pinSheetOpen = false;
   bool recoveryOpen = false;
 }
