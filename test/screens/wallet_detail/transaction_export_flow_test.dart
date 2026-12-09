@@ -24,6 +24,8 @@ import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart'
 import 'package:coconut_wallet/repository/shared_preference/safety_store.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_intro.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_export_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_report_preview_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
@@ -184,6 +186,7 @@ class _Files extends ReportFileService {
   @override
   Future<File> writePdf(List<Widget> pages, ui.FlutterView view, String fileName) async {
     pdfPageCounts.add(pages.length);
+    await hold?.future;
     return File(fileName);
   }
 
@@ -637,6 +640,17 @@ void main() {
 
       expect(find.descendant(of: _pdfRow, matching: find.byType(PremiumChip)), findsNothing);
       expect(find.descendant(of: _pdfRow, matching: find.byType(PremiumMark)), findsOneWidget);
+      await tester.tap(find.descendant(of: _pdfRow, matching: find.byType(PremiumMark)));
+      await _settle(tester);
+      expect(tester.widget<PremiumFeatureCard>(find.byKey(const Key('premium-intro-featured'))).features, [
+        PremiumFeature.pdf,
+        PremiumFeature.csv,
+      ]);
+      expect(files.shared, isEmpty);
+      await tester.tap(
+        find.descendant(of: find.byKey(const Key('premium-subscriber-intro')), matching: find.byTooltip('Close')).first,
+      );
+      await _settle(tester);
       await tester.tap(_pdfRow);
       await _settle(tester);
       expect(find.byType(TransactionReportPreviewScreen), findsNothing);
@@ -648,6 +662,25 @@ void main() {
       expect(files.shared.single, endsWith('.pdf application/pdf'));
       expect(find.byType(PremiumPaywallScreen), findsNothing);
       expect(find.byType(TransactionExportBottomSheet), findsNothing);
+    });
+
+    testWidgets('PDF 공유를 마치면 위에 열린 소개를 유지하고 내보내기 시트만 닫는다', (tester) async {
+      _useSize(tester, const Size(393, 852));
+      final files = _Files()..hold = Completer<void>();
+      await tester.pumpWidget(_app(entitlement: _premium(), files: files));
+      await _openSheet(tester);
+      await tester.tap(_pdfRow);
+      await _settle(tester);
+      await tester.tap(_submit);
+      await _settle(tester);
+      expect(files.pdfPageCounts, isNotEmpty);
+      unawaited(PremiumSubscriberIntroScreen.open(tester.element(_pdfRow), source: PaywallSource.report));
+      await _settle(tester);
+      files.hold!.complete();
+      await _settle(tester);
+      expect(files.shared, hasLength(1));
+      expect(find.byType(PremiumSubscriberIntroScreen), findsOneWidget);
+      expect(find.byType(TransactionExportBottomSheet, skipOffstage: false), findsNothing);
     });
 
     testWidgets('공유를 취소하면 시트가 남고, 거래가 없는 기간은 내보낼 수 없다', (tester) async {

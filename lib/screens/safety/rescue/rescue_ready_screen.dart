@@ -11,6 +11,7 @@ import 'package:coconut_wallet/providers/rescue_ready_provider.dart';
 import 'package:coconut_wallet/providers/safety_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart' show PaywallSource;
+import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/screens/safety/assist/assist_move_screens.dart'
     show AssistSignerGuideScreen, ensurePremium;
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
@@ -293,7 +294,10 @@ class _RescueReadyScreenState extends State<RescueReadyScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (showsPremium) ...[
-                const Align(alignment: AlignmentDirectional.centerStart, child: PremiumChip()),
+                const Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: PremiumIntroLink(source: PaywallSource.rescue, child: PremiumChip()),
+                ),
                 CoconutLayout.spacing_200h,
               ],
               Text(

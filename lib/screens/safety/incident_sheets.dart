@@ -15,6 +15,8 @@ import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/rescue_ready_provider.dart';
 import 'package:coconut_wallet/providers/safety_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
+import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/screens/safety/security_guide_screen.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
@@ -528,7 +530,10 @@ class _WhatToDoSheet extends StatelessWidget {
                   if (rescueDestination != null) ...[
                     Row(
                       children: [
-                        if (showsPremium) ...[const PremiumChip(), CoconutLayout.spacing_200w],
+                        if (showsPremium) ...[
+                          const PremiumIntroLink(source: PaywallSource.rescue, child: PremiumChip()),
+                          CoconutLayout.spacing_200w,
+                        ],
                         Expanded(
                           child: Text(
                             t.premium.rescue.destination_line(destination: rescueDestination!),

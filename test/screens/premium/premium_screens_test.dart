@@ -11,6 +11,7 @@ import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/screens/premium/premium_intro.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
 import 'package:coconut_wallet/screens/settings/app_settings/app_settings_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
@@ -27,7 +28,9 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../analytics/screen_view_recorder.dart';
+import '../../fixtures/cjk_test_font.dart';
 import '../../fixtures/m14_entitlement.dart';
+import '../../fixtures/thai_test_font.dart';
 import '../safety/safety_test_harness.dart' show useLocale, usePhoneSize;
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
@@ -77,9 +80,11 @@ class _SlowPremium extends FakeEntitlementService {
   _SlowPremium({super.products, super.initial});
 
   final gate = Completer<void>();
+  int productLoads = 0;
 
   @override
   Future<List<PremiumProduct>> loadProducts() async {
+    productLoads++;
     await gate.future;
     return super.loadProducts();
   }
@@ -136,6 +141,7 @@ void main() {
     Widget home, {
     bool reduceMotion = false,
     double textScale = 1,
+    ThemeData? theme,
     ScreenViewRecorder? recorder,
   }) => MultiProvider(
     providers: [
@@ -148,7 +154,7 @@ void main() {
       if (premium != null) Provider<EntitlementService>.value(value: premium),
     ],
     child: MaterialApp(
-      theme: buildCoconutThemeData(variant: CoconutThemeVariant.light),
+      theme: theme ?? buildCoconutThemeData(variant: CoconutThemeVariant.light),
       navigatorObservers: [if (recorder != null) recorder.observer],
       builder:
           (context, child) => MediaQuery(
@@ -1084,6 +1090,36 @@ void main() {
       expect(find.byKey(const Key('premium-paywall')), findsOneWidget);
     });
 
+    testWidgets('사용 중 카드는 스토어를 조회하지 않고 기능 소개를 열고 닫으면 구독 관리로 돌아온다', (tester) async {
+      final premium = _SlowPremium(initial: const PremiumState(PremiumStatus.active), products: _products);
+      await pumpManage(tester, premium, reduceMotion: true);
+      await tester.tap(findText(t.premium.subscription.active_title));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('premium-subscriber-intro')), findsOneWidget);
+      expect(findText(t.premium.subscription.active_title), findsOneWidget);
+      expect(
+        tester.widgetList<PremiumFeatureCard>(find.byType(PremiumFeatureCard)).expand((c) => c.features),
+        PremiumFeature.values,
+      );
+      expect(findText(t.premium.paywall.compare_title), findsNothing);
+      expect(findText(t.premium.paywall.plans_title), findsNothing);
+      for (final part in ['bottom', 'subscribe', 'restore', 'terms', 'privacy', 'notice']) {
+        expect(find.byKey(Key('premium-paywall-$part')), findsNothing);
+      }
+      expect(find.byKey(const Key('premium-result-purchased')), findsNothing);
+      expect(premium.productLoads, 0);
+      premium.emit(const PremiumState(PremiumStatus.expired));
+      await tester.pump();
+      expect(findText(t.premium.subscription.active_title), findsNothing);
+      expect(find.byType(PremiumPaywallScreen), findsNothing);
+      await tester.tap(
+        find.descendant(of: find.byKey(const Key('premium-subscriber-intro')), matching: find.byTooltip('Close')).first,
+      );
+      await tester.pumpAndSettle();
+      expect(findText(t.premium.subscription.expired_title), findsOneWidget);
+    });
+
     testWidgets('구매 복원과 스토어 구독 관리', (tester) async {
       final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
       await pumpManage(tester, premium);
@@ -1160,6 +1196,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(await paywall, isFalse);
         if (training) {
+          await PremiumSubscriberIntroScreen.open(host, source: PaywallSource.subscription);
+          await tester.pumpAndSettle();
+          expect(find.byType(PremiumSubscriberIntroScreen), findsNothing);
           expect(await restorePremiumPurchases(host, service), isFalse);
           expect(storeCalls, isEmpty);
         }
@@ -1214,9 +1253,36 @@ void main() {
         colors.premiumText,
       );
       expect(rowButton().isVerticalSubtitle, isFalse);
+      final statusText = find.descendant(of: row, matching: findText(t.premium.subscription.active));
+      final mark = find.descendant(of: row, matching: find.byType(PremiumMark));
+      final arrow = find.descendant(of: row, matching: find.byIcon(Icons.keyboard_arrow_right_rounded));
+      await tester.ensureVisible(row);
+      expect(tester.getSize(mark), const Size(20, 20));
+      final activeHeight = tester.getSize(row).height;
+      final semantics = tester.ensureSemantics();
+      expect(
+        find.descendant(of: row, matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.onTap != null)),
+        findsOneWidget,
+      );
+      semantics.dispose();
+      for (final target in [
+        mark,
+        find.descendant(of: row, matching: findText(t.premium.settings_name)),
+        statusText,
+        arrow,
+      ]) {
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(find.byType(PremiumSubscriptionScreen), findsOneWidget);
+        expect(find.byType(PremiumSubscriberIntroScreen), findsNothing);
+        Navigator.of(tester.element(find.byType(PremiumSubscriptionScreen))).pop();
+        await tester.pumpAndSettle();
+      }
       premium.emit(const PremiumState(PremiumStatus.none));
       await tester.pump();
       final status = find.descendant(of: row, matching: findText(t.premium.subscription.not_subscribed));
+      expect(tester.getSize(mark), const Size(20, 20));
+      expect(tester.getSize(row).height, activeHeight);
       expect(tester.widget<Text>(status).style!.color, colors.tertiaryText);
       final chevron = find.descendant(of: row, matching: find.byIcon(Icons.keyboard_arrow_right_rounded));
       expect(tester.getCenter(status).dy, closeTo(tester.getCenter(chevron).dy, 1));
@@ -1237,6 +1303,64 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('premium-subscription')), findsOneWidget);
     });
+  });
+
+  group('실제 글꼴로 본 앱 설정의 구독 행', () {
+    setUpAll(() async {
+      for (final family in ['Pretendard', 'SpaceGrotesk']) {
+        await (FontLoader(family)
+              ..addFont(rootBundle.load('assets/fonts/$family-Regular.ttf'))
+              ..addFont(rootBundle.load('assets/fonts/$family-Bold.ttf')))
+            .load();
+      }
+      await loadCjkTestFont();
+      await loadThaiTestFont();
+    });
+
+    for (final locale in AppLocale.values) {
+      testWidgets('${locale.name}: 상품명의 각 단어를 온전히 표시하고 폭에 따라 상태를 배치한다', (tester) async {
+        useLocale(locale);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final premium = FakeEntitlementService();
+        addTearDown(premium.dispose);
+        final theme = withThaiFontFallback(
+          buildCoconutThemeData(variant: CoconutThemeVariant.light),
+          before: [cjkTestFontFamily],
+        );
+        final row = find.byKey(const Key('app-settings-premium'));
+        final title = find.descendant(of: row, matching: findText(t.premium.settings_name));
+        final arrow = find.descendant(of: row, matching: find.byIcon(Icons.keyboard_arrow_right_rounded));
+        for (final size in [const Size(393, 852), const Size(320, 568)]) {
+          tester.view.physicalSize = size;
+          for (final scale in [1.0, 1.15, 1.25, 1.3, 2.0]) {
+            await tester.pumpWidget(app(premium, const AppSettingsScreen(), textScale: scale, theme: theme));
+            await tester.ensureVisible(row);
+            for (final status in PremiumStatus.values) {
+              premium.emit(PremiumState(status));
+              await tester.pumpAndSettle();
+              final reason = '${locale.name} $size ×$scale ${status.name}';
+              final label = find.descendant(of: row, matching: findText(premiumStatusLabel(premium.state.value)));
+              final name = tester.renderObject<RenderParagraph>(title);
+              final state = tester.renderObject<RenderParagraph>(label);
+              final titleRect = tester.getRect(title);
+              final statusRect = tester.getRect(label);
+              expect(name.getTransformTo(null).storage[0], closeTo(1, .001), reason: reason);
+              expect(name.didExceedMaxLines, isFalse, reason: reason);
+              for (final word in RegExp(r'\S+').allMatches(name.text.toPlainText())) {
+                final boxes = name.getBoxesForSelection(TextSelection(baseOffset: word.start, extentOffset: word.end));
+                expect(boxes.map((box) => box.top).toSet(), hasLength(1), reason: reason);
+              }
+              final available = tester.getTopLeft(arrow).dx - titleRect.left;
+              final needed =
+                  name.getMaxIntrinsicWidth(double.infinity) + 8 + state.getMaxIntrinsicWidth(double.infinity);
+              expect(statusRect.top >= titleRect.bottom - .01, needed > available + .01, reason: reason);
+              expect(tester.takeException(), isNull, reason: reason);
+            }
+          }
+        }
+      });
+    }
   });
 
   // 실제 글꼴로 재야 한다(테스트 기본 글꼴은 글자마다 1em이라 라틴 문자가 실제보다 훨씬 넓다). 다른 테스트에 영향이 없게 맨 끝에서 불러온다

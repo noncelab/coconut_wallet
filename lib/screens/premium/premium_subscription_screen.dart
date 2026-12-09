@@ -3,6 +3,7 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToast, CoconutToastLevel;
@@ -175,6 +176,7 @@ class _StatusCard extends StatelessWidget {
                 style: CoconutTypography.body1_16_Bold.setColor(colors.premiumText),
               ),
             ),
+            const SafetyChevron(),
           ],
         ),
         if (plan != null) ...[
@@ -223,6 +225,7 @@ class _StatusCard extends StatelessWidget {
         ringWidth: 1,
         animate: true,
         padding: const EdgeInsets.all(20),
+        onPressed: () => PremiumSubscriberIntroScreen.open(context, source: paywallSource),
         child: content,
       );
     }

@@ -5,6 +5,8 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/model/report/transaction_report.dart';
 import 'package:coconut_wallet/model/safety/safety_check.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
@@ -171,7 +173,9 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
     level: CoconutToastLevel.info,
   );
 
-  Future<void> _openPreview() => TransactionReportPreviewScreen.open(context, _viewModel);
+  Future<void> _openPreview() async {
+    if (!_viewModel.isBusy) await TransactionReportPreviewScreen.open(context, _viewModel);
+  }
 
   Future<void> _export() async {
     final format = _viewModel.format;
@@ -184,7 +188,13 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
     if (!mounted) return;
     switch (outcome) {
       case TransactionExportOutcome.shared:
-        Navigator.of(context).pop();
+        final route = ModalRoute.of(context);
+        if (route == null || !route.isActive) return;
+        if (route.isCurrent) {
+          Navigator.of(context).pop();
+        } else {
+          Navigator.of(context).removeRoute(route);
+        }
       case TransactionExportOutcome.nothingToExport:
         _toast(
           format == TransactionExportFormat.labels ? t.label_export_screen.no_labels_to_export : t.tx_export.empty,
@@ -202,7 +212,7 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
       title: start ? t.tx_export.start_date : t.tx_export.end_date,
       initial: start ? report.start : report.end,
     );
-    if (picked != null) _viewModel.setCustomRange(start: start ? picked : null, end: start ? null : picked);
+    if (mounted && picked != null) _viewModel.setCustomRange(start: start ? picked : null, end: start ? null : picked);
   }
 
   @override
@@ -561,7 +571,10 @@ class _FormatRow extends StatelessWidget {
                           Flexible(
                             child: Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText)),
                           ),
-                          if (premium) ...[CoconutLayout.spacing_100w, const PremiumMark(size: 12)],
+                          if (premium) ...[
+                            CoconutLayout.spacing_100w,
+                            const PremiumIntroLink(source: PaywallSource.report, child: PremiumMark(size: 12)),
+                          ],
                         ],
                       ),
                       CoconutLayout.spacing_50h,

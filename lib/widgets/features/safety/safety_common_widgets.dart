@@ -551,12 +551,14 @@ class PremiumActionCard extends StatelessWidget {
   const PremiumActionCard({
     super.key,
     required this.title,
+    this.onTitleTap,
     required this.body,
     required this.button,
     required this.onPressed,
   });
 
   final String title;
+  final VoidCallback? onTitleTap;
   final String body;
   final String button;
   final VoidCallback onPressed;
@@ -565,6 +567,13 @@ class PremiumActionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final showsPremium = context.watch<EntitlementService?>()?.showsPremium != false;
+    final heading = Row(
+      children: [
+        if (showsPremium) ...[const PremiumMark(size: 20), CoconutLayout.spacing_200w],
+        Expanded(child: Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText))),
+        if (onTitleTap != null) const SafetyChevron(),
+      ],
+    );
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -575,12 +584,17 @@ class PremiumActionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              if (showsPremium) ...[const PremiumMark(size: 20), CoconutLayout.spacing_200w],
-              Expanded(child: Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText))),
-            ],
-          ),
+          if (onTitleTap == null)
+            heading
+          else
+            Semantics(
+              button: true,
+              hint: t.premium.card.explore,
+              child: InkWell(
+                onTap: onTitleTap,
+                child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: heading),
+              ),
+            ),
           CoconutLayout.spacing_200h,
           Text(body, style: CoconutTypography.body3_12.setColor(colors.secondaryTextStrong)),
           CoconutLayout.spacing_400h,

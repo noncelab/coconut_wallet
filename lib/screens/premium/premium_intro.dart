@@ -60,10 +60,11 @@ extension PremiumFeatureCopy on PremiumFeature {
 }
 
 class PremiumIntro extends StatelessWidget {
-  const PremiumIntro({super.key, this.featured = const []});
+  const PremiumIntro({super.key, this.featured = const [], this.subscribed = false});
 
   /// 들어온 경로의 기능. 맨 위에 강조 카드로 올린다(report는 pdf + csv 한 장)
   final List<PremiumFeature> featured;
+  final bool subscribed;
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +77,20 @@ class PremiumIntro extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const PremiumIntroHero(),
+        if (subscribed) ...[
+          CoconutLayout.spacing_300h,
+          Center(
+            child: PremiumSurface(
+              radius: 20,
+              ringWidth: 1,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Text(
+                t.premium.subscription.active_title,
+                style: CoconutTypography.body3_12_Bold.setColor(colors.premiumText),
+              ),
+            ),
+          ),
+        ],
         CoconutLayout.spacing_600h,
         if (featured.isNotEmpty) ...[
           PremiumFeatureCard(key: const Key('premium-intro-featured'), features: featured, featured: true),

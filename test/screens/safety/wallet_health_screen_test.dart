@@ -18,6 +18,7 @@ import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/rescue_ready_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
+import 'package:coconut_wallet/screens/premium/premium_intro.dart';
 import 'package:coconut_wallet/screens/safety/wallet_health_screen.dart';
 import 'package:coconut_wallet/screens/safety/wallet_health_sheets.dart';
 import 'package:coconut_wallet/screens/settings/pin_setting_screen.dart';
@@ -691,6 +692,13 @@ void main() {
       expect(find.descendant(of: rescueRow, matching: find.byType(PremiumMark)), findsNothing);
       expect(tester.getTopLeft(active).dy, lessThan(tester.getTopLeft(rescueRow).dy));
       expect(_premiumCard, findsNothing);
+      await tester.ensureVisible(active);
+      await tester.tap(active);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('premium-subscriber-intro')), findsOneWidget);
+      expect(tester.widget<PremiumFeatureCard>(find.byKey(const Key('premium-intro-featured'))).features, [
+        PremiumFeature.respond,
+      ]);
     });
   });
 

@@ -15,7 +15,7 @@ import 'package:coconut_wallet/providers/safety_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/wallet_add_screen.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
-import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/screens/safety/assist/safety_assist_screen.dart';
 import 'package:coconut_wallet/screens/safety/incident_sheets.dart';
 import 'package:coconut_wallet/screens/safety/rescue/rescue_ready_screen.dart';
@@ -583,7 +583,7 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
                 title: t.premium.subscription.active_title,
                 subtitle: t.premium.card.active_body,
                 highlighted: true,
-                onTap: () => PremiumSubscriptionScreen.open(context),
+                onTap: () => PremiumSubscriberIntroScreen.open(context, source: PaywallSource.whCard),
               ),
             if (rescue != null)
               _PremiumRow(
