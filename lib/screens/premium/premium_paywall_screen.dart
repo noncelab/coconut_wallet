@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:coconut_design_system/coconut_design_system.dart'
-    hide CoconutAppBar, CoconutToast, CoconutToastLevel, CoconutUnderlinedButton;
+    hide CoconutToast, CoconutToastLevel, CoconutUnderlinedButton;
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/analytics/analytics_screen_observer.dart';
 import 'package:coconut_wallet/analytics/analytics_parameter_names.dart';
@@ -11,10 +11,10 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/premium/premium_intro.dart';
+import 'package:coconut_wallet/screens/premium/premium_intro_route.dart';
 import 'package:coconut_wallet/screens/premium/premium_welcome.dart';
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
-import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToast, CoconutToastLevel;
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
@@ -76,38 +76,22 @@ List<PremiumFeature> premiumFeaturedFor(PaywallSource source) => switch (source)
   PaywallSource.subscription => const [],
 };
 
-class _PaywallRoute extends CupertinoPageRoute<bool> {
-  _PaywallRoute(PaywallSource source, {required this.fromSubscription})
-    : super(
-        fullscreenDialog: true,
-        settings: const RouteSettings(name: AppRouteNames.premiumPaywall),
-        builder:
-            (_) =>
-                CustomLoadingOverlay(child: PremiumPaywallScreen(source: source, fromSubscription: fromSubscription)),
-      );
-
-  final bool fromSubscription;
-  static const _slideEnd = .75;
-  static const iconFade = Interval(_slideEnd, 1, curve: Curves.easeInOut);
-  late final _slide = animation!.drive(CurveTween(curve: const Interval(0, _slideEnd)));
-
-  // 구독에서만 마지막 구간을 고정된 앱 바 버튼에 남긴다. 닫을 때는 버튼이 먼저 돌아온다.
-  @override
-  Widget buildTransitions(BuildContext context, Animation<double> primary, Animation<double> secondary, Widget child) =>
-      super.buildTransitions(context, fromSubscription ? _slide : primary, secondary, child);
-}
-
 /// Coconut Premium 페이월(PA1 소개 → PA2 무료와 비교 → PA3 플랜을 한 화면에). Premium 카드·칩·설정에서만 연다
 class PremiumPaywallScreen extends StatefulWidget {
-  const PremiumPaywallScreen({super.key, required this.source, this.fromSubscription = false});
+  const PremiumPaywallScreen({super.key, required this.source});
 
   final PaywallSource source;
-  final bool fromSubscription;
 
   /// 구독(또는 복원)을 마치면 true
   static Future<bool> open(BuildContext context, {required PaywallSource source, bool fromSubscription = false}) async {
     if (context.read<EntitlementService?>()?.showsPremium != true) return false;
-    final purchased = await Navigator.of(context).push(_PaywallRoute(source, fromSubscription: fromSubscription));
+    final purchased = await Navigator.of(context).push(
+      PremiumIntroRoute<bool>(
+        fromSubscription: fromSubscription,
+        settings: const RouteSettings(name: AppRouteNames.premiumPaywall),
+        builder: (_) => CustomLoadingOverlay(child: PremiumPaywallScreen(source: source)),
+      ),
+    );
     return purchased ?? false;
   }
 
@@ -400,51 +384,10 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     _followStage();
     final colors = context.coconutColors;
     final trial = _selected?.freeTrialDays != null;
-    final sharedTitleAnimation = widget.fromSubscription ? ModalRoute.of(context)?.animation : null;
-    final appBar = CoconutAppBar.build(
-      context: context,
-      title: t.premium.name,
-      isBottom: true,
-      height: widget.fromSubscription ? kToolbarHeight : null,
-      backgroundColor: colors.background,
-    );
-    return Scaffold(
+    return PremiumIntroScaffold(
       key: const Key('premium-paywall'),
-      // 구독 화면이 비치도록 Scaffold가 투명하므로 본문과 하단 영역은 직접 배경을 칠한다.
-      backgroundColor: sharedTitleAnimation == null ? colors.background : Colors.transparent,
-      // 전환 중 중앙 제목은 아래 구독 화면이 그린다.
-      appBar:
-          sharedTitleAnimation == null
-              ? appBar
-              : PreferredSize(
-                preferredSize: appBar.preferredSize,
-                child: AnimatedBuilder(
-                  animation: sharedTitleAnimation,
-                  child: appBar,
-                  builder: (context, bar) {
-                    if (sharedTitleAnimation.isCompleted) return bar!;
-                    final fade = _PaywallRoute.iconFade.transform(sharedTitleAnimation.value);
-                    if (fade == 0) return const SizedBox.expand();
-                    // 화살표를 완전히 가린 뒤 같은 자리에서 ✕를 드러내 두 획이 섞이지 않게 한다.
-                    return SafeArea(
-                      bottom: false,
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: SizedBox.square(
-                          dimension: kToolbarHeight,
-                          child: ColoredBox(
-                            color: colors.background.withValues(alpha: (2 * fade).clamp(0, 1)),
-                            child: fade <= .5 ? null : Opacity(opacity: 2 * fade - 1, child: appBar.leading),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
       body: Stack(
         children: [
-          SizedBox.expand(child: ColoredBox(color: colors.background)),
           SingleChildScrollView(
             // 아래 24는 페이드 자리
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 48),
@@ -477,7 +420,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
           ),
         ],
       ),
-      bottomNavigationBar: ColoredBox(color: colors.background, child: _bottom(context, trial)),
+      bottomNavigationBar: _bottom(context, trial),
     );
   }
 

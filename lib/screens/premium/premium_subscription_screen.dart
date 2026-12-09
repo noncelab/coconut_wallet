@@ -190,7 +190,7 @@ class _StatusCardState extends State<_StatusCard> {
           key: const Key('premium-status-active'),
           defaultColor: colors.surface,
           borderRadius: 24,
-          onPressed: () => PremiumSubscriberIntroScreen.open(context, source: paywallSource),
+          onPressed: () => PremiumSubscriberIntroScreen.open(context, source: paywallSource, fromSubscription: true),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: large ? 10 : 16, vertical: 14),
             child: Column(

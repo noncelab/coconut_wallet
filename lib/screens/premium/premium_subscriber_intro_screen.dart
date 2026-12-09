@@ -1,22 +1,19 @@
-import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
-import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/premium/premium_intro.dart';
+import 'package:coconut_wallet/screens/premium/premium_intro_route.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
-import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
-import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 class PremiumSubscriberIntroScreen extends StatelessWidget {
   const PremiumSubscriberIntroScreen._({required this.source});
 
-  static Future<void> open(BuildContext context, {required PaywallSource source}) async {
+  static Future<void> open(BuildContext context, {required PaywallSource source, bool fromSubscription = false}) async {
     final premium = context.read<EntitlementService?>();
     if (premium == null || !premium.showsPremium || !premium.state.value.isActive) return;
     await Navigator.of(context).push<void>(
-      CupertinoPageRoute<void>(
-        fullscreenDialog: true,
+      PremiumIntroRoute<void>(
+        fromSubscription: fromSubscription,
         settings: const RouteSettings(name: '/premium/intro'),
         builder: (_) => PremiumSubscriberIntroScreen._(source: source),
       ),
@@ -27,16 +24,8 @@ class PremiumSubscriberIntroScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.coconutColors;
-    return Scaffold(
+    return PremiumIntroScaffold(
       key: const Key('premium-subscriber-intro'),
-      backgroundColor: colors.background,
-      appBar: CoconutAppBar.build(
-        context: context,
-        title: t.premium.name,
-        isBottom: true,
-        backgroundColor: colors.background,
-      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),

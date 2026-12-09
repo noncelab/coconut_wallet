@@ -1040,14 +1040,23 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<GlobalKey> openSubscriptionForFrames(WidgetTester tester, CoconutThemeVariant theme) async {
+    Future<GlobalKey> openSubscriptionForFrames(
+      WidgetTester tester,
+      CoconutThemeVariant theme, {
+      required bool subscribed,
+    }) async {
       final renderKey = GlobalKey();
       await tester.runAsync(() async {
         await (FontLoader('Pretendard')..addFont(rootBundle.load('assets/fonts/Pretendard-Regular.ttf'))).load();
       });
+      final premium = FakeEntitlementService(
+        initial: PremiumState(subscribed ? PremiumStatus.active : PremiumStatus.none),
+        products: _products,
+      );
+      addTearDown(premium.dispose);
       await tester.pumpWidget(
         withServices(
-          FakeEntitlementService(products: _products),
+          premium,
           CupertinoApp(
             localizationsDelegates: const [DefaultMaterialLocalizations.delegate],
             builder:
@@ -1066,17 +1075,33 @@ void main() {
       return renderKey;
     }
 
+    void testIntroTransition(
+      String name,
+      Future<void> Function(WidgetTester tester, bool subscribed, Finder entry, Finder screen) check, {
+      required TargetPlatformVariant variant,
+    }) {
+      for (final subscribed in [false, true]) {
+        final entry = find.byKey(Key(subscribed ? 'premium-status-active' : 'premium-subscription-see-plans'));
+        final screen = find.byType(subscribed ? PremiumSubscriberIntroScreen : PremiumPaywallScreen);
+        testWidgets(
+          "${subscribed ? '구독 중 배지' : '알아보기'} $name",
+          (tester) => check(tester, subscribed, entry, screen),
+          variant: variant,
+        );
+      }
+    }
+
     for (final (from, to) in [(390, 390), (680, 360), (360, 680)]) {
-      testWidgets(
+      testIntroTransition(
         'Premium 소개를 열고 닫는 매 프레임에 제목 하나가 중앙에 있다 ($from → $to)',
-        (tester) async {
+        (tester, subscribed, entry, screen) async {
           NetworkType.setNetworkType(NetworkType.mainnet);
           final dpr = from == to ? 3.0 : 2.5;
           tester.view.devicePixelRatio = dpr;
           void resize(int width) => tester.view.physicalSize = Size(width * dpr, (from == to ? 844 : 840) * dpr);
           resize(to);
           addTearDown(tester.view.reset);
-          final renderKey = await openSubscriptionForFrames(tester, CoconutThemeVariant.light);
+          final renderKey = await openSubscriptionForFrames(tester, CoconutThemeVariant.light, subscribed: subscribed);
           final layer = tester.renderObject<RenderRepaintBoundary>(find.byKey(renderKey)).debugLayer! as OffsetLayer;
           // RGBA 한 바이트를 Latin-1 한 문자로 보관하면 전체 화면에서 글자 무늬를 그대로 검색할 수 있다.
           Future<String> captureRgba() async =>
@@ -1114,7 +1139,7 @@ void main() {
 
           final end = await restingTitle(to);
           final start = from == to ? end : await restingTitle(from);
-          final close = find.descendant(of: find.byType(PremiumPaywallScreen), matching: find.byTooltip('Close')).first;
+          final close = find.descendant(of: screen, matching: find.byTooltip('Close'));
           final footer = find.byKey(const Key('premium-paywall-bottom'));
           final failures = <String>[];
           Future<void> checkTransition(String direction, {double? footerAtRest}) async {
@@ -1129,41 +1154,53 @@ void main() {
               final centered = reference.rowsAtOffset.entries.every((row) => rgba.startsWith(row.value, row.key));
               final copies = reference.glyphScanline.allMatches(rgba).length;
               if (!centered || copies != 1) failures.add('$direction ${ms}ms centered=$centered copies=$copies');
-              await saveM14Render(tester, renderKey, NetworkType.mainnet, 'premium-$direction-$from-$to-$ms');
+              await saveM14Render(
+                tester,
+                renderKey,
+                NetworkType.mainnet,
+                '${subscribed ? 'subscriber' : 'premium'}-$direction-$from-$to-$ms',
+              );
             }
           }
 
-          await tester.tap(find.byKey(const Key('premium-subscription-see-plans')));
+          await tester.tap(entry);
           await checkTransition('push');
-          expect(tester.widget<AppBar>(find.byType(AppBar)).toolbarHeight, kToolbarHeight);
+          final toolbarHeight = tester.widget<AppBar>(find.byType(AppBar)).toolbarHeight;
           resize(from);
           await tester.pumpAndSettle();
-          final footerAtRest = tester.getTopLeft(footer).dy;
+          final footerAtRest = subscribed ? null : tester.getTopLeft(footer).dy;
           await tester.tap(close.hitTestable());
           await checkTransition('pop', footerAtRest: footerAtRest);
-          expect(find.byType(PremiumPaywallScreen), findsNothing);
+          expect(screen, findsNothing);
           expect(failures, isEmpty);
+          expect(toolbarHeight, kToolbarHeight);
         },
         variant: TargetPlatformVariant.only(TargetPlatform.android),
       );
     }
 
     for (final theme in [CoconutThemeVariant.light, CoconutThemeVariant.dark]) {
-      for (final inset in [0, 24]) {
-        testWidgets(
-          'Premium 소개 아이콘이 제자리에서 겹치지 않고 바뀐다 (${theme.name}, 여백 ${inset}dp)',
-          (tester) async {
+      for (final (inset, from, to) in [
+        (0, 390, 390),
+        (24, 390, 390),
+        if (theme == CoconutThemeVariant.light) ...[(0, 680, 360), (0, 360, 680)],
+      ]) {
+        final fold = from == to ? '' : ', $from → $to';
+        testIntroTransition(
+          'Premium 소개 아이콘이 제자리에서 겹치지 않고 바뀐다 (${theme.name}, 여백 ${inset}dp$fold)',
+          (tester, subscribed, entry, screen) async {
             NetworkType.setNetworkType(NetworkType.mainnet);
             const dpr = 3.0;
             tester.view.devicePixelRatio = dpr;
-            tester.view.physicalSize = const Size(390 * dpr, 844 * dpr);
+            void resize(int width) => tester.view.physicalSize = Size(width * dpr, 844 * dpr);
+            resize(from);
             tester.view.padding = tester.view.viewPadding = FakeViewPadding(top: inset * dpr);
             addTearDown(tester.view.reset);
-            final renderKey = await openSubscriptionForFrames(tester, theme);
+            final renderKey = await openSubscriptionForFrames(tester, theme, subscribed: subscribed);
             final layer = tester.renderObject<RenderRepaintBoundary>(find.byKey(renderKey)).debugLayer! as OffsetLayer;
             final backCenter = tester.getCenter(find.byTooltip('Back').hitTestable());
             expect(backCenter.dy, inset + kToolbarHeight / 2);
-            final close = find.descendant(of: find.byType(PremiumPaywallScreen), matching: find.byTooltip('Close'));
+            final close = find.descendant(of: screen, matching: find.byTooltip('Close'));
 
             // 고정된 버튼과 본문을 지나는 버튼을 함께 볼 수 있게 왼쪽 세로 띠만 읽는다.
             final strip = Rect.fromLTRB(backCenter.dx - 12, 0, backCenter.dx + 16, 844);
@@ -1213,6 +1250,8 @@ void main() {
               var previous = 0;
               final fadedBack = <int>{}, fadedClose = <int>{};
               for (final us in times) {
+                // 아이콘이 교대하는 프레임에 폴드를 펴거나 접는다.
+                if (from != to && us == (direction == 'push' ? 436000 : 64000)) resize(to);
                 if (us > previous) await tester.pump(Duration(microseconds: us - previous));
                 previous = us;
                 final center = close.evaluate().isEmpty ? null : tester.getCenter(close.first);
@@ -1233,14 +1272,18 @@ void main() {
                   tester,
                   renderKey,
                   NetworkType.mainnet,
-                  'icons-${theme.name}-$inset-$direction-$us',
+                  '${subscribed ? 'subscriber-icons' : 'icons'}-${theme.name}-$inset${from == to ? '' : '-$from-$to'}-$direction-$us',
                 );
               }
               if (fadedBack.length < 3 || fadedClose.length < 3) wrongGlyph.add('$direction 페이드 단계 부족');
             }
 
-            await tester.tap(find.byKey(const Key('premium-subscription-see-plans')));
+            await tester.tap(entry);
             await checkIcons('push');
+            if (from != to) {
+              resize(from);
+              await tester.pumpAndSettle();
+            }
             await tester.tap(close.hitTestable());
             await checkIcons('pop');
             expect(

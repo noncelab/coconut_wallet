@@ -197,6 +197,7 @@ void main() {
             );
             await tester.tap(find.text('open'));
             await tester.pumpAndSettle();
+            expect(tester.widget<AppBar>(find.byType(AppBar)).toolbarHeight, 60);
             final headline = find.descendant(
               of: find.byType(PremiumIntroHero),
               matching: find.byWidgetPredicate(
