@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
@@ -7,116 +5,29 @@ import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/safety/safety_incident.dart';
 import 'package:coconut_wallet/model/safety/safety_state.dart';
-import 'package:coconut_wallet/model/wallet/balance.dart';
-import 'package:coconut_wallet/model/wallet/hot_wallet_metadata.dart';
-import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
-import 'package:coconut_wallet/model/wallet/wallet_address.dart';
-import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/rescue_ready_provider.dart';
 import 'package:coconut_wallet/providers/safety_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
 import 'package:coconut_wallet/screens/safety/assist/assist_move_screens.dart' show AssistSignerGuideScreen;
 import 'package:coconut_wallet/screens/safety/rescue/rescue_ready_screen.dart';
-import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/services/safety/sweep_builder.dart';
-import 'package:coconut_wallet/services/safety/wallet_verification.dart';
-import 'package:coconut_wallet/services/wallet_add_service.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
-import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import '../../../fixtures/m14_entitlement.dart';
 import 'package:provider/provider.dart';
 
 import '../../../analytics/screen_view_recorder.dart';
-
-import '../../../services/safety/safety_fakes.dart';
+import '../../../fixtures/m14_entitlement.dart';
 import '../safety_test_harness.dart' show useLocale;
+import 'rescue_ready_fixture.dart';
 
 const _attackTxid = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
-const _external = 'bcrt1qxa3vg30kvqsd73knsv0dj8z26jx223chv8fzcx';
-
-Uint8List _entropy(int seed) => Uint8List.fromList(List.filled(16, seed));
-
-SinglesigWalletItem _single(int id, int seed, {bool hot = false}) {
-  final vault = SingleSignatureVault.fromEntropy(_entropy(seed));
-  return SinglesigWalletItem(
-    id: id,
-    name: 'w$id',
-    colorIndex: 0,
-    iconIndex: 0,
-    descriptor: vault.descriptor,
-    hotWalletMetadata:
-        hot
-            ? HotWalletMetadata(
-              walletId: id,
-              secureStorageKey: 'k$id',
-              masterFingerprint: vault.keyStore.masterFingerprint,
-              derivationPath: vault.derivationPath,
-              accountIndex: 0,
-              backupVerified: true,
-              enterPassphraseWhenSigning: false,
-              createdAt: DateTime(2026, 10, 1),
-            )
-            : null,
-  );
-}
-
-SinglesigWalletItem _withoutMfp(int id, int seed) {
-  final xpub = SingleSignatureVault.fromEntropy(_entropy(seed)).keyStore.extendedPublicKey.serialize();
-  final wallet = SingleSignatureWallet.fromExtendedPublicKey(
-    AddressType.p2wpkh,
-    xpub,
-    WalletAddService.masterFingerprintPlaceholder,
-  );
-  return SinglesigWalletItem(id: id, name: 'w$id', colorIndex: 0, iconIndex: 0, descriptor: wallet.descriptor);
-}
-
-class _Wallets extends SafetyWalletsFake {
-  _Wallets(super.wallets);
-
-  /// 주소 → 그 주소를 가진 지갑들(같은 디스크립터를 핫·보기 전용으로 둘 다 가질 수 있다)
-  final owners = <String, Set<int>>{};
-
-  @override
-  WalletAddress getReceiveAddress(int walletId) => throw StateError('no generated address');
-
-  @override
-  int? findWalletIdContainingAddress(String address) => owners[address]?.first;
-
-  @override
-  bool containsAddress(int walletId, String address, {bool? isChange}) => owners[address]?.contains(walletId) ?? false;
-}
-
-/// 지금 이동은 Safety Assist 흐름(Track H)이 맡는다. 화면은 부르기만 하는지 본다
-class _Rescue extends RescueReadyProvider {
-  _Rescue({required super.walletProvider, required super.nodeProvider, required super.entitlement, super.store})
-    : super(fetchFees: () async => RecommendedFee(10, 10, 10, 10, 1));
-
-  final moves = <int>[];
-
-  /// 제외 지갑에서 도출된 주소(실제 도출은 isolate라 위젯 테스트의 가짜 시간에서 돌지 않는다. 규칙은 provider 테스트가 본다)
-  final derivedFromExcluded = <String>{};
-
-  /// 도출 확인 자체가 실패(isolate 오류 등)
-  bool deriveFails = false;
-
-  @override
-  Future<void> moveNow(BuildContext context, int walletId, {String? incidentId}) async => moves.add(walletId);
-
-  @override
-  Future<bool> derivesFromExcludedWallet(int walletId, String address) async {
-    if (deriveFails) throw StateError('derive failed');
-    return derivedFromExcluded.contains(address);
-  }
-}
 
 /// 저장소에 쓴 뒤 알리는 SafetyProvider 흉내
 class _Safety extends SafetyProvider {
@@ -126,100 +37,20 @@ class _Safety extends SafetyProvider {
 }
 
 void main() {
-  setUpAll(() {
-    NetworkType.setNetworkType(NetworkType.regtest);
-    LocaleSettings.setLocaleSync(AppLocale.ko);
-  });
-
-  late _Wallets wallets;
-  late SafetyNodeFake node;
-  late SafetyStoreFake store;
-  late FakeEntitlementService premium;
-  late _Rescue rescue;
-  late RescueDraftSummary draft;
-
-  setUp(() {
-    wallets = _Wallets([_single(1, 1, hot: true), _single(2, 2), _withoutMfp(4, 4), _single(6, 6, hot: true)]);
-    wallets.balances[1] = Balance(150000, 0);
-    node = SafetyNodeFake();
-    store = SafetyStoreFake();
-    draft = RescueDraftSummary(
-      destinationAddress: _external,
-      amount: 148590,
-      fee: 1410,
-      inputCount: 2,
-      feeRate: 10,
-      preparedAt: DateTime.now().subtract(const Duration(minutes: 3)),
-    );
-    store.state = SafetyState(
-      rescue: {1: (destination: RescueDestination(walletId: 2, setAt: DateTime(2026, 10, 20)), draft: draft)},
-    );
-    premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
-  });
-
-  tearDown(() {
-    rescue.dispose();
-    wallets.dispose();
-    node.dispose();
-  });
-
-  Future<void> pumpScreen(
-    WidgetTester tester,
-    CoconutThemeVariant variant, {
-    int? walletId,
-    SafetyState? safety,
-    SafetyProvider? safetyProvider,
-    ScreenViewRecorder? recorder,
-    EntitlementService? entitlement,
-    GlobalKey? renderKey,
-  }) async {
-    // 목적지 시트의 모든 줄이 한 화면에 그려지게(ListView.builder는 화면 밖 줄을 만들지 않는다)
-    tester.view.physicalSize = renderKey == null ? const Size(400, 1600) : const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final service = entitlement ?? premium;
-    rescue = _Rescue(walletProvider: wallets, nodeProvider: node, entitlement: service, store: store);
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider<WalletProvider>.value(value: wallets),
-          ChangeNotifierProvider<RescueReadyProvider>.value(value: rescue),
-          Provider<EntitlementService>.value(value: service),
-          if (safety != null || safetyProvider != null)
-            ChangeNotifierProvider<SafetyProvider>.value(
-              value: safetyProvider ?? SafetyProvider.fixed(null, state: safety),
-            ),
-          // 페이월은 스스로 화면을 기록한다(앱은 루트에서 AnalyticsService를 준다). 기록기를 주지 않으면 꺼진 서비스
-          Provider<AnalyticsService>.value(value: recorder ?? AnalyticsService(null, true)),
-        ],
-        child: MaterialApp(
-          theme: buildCoconutThemeData(variant: variant),
-          home: RescueReadyScreen(walletId: walletId),
-          navigatorObservers: [if (recorder != null) recorder.observer],
-          builder: renderKey == null ? null : (_, child) => RepaintBoundary(key: renderKey, child: child!),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-  }
+  setUpRescueScreen();
 
   for (final network in [NetworkType.regtest, NetworkType.mainnet]) {
     for (final locale in AppLocale.values) {
       testWidgets('M14 rescue setup entry for $network in ${locale.name}', (tester) async {
         final (:service, :storeCalls) = await m14Entitlement(tester, network);
         useLocale(locale);
-        final renders = locale == AppLocale.ko;
-        if (renders) await tester.runAsync(loadM14Fonts);
-        final renderKey = GlobalKey();
         final training = m14Training(network);
-        await pumpScreen(tester, CoconutThemeVariant.light, entitlement: service, renderKey: renderKey);
-        if (renders) await saveM14Render(tester, renderKey, network, 'rescue');
+        await pumpScreen(tester, CoconutThemeVariant.light, entitlement: service);
         if (training) expectNoPremiumCopy();
         final option = find.byKey(const Key('rescue-wallet-6'));
         await tester.ensureVisible(option);
         await tester.tap(option);
         await tester.pumpAndSettle();
-        if (renders) await saveM14Render(tester, renderKey, network, 'rescue-entry');
         expect(find.byType(PremiumPaywallScreen), training ? findsNothing : findsOneWidget);
         final destination = find.byKey(const Key('rescue-destination-wallet:2'));
         expect(destination, training ? findsOneWidget : findsNothing);
@@ -227,7 +58,7 @@ void main() {
           expectNoPremiumCopy();
           await tester.tap(destination);
           await tester.pumpAndSettle();
-          await tester.tap(find.text(t.premium.rescue.save));
+          await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
           await tester.pumpAndSettle();
           expect(rescue.destinationOf(6)?.walletId, 2);
           expect(storeCalls, isEmpty);
@@ -236,27 +67,6 @@ void main() {
       });
     }
   }
-
-  Text textOf(WidgetTester tester, Finder finder) => tester.widget<Text>(finder);
-
-  /// 단어 이음 문자(R1, U+2060)를 빼면 [text]와 같은 글. 공용 부품(SafetyChoiceRow·주소 시트·검증 줄)이 이음 문자를
-  /// 넣는지와 무관하게 찾는다. 이 화면이 직접 넣는 R1은 따로 정확히 본다
-  Finder plainText(String text) => find.byWidgetPredicate((w) => w is Text && w.data?.replaceAll('\u2060', '') == text);
-  Finder plainTextContaining(String text) =>
-      find.byWidgetPredicate((w) => w is Text && (w.data?.replaceAll('\u2060', '').contains(text) ?? false));
-
-  WatchOnlyVerification verification(
-    WalletItemBase wallet,
-    VerificationResult result, {
-    String? descriptorHash,
-    VerificationMethod method = VerificationMethod.qr,
-  }) => WatchOnlyVerification(
-    method: method,
-    result: result,
-    matchedIndex: 0,
-    descriptorHash: descriptorHash ?? WalletVerification.descriptorHash(wallet.descriptor),
-    at: DateTime(2026, 10, 20),
-  );
 
   testWidgets('W3 a newly built draft shows the older time next to its fee', (tester) async {
     final now = DateTime.now();
@@ -329,13 +139,26 @@ void main() {
         expect(find.byKey(const Key('rescue-premium-note')), findsNothing, reason: '구독 중에는 Premium 안내 없음');
       });
 
+      testWidgets('선택한 카드의 테두리와 라디오는 본문 색을 쓴다', (tester) async {
+        await pumpScreen(tester, variant, walletId: 6);
+        final card = find.byKey(const Key('rescue-destination-wallet:2'));
+        await tester.tap(card);
+        await tester.pumpAndSettle();
+        final surface = tester.widget<Material>(find.descendant(of: card, matching: find.byType(Material)).first);
+        expect((surface.shape! as RoundedRectangleBorder).side.color, colors.primaryText);
+        expect(
+          tester.widget<Icon>(find.descendant(of: card, matching: find.byIcon(Icons.radio_button_checked))).color,
+          colors.primaryText,
+        );
+      });
+
       testWidgets('행 → 목적지 시트(보기 전용 먼저, MFP 없음·이 기기 경고) → 저장', (tester) async {
         await pumpScreen(tester, variant);
         await tester.tap(find.byKey(const Key('rescue-wallet-6')));
         await tester.pumpAndSettle();
 
         final copy = t.premium.destination;
-        expect(find.text(t.premium.rescue.destination), findsOneWidget);
+        expect(plainText(t.premium.rescue.picker_question), findsOneWidget);
         final ids = [
           for (final id in ['wallet:2', 'wallet:4', 'vault:new', 'address:new', 'wallet:1', 'hot:new'])
             tester.getTopLeft(find.byKey(Key('rescue-destination-$id'))).dy,
@@ -363,9 +186,19 @@ void main() {
           expect(textOf(tester, warning).style!.color, colors.warningText, reason: id);
         }
 
-        await tester.tap(find.byKey(const Key('rescue-destination-wallet:2')));
+        final confirm = find.byKey(const Key('rescue-destination-confirm'));
+        final cold = find.byKey(const Key('rescue-destination-wallet:2'));
+        final self = find.byKey(const Key('rescue-excluded-6'));
+        expect(find.descendant(of: self, matching: plainText(t.premium.rescue.picker_source)), findsOneWidget);
+        await tester.tap(self);
+        expect(tester.widget<InlineActionButton>(confirm).isActive, isFalse);
+        await tester.tap(cold);
         await tester.pumpAndSettle();
-        await tester.tap(find.text(t.premium.rescue.save));
+        await tester.tap(cold);
+        await tester.pumpAndSettle();
+        expect(tester.widget<InlineActionButton>(confirm).text, t.premium.rescue.picker_set(name: 'w2'));
+        expect(rescue.destinationOf(6), isNull);
+        await tester.tap(confirm);
         await tester.pumpAndSettle();
         expect(rescue.destinationOf(6)?.walletId, 2);
         expect(find.text(t.premium.rescue.saved_toast), findsOneWidget);
@@ -418,7 +251,7 @@ void main() {
         );
         await tester.tap(find.byKey(const Key('rescue-destination-off')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(t.premium.rescue.save));
+        await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
         await tester.pumpAndSettle();
         expect(rescue.destinationOf(1), isNull);
         expect(find.text(t.premium.rescue.turned_off_toast), findsOneWidget);
@@ -433,7 +266,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('rescue-destination-address:new')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(t.premium.rescue.save));
+        await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
         await tester.pumpAndSettle();
 
         final field = find.descendant(
@@ -461,16 +294,16 @@ void main() {
         expect(plainText(t.premium.destination.error_self_address), findsOneWidget);
         expect(rescue.destinationOf(6), isNull);
 
-        await tester.enterText(field, _external.toUpperCase());
+        await tester.enterText(field, rescueTestAddress.toUpperCase());
         await tester.pump();
         expect(plainText(t.premium.destination.external_warning), findsOneWidget);
         await tester.tap(find.byKey(const Key('rescue-address-save')));
         await tester.pumpAndSettle();
-        expect(rescue.destinationOf(6)?.address, _external);
+        expect(rescue.destinationOf(6)?.address, rescueTestAddress);
         // 행 부제의 주소 목적지에는 이음 문자가 없다(R1은 주소에 쓰지 않음). 나머지 한국어는 단어 줄바꿈
         final subtitle = find.descendant(
           of: find.byKey(const Key('rescue-wallet-6')),
-          matching: find.textContaining('→ ${shortenAddress(_external)} · '),
+          matching: find.textContaining('→ ${shortenAddress(rescueTestAddress)} · '),
         );
         expect(subtitle, findsOneWidget, reason: '주소 그대로');
         final detail = textOf(tester, subtitle).data!.split(' · ').last;
@@ -484,7 +317,7 @@ void main() {
         await tester.tap(find.byKey(const Key('rescue-wallet-6')));
         await tester.pumpAndSettle();
         expect(find.byType(PremiumPaywallScreen), findsOneWidget);
-        expect(find.text(t.premium.rescue.destination), findsNothing);
+        expect(plainText(t.premium.rescue.picker_question), findsNothing);
       });
 
       testWidgets('구독이 끝나도 사고 지갑의 [지금 이동]은 그대로(자동 갱신만 멈춤)', (tester) async {
@@ -518,13 +351,13 @@ void main() {
       });
 
       for (final locale in [AppLocale.ko, AppLocale.en]) {
-        testWidgets('320dp · 글자 1.3배 · ${locale.languageCode}: 화면과 목적지 시트가 넘치지 않는다(리뷰 I-7)', (tester) async {
+        testWidgets('320dp 글자 1.3배에서 ${locale.languageCode} 화면과 목적지 시트가 넘치지 않는다', (tester) async {
           LocaleSettings.setLocaleSync(locale);
           addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
           tester.view.physicalSize = const Size(320, 640);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.reset);
-          rescue = _Rescue(walletProvider: wallets, nodeProvider: node, entitlement: premium, store: store);
+          rescue = RescueTestProvider(walletProvider: wallets, nodeProvider: node, entitlement: premium, store: store);
           await tester.pumpWidget(
             MultiProvider(
               providers: [
@@ -550,7 +383,15 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(row);
           await tester.pumpAndSettle();
-          expect(find.byKey(const Key('rescue-destination-wallet:2')), findsOneWidget, reason: '시트가 실제로 열렸다');
+          final list = find.byKey(const Key('rescue-destination-list'));
+          final wallet = find.byKey(const Key('rescue-destination-wallet:2'));
+          await tester.scrollUntilVisible(
+            wallet,
+            120,
+            scrollable: find.descendant(of: list, matching: find.byType(Scrollable)),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.getRect(list).overlaps(tester.getRect(wallet)), isTrue);
           expect(tester.takeException(), isNull);
         });
       }
@@ -563,7 +404,7 @@ void main() {
         await tester.pumpAndSettle();
         Navigator.of(tester.element(find.byType(PremiumPaywallScreen))).pop(true); // "구매 완료"지만 아직 활성 아님
         await tester.pumpAndSettle();
-        expect(find.text(t.premium.rescue.destination), findsNothing, reason: '시트를 열지 않는다');
+        expect(plainText(t.premium.rescue.picker_question), findsNothing, reason: '시트를 열지 않는다');
         expect(rescue.destinationOf(6), isNull);
 
         await tester.tap(find.byKey(const Key('rescue-wallet-6')));
@@ -575,7 +416,7 @@ void main() {
         // 고른 뒤 저장에서는 다시 막지 않는다
         await tester.tap(find.byKey(const Key('rescue-destination-wallet:2')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(t.premium.rescue.save));
+        await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
         await tester.pumpAndSettle();
         expect(find.byType(PremiumPaywallScreen), findsNothing);
         expect(rescue.destinationOf(6)?.walletId, 2);
@@ -588,36 +429,47 @@ void main() {
         await tester.tap(find.byKey(const Key('rescue-wallet-1')));
         await tester.pumpAndSettle();
         expect(find.byType(PremiumPaywallScreen), findsNothing);
-        SelectableBottomSheetTextItem item(String id) =>
-            tester.widget<SelectableBottomSheetTextItem>(find.byKey(Key('rescue-destination-$id')));
-        expect(item('wallet:2').isSelected, isTrue, reason: '지금 목적지는 선택된 채로');
-        expect(item('wallet:2').isDisabled, isFalse);
-        expect(item('off').isDisabled, isFalse);
+        Finder option(String id) => find.byKey(Key('rescue-destination-$id'));
+        final current = tester.getSemantics(option('wallet:2')).getSemanticsData();
+        expect(current.hasAction(SemanticsAction.tap), isFalse);
+        final currentCard = tester.getRect(option('wallet:2'));
+        expect(tester.getTopLeft(option('off')).dy, closeTo(currentCard.bottom, 0.1));
+        expect(find.descendant(of: option('off'), matching: plainText(t.premium.rescue.picker_clear)), findsOneWidget);
+        expect(tester.getSemantics(option('off')).getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
         for (final id in ['wallet:4', 'vault:new', 'address:new', 'wallet:6', 'hot:new']) {
-          expect(item(id).isDisabled, isTrue, reason: id);
+          expect(
+            tester.getSemantics(option(id)).getSemanticsData().hasAction(SemanticsAction.tap),
+            isFalse,
+            reason: id,
+          );
         }
         // 흐린 이유를 중립 한 줄로(버튼·가격 없음)
         final note = find.byKey(const Key('rescue-destination-premium-note'));
-        expect(textOf(tester, note).data, safetyKoText(t.premium.rescue.premium_note));
+        expect(textOf(tester, note).data, safetyKoText(t.premium.rescue.picker_clear_only));
+        expect(plainText(t.premium.rescue.picker_clear_only), findsOneWidget);
+        expect(plainText(t.premium.rescue.picker_subscription), findsNothing);
+        expectFirstWalletBelowTitle(tester);
+        expect(tester.getTopLeft(note).dy, greaterThanOrEqualTo(tester.getBottomLeft(option('off')).dy));
+        expect(tester.getBottomLeft(note).dy, lessThanOrEqualTo(tester.getTopLeft(option('wallet:4')).dy));
         expect(textOf(tester, note).style!.color, colors.secondaryText);
         // 다른 목적지는 눌러도 고르지 않고, 저장에서 페이월도 없다
         await tester.tap(find.byKey(const Key('rescue-destination-wallet:4')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(t.premium.rescue.save));
+        await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
         await tester.pumpAndSettle();
         expect(find.byType(PremiumPaywallScreen), findsNothing);
         expect(rescue.destinationOf(1)?.walletId, 2);
 
         await tester.tap(find.byKey(const Key('rescue-destination-off')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(t.premium.rescue.save));
+        await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
         await tester.pumpAndSettle();
         expect(rescue.destinationOf(1), isNull);
         expect(find.text(t.premium.rescue.turned_off_toast), findsOneWidget);
         await tester.pump(const Duration(seconds: 4));
       });
 
-      testWidgets('구독이 끝났고 초안이 한 번도 없으면 시각 없이 멈춤을 보인다(리뷰 I-6)', (tester) async {
+      testWidgets('구독이 끝났고 초안이 없으면 마지막 계산 시각 없이 멈춤을 표시한다', (tester) async {
         premium.emit(const PremiumState(PremiumStatus.expired));
         store.state = SafetyState(
           rescue: {6: (destination: RescueDestination(walletId: 2, setAt: DateTime(2026, 10, 20)), draft: null)},
@@ -638,7 +490,7 @@ void main() {
             1: (
               destination: RescueDestination(walletId: 2, setAt: DateTime(2026, 10, 20)),
               draft: RescueDraftSummary(
-                destinationAddress: _external,
+                destinationAddress: rescueTestAddress,
                 amount: 1897,
                 fee: 1103,
                 inputCount: 1,
@@ -657,7 +509,7 @@ void main() {
         expect(textOf(tester, line).style!.color, colors.warningText);
       });
 
-      testWidgets('SafetyProvider가 알리면 다시 그린다: 새 위급 사건 → [지금 이동] 보임(리뷰 I-5)', (tester) async {
+      testWidgets('새 위급 사건을 받으면 지금 이동 버튼을 표시한다', (tester) async {
         final safety = _Safety();
         await pumpScreen(tester, variant, safetyProvider: safety);
         expect(find.byKey(const Key('rescue-move-now-1')), findsNothing);
@@ -672,6 +524,175 @@ void main() {
       });
     });
   }
+
+  testWidgets('목적지 질문 다음에 바로 첫 지갑 카드를 보여준다', (tester) async {
+    await pumpScreen(tester, CoconutThemeVariant.dark, walletId: 6);
+    expectFirstWalletBelowTitle(tester);
+  });
+
+  testWidgets('카드를 바꾸고 닫으면 저장한 목적지와 초안을 유지한다', (tester) async {
+    await pumpScreen(tester, CoconutThemeVariant.light, walletId: 1);
+    final current = find.byKey(const Key('rescue-destination-wallet:2'));
+    final other = find.byKey(const Key('rescue-destination-wallet:4'));
+    final confirm = find.byKey(const Key('rescue-destination-confirm'));
+    expect(tester.widget<InlineActionButton>(confirm).isActive, isFalse);
+    for (final (id, label) in [
+      ('address:new', t.premium.destination.enter_address),
+      ('vault:new', t.wallet_home_screen.add_wallet_action),
+      ('hot:new', t.premium.destination.new_hot_wallet),
+      ('off', t.premium.rescue.picker_clear),
+    ]) {
+      await tester.tap(find.byKey(Key('rescue-destination-$id')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<InlineActionButton>(confirm).text, label);
+    }
+    await tester.tap(current);
+    await tester.pumpAndSettle();
+    expect(tester.widget<InlineActionButton>(confirm).isActive, isFalse);
+    await tester.tap(other);
+    await tester.pumpAndSettle();
+    final checked = find.descendant(of: other, matching: find.byIcon(Icons.radio_button_checked));
+    expect(checked, findsOneWidget);
+    expect(tester.getCenter(checked).dx, greaterThan(tester.getCenter(other).dx));
+    expect(find.descendant(of: current, matching: find.byIcon(Icons.radio_button_unchecked)), findsOneWidget);
+    expect(tester.widget<InlineActionButton>(confirm).text, t.premium.rescue.picker_set(name: 'w4'));
+    final close = MaterialLocalizations.of(tester.element(confirm)).closeButtonTooltip;
+    await tester.tap(find.byTooltip(close).hitTestable());
+    await tester.pumpAndSettle();
+    expect(rescue.destinationOf(1)?.walletId, 2);
+    expect(store.state.rescue[1]?.draft, draft);
+  });
+
+  for (final (destination, firstCard) in [
+    (RescueDestination(walletId: 6, setAt: DateTime(2026)), 'rescue-destination-wallet:6'),
+    (RescueDestination(walletId: 2, setAt: DateTime(2026)), 'rescue-excluded-2'),
+    (RescueDestination(address: rescueTestAddress, setAt: DateTime(2026)), 'rescue-destination-address:current'),
+    (RescueDestination(walletId: 99, setAt: DateTime(2026)), null),
+  ]) {
+    testWidgets('만료 후 현재 목적지 ${destination.walletId ?? "주소"} 바로 다음에 지우기를 표시한다', (tester) async {
+      premium.emit(const PremiumState(PremiumStatus.expired));
+      store.state = SafetyState(cautionWalletIds: const {2}, rescue: {1: (destination: destination, draft: draft)});
+      await pumpScreen(tester, CoconutThemeVariant.light, walletId: 1, size: const Size(393, 852));
+      final clear = find.byKey(const Key('rescue-destination-off'));
+      final list = find.byKey(const Key('rescue-destination-list'));
+      final start = tester.getTopLeft(list).dy + tester.widget<ListView>(list).padding!.resolve(TextDirection.ltr).top;
+      if (firstCard == null) {
+        expect(tester.getTopLeft(clear).dy, closeTo(start, 0.1));
+      } else {
+        final current = find.byKey(Key(firstCard));
+        expect(tester.getTopLeft(current).dy, closeTo(start, 0.1));
+        expect(tester.getTopLeft(clear).dy, closeTo(tester.getBottomLeft(current).dy, 0.1));
+      }
+      expect(clear.hitTestable(), findsOneWidget);
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
+      await tester.pumpAndSettle();
+      expect(store.state.rescue[1], isNull);
+      await tester.pump(const Duration(seconds: 4));
+    });
+  }
+
+  testWidgets('구독을 확인 중이면 저장된 목적지를 지울 수 있고 만료됐다고 표시하지 않는다', (tester) async {
+    premium.emit(const PremiumState(PremiumStatus.verifying));
+    store.state = store.state.copyWith(
+      watchOnlyVerifications: {2: verification(wallets.walletItemList[1], VerificationResult.mismatch)},
+    );
+    await pumpScreen(tester, CoconutThemeVariant.light, walletId: 1);
+    expect(
+      textOf(tester, find.byKey(const Key('rescue-destination-premium-note'))).data,
+      safetyKoText(t.premium.rescue.picker_subscription),
+    );
+    expect(plainText(t.premium.rescue.picker_clear_only), findsNothing);
+    expect(plainText(t.premium.rescue.picker_subscription), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('rescue-excluded-2')),
+        matching: plainText(t.wallet_health.check.watch_only_verify.issue_mismatch),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('rescue-destination-off')).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('제외 카드는 일반 카드와 배경 및 테두리가 같고 라디오는 없다', (tester) async {
+    await pumpScreen(tester, CoconutThemeVariant.light, walletId: 6);
+    final allowed = find.byKey(const Key('rescue-destination-wallet:2'));
+    final excluded = find.byKey(const Key('rescue-excluded-6'));
+    Material surface(Finder card) => tester.widget(find.descendant(of: card, matching: find.byType(Material)).first);
+    expect(surface(excluded).color, surface(allowed).color);
+    expect(surface(excluded).shape, surface(allowed).shape);
+    expect(find.descendant(of: excluded, matching: find.byIcon(Icons.radio_button_unchecked)), findsNothing);
+    final semantics = tester.getSemantics(excluded).getSemanticsData();
+    expect(semantics.flagsCollection.isInMutuallyExclusiveGroup, isFalse);
+    expect(semantics.hasAction(SemanticsAction.tap), isFalse);
+  });
+
+  testWidgets('미해결 사건과 위험 지갑의 사본은 서로 다른 사유로 선택이 막힌다', (tester) async {
+    wallets.walletItemListNotifier.value = [...wallets.walletItemList, rescueWallet(9, 2)];
+    store.state = store.state.copyWith(
+      incidents: [SafetyIncident(walletId: 2, txid: _attackTxid, detectedAt: DateTime(2026, 10, 20))],
+    );
+    await pumpScreen(tester, CoconutThemeVariant.dark, walletId: 6);
+    for (final (id, reason) in [(2, '아직 해결하지 않은 보안 경고가 있어요'), (9, '제외된 지갑과 MFP나 공개키가 같아요')]) {
+      final card = find.byKey(Key('rescue-excluded-$id'));
+      expect(find.descendant(of: card, matching: plainText(reason)), findsOneWidget);
+      expect(tester.getSemantics(card).getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
+    }
+  });
+
+  testWidgets('시트를 연 뒤 추가한 지갑은 안전 점검에서 제외된 것처럼 표시하지 않는다', (tester) async {
+    await pumpScreen(tester, CoconutThemeVariant.dark, walletId: 1);
+    wallets.walletItemListNotifier.value = [...wallets.walletItemList, rescueWallet(9, 9)];
+    await tester.tap(find.byKey(const Key('rescue-destination-wallet:4')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rescue-excluded-9')), findsNothing);
+
+    final close =
+        MaterialLocalizations.of(
+          tester.element(find.byKey(const Key('rescue-destination-confirm'))),
+        ).closeButtonTooltip;
+    await tester.tap(find.byTooltip(close).hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('rescue-wallet-1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rescue-destination-wallet:9')), findsOneWidget);
+  });
+
+  testWidgets('다른 이름이라도 키 정보가 겹치면 이유만 표시하고 목적지로 저장할 수 없다', (tester) async {
+    wallets.walletItemListNotifier.value = [...wallets.walletItemList, rescueWallet(7, 1), walletWithoutMfp(8, 1)];
+    await pumpScreen(tester, CoconutThemeVariant.dark, walletId: 1);
+    for (final id in [7, 8]) {
+      final duplicate = find.byKey(Key('rescue-excluded-$id'));
+      expect(find.byKey(Key('rescue-destination-wallet:$id')), findsNothing);
+      expect(find.descendant(of: duplicate, matching: plainText(t.premium.rescue.picker_shared_key)), findsOneWidget);
+      expect(tester.getSemantics(duplicate).getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
+    }
+  });
+
+  testWidgets('다른 지갑이 없으면 추가 안내로 이동하고, 돌아와도 목적지가 저장되지 않는다', (tester) async {
+    wallets.walletItemListNotifier.value = [wallets.walletItemList.first];
+    store.state = SafetyState.initial();
+    await pumpScreen(tester, CoconutThemeVariant.dark, walletId: 1);
+    expect(plainText(t.premium.rescue.picker_empty), findsOneWidget);
+    expect(find.byKey(const Key('rescue-destination-address:new')), findsOneWidget);
+    expect(find.byKey(const Key('rescue-destination-hot:new')), findsOneWidget);
+    expect(find.byKey(const Key('rescue-excluded-1')), findsNothing);
+    final sheet = find.byType(DraggableScrollableSheet);
+    expect(find.descendant(of: sheet, matching: find.byType(InlineActionButton)), findsOneWidget);
+    final confirm = find.byKey(const Key('rescue-destination-confirm'));
+    expect(tester.widget<InlineActionButton>(confirm).isActive, isFalse);
+    await tester.tap(find.byKey(const Key('rescue-destination-vault:new')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AssistSignerGuideScreen), findsNothing);
+    expect(tester.widget<InlineActionButton>(confirm).text, t.wallet_home_screen.add_wallet_action);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.byType(AssistSignerGuideScreen), findsOneWidget);
+    Navigator.of(tester.element(find.byType(AssistSignerGuideScreen))).pop();
+    await tester.pumpAndSettle();
+    expect(rescue.destinationOf(1), isNull);
+  });
 
   testWidgets('직접 비교로 확인한 목적지는 검증된 것처럼 보이지 않는다(R21)', (tester) async {
     await pumpScreen(
@@ -723,7 +744,7 @@ void main() {
     premium.emit(const PremiumState(PremiumStatus.none));
     await pumpScreen(tester, CoconutThemeVariant.light, walletId: 6);
     expect(find.byType(PremiumPaywallScreen), findsNothing);
-    expect(find.text(t.premium.rescue.destination), findsNothing);
+    expect(plainText(t.premium.rescue.picker_question), findsNothing);
     expect(find.byType(PremiumChip), findsOneWidget);
     // 설명 아래 Premium 안내 한 줄(D8)
     final note = find.byKey(const Key('rescue-premium-note'));
@@ -749,14 +770,14 @@ void main() {
     expect(plainText(t.premium.destination.vault_new_wallet_body), findsOneWidget);
     await tester.tap(find.byKey(const Key('rescue-destination-vault:new')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(t.premium.rescue.save));
+    await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
     await tester.pumpAndSettle();
     final guide = find.byType(AssistSignerGuideScreen);
     expect(guide, findsOneWidget);
     expect(tester.widget<AssistSignerGuideScreen>(guide).sourceWallet.id, 6, reason: '같은 니모닉 거절의 기준');
 
     // 볼트에서 만든 지갑을 스캔해 추가했다(추가 흐름은 Assist 테스트가 본다). 안내 화면이 받아들이면 onAdded
-    final added = _single(8, 8);
+    final added = rescueWallet(8, 8);
     wallets.walletItemListNotifier.value = [...wallets.walletItemList, added];
     tester.widget<AssistSignerGuideScreen>(guide).onAdded(tester.element(guide), added);
     await tester.pumpAndSettle();
@@ -771,7 +792,7 @@ void main() {
     await pumpScreen(tester, CoconutThemeVariant.light, walletId: 6);
     await tester.tap(find.byKey(const Key('rescue-destination-vault:new')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(t.premium.rescue.save));
+    await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
     await tester.pumpAndSettle();
     Navigator.of(tester.element(find.byType(AssistSignerGuideScreen))).pop();
     await tester.pumpAndSettle();
@@ -785,12 +806,12 @@ void main() {
     await pumpScreen(tester, CoconutThemeVariant.light, walletId: 6);
     await tester.tap(find.byKey(const Key('rescue-destination-address:new')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(t.premium.rescue.save));
+    await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
     await tester.pumpAndSettle();
     rescue.deriveFails = true;
     await tester.enterText(
       find.descendant(of: find.byKey(const Key('rescue-address-field')), matching: find.byType(EditableText)),
-      _external,
+      rescueTestAddress,
     );
     await tester.pump();
     await tester.tap(find.byKey(const Key('rescue-address-save')));
@@ -806,7 +827,7 @@ void main() {
     addTearDown(tester.view.reset);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    rescue = _Rescue(walletProvider: wallets, nodeProvider: node, entitlement: premium, store: store);
+    rescue = RescueTestProvider(walletProvider: wallets, nodeProvider: node, entitlement: premium, store: store);
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -822,7 +843,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    final list = find.byWidgetPredicate((w) => w is SelectableBottomSheetBody);
+    final list = find.byKey(const Key('rescue-destination-list'));
     expect(list, findsOneWidget, reason: '시트가 열렸다');
     // 반 높이(전에는 0.55)면 목록이 화면 가운데 아래에서 시작한다. 0.9면 위쪽 1/3 안에서 시작
     expect(tester.getTopLeft(list).dy, lessThan(640 / 3));
@@ -832,7 +853,7 @@ void main() {
     await pumpScreen(tester, CoconutThemeVariant.light, walletId: 6);
     await tester.tap(find.byKey(const Key('rescue-destination-address:new')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(t.premium.rescue.save));
+    await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('rescue-address-field')), findsOneWidget);
 
@@ -859,7 +880,7 @@ void main() {
     expect(find.byType(PremiumPaywallScreen), findsNothing);
     await tester.tap(find.byKey(const Key('rescue-destination-off')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(t.premium.rescue.save));
+    await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
     await tester.pumpAndSettle();
     expect(rescue.destinationOf(1), isNull);
     await tester.pump(const Duration(seconds: 4));
@@ -867,7 +888,7 @@ void main() {
 
   testWidgets('지갑 정보에서 walletId로 열면 그 지갑의 목적지 시트가 바로 열린다', (tester) async {
     await pumpScreen(tester, CoconutThemeVariant.light, walletId: 6);
-    expect(find.text(t.premium.rescue.destination), findsOneWidget);
+    expect(plainText(t.premium.rescue.picker_question), findsOneWidget);
     expect(find.byKey(const Key('rescue-destination-wallet:2')), findsOneWidget);
   });
 
@@ -879,7 +900,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('rescue-destination-hot:new')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(t.premium.rescue.save));
+    await tester.tap(find.byKey(const Key('rescue-destination-confirm')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('rescue-hot-wallet-confirm')), findsOneWidget);
     await tester.tap(find.text(t.cancel));

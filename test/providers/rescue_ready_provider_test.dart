@@ -789,7 +789,11 @@ void main() {
       store.state = store.state.copyWith(
         incidents: [SafetyIncident(walletId: 6, txid: _attackTxid, detectedAt: DateTime(2026, 10, 20))],
       );
-      final options = build().destinationOptions(1);
+      final picker = build().destinationPicker(1);
+      final options = picker.options;
+      final reasons = {for (final e in picker.excluded.entries) e.key.id: e.value};
+      expect(reasons[1], DestinationExclusion.source);
+      expect(reasons[6], DestinationExclusion.openIncident);
 
       expect(options.map((o) => o.wallet?.id), [2, 4, null, null, null]);
       expect(options.map((o) => o.kind), [

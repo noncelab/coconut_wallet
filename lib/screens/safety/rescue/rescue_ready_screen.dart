@@ -20,6 +20,8 @@ import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
+import 'package:coconut_wallet/utils/text_utils.dart';
+import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart' show formatHomeRelativeTime;
@@ -32,6 +34,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
+
+part 'rescue_destination_sheet.dart';
 
 /// 비상 이동 준비(Premium, UI_SPEC §10.8). 지갑마다 비상 목적지를 정하고 초안 상태를 본다.
 /// 초안은 서명하지 않고, 사고 때 [지금 이동]은 검토 화면을 거쳐 기존 보내기 확인으로만 간다
@@ -84,57 +88,34 @@ class _RescueReadyScreenState extends State<RescueReadyScreen> {
       if (current == null && !await ensurePremium(context, source: PaywallSource.rescue)) return;
       if (!mounted) return;
       final canChange = rescue.isPremiumActive;
+      final restriction =
+          canChange
+              ? null
+              : context.read<EntitlementService?>()?.state.value.status == PremiumStatus.expired
+              ? t.premium.rescue.picker_clear_only
+              : t.premium.rescue.picker_subscription;
+      final picker = rescue.destinationPicker(wallet.id);
       final options = [
-        for (final d in rescue.destinationOptions(wallet.id)) _DestinationOption(d),
+        for (final d in picker.options) _DestinationOption(d),
         if (current != null) const _DestinationOption(null),
       ];
-      final initial = options.firstWhereOrNull((o) => o.isCurrent(current) && o.canPreselect)?.id;
-      final colors = context.coconutColors;
-      final picked = await CommonBottomSheets.showSelectableDraggableSheet<_DestinationOption>(
+      final initial = options.firstWhereOrNull((o) => o.isCurrent(current) && o.canPreselect);
+      final picked = await CommonBottomSheets.showDraggableBottomSheet<_DestinationOption>(
         context: context,
-        title: t.premium.rescue.destination,
         screenName: '/wallet-health/rescue/destination',
-        // 지갑마다 줄이 있고 큰 글자에서 줄이 길어져, 반 높이로 열면 여러 쪽을 넘겨야 한다(X10).
-        // 앱의 받는 주소 선택 시트와 같은 높이: 0.9로 열고 0.6까지 내릴 수 있다
         initialChildSize: 0.9,
         minChildSize: 0.599,
         maxChildSize: 0.9,
-        childBuilder: (scrollController) {
-          final list = SelectableBottomSheetBody<_DestinationOption>(
-            scrollController: scrollController,
-            items: options,
-            getItemId: (o) => o.id,
-            initiallySelectedId: initial,
-            confirmText: t.premium.rescue.save,
-            backgroundColor: colors.surfaceBottomSheet,
-            itemBuilder:
-                (context, option, isSelected, onTap) => SelectableBottomSheetTextItem(
-                  key: Key('rescue-destination-${option.id}'),
-                  isSelected: isSelected,
-                  // 구독이 끝났으면 지우기만(지금 목적지는 선택된 채로 보인다). 자물쇠·경고색 없이 흐리게만
-                  isDisabled: !canChange && option.assist != null && option.id != initial,
-                  onTap: onTap,
-                  reserveCheckIconSpace: true,
-                  child: _DestinationOptionView(option),
-                ),
-          );
-          if (canChange) return list;
-          // 흐린 목적지가 왜 흐린지 중립 한 줄(버튼·가격 없음). 글 시작을 목록 글과 맞춘다(목록 16 + 줄 16)
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Sizes.size32, 0, Sizes.size32, Sizes.size8),
-                child: Text(
-                  safetyKoText(t.premium.rescue.premium_note),
-                  key: const Key('rescue-destination-premium-note'),
-                  style: CoconutTypography.body3_12.setColor(colors.secondaryText),
-                ),
-              ),
-              Expanded(child: list),
-            ],
-          );
-        },
+        childBuilder:
+            (controller) => _DestinationSheet(
+              controller: controller,
+              sourceId: wallet.id,
+              current: current,
+              excluded: picker.excluded,
+              options: options,
+              initial: initial,
+              changeRestriction: restriction,
+            ),
       );
       if (picked == null || !mounted) return;
 
@@ -420,141 +401,6 @@ class _FeeLine extends StatelessWidget {
             style: style,
           ),
       ],
-    );
-  }
-}
-
-/// 목적지 시트 한 줄. [assist]가 null이면 "정하지 않음"
-class _DestinationOption {
-  const _DestinationOption(this.assist);
-
-  final AssistDestination? assist;
-
-  String get id => switch (assist) {
-    null => 'off',
-    AssistDestination(:final wallet?) => 'wallet:${wallet.id}',
-    AssistDestination(kind: AssistDestinationKind.newHotWallet) => 'hot:new',
-    AssistDestination(kind: AssistDestinationKind.vaultNewWallet) => 'vault:new',
-    AssistDestination(address: _?) => 'address:current',
-    _ => 'address:new',
-  };
-
-  /// MFP 없는 지갑·이 기기 지갑은 미리 고르지 않는다
-  bool get canPreselect => assist?.canPreselect ?? false;
-
-  bool isCurrent(RescueDestination? current) => switch (assist) {
-    _ when current == null => false,
-    AssistDestination(:final wallet?) => wallet.id == current.walletId,
-    AssistDestination(:final address?) => address == current.address,
-    _ => false,
-  };
-}
-
-class _DestinationOptionView extends StatelessWidget {
-  const _DestinationOptionView(this.option);
-
-  final _DestinationOption option;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.coconutColors;
-    final d = option.assist;
-    final copy = t.premium.destination;
-    // 주소에는 단어 이음 문자를 넣지 않는다(R1)
-    final title = switch (d) {
-      null => safetyKoText(t.premium.rescue.turn_off),
-      AssistDestination(:final wallet?) => safetyKoText(wallet.name),
-      AssistDestination(kind: AssistDestinationKind.newHotWallet) => safetyKoText(copy.new_hot_wallet),
-      AssistDestination(kind: AssistDestinationKind.vaultNewWallet) => safetyKoText(copy.vault_new_wallet),
-      AssistDestination(:final address?) => shortenAddress(address),
-      _ => safetyKoText(copy.enter_address),
-    };
-    final subtitle = switch (d) {
-      AssistDestination(cannotVerifySeed: true) => null, // 아래 정보 줄
-      AssistDestination(kind: AssistDestinationKind.watchOnlyWallet) => copy.watch_only_wallets_body,
-      AssistDestination(kind: AssistDestinationKind.newHotWallet) => copy.new_hot_wallet_body,
-      AssistDestination(kind: AssistDestinationKind.vaultNewWallet) => copy.vault_new_wallet_body,
-      AssistDestination(address: _?) => copy.enter_address,
-      _ => null,
-    };
-    final wallet = d?.wallet;
-    final checkable = wallet != null && !wallet.hasLocalKey;
-    final verification = checkable ? SafetyAssist.verification(context.watch<SafetyProvider?>()?.state, wallet) : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Flexible(child: Text(title, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText))),
-            if (d?.isRescueDestination ?? false) ...[
-              CoconutLayout.spacing_200w,
-              Text(t.premium.rescue.destination, style: CoconutTypography.caption_10_Bold.setColor(colors.premiumText)),
-            ],
-          ],
-        ),
-        if (subtitle != null) ...[
-          CoconutLayout.spacing_50h,
-          Text(safetyKoText(subtitle), style: CoconutTypography.body3_12.setColor(colors.secondaryText)),
-        ],
-        if (d?.cannotVerifySeed ?? false)
-          _NoteLine(
-            iconPath: CommonStateIconPath.circleInfo,
-            iconColor: colors.iconSecondary,
-            text: copy.unknown_seed,
-            textColor: colors.secondaryText,
-          ),
-        // 이 기기 지갑 경고. 이미 있는 핫월렛은 "이 지갑도", 새로 만들 핫월렛은 "여기 만든 지갑도"(POLISH I9). 막지는 않는다
-        if (d?.onThisDevice ?? false)
-          _NoteLine(
-            iconPath: CommonStateIconPath.triangleWarning,
-            iconColor: colors.warningText,
-            text: d?.wallet != null ? copy.existing_hot_wallet_warning : copy.new_hot_wallet_warning,
-            textColor: colors.warningText,
-          ),
-        // 서명 기기 검증 표시(POLISH H8, Assist와 같은 공용 줄). 미확인은 경보가 아니라 안내
-        if (checkable)
-          Padding(
-            padding: const EdgeInsets.only(top: Sizes.size4),
-            child: SafetyVerificationLine(verification: verification),
-          ),
-      ],
-    );
-  }
-}
-
-class _NoteLine extends StatelessWidget {
-  const _NoteLine({required this.iconPath, required this.iconColor, required this.text, required this.textColor});
-
-  static const _iconSize = 12.0;
-
-  final String iconPath;
-  final Color iconColor;
-  final String text;
-  final Color textColor;
-
-  @override
-  Widget build(BuildContext context) {
-    const style = CoconutTypography.body3_12;
-    // 아이콘을 첫 줄 가운데에 맞춘다(글자 배율 반영, POLISH R3·SafetyNumberedRow와 같은 계산)
-    final lineHeight = MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!;
-    return Padding(
-      padding: const EdgeInsets.only(top: Sizes.size4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: EdgeInsets.only(top: (lineHeight - _iconSize) / 2),
-            child: SvgPicture.asset(
-              iconPath,
-              width: _iconSize,
-              height: _iconSize,
-              colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
-            ),
-          ),
-          CoconutLayout.spacing_100w,
-          Expanded(child: Text(safetyKoText(text), style: style.setColor(textColor))),
-        ],
-      ),
     );
   }
 }

@@ -155,24 +155,34 @@ class RescueReadyProvider extends ChangeNotifier {
 
   /// 목적지 시트 후보(UI_SPEC §10.7·§10.8, Assist와 같은 순서). 이 지갑·같은 니모닉·사용 주의·열린 사건·검증 불일치 지갑은
   /// 빠진다. "볼트에서 새 지갑"은 안내 → 지갑 추가 스캔을 거친 뒤 그 지갑을 목적지로 저장한다(화면이 맡는다)
-  List<AssistDestination> destinationOptions(int walletId) {
+  List<AssistDestination> destinationOptions(int walletId) => destinationPicker(walletId).options;
+
+  /// 후보와 제외 사유는 시트를 연 시점의 같은 지갑과 안전 기록으로 정한다.
+  ({List<AssistDestination> options, Map<WalletItemBase, DestinationExclusion> excluded}) destinationPicker(
+    int walletId,
+  ) {
     final source = _walletById(walletId);
-    if (source == null) return const [];
+    if (source == null) return (options: const [], excluded: const {});
     final state = _store.load();
-    return [
-      for (final d in SafetyAssist.destinations(
-        incidentWallet: source,
-        wallets: _wallets.walletItemList,
-        safetyState: state,
-        rescueDestination: state.rescue[walletId]?.destination,
-      ))
-        // 지갑 줄과 저장해 둔 직접 입력 주소 줄은 상태·저장·지금 이동과 같은 검사를 한다: 받기 주소를 제외 지갑도 가진 지갑
-        // (같은 디스크립터의 핫·보기 전용 사본)이나, 주인이 제외 지갑이 된 저장 주소는 보이지 않는다(미리 골라지지도 않는다)
-        if ((d.wallet == null && d.address == null) ||
-            _target(source, RescueDestination(walletId: d.wallet?.id, address: d.address, setAt: _now()), state) !=
-                null)
-          d,
-    ];
+    final excluded = <WalletItemBase, DestinationExclusion>{};
+    final options = <AssistDestination>[];
+    for (final d in SafetyAssist.destinations(
+      incidentWallet: source,
+      wallets: _wallets.walletItemList,
+      safetyState: state,
+      rescueDestination: state.rescue[walletId]?.destination,
+      onExcluded: (wallet, reason) => excluded[wallet] = reason,
+    )) {
+      final wallet = d.wallet;
+      if ((wallet == null && d.address == null) ||
+          _target(source, RescueDestination(walletId: wallet?.id, address: d.address, setAt: _now()), state) != null) {
+        options.add(d);
+      } else if (wallet != null) {
+        // 받기 주소의 주인까지 검사하는 저장 경로에서도 허용해야 한다.
+        excluded[wallet] = DestinationExclusion.unavailable;
+      }
+    }
+    return (options: options, excluded: excluded);
   }
 
   /// 직접 입력 주소 검사. [format]은 형식·네트워크 오류, [ownedByExcluded]는 이 지갑·제외 지갑의 주소
