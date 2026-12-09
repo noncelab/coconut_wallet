@@ -27,7 +27,7 @@ void _completionVisuals() {
     await _tap(tester, 'Wallet settings');
     await tester.pumpAndSettle();
     final copy = t.yubikey_lock;
-    await _tap(tester, copy.start);
+    await _tap(tester, copy.enrollment_flow.ready_connect);
     await tester.pumpAndSettle();
     final code = tester.widget<YubikeyRecoveryCodeScreen>(find.byType(YubikeyRecoveryCodeScreen)).draft.display;
     final written = find.text(copy.recovery.written_down);

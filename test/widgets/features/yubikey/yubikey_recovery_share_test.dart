@@ -66,7 +66,7 @@ void main() {
             ),
           ),
         );
-        await _tap(tester, t.yubikey_lock.start);
+        await _tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
         await tester.pumpAndSettle();
         final draft = tester.widget<YubikeyRecoveryCodeScreen>(find.byType(YubikeyRecoveryCodeScreen)).draft;
         final original = draft.display;

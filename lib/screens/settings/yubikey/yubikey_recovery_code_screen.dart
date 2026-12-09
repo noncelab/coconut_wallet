@@ -414,16 +414,18 @@ class _YubikeyRecoveryCodeScreenState extends State<YubikeyRecoveryCodeScreen> w
   Widget _form(BuildContext context) {
     final copy = t.yubikey_lock.recovery;
     final colors = context.coconutColors;
+    final enrolling = widget._purpose == YubikeyRecoveryPurpose.enroll;
+    final title = _reentering ? copy.confirm_code : copy.write_down;
     return YubikeySetupForm(
       content: [
-        Text(
-          _reentering ? copy.confirm_code : copy.write_down,
-          style: CoconutTypography.heading3_21_Bold.setColor(colors.primaryText),
-        ),
+        if (enrolling)
+          YubikeyEnrollmentProgress(step: _reentering ? 4 : 3, label: title)
+        else
+          Text(title, style: CoconutTypography.heading3_21_Bold.setColor(colors.primaryText)),
         const SizedBox(height: 12),
         Text(
           _reentering ? copy.input_hint : copy.purpose,
-          style: CoconutTypography.body1_16.setColor(colors.secondaryText),
+          style: (enrolling ? CoconutTypography.body2_14 : CoconutTypography.body1_16).setColor(colors.secondaryText),
         ),
         const SizedBox(height: 24),
         if (_reentering)

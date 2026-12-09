@@ -67,7 +67,7 @@ void _connectionVisuals() {
         }
 
         await capture();
-        await _tap(tester, copy.start);
+        await _tap(tester, copy.enrollment_flow.ready_connect);
         await advance(10);
         final bounds = tester.getRect(sheet);
         expect(bounds.height, YubikeyConnectSheet.height);
@@ -126,8 +126,13 @@ void _connectionVisuals() {
         hardware.hold!.complete();
         await tester.pump();
         await advance(4, bounds: bounds);
-        final progress = find.text(copy.setup_in_progress);
-        expect(find.text(copy.setup), findsOneWidget);
+        final progress = find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              (widget.data == copy.setup_in_progress ||
+                  widget.data?.contains(copy.enrollment_flow.auth_status) == true),
+        );
+        expect(find.text(copy.enrollment_flow.step_key), findsOneWidget);
         expect(progress, findsOneWidget);
         expect(tester.getRect(progress).bottom, lessThan(bounds.top));
         await advance(3, bounds: bounds);
@@ -140,7 +145,7 @@ void _connectionVisuals() {
           expect(find.text(copy.key_verified).evaluate().length, inSheet(copy.key_verified).evaluate().length);
           expect(find.byType(InlineLoadingIndicator), findsNothing);
           if (sheet.evaluate().isEmpty) {
-            expect(find.text(copy.start), findsNothing);
+            expect(find.text(copy.enrollment_flow.ready_connect), findsNothing);
             if (recovery.evaluate().isEmpty) expect(progress, findsOneWidget);
           }
           await capture();
@@ -178,7 +183,7 @@ void _connectionVisuals() {
           disabledAnimations: compact,
         );
         final copy = t.yubikey_lock;
-        await _tap(tester, copy.start);
+        await _tap(tester, copy.enrollment_flow.ready_connect);
         await tester.pumpAndSettle();
         hardware.emit(setup.service.platform.activeRequestId!, 'connected', transport: 'usb');
         await tester.pumpAndSettle();
@@ -237,7 +242,7 @@ void _connectionVisuals() {
         disabledAnimations: true,
       );
       final copy = t.yubikey_lock;
-      await _tap(tester, copy.start);
+      await _tap(tester, copy.enrollment_flow.ready_connect);
       await tester.pumpAndSettle();
       final bounds = tester.getRect(sheet);
       expect(bounds.height, lessThan(YubikeyConnectSheet.heightFor(tester.element(sheet))));
@@ -293,7 +298,7 @@ void _connectionVisuals() {
         },
       ),
     );
-    await _tap(tester, t.yubikey_lock.start);
+    await _tap(tester, t.yubikey_lock.enrollment_flow.ready_connect);
     await tester.pumpAndSettle();
     hardware.hold!.complete();
     await tester.pump();

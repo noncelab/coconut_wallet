@@ -157,7 +157,7 @@ void _expectSettled(int count) {
 }
 
 void main() {
-  testWidgets('each word in the German setup description fits at 320dp and 2x', (tester) async {
+  testWidgets('each word in the German connection step fits at 320dp and 2x', (tester) async {
     final boundary = await _mount(
       tester,
       _setup(),
@@ -167,7 +167,7 @@ void main() {
       scale: 2,
       disabledAnimations: true,
     );
-    final copy = t.yubikey_lock.setup_description;
+    final copy = t.yubikey_lock.enrollment_flow.step_key;
     final label = find.text(copy);
     final style = tester.widget<Text>(label).style;
     final availableWidth = tester.getSize(label).width;
@@ -313,7 +313,7 @@ void main() {
         auth: auth,
       );
       final copy = t.yubikey_lock;
-      await _tap(tester, copy.start);
+      await _tap(tester, copy.enrollment_flow.ready_connect);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       final id = service.platform.activeRequestId!;
@@ -411,7 +411,7 @@ void main() {
     FakeYubikeyNative().install();
     final root = await _mount(tester, _setup());
     final copy = t.yubikey_lock;
-    await _tap(tester, copy.start);
+    await _tap(tester, copy.enrollment_flow.ready_connect);
     await tester.pumpAndSettle();
     expect(find.byType(YubikeyRecoveryCodeScreen), findsOneWidget);
     for (final state in [
