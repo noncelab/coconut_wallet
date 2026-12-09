@@ -165,14 +165,17 @@ void main() {
     expect(disk.writes, 0);
   });
 
-  test('regtest and forced-on Premium do not raise either dot', () async {
+  test('강제 켜기는 만료 안내를 해제하고 멈춘 잠금의 재개를 알리며 regtest에서는 안내를 숨긴다', () async {
     final notice = observe();
-    await premium.setDebugOverride(true);
     emit(PremiumStatus.expired);
+    expect(notice.banner, expired);
+    await premium.setDebugOverride(true);
     expect(notice.banner, isNull);
     update(enrolled.updated(pausedForExpiry: true));
-    emit(PremiumStatus.active);
-    expect(notice.showDot, isFalse);
+    expect(notice.banner, renewal);
+    expect(notice.showDot, isTrue);
+    await premium.setDebugOverride(false);
+    expect(notice.banner, isNull);
     NetworkType.setNetworkType(NetworkType.regtest);
     final regtest = observe();
     emit(PremiumStatus.expired);

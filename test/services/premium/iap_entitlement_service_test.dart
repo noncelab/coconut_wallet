@@ -387,6 +387,11 @@ void main() {
       await service.restore();
       await settle();
       expect(service.state.value.isActive, isTrue);
+      expect(yubikeySubscriptionOk(service), isTrue);
+      expect(subscription.showsSubscription, isTrue);
+      expect(subscription.confirmsRenewal, isTrue);
+      expect(subscription.confirmsExpiry, isFalse);
+      expect(subscription.lastConfirmedExpiry, isFalse);
       expect(subscription.showsExpiry, isFalse);
 
       await service.setDebugOverride(false);
@@ -394,6 +399,24 @@ void main() {
       expect(subscription.showsSubscription, isFalse);
       expect(subscription.showsExpiry, isTrue);
       expect(subscription.confirmsExpiry, isTrue);
+
+      final pending = iap.restoreGate = Completer<void>();
+      iap.restoreError = StateError('offline');
+      final lookup = expectLater(service.restore(), throwsStateError);
+      await settle();
+      await service.setDebugOverride(true);
+      expect(subscription.check, YubikeyOwnershipCheck.checking);
+      expect(subscription.confirmsRenewal, isTrue);
+      expect(subscription.lastConfirmedExpiry, isFalse);
+      pending.complete();
+      await lookup;
+      await settle();
+      expect(subscription.check, YubikeyOwnershipCheck.unavailable);
+      expect(subscription.showsSubscription, isTrue);
+      await service.setDebugOverride(false);
+      expect(subscription.lastConfirmedExpiry, isTrue);
+      expect(subscription.showsExpiry, isTrue);
+      expect(subscription.confirmsExpiry, isFalse);
     });
 
     test('스토어 가격 문자열은 그대로, 연간이 먼저', () async {
@@ -1673,14 +1696,19 @@ void main() {
     });
 
     test('메인넷 릴리즈 설정: 저장된 켜기도, 새로 켜기도 무시', () async {
+      final previousNetwork = NetworkType.currentNetworkType;
+      NetworkType.setNetworkType(NetworkType.mainnet);
+      addTearDown(() => NetworkType.setNetworkType(previousNetwork));
       await prefs({SharedPrefKeys.kPremiumDebugOverride: true});
-      final service = create(debugOverrideAllowed: false);
+      final service = create(debugOverrideAllowed: premiumDebugOverrideAllowed(debugMode: false));
       await settle();
       expect(service.state.value.isActive, isFalse);
+      expect(yubikeySubscriptionOk(service), isFalse);
 
       await service.setDebugOverride(true);
       expect(service.debugOverride, isFalse);
       expect(service.state.value.isActive, isFalse);
+      expect(yubikeySubscriptionOk(service), isFalse);
     });
 
     test('허용되면 active로 바꾸고, 끄면 스토어 상태로 돌아온다', () async {

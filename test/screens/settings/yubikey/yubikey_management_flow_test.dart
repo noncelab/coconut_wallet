@@ -173,13 +173,17 @@ PurchaseDetails _activeStorePurchase() => PurchaseDetails(
   status: PurchaseStatus.restored,
 );
 
-Future<InAppPurchaseEntitlementService> _withExpiredStore(_Harness h, _PauseStore store) async {
+Future<InAppPurchaseEntitlementService> _withExpiredStore(
+  _Harness h,
+  _PauseStore store, {
+  bool allowOverride = false,
+}) async {
   store.owned = [_activeStorePurchase()];
   debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
   final premium =
       store.entitlement = InAppPurchaseEntitlementService(
         iap: store,
-        debugOverrideAllowed: false,
+        debugOverrideAllowed: allowOverride,
         appStoreSync: () async {},
       );
   addTearDown(store.dispose);
@@ -3720,10 +3724,13 @@ void main() {
     await h.setUp(enabled: false, network: NetworkType.mainnet);
     final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.verifying));
     addTearDown(premium.dispose);
+    await tester.runAsync(loadYubikeyRenderFonts);
     await h.show(premium: premium);
     final row = find.byKey(const ValueKey('settings-yubikey-lock'));
-    Color? titleColor() => tester.widget<SingleButton>(row).titleStyle?.color;
+    Color? titleColor() => tester.widget<Text>(find.text(t.yubikey_lock.title)).style?.color;
+    final activeColor = tester.widget<Text>(find.text(t.settings_screen.change_password)).style!.color;
     final muted = titleColor();
+    expect(muted, isNot(activeColor));
     final scenarios = <(PremiumState, bool, bool)>[
       (const PremiumState(PremiumStatus.verifying), false, false),
       (const PremiumState(PremiumStatus.pending), false, false),
@@ -3736,7 +3743,8 @@ void main() {
       premium.emit(state);
       await h.settle(5);
       expect(tester.widget<SingleButton>(row).rightElement != null, entitled);
-      expect(titleColor() != muted, entitled);
+      expect(titleColor(), entitled ? activeColor : muted);
+      if (entitled) await h.paint('premium-row-store', yubikeyDeltaRenderDir);
       await h.manage();
       expect(find.byType(PremiumSubscriptionScreen), opensPremium ? findsOneWidget : findsNothing);
       expect(find.byType(YubikeyLockScreen), opensPremium ? findsNothing : findsOneWidget);
@@ -3744,15 +3752,85 @@ void main() {
       h.navigator.currentState!.pop();
       await h.settle();
     }
-    await premium.setDebugOverride(true);
+    final forcePremium = find.descendant(
+      of: find.byKey(const Key('app-settings-premium-debug')),
+      matching: find.byType(CoconutSwitch),
+    );
+    await tester.ensureVisible(forcePremium);
+    await tester.tap(forcePremium);
     await h.settle();
-    expect(titleColor(), muted);
+    expect(premium.debugOverride, isTrue);
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable)).position;
+    scroll.jumpTo(scroll.minScrollExtent);
+    await h.settle();
+    await h.paint('premium-row-forced', yubikeyDeltaRenderDir);
+    expect(titleColor(), activeColor);
+    expect(find.descendant(of: row, matching: find.text(t.yubikey_lock.manage.off)), findsOneWidget);
     await h.manage();
-    expect(find.text(t.yubikey_lock.premium_required), findsOneWidget);
+    expect(find.text(t.yubikey_lock.premium_required), findsNothing);
     await h.tapLockSwitch();
     await h.settle();
-    expect(find.byType(YubikeyEnableScreen), findsNothing);
-    expect(h.storage.writes, 0);
+    expect(find.byType(YubikeyEnableScreen), findsOneWidget);
+    await h.tapText(t.yubikey_lock.start);
+    await h.settle();
+    await h.enterPin();
+    final draft = tester.widget<YubikeyRecoveryCodeScreen>(find.byType(YubikeyRecoveryCodeScreen)).draft.display;
+    await h.tapText(t.yubikey_lock.recovery.written_down);
+    await h.settle();
+    await tester.enterText(find.byType(EditableText), draft);
+    await tester.pump();
+    await h.tapText(t.confirm);
+    await h.settle();
+    expect((await h.service.read()).isEnabled, isTrue);
+    await h.tapText(t.confirm);
+    await h.settle();
+    h.navigator.currentState!.pop();
+    await h.settle();
+
+    await tester.ensureVisible(forcePremium);
+    await tester.tap(forcePremium);
+    await h.settle();
+    expect(premium.state.value.status, PremiumStatus.none);
+    await tester.ensureVisible(row);
+    await h.settle();
+    expect(titleColor(), activeColor);
+    expect(find.descendant(of: row, matching: find.text(t.yubikey_lock.manage.on)), findsOneWidget);
+    await h.manage();
+    expect(find.text(t.yubikey_lock.manage.add_key), findsNothing);
+    expect(find.text(t.yubikey_lock.expiry.pause), findsNothing);
+    await h.scrollTo(_Harness.settingsLost);
+    await h.tapText(_Harness.settingsLost);
+    await h.settle();
+    await h.submit(draft);
+    await h.enterPin();
+    expect((await h.service.read()).isEnabled, isFalse);
+  });
+
+  testWidgets('만료로 멈춘 잠금은 강제 켜기에서 재개하고 해제 후 다시 만료 인증으로 멈춘다', (tester) async {
+    final h = _Harness(tester);
+    await h.setUp(network: NetworkType.mainnet);
+    await h.seedPause();
+    final store = _PauseStore();
+    final premium = await _withExpiredStore(h, store, allowOverride: true);
+    await h.show(premium: premium, trackExpiry: true);
+    await h.settle();
+    await premium.setDebugOverride(true);
+    await h.settle();
+    expect(find.text(t.yubikey_lock.expiry.paused), findsOneWidget);
+    expect(h.expiry!.banner, YubikeyExpiryBanner.renewal);
+    await h.manage();
+    await h.tapText(t.yubikey_lock.expiry.resume);
+    await h.settle();
+    await h.enterPin();
+    expect((await h.service.read()).isEnabled, isTrue);
+    await h.settle();
+    await premium.setDebugOverride(false);
+    await h.settle();
+    expect(premium.state.value.status, PremiumStatus.expired);
+    expect(h.expiry!.banner, YubikeyExpiryBanner.expired);
+    await h.confirmExpiryPause(useCode: false);
+    await h.enterPin();
+    expect((await h.service.read()).pausedForExpiry, isTrue);
   });
 
   testWidgets('active mainnet rows remain on during verifying, offline and expired states', (tester) async {

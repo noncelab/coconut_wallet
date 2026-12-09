@@ -6,8 +6,7 @@ import 'package:coconut_wallet/services/premium/iap_entitlement_service.dart';
 import 'package:flutter/foundation.dart';
 
 bool yubikeySubscriptionOk(EntitlementService? premium) =>
-    NetworkType.currentNetworkType == NetworkType.regtest ||
-    (premium != null && !premium.debugOverride && premium.state.value.isActive);
+    NetworkType.currentNetworkType == NetworkType.regtest || premium?.state.value.isActive == true;
 
 enum YubikeyOwnershipCheck { checking, confirmed, unavailable }
 
@@ -44,28 +43,32 @@ class YubikeySubscription extends ChangeNotifier {
   Future<void>? get pending => _observation?.pending() ?? _following;
   YubikeyOwnershipCheck get check => pending == null ? _lastCheck : YubikeyOwnershipCheck.checking;
 
+  // Overrides publish active independently of a pending or failed store lookup.
+  bool get _forcedActive => entitlement.debugOverride && entitlement.state.value.isActive;
+
   bool get showsSubscription =>
-      NetworkType.currentNetworkType == NetworkType.regtest || (!entitlement.debugOverride && _display.isActive);
+      NetworkType.currentNetworkType == NetworkType.regtest || _forcedActive || _display.isActive;
+  bool get showsExpiry => lastConfirmedExpiry;
+  bool get confirmsExpiry =>
+      check == YubikeyOwnershipCheck.confirmed &&
+      NetworkType.currentNetworkType == NetworkType.mainnet &&
+      entitlement.state.value.status == PremiumStatus.expired;
+  bool get confirmsRenewal =>
+      _forcedActive || (check == YubikeyOwnershipCheck.confirmed && yubikeySubscriptionOk(entitlement));
 
-  bool get showsExpiry => lastConfirmedExpiry && !entitlement.debugOverride;
-  bool get confirmsExpiry => check == YubikeyOwnershipCheck.confirmed && _isExpiry(entitlement.state.value);
-  bool get confirmsRenewal => check == YubikeyOwnershipCheck.confirmed && yubikeySubscriptionOk(entitlement);
-
-  /// The score keeps the last confirmed result while ownership is being checked or is unavailable.
-  bool get lastConfirmedExpiry => NetworkType.currentNetworkType == NetworkType.mainnet && _lastConfirmedExpiry;
+  /// The score keeps the last confirmed store result while ownership is being checked or is unavailable.
+  bool get lastConfirmedExpiry =>
+      NetworkType.currentNetworkType == NetworkType.mainnet && !_forcedActive && _lastConfirmedExpiry;
 
   void _rememberConfirmedExpiry() {
-    if (confirmsExpiry) {
+    if (check != YubikeyOwnershipCheck.confirmed) return;
+    final store = _observation?.storeState() ?? entitlement.state.value;
+    if (store.status == PremiumStatus.expired) {
       _lastConfirmedExpiry = true;
-    } else if (confirmsRenewal) {
+    } else if (store.isActive) {
       _lastConfirmedExpiry = false;
     }
   }
-
-  bool _isExpiry(PremiumState state) =>
-      NetworkType.currentNetworkType == NetworkType.mainnet &&
-      !entitlement.debugOverride &&
-      state.status == PremiumStatus.expired;
 
   void _stateChanged() {
     if (_observation == null) _display = entitlement.state.value;
