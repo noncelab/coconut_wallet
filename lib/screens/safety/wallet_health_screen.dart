@@ -401,7 +401,7 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
       _ when hasYubikeyBonus => hero.yubikey_bonus_active,
       WalletHealthReport(yubikeyBonusBlockedByExpiry: true) => hero.yubikey_bonus_expired,
       _ when NetworkType.currentNetworkType == NetworkType.regtest => hero.yubikey_bonus_offer,
-      _ => '${hero.yubikey_bonus_offer} · ${t.premium.badge}',
+      _ => '${hero.yubikey_bonus_offer} · ${t.premium.name}',
     };
     final s = t.wallet_health.section;
     final colors = context.coconutColors;

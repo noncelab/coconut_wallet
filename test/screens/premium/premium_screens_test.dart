@@ -1236,7 +1236,7 @@ void main() {
       await tester.pumpWidget(app(premium, const AppSettingsScreen()));
       await tester.pumpAndSettle();
       final row = find.byKey(const Key('app-settings-premium'));
-      expect(find.descendant(of: row, matching: findText('코코넛 프리미엄')), findsOneWidget);
+      expect(find.descendant(of: row, matching: findText('Coconut Care+')), findsOneWidget);
       expect(find.descendant(of: row, matching: find.byType(PremiumMark)), findsOneWidget);
       expect(find.descendant(of: row, matching: findText(t.premium.subscription.active)), findsOneWidget);
       // 사용 중이면 premiumText, 그 밖에는 다른 행과 같은 상태 색상.

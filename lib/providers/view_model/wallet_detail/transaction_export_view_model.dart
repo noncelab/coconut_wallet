@@ -217,7 +217,7 @@ class TransactionExportViewModel extends ChangeNotifier {
 
   String _fileName(TransactionReport report, String kind, String extension) {
     String iso(DateTime day) => day.toIso8601String().substring(0, 10);
-    return 'coconut_${kind}_${iso(report.start)}_${iso(report.end)}.$extension';
+    return '${kind}_${iso(report.start)}_${iso(report.end)}.$extension';
   }
 
   Future<TransactionExportOutcome> _run(Future<TransactionExportOutcome> Function() export) async {
@@ -278,7 +278,10 @@ class TransactionExportViewModel extends ChangeNotifier {
             )
             : TransactionCsv.build(current, unit: unit, currentBlockHeight: height);
     return _share(
-      _fileService.writeText(csv, _fileName(current, premium ? 'transactions_premium' : 'transactions', 'csv')),
+      _fileService.writeText(
+        csv,
+        _fileName(current, premium ? 'coconut_care_plus_transactions' : 'coconut_transactions', 'csv'),
+      ),
       'text/csv',
       sharePositionOrigin,
     );
@@ -308,7 +311,7 @@ class TransactionExportViewModel extends ChangeNotifier {
     if (current.rows.isEmpty) return TransactionExportOutcome.nothingToExport;
     final pages = buildReportPages(report: current, safety: _safety(selectedWalletIds), unit: unit, createdAt: _now());
     return _share(
-      _fileService.writePdf(pages, view, _fileName(current, 'report', 'pdf')),
+      _fileService.writePdf(pages, view, _fileName(current, 'coconut_care_plus_report', 'pdf')),
       'application/pdf',
       sharePositionOrigin,
     );

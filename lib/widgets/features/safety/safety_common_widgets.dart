@@ -524,7 +524,11 @@ class PremiumChip extends StatelessWidget {
         children: [
           const PremiumMark(size: 12),
           CoconutLayout.spacing_50w,
-          Text(t.premium.badge, style: CoconutTypography.caption_10_Bold.setColor(context.coconutColors.premiumText)),
+          Text(
+            t.premium.badge,
+            semanticsLabel: t.premium.name,
+            style: CoconutTypography.caption_10_Bold.setColor(context.coconutColors.premiumText),
+          ),
         ],
       ),
     );

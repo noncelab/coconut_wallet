@@ -240,7 +240,9 @@ void main() {
         expect(tester.widget<PremiumSurface>(find.byType(PremiumSurface)).ringWidth, 1);
         expect(tester.widget<PremiumSurface>(find.byType(PremiumSurface)).radius, 20);
         expect(tester.widget<PremiumMark>(find.byType(PremiumMark)).size, 12);
-        expect(tester.widget<Text>(find.text(t.premium.badge)).style!.color, colors.premiumText);
+        final label = tester.widget<Text>(find.text('Care+'));
+        expect(label.style!.color, colors.premiumText);
+        expect(label.semanticsLabel, 'Coconut Care+');
       });
 
       testWidgets('PremiumHero is a 72 circle with a 1.5 ring and mark 32', (tester) async {

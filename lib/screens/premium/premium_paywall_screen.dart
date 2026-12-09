@@ -632,6 +632,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
                           CoconutLayout.spacing_50w,
                           Text(
                             t.premium.badge,
+                            semanticsLabel: t.premium.name,
                             maxLines: 1,
                             style: CoconutTypography.body3_12_Bold.setColor(colors.premiumText),
                           ),
