@@ -14,7 +14,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 /// Coconut Premium 소개(페이월 PA1). 이번 빌드에 실제로 있는 Premium 기능과 기능별 모션.
 /// 모션 언어는 하나다: 나타남은 [_enter], A에서 B로 가는 움직임은 [_travel]. 기능 그림은 한 번 그려지고 멈춘다.
-/// 기능을 더하거나 빼면 `premium.intro.headline`의 개수("여덟 가지")도 함께 고친다
 enum PremiumFeature { respond, rescue, help, summary, yubikey, value, pdf, csv }
 
 const _enter = Curves.easeOutCubic;

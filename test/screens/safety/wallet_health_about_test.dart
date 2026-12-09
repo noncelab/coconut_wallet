@@ -106,19 +106,27 @@ void main() {
   tearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
   for (final (locale, comparison) in [
-    (AppLocale.ko, '위험 안내는 무료와 Premium이 같아요. 구독 중에 유비키 잠금을 켜면 점수에 2점이 더해져요.'),
+    (AppLocale.ko, "구독 없이도 같은 위험 안내를 받고 앱 정보에서 코코넛 팀에 문의할 수 있어요. 구독 중 유비키 잠금을 켜면 지갑 점검 점수가 2점 올라요."),
     (
       AppLocale.en,
-      'Risk alerts are the same on Free and Premium. With an active subscription, turning on YubiKey Lock adds 2 points to the score.',
+      "You get the same risk alerts without a subscription and can contact the Coconut team from App info. Turning on YubiKey Lock with an active subscription adds 2 points to your wallet health score.",
+    ),
+    (AppLocale.ja, "無料でも同じリスク通知を受け取れます。アプリ情報からCoconutチームへの問い合わせもできます。登録期間中にYubiKeyロックを有効にすると、ウォレットのスコアが2点上がります。"),
+    (
+      AppLocale.es,
+      "Sin suscripción, recibes los mismos avisos de riesgo y puedes contactar con Coconut desde la información de la app. Si activas el bloqueo con YubiKey mientras estás suscrito, la puntuación de tu billetera sube 2 puntos.",
     ),
     (
       AppLocale.de,
-      'Risikohinweise sind in der kostenlosen Version und bei Premium gleich. Bei aktivem Abo und aktiver YubiKey-Sperre kommen 2 Punkte zur Bewertung hinzu.',
+      "Auch ohne Abo bekommst du dieselben Risikohinweise und kannst das Coconut-Team über die App-Info kontaktieren. Aktivierst du die YubiKey-Sperre bei laufendem Abo, steigt dein Wallet-Score um 2 Punkte.",
     ),
-    (AppLocale.ja, 'リスクの案内は無料とPremiumで同じです。有効なサブスクリプションでYubiKeyロックをオンにすると、スコアに2点加算されます。'),
     (
-      AppLocale.es,
-      'Los avisos de riesgo son iguales en Gratis y Premium. Con una suscripción activa y el bloqueo con YubiKey activado, la puntuación suma 2 puntos.',
+      AppLocale.th,
+      "แม้ไม่ได้สมัครสมาชิก คุณก็ได้รับการแจ้งเตือนความเสี่ยงแบบเดียวกันและติดต่อทีม Coconut ได้จากหน้าข้อมูลแอป หากเปิดใช้การล็อกด้วย YubiKey ระหว่างที่เป็นสมาชิก คะแนนสุขภาพกระเป๋าเงินจะเพิ่มขึ้น 2 คะแนน",
+    ),
+    (
+      AppLocale.id,
+      "Tanpa berlangganan, Anda tetap mendapat peringatan risiko yang sama dan bisa menghubungi tim Coconut dari Info aplikasi. Mengaktifkan Kunci YubiKey selama berlangganan menambah 2 poin pada skor kesehatan dompet.",
     ),
   ]) {
     test('explains which setting earns the bonus in ${locale.name}', () {

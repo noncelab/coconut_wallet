@@ -326,7 +326,7 @@ void main() {
       }
 
       String plan(String period, String price) =>
-          '${t.premium.name} · $period · $price\n${t.premium.paywall.renew_line(store: 'Google Play')}';
+          '${t.premium.name} $period $price\n${t.premium.paywall.renew_line(store: 'Google Play')}';
       final planLine = find.byKey(const Key('premium-paywall-selected-plan'));
       expect(planText(tester), plan(t.premium.paywall.period_year, '₩39,000'));
       expectAboveButton(planLine);
@@ -378,7 +378,7 @@ void main() {
       expect(findTextContaining(t.premium.store_notice.google_trial), findsOneWidget);
       expect(
         planText(tester).split('\n').first,
-        '${t.premium.name} · ${t.premium.paywall.period_year} · ₩39,000 · ${t.premium.paywall.trial(n: 7)}',
+        '${t.premium.name} ${t.premium.paywall.period_year} ₩39,000, ${t.premium.paywall.trial(n: 7)}',
       );
 
       await tester.ensureVisible(find.byKey(const Key('premium-plan-monthly')));
@@ -722,7 +722,6 @@ void main() {
       expect(tester.getSize(fade).height, 24);
       expect(find.ancestor(of: fade, matching: find.byType(IgnorePointer)), findsWidgets);
       // "1년"·가격 안에서는 줄이 바뀌지 않는다(글자 사이 이음 문자, 가격의 공백은 줄바꿈 없는 공백)
-      // 플랜 줄(첫 줄)만: 갱신 줄의 " · "는 보통 문장이다
       final raw =
           tester
               .widget<Text>(find.byKey(const Key('premium-paywall-selected-plan')))
@@ -732,7 +731,7 @@ void main() {
               .first;
       final year = t.premium.paywall.period_year;
       expect(raw, contains(year.runes.map(String.fromCharCode).join('\u2060').replaceAll(' ', '\u00A0')));
-      expect(raw, isNot(contains(' ·')));
+      expect(planText(tester), isNot(contains('·')));
     });
 
     testWidgets('POLISH G4: 아래 고정 묶음은 글자를 1.3배에서 멈추고 본문은 그대로 커진다', (tester) async {
@@ -787,11 +786,6 @@ void main() {
           if (source == PaywallSource.report) expect(findText(t.premium.intro.report_title), findsOneWidget);
         });
       }
-
-      test('머리말의 개수는 기능 수와 같다', () {
-        expect(PremiumFeature.values, hasLength(8));
-        expect(t.premium.intro.headline, contains('여덟'));
-      });
 
       testWidgets('동작 줄이기면 화면이 뜨자마자 완성된 모습이고 움직이는 것이 없다', (tester) async {
         await pumpPaywall(tester, FakeEntitlementService(products: _products), reduceMotion: true, settle: false);

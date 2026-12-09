@@ -509,17 +509,16 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     );
   }
 
-  /// Coconut Premium · 1년 · {스토어 가격 그대로}(· N일 무료 체험: 스토어 상품에 있을 때만).
-  /// 기간·가격은 줄 사이로 갈리지 않고, 줄은 "·" 뒤에서만 바뀐다(줄 앞에 점이 오지 않게)
+  /// 기간과 스토어 가격은 각각 한 단어처럼 줄바꿈한다.
   String _planLine(PremiumProduct product) {
     final paywall = t.premium.paywall;
     final trialDays = product.freeTrialDays;
+    final price = _unbroken(product.price);
     return [
       t.premium.name,
       _unbroken(product.config.period == PremiumPeriod.yearly ? paywall.period_year : paywall.period_month),
-      _unbroken(product.price),
-      if (trialDays != null) safetyKoText(paywall.trial(n: trialDays)),
-    ].join(' · ');
+      trialDays == null ? price : '$price, ${safetyKoText(paywall.trial(n: trialDays))}',
+    ].join(' ');
   }
 
   /// 이용약관 · 개인정보 처리방침(점 없이: 줄이 바뀌어도 줄 앞뒤에 점이 남지 않는다)
