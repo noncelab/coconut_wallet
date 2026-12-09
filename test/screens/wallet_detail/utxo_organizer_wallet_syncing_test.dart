@@ -8,6 +8,7 @@ import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/enums/utxo_enums.dart';
 import 'package:coconut_wallet/enums/utxo_merge_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
@@ -34,6 +35,7 @@ import 'package:coconut_wallet/screens/wallet_detail/utxo_organizer_screen.dart'
 import 'package:coconut_wallet/ui/coconut/coconut_option_picker.dart';
 import 'package:coconut_wallet/screens/wallet_detail/utxo_split_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
+import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/loading/wallet_syncing_label.dart';
 import 'package:flutter/material.dart';
@@ -98,6 +100,8 @@ class _Prices extends Fake with ChangeNotifier implements PriceProvider {
 
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
   @override
+  TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.hour;
+  @override
   BitcoinUnit get currentUnit => BitcoinUnit.sats;
   @override
   String get language => 'ko';
@@ -105,6 +109,14 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
   List<int> get walletOrder => const [1];
   @override
   UtxoOrder get utxoSortOrder => UtxoOrder.byAmountDesc;
+}
+
+class _MergeWithFeeQuote extends UtxoMergeViewModel {
+  _MergeWithFeeQuote(_Wallets wallets, UtxoRepository utxos, UtxoTagProvider tags, WalletSyncNodeProviderMock node)
+    : super(wallets.wallet.id, utxos, tags, SendInfoProvider(), wallets, node, _Preferences().defaultFeeLevel, () {});
+
+  @override
+  Future<RecommendedFee?> loadRecommendedFees() async => RecommendedFee(9, 5, 2, 1, 1);
 }
 
 void main() {
@@ -185,6 +197,17 @@ void main() {
     });
   });
   tearDown(() => manager.dispose());
+
+  test('합치기는 저장된 느린 전송의 hourFee를 기본 수수료율로 입력한다', () async {
+    final wallet = SinglesigWalletItem(id: 1, name: 'QA', colorIndex: 0, iconIndex: 0, descriptor: vault.descriptor);
+    final utxos = UtxoRepository(manager);
+    final tags = UtxoTagProvider(utxos);
+    addTearDown(tags.dispose);
+    final vm = _MergeWithFeeQuote(_Wallets(wallet, vault, utxos), utxos, tags, node);
+    addTearDown(vm.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(vm.feeRate, 2.0);
+  });
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 12; i++) {

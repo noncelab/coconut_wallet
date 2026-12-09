@@ -303,6 +303,7 @@ feature_search:
   app_settings_language: "언어"
   app_settings_theme: "다크 모드, 라이트 모드, 화면 모드"
   app_settings_number_format: "숫자 형식, 숫자 구분, 천 단위, 소수점, 구분자"
+  app_settings_default_fee_priority: "수수료율, 수수료 설정, 느린 전송, 보통 전송, 빠른 전송"
   app_settings_utxo_selection: "코인 선택, 코인 컨트롤"
   app_settings_electrum: "노드, 서버, 포트"
   app_settings_explorer: "멤풀, 익스플로러"
@@ -1180,6 +1181,8 @@ pin_setting_screen:
   set_to_6_digit: "6자리 비밀번호로 설정하기"
   set_to_4_digit: "4자리 비밀번호로 설정하기"
 settings_screen:
+  default_fee_priority: "수수료 우선순위"
+  default_fee_priority_description: "기본 전송 속도를 선택합니다"
   disable_app_lock_title: "앱 잠금을 해제할까요?"
   disable_app_lock_description: "잔액이 있는 핫월렛을 보유하고 있어요. 앱 잠금을 해제하면 핫월렛 송금과 니모닉 조회 시 앱 비밀번호나 생체인증을 요청하지 않아요."
   disable_app_lock_confirm: "잠금 해제"

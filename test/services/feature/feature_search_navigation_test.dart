@@ -11,6 +11,7 @@ import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/feature/feature_item.dart';
 import 'package:coconut_wallet/model/feature/feature_navigation_target.dart';
@@ -23,12 +24,14 @@ import 'package:coconut_wallet/repository/realm/wallet_preferences_repository.da
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/screens/home/all_features_screen.dart';
 import 'package:coconut_wallet/screens/settings/app_settings/app_settings_screen.dart';
+import 'package:coconut_wallet/screens/settings/default_fee_level_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/number_format_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/unit_bottom_sheet.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/feature/feature_launcher.dart';
 import 'package:coconut_wallet/services/feature/feature_registry.dart';
 import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
+import 'package:coconut_wallet/widgets/common/buttons/single_button.dart';
 import 'package:coconut_wallet/widgets/common/bottom_sheet/selectable_settings_row.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -48,6 +51,8 @@ class _Preferences extends ChangeNotifier implements PreferenceProvider {
   String get language => 'ko';
   @override
   NumberFormatPreset get numberFormatPreset => NumberFormatPreset.dotDecimal;
+  @override
+  TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.halfhour;
   @override
   bool get isManualUtxoSelectionMode => false;
   @override
@@ -172,10 +177,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<PreferenceProvider> numberFormatPreferences(AppLocale locale) async {
+  Future<PreferenceProvider> storedPreferences(AppLocale locale, {String? storedFeeLevel}) async {
     SharedPreferences.setMockInitialValues({
       SharedPrefKeys.kLanguage: locale.languageCode,
       SharedPrefKeys.kNumberFormatPreset: 'dotDecimal',
+      if (storedFeeLevel != null) SharedPrefKeys.kDefaultFeeLevel: storedFeeLevel,
     });
     await SharedPrefsRepository().init();
     final electrum = ElectrumServerProvider();
@@ -270,6 +276,120 @@ void main() {
     expect(find.byKey(const Key('all-features-search')), findsOneWidget);
   });
 
+  testWidgets('fee priority search opens the setting and saves the selected level', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(414, 896);
+    tester.view.padding = const FakeViewPadding(bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+    addTearDown(tester.view.reset);
+    final provider = await storedPreferences(AppLocale.ko);
+    expect(provider.defaultFeeLevel, TransactionFeeLevel.halfhour);
+    await pump(tester, preferenceProvider: provider);
+    await searchTap(tester, t.settings_screen.default_fee_priority, FeatureIds.appSettings);
+    expect(find.byType(DefaultFeeLevelBottomSheet), findsOneWidget);
+    final sheetBounds = tester.getRect(find.byType(DefaultFeeLevelBottomSheet));
+    final lastRow = find.ancestor(
+      of: find.text(TransactionFeeLevel.fastest.text),
+      matching: find.byType(SelectableSettingsRow),
+    );
+    expect(sheetBounds.bottom - tester.getRect(lastRow).bottom, closeTo(34, 1));
+    expect(SharedPrefsRepository().isContainsKey(SharedPrefKeys.kDefaultFeeLevel), isFalse);
+
+    await tester.tap(find.text(TransactionFeeLevel.hour.text));
+    await tester.pumpAndSettle();
+    expect(provider.defaultFeeLevel, TransactionFeeLevel.hour);
+    expect(SharedPrefsRepository().getString(SharedPrefKeys.kDefaultFeeLevel), TransactionFeeLevel.hour.name);
+    final row = find.ancestor(
+      of: find.text(TransactionFeeLevel.hour.text),
+      matching: find.byType(SelectableSettingsRow),
+    );
+    expect(tester.widget<SelectableSettingsRow>(row).isSelected, isTrue);
+  });
+
+  testWidgets('fee priority can scroll to and save Fast on a small screen at 200% text', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.padding = const FakeViewPadding(top: 20, bottom: 34);
+    tester.view.viewPadding = tester.view.padding;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final provider = await storedPreferences(AppLocale.ko);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<PreferenceProvider>.value(
+        value: provider,
+        child: MaterialApp(home: const Scaffold(), theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark)),
+      ),
+    );
+    unawaited(AppSettingsScreen.open(tester.element(find.byType(Scaffold)), AppSettingsTarget.defaultFeeLevel));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(DefaultFeeLevelBottomSheet);
+    expect(MediaQuery.textScalerOf(tester.element(sheet)).scale(14), 28);
+    expect(tester.takeException(), isNull);
+
+    // Restrict the remaining height so reaching the last option requires a real scroll.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 220);
+    await tester.pumpAndSettle();
+    final list = find.descendant(of: sheet, matching: find.byType(Scrollable));
+    final position = tester.state<ScrollableState>(list).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    final fast = find.descendant(of: sheet, matching: find.text(TransactionFeeLevel.fastest.text));
+    await tester.drag(list, const Offset(0, -240));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0));
+    await tester.tap(fast.hitTestable());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(provider.defaultFeeLevel, TransactionFeeLevel.fastest);
+    expect(SharedPrefsRepository().getString(SharedPrefKeys.kDefaultFeeLevel), TransactionFeeLevel.fastest.name);
+  });
+
+  for (final locale in AppLocale.values) {
+    testWidgets('fee priority shows a localized description only in settings (${locale.languageCode})', (tester) async {
+      final provider = await storedPreferences(locale);
+      await pump(tester, preferenceProvider: provider);
+      unawaited(navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const AppSettingsScreen())));
+      await tester.pumpAndSettle();
+
+      final description = t.settings_screen.default_fee_priority_description;
+      if (locale != AppLocale.ko) {
+        expect(description, isNot(AppLocale.ko.translations.settings_screen.default_fee_priority_description));
+      }
+      expect(find.text(description), findsOneWidget);
+      final title = find.text(t.settings_screen.default_fee_priority);
+      await tester.ensureVisible(title);
+      // 선택값과 화살표는 제목·설명 두 줄의 가운데에 온다.
+      final row = find.ancestor(of: title, matching: find.byType(SingleButton));
+      final block = tester.getRect(title).expandToInclude(tester.getRect(find.text(description)));
+      for (final trailing in [
+        find.text(TransactionFeeLevel.halfhour.text),
+        find.byIcon(Icons.keyboard_arrow_right_rounded),
+      ]) {
+        expect(tester.getCenter(find.descendant(of: row, matching: trailing)).dy, closeTo(block.center.dy, .5));
+      }
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      final sheet = find.byType(DefaultFeeLevelBottomSheet);
+      expect(find.descendant(of: sheet, matching: title), findsOneWidget);
+      expect(find.descendant(of: sheet, matching: find.text(description)), findsNothing);
+      // 아이콘 폭이 달라도 세 제목은 같은 위치에서 시작한다.
+      final titleLefts = [
+        for (final level in TransactionFeeLevel.values)
+          tester.getTopLeft(find.descendant(of: sheet, matching: find.text(level.text))).dx,
+      ];
+      for (final left in titleLefts) {
+        expect(left, closeTo(titleLefts.first, .01));
+      }
+    });
+  }
+
+  testWidgets('saved fee priorities are restored and unknown values fall back to medium', (tester) async {
+    final saved = await storedPreferences(AppLocale.ko, storedFeeLevel: TransactionFeeLevel.fastest.name);
+    expect(saved.defaultFeeLevel, TransactionFeeLevel.fastest);
+    final unknown = await storedPreferences(AppLocale.ko, storedFeeLevel: 'unknown');
+    expect(unknown.defaultFeeLevel, TransactionFeeLevel.halfhour);
+  });
+
   for (final network in [NetworkType.mainnet, NetworkType.testnet, NetworkType.regtest]) {
     for (final locale in AppLocale.values) {
       testWidgets('number format search persists a selection without a wallet ($network, ${locale.languageCode})', (
@@ -277,7 +397,7 @@ void main() {
       ) async {
         NetworkType.setNetworkType(network);
         wallets = [];
-        final provider = await numberFormatPreferences(locale);
+        final provider = await storedPreferences(locale);
         await pump(tester, preferenceProvider: provider);
         await searchTap(tester, t.settings_screen.number_format, FeatureIds.appSettings);
 
@@ -318,7 +438,7 @@ void main() {
   }
 
   testWidgets('number format search waits for the keyboard and ignores duplicate taps', (tester) async {
-    final provider = await numberFormatPreferences(AppLocale.ko);
+    final provider = await storedPreferences(AppLocale.ko);
     wallets = [];
     await pump(tester, preferenceProvider: provider);
     await tester.enterText(find.byKey(const Key('all-features-search')), '숫자 구분');

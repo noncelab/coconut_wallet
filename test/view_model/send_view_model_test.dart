@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:coconut_lib/coconut_lib.dart';
 
 import 'package:coconut_wallet/enums/network_enums.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/model/node/wallet_update_info.dart';
 import 'package:coconut_wallet/model/node/node_provider_state.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
@@ -15,6 +17,7 @@ import 'package:coconut_wallet/providers/view_model/send/send_view_model.dart';
 import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/repository/realm/wallet_preferences_repository.dart';
+import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class FakeWalletListItemBase extends Fake implements WalletItemBase {
@@ -56,8 +59,10 @@ class FakeSendInfoProvider extends Fake implements SendInfoProvider {
 
 class FakePreferenceProvider extends Fake implements PreferenceProvider {
   final BitcoinUnit unit;
+  @override
+  final TransactionFeeLevel defaultFeeLevel;
 
-  FakePreferenceProvider({this.unit = BitcoinUnit.sats});
+  FakePreferenceProvider({this.unit = BitcoinUnit.sats, this.defaultFeeLevel = TransactionFeeLevel.halfhour});
 
   @override
   BitcoinUnit get currentUnit => unit;
@@ -84,29 +89,103 @@ class FakeUtxoRepository extends Fake implements UtxoRepository {}
 
 class FakeWalletPreferencesRepository extends Fake implements WalletPreferencesRepository {}
 
+class _TestSendViewModel extends SendViewModel {
+  final response = Completer<RecommendedFee?>();
+
+  _TestSendViewModel({
+    required FakeWalletProvider walletProvider,
+    BitcoinUnit unit = BitcoinUnit.sats,
+    TransactionFeeLevel defaultFeeLevel = TransactionFeeLevel.halfhour,
+    void Function(String)? onRate,
+    int? walletId,
+    int? draftId,
+  }) : super(
+         walletProvider,
+         FakeSendInfoProvider(),
+         FakePreferenceProvider(unit: unit, defaultFeeLevel: defaultFeeLevel),
+         FakeTransactionDraftRepository(),
+         FakeUtxoRepository(),
+         _SendNode(),
+         true,
+         (_) {},
+         onRate ?? (_) {},
+         (_) {},
+         walletId,
+         SendEntryPoint.home,
+         draftId,
+         null,
+       );
+
+  @override
+  Future<RecommendedFee?> loadRecommendedFees() => response.future;
+}
+
 void main() {
-  SendViewModel createViewModel({required FakeWalletProvider walletProvider, BitcoinUnit unit = BitcoinUnit.sats}) {
-    return SendViewModel(
-      walletProvider,
-      FakeSendInfoProvider(),
-      FakePreferenceProvider(unit: unit),
-      FakeTransactionDraftRepository(),
-      FakeUtxoRepository(),
-      _SendNode(),
-      true,
-      (_) {},
-      (_) {},
-      (_) {},
-      null,
-      SendEntryPoint.home,
-      null,
-      [],
-    );
+  const createViewModel = _TestSendViewModel.new;
+
+  for (final (level, expected) in [
+    (TransactionFeeLevel.hour, '0.14'),
+    (TransactionFeeLevel.halfhour, '2.0'),
+    (TransactionFeeLevel.fastest, '3.0'),
+  ]) {
+    test('새 송금에 저장된 ${level.name} 등급의 추천값을 한 번만 적용한다', () async {
+      final rates = <String>[];
+      final vm = createViewModel(walletProvider: FakeWalletProvider(), defaultFeeLevel: level, onRate: rates.add);
+      addTearDown(vm.dispose);
+      vm.response.complete(RecommendedFee(3, 2, 0.14, null, null));
+      await Future<void>.delayed(Duration.zero);
+      await vm.refreshRecommendedFees();
+      expect(rates, [expected]);
+    });
   }
+
+  test('열려던 지갑이 없어져도 추천 수수료를 받고 송금을 대기한다', () async {
+    final rates = <String>[];
+    final vm = createViewModel(walletProvider: FakeWalletProvider(), walletId: 1, onRate: rates.add);
+    addTearDown(vm.dispose);
+    vm.response.complete(RecommendedFee(3, 2, 1, null, null));
+    await Future<void>.delayed(Duration.zero);
+    expect(rates, ['2.0']);
+    expect(vm.estimatedFeeInSats, isNull);
+    expect(vm.isReadyToSend, isFalse);
+  });
+
+  test('저장된 등급의 추천값이 없으면 수수료 입력을 비워 둔다', () async {
+    final rates = <String>[];
+    final vm = createViewModel(walletProvider: FakeWalletProvider(), onRate: rates.add);
+    addTearDown(vm.dispose);
+    vm.response.complete(RecommendedFee(3, null, 1, null, null));
+    await Future<void>.delayed(Duration.zero);
+    expect(rates, isEmpty);
+  });
+
+  for (final manualText in ['0.12', '']) {
+    test('추천 응답이 도착하기 전 직접 편집한 값 "$manualText"을 유지한다', () async {
+      final rates = <String>[];
+      final vm = createViewModel(walletProvider: FakeWalletProvider(), onRate: rates.add);
+      addTearDown(vm.dispose);
+      vm.setFeeRateText(manualText);
+      vm.response.complete(RecommendedFee(3, 2, 1, null, null));
+      await Future<void>.delayed(Duration.zero);
+      expect(rates, isEmpty);
+      // 유지한 값도 새로 받은 최소 추천값(1)보다 낮으면 경고한다.
+      expect(vm.isFeeRateLowerThanMin, manualText.isNotEmpty);
+    });
+  }
+
+  test('초안으로 시작하면 추천 수수료로 자동 입력하지 않는다', () async {
+    final rates = <String>[];
+    final vm = createViewModel(walletProvider: FakeWalletProvider(), onRate: rates.add, draftId: 1);
+    addTearDown(vm.dispose);
+    vm.response.complete(RecommendedFee(3, 2, 1, null, null));
+    await Future<void>.delayed(Duration.zero);
+    expect(rates, isEmpty);
+  });
 
   testWidgets('수수료 응답 전에 보내기 화면을 닫아도 오류가 발생하지 않는다', (tester) async {
     final viewModel = createViewModel(walletProvider: FakeWalletProvider());
     viewModel.dispose();
+    viewModel.response.complete(RecommendedFee(3, 2, 1, null, null));
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
   });

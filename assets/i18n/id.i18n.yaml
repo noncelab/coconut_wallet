@@ -300,6 +300,7 @@ feature_search:
   app_settings_language: "Bahasa"
   app_settings_theme: "mode gelap, mode terang, mode tampilan"
   app_settings_number_format: "format angka, pemisahan angka, ribuan, desimal, pemisah"
+  app_settings_default_fee_priority: "tarif biaya, biaya jaringan, lambat, sedang, cepat"
   app_settings_utxo_selection: "pemilihan koin, kontrol koin"
   app_settings_electrum: "node, server, port"
   app_settings_explorer: "mempool, penjelajah blok"
@@ -1183,6 +1184,8 @@ pin_setting_screen:
   set_to_4_digit: "Gunakan PIN 4 digit"
 
 settings_screen:
+  default_fee_priority: "Prioritas biaya"
+  default_fee_priority_description: "Pilih kecepatan pengiriman bawaan"
   disable_app_lock_title: "Nonaktifkan kunci aplikasi?"
   disable_app_lock_description: "Ada hot wallet yang masih memiliki saldo. Jika kunci aplikasi dinonaktifkan, PIN aplikasi atau autentikasi biometrik tidak akan diminta saat Anda mengirim dari hot wallet atau melihat seed phrase."
   disable_app_lock_confirm: "Nonaktifkan kunci"

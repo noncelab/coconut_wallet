@@ -95,6 +95,9 @@ class PreferenceProvider extends ChangeNotifier {
   late bool _isManualUtxoSelectionMode;
   bool get isManualUtxoSelectionMode => _isManualUtxoSelectionMode;
 
+  late TransactionFeeLevel _defaultFeeLevel;
+  TransactionFeeLevel get defaultFeeLevel => _defaultFeeLevel;
+
   /// 선택된 통화
   late FiatCode _selectedFiat;
   FiatCode get selectedFiat => _selectedFiat;
@@ -212,6 +215,11 @@ class PreferenceProvider extends ChangeNotifier {
             )
             : UtxoOrder.byAmountDesc;
     _isManualUtxoSelectionMode = _sharedPrefs.getBool(SharedPrefKeys.kIsManualUtxoSelectionMode);
+    final savedFeeLevel = _sharedPrefs.getString(SharedPrefKeys.kDefaultFeeLevel);
+    _defaultFeeLevel = TransactionFeeLevel.values.firstWhere(
+      (level) => level.name == savedFeeLevel,
+      orElse: () => TransactionFeeLevel.halfhour,
+    );
     _utxoTierTheme = UtxoTierThemes.fromId(_sharedPrefs.getString(SharedPrefKeys.kUtxoTierThemeId));
 
     _themeVariant = _loadThemeVariant();
@@ -762,6 +770,14 @@ class PreferenceProvider extends ChangeNotifier {
   Future<void> setManualUtxoSelectionMode(bool isManual) async {
     _isManualUtxoSelectionMode = isManual;
     await _sharedPrefs.setBool(SharedPrefKeys.kIsManualUtxoSelectionMode, isManual);
+    notifyListeners();
+  }
+
+  Future<void> setDefaultFeeLevel(TransactionFeeLevel level) async {
+    if (!await _sharedPrefs.setStringAndConfirm(SharedPrefKeys.kDefaultFeeLevel, level.name)) {
+      throw StateError('Failed to save the default fee priority');
+    }
+    _defaultFeeLevel = level;
     notifyListeners();
   }
 
