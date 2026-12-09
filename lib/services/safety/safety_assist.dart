@@ -54,6 +54,17 @@ class AssistDestination {
   bool get canPreselect => !cannotVerifySeed && !onThisDevice && kind != AssistDestinationKind.vaultNewWallet;
 }
 
+enum DestinationExclusion {
+  source,
+  sharedSourceKey,
+  caution,
+  openIncident,
+  addressMismatch,
+  bsmsMismatch,
+  sharedUnsafeKey,
+  unavailable,
+}
+
 /// 목적지를 받을 수 없는 이유
 enum DestinationProblem {
   /// 형식이 틀렸거나 지금 네트워크 주소가 아님
@@ -92,26 +103,44 @@ abstract final class SafetyAssist {
     Set<int> cautionWalletIds = const {},
     RescueDestination? rescueDestination,
     SafetyState? safetyState,
+    void Function(WalletItemBase, DestinationExclusion)? onExcluded,
   }) {
-    final excluded = {...cautionWalletIds, if (safetyState != null) ...unsafeWalletIds(safetyState, wallets)};
-    final incidentFingerprints = fingerprintsOf(incidentWallet);
-    final incidentKeys = _accountKeysOf(incidentWallet);
-    final candidates = [
-      for (final w in wallets)
-        if (w.id != incidentWallet.id &&
-            w.descriptor != incidentWallet.descriptor &&
-            !excluded.contains(w.id) &&
-            (w.hotWalletMetadata?.lifecycleState ?? HotWalletLifecycleState.active) == HotWalletLifecycleState.active &&
-            !fingerprintsOf(w).any(incidentFingerprints.contains) &&
-            // MFP 없이 같은 확장 공개키로 추가한 지갑도 같은 주소를 만든다(버전 바이트와 무관하게 키로 비교)
-            !_accountKeysOf(w).any(incidentKeys.contains))
-          AssistDestination(
-            w.hasLocalKey ? AssistDestinationKind.otherWallet : AssistDestinationKind.watchOnlyWallet,
-            wallet: w,
-            cannotVerifySeed: incidentFingerprints.isEmpty || fingerprintsOf(w).isEmpty,
-            isRescueDestination: rescueDestination?.walletId == w.id,
-          ),
-    ];
+    final unsafe = {
+      for (final id in cautionWalletIds) id: DestinationExclusion.caution,
+      if (safetyState != null) ..._unsafeReasons(safetyState, wallets),
+    };
+    final sourceFingerprints = fingerprintsOf(incidentWallet);
+    final sourceKeys = _accountKeysOf(incidentWallet);
+    final candidates = <AssistDestination>[];
+    for (final wallet in wallets) {
+      final fingerprints = fingerprintsOf(wallet);
+      final reason = switch (wallet) {
+        _ when wallet.id == incidentWallet.id => DestinationExclusion.source,
+        _
+            when wallet.descriptor == incidentWallet.descriptor ||
+                fingerprints.any(sourceFingerprints.contains) ||
+                _accountKeysOf(wallet).any(sourceKeys.contains) =>
+          DestinationExclusion.sharedSourceKey,
+        _ when unsafe.containsKey(wallet.id) => unsafe[wallet.id],
+        _
+            when (wallet.hotWalletMetadata?.lifecycleState ?? HotWalletLifecycleState.active) !=
+                HotWalletLifecycleState.active =>
+          DestinationExclusion.unavailable,
+        _ => null,
+      };
+      if (reason != null) {
+        onExcluded?.call(wallet, reason);
+        continue;
+      }
+      candidates.add(
+        AssistDestination(
+          wallet.hasLocalKey ? AssistDestinationKind.otherWallet : AssistDestinationKind.watchOnlyWallet,
+          wallet: wallet,
+          cannotVerifySeed: sourceFingerprints.isEmpty || fingerprints.isEmpty,
+          isRescueDestination: rescueDestination?.walletId == wallet.id,
+        ),
+      );
+    }
     // 비상 목적지는 맨 위로. 단 이 기기 지갑이면 제자리(이 기기 목적지는 언제나 다른 선택지 뒤)
     bool lifted(AssistDestination d) => d.isRescueDestination && !d.onThisDevice;
     List<AssistDestination> section(AssistDestinationKind kind) => [
@@ -140,21 +169,29 @@ abstract final class SafetyAssist {
   /// (보기 전용·탭루트 mismatch·confirmedMismatch, 다중서명 BSMS 불일치 = 바꿔치기 위험). 검증 안 한 지갑은 고를 수 있다.
   /// 해시는 엔진과 같은 규칙(지갑 디스크립터의 [WalletVerification.descriptorHash]). 디스크립터가 바뀐 기록은 무시
   /// 제외 지갑과 같은 시드(MFP)·같은 계정 키를 쓰는 지갑(예: 사용 주의 핫월렛의 보기 전용 사본)도 함께 뺀다
-  static Set<int> unsafeWalletIds(SafetyState state, List<WalletItemBase> wallets) {
+  static Set<int> unsafeWalletIds(SafetyState state, List<WalletItemBase> wallets) =>
+      _unsafeReasons(state, wallets).keys.toSet();
+
+  static Map<int, DestinationExclusion> _unsafeReasons(SafetyState state, List<WalletItemBase> wallets) {
     final direct = {
-      ...state.cautionWalletIds,
-      for (final i in state.incidents)
-        if (i.isOpen) i.walletId,
-      for (final w in wallets)
-        if (_verificationMismatch(state, w)) w.id,
+      for (final id in state.cautionWalletIds) id: DestinationExclusion.caution,
+      for (final incident in state.incidents)
+        if (incident.isOpen) incident.walletId: DestinationExclusion.openIncident,
+      for (final wallet in wallets)
+        if (_verificationMismatch(state, wallet))
+          wallet.id:
+              wallet.walletType == WalletType.multiSignature
+                  ? DestinationExclusion.bsmsMismatch
+                  : DestinationExclusion.addressMismatch,
     };
-    final unsafe = wallets.where((w) => direct.contains(w.id)).toList();
+    final unsafe = wallets.where((w) => direct.containsKey(w.id));
     final fingerprints = {for (final w in unsafe) ...fingerprintsOf(w)};
     final keys = {for (final w in unsafe) ..._accountKeysOf(w)};
     return {
-      ...direct,
       for (final w in wallets)
-        if (fingerprintsOf(w).any(fingerprints.contains) || _accountKeysOf(w).any(keys.contains)) w.id,
+        if (fingerprintsOf(w).any(fingerprints.contains) || _accountKeysOf(w).any(keys.contains))
+          w.id: DestinationExclusion.sharedUnsafeKey,
+      ...direct,
     };
   }
 
