@@ -3670,6 +3670,51 @@ void main() {
     expect((await h.service.read()).isEnabled, isTrue);
   });
 
+  for (final network in [NetworkType.regtest, NetworkType.mainnet]) {
+    testWidgets('설정의 유비키 잠금은 페이드 없이 밀려 들어오고 가장자리 스와이프로 돌아간다 | $network', (tester) async {
+      final h = _Harness(tester);
+      await h.setUp(enabled: false, network: network);
+      final premium =
+          network == NetworkType.mainnet
+              ? FakeEntitlementService(initial: const PremiumState(PremiumStatus.active))
+              : null;
+      if (premium != null) addTearDown(premium.dispose);
+      await tester.runAsync(loadYubikeyRenderFonts);
+      await h.show(premium: premium);
+      await h.tapText(t.yubikey_lock.title);
+      await tester.pump();
+      final page = find.byType(YubikeyLockScreen, skipOffstage: false);
+      final width = tester.getSize(page).width;
+      final positions = <Offset>[];
+      final fadedFrames = <int>[];
+      for (var ms = 0; ms <= 512; ms += 16) {
+        if (ms > 0) await tester.pump(const Duration(milliseconds: 16));
+        positions.add(tester.getTopLeft(page));
+        final fades = tester.widgetList<FadeTransition>(find.ancestor(of: page, matching: find.byType(FadeTransition)));
+        if (fades.any((fade) => fade.opacity.value < 1)) fadedFrames.add(ms);
+        await saveYubikeyRender(tester, h.boundary, '$network-push-$ms', destination: yubikeyDeltaRenderDir);
+      }
+      expect(fadedFrames, isEmpty);
+      expect(positions.first, Offset(width, 0));
+      expect(positions.last, Offset.zero);
+      expect(positions[1].dx, inExclusiveRange(0, width));
+      for (var i = 1; i < positions.length; i++) {
+        expect(positions[i].dy, 0);
+        expect(positions[i].dx, lessThanOrEqualTo(positions[i - 1].dx));
+      }
+
+      final swipe = await tester.startGesture(const Offset(1, 300));
+      await swipe.moveBy(const Offset(30, 0));
+      await swipe.moveBy(Offset(width * .65, 0));
+      await tester.pump();
+      expect(tester.getTopLeft(page).dx, inExclusiveRange(0, width));
+      await swipe.up();
+      await tester.pumpAndSettle();
+      expect(page, findsNothing);
+      expect(find.byType(AppSettingsScreen), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
+
   testWidgets('mainnet off rows open the appropriate destination as Premium resolves', (tester) async {
     final h = _Harness(tester);
     await h.setUp(enabled: false, network: NetworkType.mainnet);
