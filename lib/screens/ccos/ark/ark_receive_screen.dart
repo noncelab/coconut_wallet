@@ -137,7 +137,7 @@ class _ArkReceiveViewState extends State<_ArkReceiveView> {
     final colors = context.coconutColors;
     final viewModel = context.watch<ArkReceiveViewModel>();
     final received = viewModel.receivedSats;
-    if (received != null) return _ArkReceivedView(amountSats: received);
+    if (received != null) return _ArkReceivedView(amountSats: received, overArk: viewModel.receivedOverArk);
     final qrData = viewModel.qrData;
     return Scaffold(
       backgroundColor: colors.background,
@@ -298,9 +298,10 @@ class _WayRow extends StatelessWidget {
 
 /// 띄워 둔 받기 화면에서 라이트닝 결제가 끝났을 때. 보내기 결과와 같은 배치
 class _ArkReceivedView extends StatelessWidget {
-  const _ArkReceivedView({required this.amountSats});
+  const _ArkReceivedView({required this.amountSats, required this.overArk});
 
   final int amountSats;
+  final bool overArk;
 
   @override
   Widget build(BuildContext context) {
@@ -320,7 +321,7 @@ class _ArkReceivedView extends StatelessWidget {
                   dimension: 56,
                   child: Center(
                     child: SvgPicture.asset(
-                      FeatureArkIconPath.txLightningReceived,
+                      overArk ? FeatureArkIconPath.txReceived : FeatureArkIconPath.txLightningReceived,
                       key: const Key('ark-receive-received'),
                       width: 48,
                       height: 48,

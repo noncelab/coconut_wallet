@@ -400,13 +400,12 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                                   Text.rich(
                                     TextSpan(
                                       children: [
-                                        TextSpan(
-                                          text: arkWrapWords(
-                                            t.ark_wallet.exit_fee_out(
-                                              wallet: wallets.getWalletById(feeWalletId).name,
-                                              amount: sats(_outgoingSats),
-                                            ),
+                                        arkNumberSpan(
+                                          t.ark_wallet.exit_fee_out(
+                                            wallet: wallets.getWalletById(feeWalletId).name,
+                                            amount: sats(_outgoingSats),
                                           ),
+                                          CoconutTypography.body3_12.setColor(colors.secondaryText),
                                         ),
                                         WidgetSpan(
                                           alignment: PlaceholderAlignment.middle,
@@ -427,11 +426,13 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                                     ),
                                     style: CoconutTypography.body3_12.setColor(colors.secondaryText),
                                   ),
-                                  Text(
-                                    t.ark_wallet.wallet_balance(
-                                      amount: sats(wallets.getWalletBalance(feeWalletId).confirmed),
+                                  Text.rich(
+                                    arkNumberSpan(
+                                      t.ark_wallet.wallet_balance(
+                                        amount: sats(wallets.getWalletBalance(feeWalletId).confirmed),
+                                      ),
+                                      CoconutTypography.body3_12.setColor(colors.secondaryText),
                                     ),
-                                    style: CoconutTypography.body3_12.setColor(colors.secondaryText),
                                   ),
                                 ],
                               ),

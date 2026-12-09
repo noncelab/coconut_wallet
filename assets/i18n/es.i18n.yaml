@@ -1889,8 +1889,9 @@ alert:
     btn_view: "Ir al tutorial"
   forgot_password:
     title: "¿Olvidaste tu contraseña?"
-    description: "Puedes restablecer tu contraseña pulsando [Restablecer]. Cambiar la contraseña restablecerá la lista de billeteras sincronizadas."  
+    description: "Puedes restablecer tu contraseña pulsando [Restablecer]. Cambiar la contraseña restablecerá la lista de billeteras."
     btn_reset: "Restablecer"
+    description_with_bark_wallet: "Puedes restablecer tu contraseña pulsando [Restablecer]. Cambiar la contraseña restablecerá la lista de billeteras y Bark Wallet."
   wallet_add:
     update_failed: "Fallo al actualizar"
     update_failed_description: "No hay información para actualizar para $name"

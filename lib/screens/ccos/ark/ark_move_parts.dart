@@ -196,6 +196,22 @@ String arkFeeRateText(num satPerVb) =>
 String arkWrapWords(String text) =>
     LocaleSettings.currentLocale == AppLocale.ko ? TextUtils.preventLineBreakInsideWords(text) : text;
 
+final _arkNumberPattern = RegExp(r'\d[\d.,]*(?: ?(?:sats|sat/vB|BTC))?');
+
+/// 숫자와 단위는 숫자 글꼴, 나머지는 [style]
+TextSpan arkNumberSpan(String text, TextStyle style) {
+  final number = style.copyWith(fontFamily: CoconutTypography.kNumberFontFamily);
+  final spans = <TextSpan>[];
+  var start = 0;
+  for (final match in _arkNumberPattern.allMatches(text)) {
+    if (match.start > start) spans.add(TextSpan(text: arkWrapWords(text.substring(start, match.start))));
+    spans.add(TextSpan(text: match[0]!.replaceAll(' ', '\u00A0'), style: number));
+    start = match.end;
+  }
+  if (start < text.length) spans.add(TextSpan(text: arkWrapWords(text.substring(start))));
+  return TextSpan(style: style, children: spans);
+}
+
 /// 채우기·내보내기의 흐름. 위에서 아래로 보내는 지갑(금액 칸) → 수수료 → 받는 지갑(들어오는 금액)
 class ArkMoveRoute extends StatelessWidget {
   /// 수수료 한 줄과 총 소요 금액 한 줄 높이. 계산 전후로 카드 사이가 벌어지지 않게 미리 잡아 둠
@@ -309,7 +325,7 @@ class ArkMoveRoute extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  for (final fee in fees) Text(arkWrapWords(fee), style: secondary),
+                                  for (final fee in fees) Text.rich(arkNumberSpan(fee, secondary)),
                                   if (total != null) ...[
                                     CoconutLayout.spacing_100h,
                                     Row(
@@ -358,7 +374,7 @@ class ArkMoveRoute extends StatelessWidget {
               ),
               if (arrivalDetail != null) ...[
                 CoconutLayout.spacing_100h,
-                Text(arkWrapWords(arrivalDetail!), style: secondary),
+                Text.rich(arkNumberSpan(arrivalDetail!, secondary)),
               ],
             ],
           ],

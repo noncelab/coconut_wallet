@@ -92,6 +92,12 @@ class ArkWalletProvider extends ChangeNotifier {
   void showInvoiceOnScreen(String paymentHash) => _invoicesOnScreen.add(paymentHash);
   void hideInvoiceFromScreen(String paymentHash) => _invoicesOnScreen.remove(paymentHash);
   bool isInvoiceOnScreen(String? paymentHash) => paymentHash != null && _invoicesOnScreen.contains(paymentHash);
+
+  /// 받기 화면이 떠 있으면 아크로 받은 결제는 그 화면의 완료 화면이 알림
+  int _receiveScreens = 0;
+  void showReceiveScreen() => _receiveScreens++;
+  void hideReceiveScreen() => _receiveScreens = _receiveScreens > 0 ? _receiveScreens - 1 : 0;
+  bool get isReceiveScreenOpen => _receiveScreens > 0;
   Timer? _syncTimer;
   AppLifecycleListener? _lifecycle;
   List<ArkVtxo> _vtxos = const [];
@@ -139,6 +145,9 @@ class ArkWalletProvider extends ChangeNotifier {
   }
 
   bool get hasWallet => _info != null;
+
+  /// 잠금 화면에서도 앎. 저장된 지갑 정보만 봄
+  bool get hasStoredWallet => _info != null || _store.read() != null;
   ArkWalletState get state => _state;
   ArkCreateStep? get step => _step;
   ArkBalance get balance => _balance.withoutRoundInputsStillSpendable(_roundInputsStillSpendable());
@@ -544,13 +553,14 @@ class ArkWalletProvider extends ChangeNotifier {
       _serial(() => _backend.estimateExportFee(_info!.fingerprint, address, amountSats: amountSats));
 
   /// 아크 잔액을 내 지갑 주소로. [amountSats]가 없으면 전부
-  /// 거래 ID. 전송 전 일시 오류로 미뤄졌으면 null, bark가 다음 동기화 때 이어서 함
+  /// 거래 ID. 오류가 나도 bark가 내보내기를 붙잡고 있으면 null, 다음 동기화 때 bark가 이어서 함
   Future<String?> export(String address, {int? amountSats}) => _serial(() async {
     final fingerprint = _info!.fingerprint;
+    final before = await _exportState(fingerprint);
     try {
       return await _backend.export(fingerprint, address, amountSats: amountSats);
     } catch (error) {
-      if (!_isParkedOffboard(error)) rethrow;
+      if (!await _exportStillRunning(fingerprint, before)) rethrow;
       Logger.error('ArkWalletProvider: export parked, bark retries on the next sync: $error');
       return null;
     } finally {
@@ -558,7 +568,40 @@ class ArkWalletProvider extends ChangeNotifier {
     }
   });
 
-  static bool _isParkedOffboard(Object error) => error.toString().contains('could not complete yet (parked');
+  /// 오류 뒤에도 bark가 내보내기를 붙잡고 있는지. 새 내보내기 항목이 생겼거나 내보내는 중인 잔액이 늘었으면 진행 중
+  Future<bool> _exportStillRunning(String fingerprint, ({int? pendingOffboard, int? lastMovementId}) before) async {
+    final after = await _exportState(fingerprint);
+    final lastBefore = before.lastMovementId;
+    try {
+      final started = (await _backend.history(fingerprint)).any(
+        (movement) =>
+            (lastBefore == null || movement.id > lastBefore) &&
+            (movement.kind == ArkMovementKind.sendOnchain || movement.kind == ArkMovementKind.offboard) &&
+            !movement.isFailed,
+      );
+      if (started && lastBefore != null) return true;
+    } catch (_) {}
+    final pendingBefore = before.pendingOffboard;
+    final pendingAfter = after.pendingOffboard;
+    return pendingBefore != null && pendingAfter != null && pendingAfter > pendingBefore;
+  }
+
+  Future<({int? pendingOffboard, int? lastMovementId})> _exportState(String fingerprint) async {
+    int? lastMovementId;
+    try {
+      final history = await _backend.history(fingerprint);
+      lastMovementId = history.isEmpty ? 0 : history.map((movement) => movement.id).reduce((a, b) => a > b ? a : b);
+    } catch (_) {}
+    return (pendingOffboard: await _pendingOffboard(fingerprint), lastMovementId: lastMovementId);
+  }
+
+  Future<int?> _pendingOffboard(String fingerprint) async {
+    try {
+      return (await _backend.balance(fingerprint)).pendingOffboard;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<ArkExitQuote> estimateExit() => _serial(() => _backend.estimateExit(_info!.fingerprint));
 

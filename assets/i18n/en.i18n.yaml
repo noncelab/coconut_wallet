@@ -1889,8 +1889,9 @@ alert:
     btn_view: "Go to Tutorial"
   forgot_password:
     title: "Forgot your password?"
-    description: "You can reset your password by pressing [Reset]. Changing the password will reset the synchronized wallet list."
+    description: "You can reset your password by pressing [Reset]. Changing the password will reset the wallet list."
     btn_reset: "Reset"
+    description_with_bark_wallet: "You can reset your password by pressing [Reset]. Changing the password will reset the wallet list and Bark Wallet."
   wallet_add:
     update_failed: "Update Failed"
     update_failed_description: "No information to update for $name"

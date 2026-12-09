@@ -29,6 +29,7 @@ class _ArkReceivedToastState extends State<ArkReceivedToast> {
       if (!mounted) return;
       final wallet = context.read<ArkWalletProvider>();
       if (wallet.isInvoiceOnScreen(movement.paymentHash)) return;
+      if (movement.kind == ArkMovementKind.arkReceive && wallet.isReceiveScreenOpen) return;
       final amount = wallet.unit.displayBitcoinAmount(movement.effectiveBalanceSats, withUnit: true);
       CoconutToast.showToast(
         context: context,

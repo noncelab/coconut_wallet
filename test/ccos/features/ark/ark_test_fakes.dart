@@ -112,6 +112,16 @@ mixin FakeArkMoves implements ArkWalletBackend {
   int boardFee = 100;
   int exportFee = 50;
   Object? exportError;
+
+  /// 오류를 던지면서 bark가 내보내기를 붙잡아 둔 금액
+  int exportParkedSats = 0;
+
+  void parkExport(int sats) {}
+
+  /// 오류를 던지면서 bark가 진행 중인 내보내기 항목을 남김
+  bool exportLeavesMovement = false;
+
+  void leaveExportMovement() {}
   final List<(String, ArkBoardFunding)> boarded = [];
   final List<String> broadcasted = [];
   final List<(String, int?)> exported = [];
@@ -146,7 +156,11 @@ mixin FakeArkMoves implements ArkWalletBackend {
 
   @override
   Future<String> export(String fingerprint, String address, {int? amountSats}) async {
-    if (exportError != null) throw exportError!;
+    if (exportError != null) {
+      if (exportParkedSats > 0) parkExport(exportParkedSats);
+      if (exportLeavesMovement) leaveExportMovement();
+      throw exportError!;
+    }
     exported.add((address, amountSats));
     return 'txid-export';
   }
@@ -281,6 +295,43 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
   final Set<String> wallets = {};
   final Set<String> opened = {};
   ArkBalance currentBalance = ArkBalance.zero;
+
+  @override
+  void leaveExportMovement() {
+    movements = [
+      ArkMovement(
+        id: movements.fold(0, (last, movement) => movement.id > last ? movement.id : last) + 1,
+        status: ArkMovementStatus.pending,
+        subsystemName: 'bark.offboard',
+        subsystemKind: 'send_onchain',
+        metadataJson: '{}',
+        effectiveBalanceSats: -17505,
+        offchainFeeSats: 2505,
+        sentTo: const [],
+        receivedOn: const [],
+        inputVtxoIds: const [],
+        outputVtxoIds: const [],
+        createdAt: DateTime(2026, 12, 9),
+      ),
+      ...movements,
+    ];
+  }
+
+  @override
+  void parkExport(int sats) {
+    final balance = currentBalance;
+    currentBalance = ArkBalance(
+      spendable: balance.spendable - sats,
+      pendingInRound: balance.pendingInRound,
+      pendingBoard: balance.pendingBoard,
+      pendingExit: balance.pendingExit,
+      pendingLightningSend: balance.pendingLightningSend,
+      claimableLightningReceive: balance.claimableLightningReceive,
+      needsRefresh: balance.needsRefresh,
+      pendingArkoorSend: balance.pendingArkoorSend,
+      pendingOffboard: balance.pendingOffboard + sats,
+    );
+  }
 
   /// 주어지면 bark 생성이 이 완료를 기다림
   Completer<void>? createGate;

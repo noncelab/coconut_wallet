@@ -1828,8 +1828,9 @@ alert:
     btn_view: "Zur Anleitung gehen"
   forgot_password:
     title: "Passwort vergessen?"
-    description: "Sie können Ihr Passwort zurücksetzen, indem Sie auf [Zurücksetzen] drücken. Das Ändern des Passworts setzt die synchronisierte Wallet-Liste zurück."
+    description: "Sie können Ihr Passwort zurücksetzen, indem Sie auf [Zurücksetzen] drücken. Das Ändern des Passworts setzt die Wallet-Liste zurück."
     btn_reset: "Zurücksetzen"
+    description_with_bark_wallet: "Sie können Ihr Passwort zurücksetzen, indem Sie auf [Zurücksetzen] drücken. Das Ändern des Passworts setzt die Wallet-Liste und Bark Wallet zurück."
   wallet_add:
     update_failed: "Update fehlgeschlagen"
     update_failed_description: "Keine Informationen zum Aktualisieren für $name"

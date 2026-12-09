@@ -1886,8 +1886,9 @@ alert:
     btn_view: "チュートリアルを見る"
   forgot_password:
     title: "パスワードを忘れましたか？"
-    description: "[再設定]を押してパスワードを再設定できます。パスワードを変更すると同期されたウォレットリストがリセットされます。"
+    description: "[再設定]を押してパスワードを再設定できます。パスワードを変更するとウォレットリストがリセットされます。"
     btn_reset: "再設定"
+    description_with_bark_wallet: "[再設定]を押してパスワードを再設定できます。パスワードを変更するとウォレットリストとBark Walletがリセットされます。"
   wallet_add:
     update_failed: "更新に失敗しました。"
     update_failed_description: "$nameに更新する情報がありません。"

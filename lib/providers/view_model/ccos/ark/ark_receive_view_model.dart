@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/utils/logger.dart';
@@ -9,7 +12,11 @@ enum ArkReceiveFormat { paymentRequest, lightningInvoice, arkAddress }
 class ArkReceiveViewModel extends ChangeNotifier {
   ArkReceiveViewModel(this._wallet) {
     _wallet.addListener(_onWalletChanged);
+    _wallet.showReceiveScreen();
+    _arkReceived = _wallet.received.listen(_onReceived);
   }
+
+  StreamSubscription<ArkMovement>? _arkReceived;
 
   final ArkWalletProvider _wallet;
 
@@ -96,6 +103,18 @@ class ArkReceiveViewModel extends ChangeNotifier {
   final Set<String> _shownInvoices = {};
   int? get receivedSats => _receivedSats;
 
+  /// 완료 화면 아이콘. 아크로 받았으면 아크, 아니면 라이트닝
+  bool _receivedOverArk = false;
+  bool get receivedOverArk => _receivedOverArk;
+
+  void _onReceived(ArkMovement movement) {
+    if (movement.kind != ArkMovementKind.arkReceive || _receivedSats != null) return;
+    _receivedSats = movement.effectiveBalanceSats;
+    _receivedOverArk = true;
+    _clearInvoice();
+    notifyListeners();
+  }
+
   void _onWalletChanged() {
     final invoice = _invoice;
     if (invoice == null || !_wallet.isInvoicePaid(invoice.paymentHash)) return;
@@ -124,6 +143,8 @@ class ArkReceiveViewModel extends ChangeNotifier {
       _wallet.hideInvoiceFromScreen(paymentHash);
     }
     _wallet.removeListener(_onWalletChanged);
+    _wallet.hideReceiveScreen();
+    _arkReceived?.cancel();
     super.dispose();
   }
 }
