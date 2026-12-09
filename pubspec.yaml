@@ -214,6 +214,7 @@ flutter:
 
   shaders:
     - shaders/liquid_glass.frag
+    - shaders/care_plus_aura.frag
 
   fonts:
     - family: SpaceGrotesk

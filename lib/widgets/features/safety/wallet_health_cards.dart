@@ -14,7 +14,6 @@ import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/safety/wallet_health_sheets.dart' show openSafetyCheckAction;
-import 'package:coconut_wallet/utils/custom_wallet_icons.dart';
 import 'package:coconut_wallet/utils/wallet_visual_style_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
@@ -1179,12 +1178,7 @@ class WalletHealthPremiumCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              SvgPicture.asset(
-                CustomWalletIcons.diamond,
-                width: 20,
-                height: 20,
-                colorFilter: ColorFilter.mode(health.premiumTitle, BlendMode.srcIn),
-              ),
+              const PremiumMark(),
               CoconutLayout.spacing_200w,
               Expanded(
                 child: Text(

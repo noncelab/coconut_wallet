@@ -894,7 +894,7 @@ class _PremiumVerifyingCard extends StatelessWidget {
             children: [
               Padding(
                 padding: EdgeInsets.only(top: safetyTitleLineTop(context, 20, tallest: 20)),
-                child: const PremiumMark(size: 20, muted: true),
+                child: const PremiumMark(),
               ),
               CoconutLayout.spacing_200w,
               Expanded(

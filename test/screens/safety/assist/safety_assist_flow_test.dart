@@ -44,7 +44,6 @@ import 'package:coconut_wallet/services/safety/safety_assist.dart';
 import 'package:coconut_wallet/services/safety/sweep_builder.dart';
 import 'package:coconut_wallet/services/safety/wallet_verification.dart';
 import 'package:coconut_wallet/utils/result.dart';
-import 'package:coconut_wallet/utils/custom_wallet_icons.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart'
     show PremiumActionCard, PremiumChip, PremiumHero, PremiumMark, SafetyIconCircle;
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
@@ -683,14 +682,14 @@ void main() {
       await tester.pumpAndSettle();
       await saveM14Render(tester, renderKey, network, 'assist-prepared');
       expect(find.byKey(const Key('safety-assist-rescue-ready')), findsOneWidget);
-      final diamond = find.byWidgetPredicate(
+      final coconut = find.byWidgetPredicate(
         (w) =>
             w is SvgPicture &&
             w.bytesLoader is SvgAssetLoader &&
-            (w.bytesLoader as SvgAssetLoader).assetName == CustomWalletIcons.diamond,
+            (w.bytesLoader as SvgAssetLoader).assetName == AppIconPath.coconutMainnet,
       );
       final training = m14Training(network);
-      expect(diamond, training ? findsNothing : findsOneWidget);
+      expect(coconut, training ? findsNothing : findsOneWidget);
       if (training) {
         expectNoPremiumCopy();
         expect(storeCalls, isEmpty);
@@ -1030,7 +1029,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('safety-guide-button')));
     await tester.pumpAndSettle();
-    env.wallets.events.add(WalletAdded(5));
+    env.wallets.events.add(const WalletAdded(5));
     await tester.pump();
     Navigator.of(env.host()).pop();
     await tester.pumpAndSettle();
@@ -2311,7 +2310,7 @@ void main() {
     );
     env.start();
     await tester.pumpAndSettle();
-    // H4: Premium "순간" 머리(회색 원 위 다이아 아님)
+    // 비상 이동이 준비되면 정지 마크를 표시한다.
     final page = find.byKey(const Key('safety-assist-rescue-ready'));
     expect(find.descendant(of: page, matching: find.byType(PremiumHero)), findsOneWidget);
     expect(find.descendant(of: page, matching: find.byType(SafetyIconCircle)), findsNothing);

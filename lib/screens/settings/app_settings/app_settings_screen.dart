@@ -406,7 +406,7 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                               animationEndValue: 0.97,
                               title: t.premium.settings_name,
                               wrapTitle: true,
-                              leftElement: PremiumMark(size: 20, muted: !state.isActive),
+                              leftElement: const PremiumMark(),
                               subtitle: label,
                               verticalSubtitleWhenNarrow: true,
                               subtitleStyle: (label.containsCJK

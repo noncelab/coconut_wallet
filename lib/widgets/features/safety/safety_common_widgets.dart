@@ -9,11 +9,12 @@ import 'package:coconut_wallet/repository/shared_preference/safety_store.dart' s
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToast, CoconutToastLevel;
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
-import 'package:coconut_wallet/utils/custom_wallet_icons.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_badge.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_coconut.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
@@ -335,32 +336,15 @@ class SafetyActionPill extends StatelessWidget {
   }
 }
 
-/// Premium 브랜드 표시(POLISH §2.3): 다이아를 로고 그라데이션으로 칠한다(`CoconutLogoIcon`과 같은 ShaderMask).
-/// 크기는 12·20·32, 구독 환영 화면만 40. [muted]는 구독 없음·만료 카드에만 쓰는 단색 `iconSecondary`
+/// 일반 행과 제목에 쓰는 정지형 코코넛 마크.
 class PremiumMark extends StatelessWidget {
-  const PremiumMark({super.key, required this.size, this.muted = false})
-    : assert(size == 12 || size == 20 || size == 32 || size == 40);
-
+  const PremiumMark({super.key, this.size = 20});
   final double size;
-  final bool muted;
-
   @override
-  Widget build(BuildContext context) {
-    if (context.watch<EntitlementService?>()?.showsPremium == false) return const SizedBox.shrink();
-    final colors = context.coconutColors;
-    final diamond = SvgPicture.asset(
-      CustomWalletIcons.diamond,
-      width: size,
-      height: size,
-      colorFilter: ColorFilter.mode(muted ? colors.iconSecondary : Colors.white, BlendMode.srcIn),
-    );
-    if (muted) return diamond;
-    return ShaderMask(
-      shaderCallback: colors.mainnetLogoGradient.createShader,
-      blendMode: BlendMode.srcIn,
-      child: diamond,
-    );
-  }
+  Widget build(BuildContext context) =>
+      context.watch<EntitlementService?>()?.showsPremium == false
+          ? const SizedBox.shrink()
+          : CarePlusCoconut(size: size);
 }
 
 /// Premium 바탕(POLISH §2.3): 바깥 로고 그라데이션 링 [ringWidth] + 안쪽 `premiumSurfaceGradient`(토스트와 같은 2겹).
@@ -508,7 +492,7 @@ class _PremiumSheenState extends State<_PremiumSheen> with SingleTickerProviderS
   }
 }
 
-/// "Premium" 알약. 보통 바탕(목록 줄·지갑 정보 행·화면 머리말)에만 두고 Premium 바탕 위에는 두지 않는다
+/// Care+ 기능 배지. 보통 바탕(목록 줄·지갑 정보 행·화면 머리말)에만 두고 Premium 바탕 위에는 두지 않는다
 class PremiumChip extends StatelessWidget {
   const PremiumChip._();
 
@@ -532,39 +516,15 @@ class PremiumChip extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) {
-    return PremiumSurface(
-      radius: 20,
-      ringWidth: 1,
-      padding: const EdgeInsets.symmetric(horizontal: Sizes.size8, vertical: 3),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const PremiumMark(size: 12),
-          CoconutLayout.spacing_50w,
-          Text(
-            t.premium.badge,
-            semanticsLabel: t.premium.name,
-            style: CoconutTypography.caption_10_Bold.setColor(context.coconutColors.premiumText),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const CarePlusBadge();
 }
 
-/// Premium "순간" 화면 머리(페이월 PA1, Assist 비상 이동 준비): 72 원 + 1.5 링 + PremiumMark 32
+/// 비상 이동 준비의 머리말에는 정지형 72px 마크를 쓴다.
 class PremiumHero extends StatelessWidget {
   const PremiumHero({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    if (context.watch<EntitlementService?>()?.showsPremium == false) return const SizedBox.shrink();
-    return const SizedBox.square(
-      dimension: 72,
-      child: PremiumSurface(radius: 36, ringWidth: 1.5, child: Center(child: PremiumMark(size: 32))),
-    );
-  }
+  Widget build(BuildContext context) => const PremiumMark(size: 72);
 }
 
 /// Premium으로 할 수 있는 다음 행동 카드(WH S3 "지금 이동"·"대응 준비", Assist "준비된 이동 있음").

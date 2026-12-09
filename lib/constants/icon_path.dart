@@ -7,7 +7,8 @@ abstract final class AppIconPath {
   static bool get isMainnet => !isTestnet;
   static String get _networkSuffix => isTestnet ? 'regtest' : 'mainnet';
 
-  static String get coconut => '$_brandAppBase/coconut-$_networkSuffix.svg';
+  static const String coconutMainnet = '$_brandAppBase/coconut-mainnet.svg';
+  static String get coconut => isMainnet ? coconutMainnet : '$_brandAppBase/coconut-regtest.svg';
   static String get coconutVault => '$_brandAppBase/coconut-vault-$_networkSuffix.svg';
 }
 

@@ -23,6 +23,7 @@ import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/common/overlays/custom_loading_overlay.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_badge.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_guide_scaffold.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
@@ -144,7 +145,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
   bool get _canRecheckPurchase => _checkout?.canRecheck == true || _playPending;
 
   bool _checkingStore = false;
-  bool _checkoutLoaderVisible = false;
+  bool _storeOverlayVisible = false;
   bool _pendingResult = false;
   bool _showingResult = false;
   bool? _resultToReturn;
@@ -195,8 +196,8 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     if (_checkingStore) return;
     final state = _premium.state.value;
     final waiting = _checkout != null && !_canRecheckPurchase && !state.isActive;
-    if (_checkoutLoaderVisible == waiting) return;
-    _checkoutLoaderVisible = waiting;
+    if (_storeOverlayVisible == waiting) return;
+    setState(() => _storeOverlayVisible = waiting);
     if (waiting) {
       context.loaderOverlay.show();
     } else {
@@ -326,10 +327,16 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
   Future<void> _restore() async {
     if (_canRecheckPurchase) return _recheckPurchase(restoreRequested: true);
     if (_checkingStore || _checkout != null) return;
-    setState(() => _checkingStore = true);
+    setState(() {
+      _checkingStore = true;
+      _storeOverlayVisible = true;
+    });
     await restorePremiumPurchases(context, _premium, showActiveToast: false);
     if (!mounted) return;
-    setState(() => _checkingStore = false);
+    setState(() {
+      _checkingStore = false;
+      _storeOverlayVisible = false;
+    });
     _scheduleRefresh();
   }
 
@@ -393,7 +400,11 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 48),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [..._intro(context), ..._compare(context), ..._plans(context)],
+              children: [
+                PremiumIntro(featured: premiumFeaturedFor(widget.source), coveredByLoader: _storeOverlayVisible),
+                ..._compare(context),
+                ..._plans(context),
+              ],
             ),
           ),
           // 본문이 고정 묶음 앞에서 칼로 자른 듯 끊기지 않게(FixedBottomButton 둘레와 같은 페이드)
@@ -552,9 +563,6 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     );
   }
 
-  /// PA1 소개: 영웅 영역 + 들어온 경로의 기능 + 나머지 기능(premium_intro.dart)
-  List<Widget> _intro(BuildContext context) => [PremiumIntro(featured: premiumFeaturedFor(widget.source))];
-
   /// PA2 무료와 Premium. 함께 쓰는 것을 먼저, Premium에서만 되는 것을 그다음에 둔다(소개 카드와 같은 순서)
   List<Widget> _compare(BuildContext context) {
     final colors = context.coconutColors;
@@ -628,13 +636,12 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const PremiumMark(size: 12),
-                          CoconutLayout.spacing_50w,
-                          Text(
-                            t.premium.badge,
+                          const PremiumMark(size: 16),
+                          const SizedBox(width: 4),
+                          CarePlusLabel(
+                            label: t.premium.badge,
                             semanticsLabel: t.premium.name,
-                            maxLines: 1,
-                            style: CoconutTypography.body3_12_Bold.setColor(colors.premiumText),
+                            style: CoconutTypography.body3_12_Bold,
                           ),
                         ],
                       ),
@@ -795,8 +802,8 @@ class _CompareRow extends StatelessWidget {
                 style: CoconutTypography.body3_12.setColor(context.coconutColors.primaryText),
               ),
             ),
-            SizedBox(width: 56, child: Center(child: free)),
-            SizedBox(width: 64, child: Center(child: premium)),
+            SizedBox(width: 60, child: Center(child: free)),
+            SizedBox(width: 60, child: Center(child: premium)),
           ],
         ),
       ),

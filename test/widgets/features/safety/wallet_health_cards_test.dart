@@ -122,7 +122,7 @@ void main() {
           var taps = 0;
           await _pump(tester, WalletHealthPremiumCard(onTap: () => taps++), variant: variant);
           expect(find.byType(PremiumChip), findsNothing); // Premium 바탕 위에는 칩을 두지 않는다
-          expect(find.byType(PremiumMark), findsNothing); // 젬은 제목 색 단색
+          expect(find.byType(PremiumMark), findsOneWidget);
           expect(tester.widget<PremiumSurface>(find.byType(PremiumSurface)).ringWidth, 0);
           expect(_text(t.premium.card.point_prepare), findsOneWidget);
           expect(_text(t.premium.card.point_rescue), findsOneWidget);

@@ -11,7 +11,10 @@ import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/single_button.dart';
+import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/common/overlays/custom_loading_overlay.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_motion.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_badge.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/foundation.dart';
@@ -132,22 +135,31 @@ String premiumStatusLabel(PremiumState state) => switch (state.status) {
   _ => t.premium.subscription.not_subscribed,
 };
 
-class _StatusCard extends StatelessWidget {
+class _StatusCard extends StatefulWidget {
   const _StatusCard({required this.state, required this.paywallSource});
 
   final PremiumState state;
   final PaywallSource paywallSource;
 
   @override
+  State<_StatusCard> createState() => _StatusCardState();
+}
+
+class _StatusCardState extends State<_StatusCard> {
+  bool _showedActive = false;
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
+    final paywallSource = widget.paywallSource;
     final colors = context.coconutColors;
     final subscription = t.premium.subscription;
     final title = CoconutTypography.body1_16_Bold.setColor(colors.primaryText);
     final detail = CoconutTypography.body3_12.setColor(colors.secondaryText);
-    // 구독 없음·만료는 빛 꺼진 젬 + 제목
-    Widget mutedTitle(String text) => Row(
+    // 구독 상태 제목 앞에는 같은 브랜드 로고를 둔다
+    Widget statusTitle(String text) => Row(
       children: [
-        const PremiumMark(size: 20, muted: true),
+        const PremiumMark(),
         CoconutLayout.spacing_200w,
         Expanded(child: Text(safetyKoText(text), style: title)),
       ],
@@ -163,30 +175,55 @@ class _StatusCard extends StatelessWidget {
       text: text,
       onPressed: () => PremiumPaywallScreen.open(context, source: paywallSource),
     );
-    final children = switch (state.status) {
-      // 갱신일은 쓰지 않는다: 자동 갱신을 껐는지 기기에서 알 수 없다
-      PremiumStatus.active => [
-        Row(
-          children: [
-            const PremiumMark(size: 20),
-            CoconutLayout.spacing_200w,
-            Expanded(
-              child: Text(
-                safetyKoText(subscription.active_title),
-                style: CoconutTypography.body1_16_Bold.setColor(colors.premiumText),
-              ),
+    if (state.status == PremiumStatus.active) {
+      final scaledType = MediaQuery.textScalerOf(context).scale(CoconutTypography.body2_14_Bold.fontSize!);
+      final large = scaledType >= 20;
+      final badge = CarePlusMotion(
+        key: const Key('care-plus-active-badge'),
+        duration: CarePlusBadge.sweepDuration,
+        initiallyComplete: _showedActive,
+        onEnter: () => _showedActive = true,
+        builder: (arrival, _) => CarePlusBadge(active: true, sheen: safetyReduceMotion(context) ? null : arrival),
+      );
+      return MergeSemantics(
+        child: ShrinkAnimationButton(
+          key: const Key('premium-status-active'),
+          defaultColor: colors.surface,
+          borderRadius: 24,
+          onPressed: () => PremiumSubscriberIntroScreen.open(context, source: paywallSource),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: large ? 10 : 16, vertical: 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [Flexible(child: badge), if (!large) const SafetyChevron()],
+                ),
+                if (plan != null || large) ...[
+                  CoconutLayout.spacing_200h,
+                  Row(
+                    children: [
+                      if (plan != null)
+                        Expanded(
+                          child: Text(plan, style: CoconutTypography.body3_12.setColor(colors.secondaryTextStrong)),
+                        )
+                      else
+                        const Spacer(),
+                      if (large) const SafetyChevron(),
+                    ],
+                  ),
+                ],
+              ],
             ),
-            const SafetyChevron(),
-          ],
+          ),
         ),
-        if (plan != null) ...[
-          CoconutLayout.spacing_200h,
-          // Premium 바탕 위 보조 글은 secondaryTextStrong(코코넛 secondaryText는 3.1:1)
-          Text(plan, style: CoconutTypography.body3_12.setColor(colors.secondaryTextStrong)),
-        ],
-      ],
+      );
+    }
+    final children = switch (state.status) {
+      PremiumStatus.active => <Widget>[],
       PremiumStatus.expired => [
-        mutedTitle(subscription.expired_title),
+        statusTitle(subscription.expired_title),
         if (expiresAt != null) ...[
           CoconutLayout.spacing_200h,
           Text(subscription.expired_on(date: DateFormat('yyyy.MM.dd').format(expiresAt)), style: detail),
@@ -195,7 +232,7 @@ class _StatusCard extends StatelessWidget {
         plans(subscription.resubscribe),
       ],
       PremiumStatus.none => [
-        mutedTitle(subscription.none_title),
+        statusTitle(subscription.none_title),
         CoconutLayout.spacing_400h,
         plans(t.premium.card.explore),
       ],
@@ -217,18 +254,6 @@ class _StatusCard extends StatelessWidget {
       ],
     };
     final content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
-    // 아래 ButtonGroup과 같은 r24. 사용 중일 때만 Premium 바탕(1px 링)
-    if (state.status == PremiumStatus.active) {
-      return PremiumSurface(
-        key: Key('premium-status-${state.status.name}'),
-        radius: 24,
-        ringWidth: 1,
-        animate: true,
-        padding: const EdgeInsets.all(20),
-        onPressed: () => PremiumSubscriberIntroScreen.open(context, source: paywallSource),
-        child: content,
-      );
-    }
     return Container(
       key: Key('premium-status-${state.status.name}'),
       padding: const EdgeInsets.all(20),

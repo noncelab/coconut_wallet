@@ -4,6 +4,10 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/premium/premium_intro.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
 import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_welcome.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_badge.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_mark.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:flutter/material.dart';
@@ -43,8 +47,101 @@ void main() {
   tearDownAll(() => VisibilityDetectorController.instance.updateInterval = const Duration(milliseconds: 500));
   setUp(() => NetworkType.setNetworkType(NetworkType.regtest));
 
+  for (final inactive in [false, true]) {
+    testWidgets(inactive ? '비활성 상태에서 소개를 열어도 본문이 보인다' : '소개 전환 직후 150dp를 스크롤해도 남은 본문이 보인다', (tester) async {
+      useLocale(AppLocale.ko);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 852);
+      addTearDown(tester.view.reset);
+      tester.binding.handleAppLifecycleStateChanged(inactive ? AppLifecycleState.inactive : AppLifecycleState.resumed);
+      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.detached));
+      await tester.pumpWidget(
+        Provider<EntitlementService>.value(
+          value: FakeEntitlementService(initial: const PremiumState(PremiumStatus.active)),
+          child: MaterialApp(
+            theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+            home: Builder(
+              builder:
+                  (context) => TextButton(
+                    onPressed: () => PremiumSubscriberIntroScreen.open(context, source: PaywallSource.subscription),
+                    child: const Text('open'),
+                  ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final hero = find.byType(PremiumIntroHero);
+      final mark = tester.widget<CarePlusHeroMark>(find.byType(CarePlusHeroMark));
+      final content = find.descendant(of: hero, matching: find.byType(PremiumRise));
+      if (!inactive) {
+        Scrollable.of(tester.element(hero)).position.jumpTo(150);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+      }
+      final rect = tester.getRect(content);
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.bottom, lessThanOrEqualTo(852));
+      expect(tester.widget<Opacity>(find.descendant(of: content, matching: find.byType(Opacity))).opacity, 1);
+      expect(mark.motion.value, 1);
+      expect(mark.phase.value, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   for (final locale in AppLocale.values) {
     for (final (width, height, scale) in [(393.0, 852.0, 1.0), (320.0, 568.0, 2.0)]) {
+      testWidgets('환영·구독 상태 ${locale.name} ${width.round()}×${height.round()} 글자 $scale', (tester) async {
+        useLocale(locale);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, height);
+        addTearDown(tester.view.reset);
+        final theme = buildCoconutThemeData(variant: CoconutThemeVariant.light);
+        for (final welcome in [true, false]) {
+          await tester.pumpWidget(
+            Provider<EntitlementService>.value(
+              value: FakeEntitlementService(
+                initial: const PremiumState(PremiumStatus.active, period: PremiumPeriod.yearly),
+              ),
+              child: MaterialApp(
+                theme: theme.copyWith(
+                  textTheme: theme.textTheme.apply(fontFamilyFallback: const [cjkTestFontFamily, thaiTestFontFamily]),
+                ),
+                builder:
+                    (context, child) => MediaQuery(
+                      data: MediaQuery.of(
+                        context,
+                      ).copyWith(disableAnimations: true, textScaler: TextScaler.linear(scale)),
+                      child: child!,
+                    ),
+                home:
+                    welcome
+                        ? Scaffold(
+                          body: PremiumWelcomePage(
+                            featured: const [PremiumFeature.pdf],
+                            fromReport: true,
+                            onButton: () {},
+                          ),
+                        )
+                        : const PremiumSubscriptionScreen(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final mark = welcome ? find.byType(CarePlusHeroMark) : find.byType(CarePlusBadge);
+          if (!welcome) expect(tester.getSize(mark).height, scale == 1 ? 26 : 45);
+          expect(tester.getRect(mark).left, greaterThanOrEqualTo(0));
+          expect(tester.getRect(mark).right, lessThanOrEqualTo(width));
+          for (final node in tester.renderObjectList<RenderParagraph>(
+            find.descendant(of: mark, matching: find.byType(RichText)),
+          )) {
+            expect(node.didExceedMaxLines, isFalse, reason: node.text.toPlainText());
+          }
+          expect(tester.takeException(), isNull);
+        }
+      });
       for (final subscribed in [false, true]) {
         testWidgets(
           '${subscribed ? '구독' : '무료'} ${locale.name} ${width.round()}×${height.round()} 글자 $scale: 넘침 없이 끝까지 스크롤되고 하단 묶음이 본문을 가리지 않는다',
@@ -100,7 +197,12 @@ void main() {
             );
             await tester.tap(find.text('open'));
             await tester.pumpAndSettle();
-            final headline = find.descendant(of: find.byType(PremiumIntroHero), matching: find.byType(Text)).first;
+            final headline = find.descendant(
+              of: find.byType(PremiumIntroHero),
+              matching: find.byWidgetPredicate(
+                (w) => w is Text && w.data?.replaceAll('\u2060', '') == t.premium.intro.headline,
+              ),
+            );
             final style = (tester.renderObject<RenderParagraph>(headline).text as TextSpan).style!;
             if (locale == AppLocale.ja && hasCjkTestFont) expect(await glyphsDiffer(tester, style, '言', '語'), isTrue);
             if (locale == AppLocale.th && hasThaiTestFont) expectThaiFont(style);
