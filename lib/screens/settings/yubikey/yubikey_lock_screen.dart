@@ -39,6 +39,7 @@ import 'package:coconut_wallet/widgets/features/yubikey/yubikey_expiry_banner.da
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_layout.dart';
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_setup_page.dart' show YubikeyReadingNotice;
 import 'package:coconut_wallet/widgets/features/yubikey/yubikey_motion.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -128,7 +129,7 @@ class YubikeyLockScreen extends StatefulWidget {
   const YubikeyLockScreen({super.key});
 
   static Future<void> open(BuildContext context) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const YubikeyLockScreen()));
+      Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => const YubikeyLockScreen()));
 
   @override
   State<YubikeyLockScreen> createState() => _YubikeyLockScreenState();
