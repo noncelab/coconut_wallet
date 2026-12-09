@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bark_bitcoin/bark_bitcoin.dart' as bark;
+import 'package:coconut_lib/coconut_lib.dart' show Transaction;
 
 enum ArkMovementKind {
   arkSend,
@@ -132,6 +133,22 @@ class ArkMovement {
   bool get isLightning => kind == ArkMovementKind.lightningSend || kind == ArkMovementKind.lightningReceive;
 
   DateTime get timestamp => completedAt ?? createdAt;
+
+  /// 채우기·내보내기의 온체인 거래 ID. 채우기는 보딩 출력(`txid:vout`), 내보내기는 서명된 거래에서 구함
+  String? get onchainTxid {
+    try {
+      final metadata = jsonDecode(metadataJson);
+      if (metadata is! Map) return null;
+      if (kind == ArkMovementKind.board && metadata['chain_anchor'] is String) {
+        return (metadata['chain_anchor'] as String).split(':').first;
+      }
+      if ((kind == ArkMovementKind.offboard || kind == ArkMovementKind.sendOnchain) &&
+          metadata['offboard_tx'] is String) {
+        return Transaction.parse(metadata['offboard_tx'] as String).transactionHash;
+      }
+    } catch (_) {}
+    return null;
+  }
 
   /// 보낸 거래는 보낸 곳, 받은 거래는 받은 곳의 첫 항목
   String? get counterparty {

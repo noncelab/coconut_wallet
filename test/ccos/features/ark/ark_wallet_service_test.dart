@@ -7,6 +7,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_server_config.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_service.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -36,6 +37,17 @@ void main() {
     final mnemonic = Uint8List.fromList(utf8.encode('${'abandon ' * 11}about'));
 
     expect(await ArkWalletService().fingerprintOf(mnemonic), '73c5da0a');
+  });
+
+  test('the Ark server addresses come from the flavor .env when the build passes none', () {
+    dotenv.testLoad(
+      fileInput: 'ARK_SERVER_URL=https://ark.second.tech\nARK_ESPLORA_URL=https://mempool.second.tech/api',
+    );
+    addTearDown(() => dotenv.testLoad(fileInput: ''));
+
+    expect(ArkServerConfig.serverUrl, 'https://ark.second.tech');
+    expect(ArkServerConfig.esploraUrl, 'https://mempool.second.tech/api');
+    expect(ArkServerConfig.isConfigured, isTrue);
   });
 
   test('without a server address the server counts as reachable', () async {

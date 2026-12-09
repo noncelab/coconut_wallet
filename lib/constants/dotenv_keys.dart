@@ -2,6 +2,10 @@ class DotenvKeys {
   static const String apiHost = 'API_HOST';
   static const String networkType = 'NETWORK_TYPE';
 
+  // Ark
+  static const String arkServerUrl = 'ARK_SERVER_URL';
+  static const String arkEsploraUrl = 'ARK_ESPLORA_URL';
+
   // Firebase
   static const String firebaseApiKeyAndroid = 'FIREBASE_API_KEY_ANDROID';
   static const String firebaseAppIdAndroid = 'FIREBASE_APP_ID_ANDROID';

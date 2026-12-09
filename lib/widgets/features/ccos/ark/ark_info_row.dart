@@ -16,6 +16,8 @@ class ArkInfoRow extends StatelessWidget {
     this.detail,
     this.onTap,
     this.labelTooltip,
+    this.actionLabel,
+    this.onAction,
   });
 
   /// 있으면 줄 전체를 눌러 고를 수 있고 값 뒤에 화살표. 보조 글자는 화살표까지 포함한 오른쪽 끝에 맞춤
@@ -31,6 +33,10 @@ class ArkInfoRow extends StatelessWidget {
   final String? labelTooltip;
   final bool isNumber;
   final Color? valueColor;
+
+  /// 값 아래 오른쪽 밑줄 버튼, 예: 멤풀 보기
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +75,19 @@ class ArkInfoRow extends StatelessWidget {
                     style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
                   ),
                 ],
+                if (actionLabel != null && onAction != null) ...[
+                  CoconutLayout.spacing_100h,
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onAction,
+                    child: Text(
+                      actionLabel!,
+                      style: CoconutTypography.body3_12
+                          .setColor(colors.primaryText)
+                          .copyWith(decoration: TextDecoration.underline, decorationColor: colors.primaryText),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -104,17 +123,26 @@ List<Widget> arkInfoRowsWithDividers(BuildContext context, List<Widget> rows) =>
 
 /// 누르면 값을 복사하는 줄, 주소·거래 ID처럼 긴 값. 값은 오른쪽 정렬, [detail]은 아래 보조 글자
 class ArkCopyRow extends StatelessWidget {
-  const ArkCopyRow({super.key, required this.label, required this.value, this.detail});
+  const ArkCopyRow({super.key, required this.label, required this.value, this.detail, this.actionLabel, this.onAction});
 
   final String label;
   final String value;
   final String? detail;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: () => ClipboardCopyUtil.copyWithToast(context, text: value),
-    child: ArkInfoRow(label: label, value: value, isNumber: true, detail: detail),
+    child: ArkInfoRow(
+      label: label,
+      value: value,
+      isNumber: true,
+      detail: detail,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    ),
   );
 }
 
