@@ -100,12 +100,7 @@ void main() {
           expect(textOf(tester, plainText(text)).data, safetyKoText(text));
         }
 
-        // 모든 사용자에게 제목 위 Premium 칩
-        expect(find.byType(PremiumChip), findsOneWidget);
-        expect(
-          tester.getBottomLeft(find.byType(PremiumChip)).dy,
-          lessThan(tester.getTopLeft(plainText(copy.wallets_title)).dy),
-        );
+        expect(find.byType(PremiumChip), findsNothing);
 
         // 상태 줄과 수수료 줄은 따로(숫자가 줄 사이로 갈리지 않게, POLISH I4)
         final row = find.byKey(const Key('rescue-wallet-1'));

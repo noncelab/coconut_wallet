@@ -273,10 +273,15 @@ class _RescueReadyScreenState extends State<RescueReadyScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (showsPremium) ...[
-                const Align(alignment: AlignmentDirectional.centerStart, child: PremiumChip()),
-                CoconutLayout.spacing_200h,
-              ],
+              PremiumChip.builder(
+                (badge) =>
+                    badge == null
+                        ? const SizedBox.shrink()
+                        : Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Padding(padding: const EdgeInsets.only(bottom: 8), child: badge),
+                        ),
+              ),
               Text(
                 safetyKoText(copy.wallets_title),
                 style: CoconutTypography.heading3_21_Bold.setColor(colors.primaryText),

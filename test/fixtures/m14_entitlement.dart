@@ -102,7 +102,7 @@ Future<void> saveM14Render(WidgetTester tester, GlobalKey repaintKey, NetworkTyp
 
 void expectNoPremiumCopy() {
   final commercial = RegExp(
-    r'\b(?:premium|subscriptions?|subscribe|abonnement|abo)\b|프리미엄|구독|suscripci[oó]n|サブスクリプション|購読|定期購入',
+    r'(?:coconut\s+)?care\+|\b(?:premium|subscriptions?|subscribe|abonnement|abo)\b|프리미엄|구독|suscripci[oó]n|サブスクリプション|購読|定期購入',
     caseSensitive: false,
   );
   expect(
@@ -110,7 +110,7 @@ void expectNoPremiumCopy() {
       (widget) =>
           widget is Text &&
           commercial.hasMatch((widget.data ?? widget.textSpan?.toPlainText() ?? '').replaceAll('\u2060', '')),
-      description: 'Coconut Premium or subscription text',
+      description: 'Coconut Care+ or subscription text',
     ),
     findsNothing,
   );

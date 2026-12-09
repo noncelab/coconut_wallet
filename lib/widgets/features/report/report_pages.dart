@@ -374,7 +374,7 @@ class _Frame extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                       decoration: BoxDecoration(color: _black, borderRadius: BorderRadius.circular(5)),
-                      child: Text(t.premium.badge, style: _text(11, bold: true, color: _lime, number: true)),
+                      child: Text(t.premium.name, style: _text(11, bold: true, color: _lime, number: true)),
                     ),
                   ],
                 ),

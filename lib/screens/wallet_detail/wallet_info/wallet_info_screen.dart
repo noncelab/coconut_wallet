@@ -1138,6 +1138,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
 
   static const double _rowHeight = 52;
   static const double _trailingGap = 8;
+  static const double _titleTrailingWidth = 28;
 
   Widget _walletInfoSubheader(String title) {
     return SizedBox(
@@ -1152,40 +1153,78 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
     );
   }
 
-  /// 지갑 정보의 한 줄. 높이가 같고, 화살표나 [trailing]이 없으면 값이 오른쪽 끝에 붙는다.
+  /// 제목과 값이 들어가면 한 줄을 유지하고, 큰 글자로 자리가 모자라면 값을 오른쪽 다음 줄에 둔다.
   Widget _walletInfoMenu({
     required String title,
     VoidCallback? onPressed,
-    Widget? subWidget,
-    Widget? rightWidget,
+    Text? subWidget,
     Widget? trailing,
     Widget? titleTrailing,
     TextStyle? titleStyle,
     bool showArrowRight = true,
     bool indent = false,
   }) {
-    final resolvedTitleStyle = titleStyle ?? CoconutTypography.body2_14.setColor(context.coconutColors.primaryText);
-    final row = SizedBox(
-      height: _rowHeight,
+    final style = titleStyle ?? CoconutTypography.body2_14.setColor(context.coconutColors.primaryText);
+    final large = MediaQuery.textScalerOf(context).scale(style.fontSize!) >= 20;
+    final titleText = Text(title, style: style);
+    final label = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: titleText),
+        if (titleTrailing != null)
+          SizedBox(width: _titleTrailingWidth, child: Align(alignment: Alignment.centerRight, child: titleTrailing)),
+      ],
+    );
+    Widget content() {
+      if (subWidget == null) return label;
+      final line = Row(
+        children: [
+          label,
+          CoconutLayout.spacing_200w,
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: subWidget)),
+        ],
+      );
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          double widthOf(Text text) {
+            final style = DefaultTextStyle.of(context).style.merge(text.style);
+            return TextPainter.computeWidth(
+              text: TextSpan(
+                style: MediaQuery.boldTextOf(context) ? style.copyWith(fontWeight: FontWeight.bold) : style,
+                text: text.data,
+                children: [if (text.textSpan case final span?) span],
+              ),
+              textDirection: Directionality.of(context),
+              locale: Localizations.maybeLocaleOf(context),
+              textScaler: MediaQuery.textScalerOf(context),
+            );
+          }
+
+          final titleWidth = widthOf(titleText) + (titleTrailing == null ? 0 : _titleTrailingWidth);
+          final remaining = constraints.maxWidth - titleWidth - 8;
+          if (remaining > 0 && (!large || widthOf(subWidget) <= remaining)) return line;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              label,
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerRight,
+                child: DefaultTextStyle.merge(textAlign: TextAlign.right, child: subWidget),
+              ),
+            ],
+          );
+        },
+      );
+    }
+
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: _rowHeight),
       child: Padding(
-        padding: EdgeInsets.only(left: indent ? 28 : 12, right: 8),
+        padding: EdgeInsets.fromLTRB(indent ? 28 : 12, large ? 6 : 0, 8, large ? 6 : 0),
         child: Row(
           children: [
-            Text(title, style: resolvedTitleStyle),
-            if (titleTrailing != null) ...[const SizedBox(width: 2), titleTrailing],
-            CoconutLayout.spacing_200w,
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (subWidget != null)
-                    Flexible(
-                      child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: subWidget),
-                    ),
-                  if (rightWidget != null) ...[CoconutLayout.spacing_100w, rightWidget],
-                ],
-              ),
-            ),
+            Expanded(child: content()),
             if (trailing != null || showArrowRight) ...[
               const SizedBox(width: _trailingGap),
               trailing ?? const _RowArrow(),

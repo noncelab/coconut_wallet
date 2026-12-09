@@ -53,7 +53,7 @@ class SingleButton extends StatelessWidget {
   final bool isVerticalSubtitle;
 
   /// 제목·값·화살표가 줄이지 않고 한 줄에 들어가지 않을 때만 값을 제목 아래로 내린다. 들어가면 [isVerticalSubtitle]이 false일 때와 같다.
-  /// 왼쪽·오른쪽 요소가 없는 줄에서만 쓴다.
+  /// 오른쪽에 기본 화살표를 쓰는 줄에 적용한다.
   final bool verticalSubtitleWhenNarrow;
   final double animationEndValue;
   final bool showNotificationDot;
@@ -79,7 +79,7 @@ class SingleButton extends StatelessWidget {
     this.verticalSubtitleWhenNarrow = false,
     this.animationEndValue = 0.95,
     this.showNotificationDot = false,
-  }) : assert(!verticalSubtitleWhenNarrow || (leftElement == null && rightElement == null));
+  }) : assert(!verticalSubtitleWhenNarrow || rightElement == null);
 
   @override
   Widget build(BuildContext context) {
@@ -127,11 +127,18 @@ class SingleButton extends StatelessWidget {
   }
 
   Widget _buildButtonContent(BuildContext context) {
-    if (!verticalSubtitleWhenNarrow || isVerticalSubtitle || subtitle == null) {
-      return _buildRow(context, isVerticalSubtitle);
-    }
-    return LayoutBuilder(
-      builder: (context, constraints) => _buildRow(context, !_fitsInOneLine(context, constraints.maxWidth)),
+    final content = verticalSubtitleWhenNarrow && !isVerticalSubtitle && subtitle != null
+        ? LayoutBuilder(
+            builder: (context, constraints) => _buildRow(context, !_fitsInOneLine(context, constraints.maxWidth)),
+          )
+        : _buildRow(context, isVerticalSubtitle);
+    if (leftElement == null) return content;
+    return Row(
+      children: [
+        leftElement!,
+        CoconutLayout.spacing_400w,
+        Expanded(child: content),
+      ],
     );
   }
 
@@ -165,7 +172,6 @@ class SingleButton extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (leftElement != null) ...{Container(child: leftElement), CoconutLayout.spacing_400w},
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

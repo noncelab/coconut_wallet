@@ -143,7 +143,7 @@ void main() {
   });
 
   for (final (network, lockOn, label) in [
-    (NetworkType.mainnet, false, '유비키 잠금 +2점 · Premium'),
+    (NetworkType.mainnet, false, '유비키 잠금 +2점 · Coconut Care+'),
     (NetworkType.regtest, false, '유비키 잠금 +2점'),
     (NetworkType.mainnet, true, '유비키 잠금 켜짐 +2점'),
     (NetworkType.regtest, true, '유비키 잠금 켜짐 +2점'),
@@ -174,7 +174,7 @@ void main() {
         final key = GlobalKey();
         await _openScore(tester, _report(lockOn), key, locale: locale, width: 320, textScale: 2, reduceMotion: true);
         final hero = t.wallet_health.hero;
-        final label = lockOn ? hero.yubikey_bonus_active : '${hero.yubikey_bonus_offer} · ${t.premium.badge}';
+        final label = lockOn ? hero.yubikey_bonus_active : '${hero.yubikey_bonus_offer} · ${t.premium.name}';
         final hint = _text(label.replaceAll('\u2060', ''));
         expect(hint.hitTestable(), findsOneWidget);
         final paragraph = tester.renderObject<RenderParagraph>(

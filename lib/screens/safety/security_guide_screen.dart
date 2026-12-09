@@ -324,21 +324,17 @@ class _PremiumAssistRow extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child:
-                        !service.showsPremium
-                            ? text(premium)
-                            : stacked
-                            ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [const PremiumChip(), CoconutLayout.spacing_100h, text(premium)],
-                            )
-                            : Row(
-                              children: [
-                                const PremiumChip(),
-                                CoconutLayout.spacing_200w,
-                                Expanded(child: text(premium)),
-                              ],
-                            ),
+                    child: PremiumChip.builder(
+                      (chip) =>
+                          chip == null
+                              ? text(premium)
+                              : stacked
+                              ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [chip, CoconutLayout.spacing_100h, text(premium)],
+                              )
+                              : Row(children: [chip, CoconutLayout.spacing_200w, Expanded(child: text(premium))]),
+                    ),
                   ),
                   CoconutLayout.spacing_200w,
                   const SafetyChevron(),

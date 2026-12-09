@@ -159,7 +159,14 @@ class _TransactionReportPreviewScreenState extends State<TransactionReportPrevie
           appBar: CoconutAppBar.build(
             context: context,
             title: e.pdf_title,
-            actionButtonList: const [Padding(padding: EdgeInsets.only(right: 16), child: PremiumChip())],
+            actionButtonList: [
+              PremiumChip.builder(
+                (badge) =>
+                    badge == null
+                        ? const SizedBox.shrink()
+                        : Padding(padding: const EdgeInsets.only(right: 16), child: badge),
+              ),
+            ],
           ),
           body: SafeArea(
             child: Column(

@@ -171,7 +171,9 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
     level: CoconutToastLevel.info,
   );
 
-  Future<void> _openPreview() => TransactionReportPreviewScreen.open(context, _viewModel);
+  Future<void> _openPreview() async {
+    if (!_viewModel.isBusy) await TransactionReportPreviewScreen.open(context, _viewModel);
+  }
 
   Future<void> _export() async {
     final format = _viewModel.format;
@@ -184,7 +186,13 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
     if (!mounted) return;
     switch (outcome) {
       case TransactionExportOutcome.shared:
-        Navigator.of(context).pop();
+        final route = ModalRoute.of(context);
+        if (route == null || !route.isActive) return;
+        if (route.isCurrent) {
+          Navigator.of(context).pop();
+        } else {
+          Navigator.of(context).removeRoute(route);
+        }
       case TransactionExportOutcome.nothingToExport:
         _toast(
           format == TransactionExportFormat.labels ? t.label_export_screen.no_labels_to_export : t.tx_export.empty,
@@ -202,7 +210,7 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
       title: start ? t.tx_export.start_date : t.tx_export.end_date,
       initial: start ? report.start : report.end,
     );
-    if (picked != null) _viewModel.setCustomRange(start: start ? picked : null, end: start ? null : picked);
+    if (mounted && picked != null) _viewModel.setCustomRange(start: start ? picked : null, end: start ? null : picked);
   }
 
   @override
@@ -342,20 +350,22 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
                       onTap: () => vm.selectFormat(TransactionExportFormat.labels),
                     ),
                     if (vm.showsPdf)
-                      _FormatRow(
-                        key: const ValueKey('tx-export-format-pdf'),
-                        title: e.pdf_title,
-                        body:
-                            vm.isPremium
-                                ? (vm.report.years.length > 1
-                                    ? e.pdf_body_premium_yearly(count: vm.pageNumbers.total)
-                                    : e.pdf_body_premium(count: vm.pageNumbers.total))
-                                : e.pdf_body_free(count: vm.pageNumbers.total),
-                        selected: vm.isPremium && vm.format == TransactionExportFormat.pdf,
-                        premium: vm.isPremium,
-                        trailing: vm.isPremium ? null : const PremiumChip(),
-                        // 무료: 고르지 않고 내 숫자로 만든 미리 보기를 연다
-                        onTap: vm.isPremium ? () => vm.selectFormat(TransactionExportFormat.pdf) : _openPreview,
+                      PremiumChip.builder(
+                        (badge) => _FormatRow(
+                          key: const ValueKey('tx-export-format-pdf'),
+                          title: e.pdf_title,
+                          body:
+                              vm.isPremium
+                                  ? (vm.report.years.length > 1
+                                      ? e.pdf_body_premium_yearly(count: vm.pageNumbers.total)
+                                      : e.pdf_body_premium(count: vm.pageNumbers.total))
+                                  : e.pdf_body_free(count: vm.pageNumbers.total),
+                          selected: vm.isPremium && vm.format == TransactionExportFormat.pdf,
+                          trailing: badge,
+                          // 무료: 고르지 않고 내 숫자로 만든 미리 보기를 연다
+                          onTap: vm.isPremium ? () => vm.selectFormat(TransactionExportFormat.pdf) : _openPreview,
+                        ),
+                        showWhileVerifying: true,
                       ),
                     CoconutLayout.spacing_200h,
                   ],
@@ -513,7 +523,6 @@ class _FormatRow extends StatelessWidget {
     required this.body,
     required this.selected,
     required this.onTap,
-    this.premium = false,
     this.trailing,
   });
 
@@ -521,9 +530,6 @@ class _FormatRow extends StatelessWidget {
   final String body;
   final bool selected;
   final VoidCallback onTap;
-
-  /// 제목 옆에 Premium 표시
-  final bool premium;
 
   /// 없으면 선택 동그라미
   final Widget? trailing;
@@ -556,14 +562,7 @@ class _FormatRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText)),
-                          ),
-                          if (premium) ...[CoconutLayout.spacing_100w, const PremiumMark(size: 12)],
-                        ],
-                      ),
+                      Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText)),
                       CoconutLayout.spacing_50h,
                       Text(body, style: CoconutTypography.body3_12.setColor(colors.secondaryText)),
                       if (trailingBelow) ...[CoconutLayout.spacing_200h, trailing!],

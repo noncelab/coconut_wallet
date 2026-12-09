@@ -44,9 +44,8 @@ import 'package:coconut_wallet/services/safety/safety_assist.dart';
 import 'package:coconut_wallet/services/safety/sweep_builder.dart';
 import 'package:coconut_wallet/services/safety/wallet_verification.dart';
 import 'package:coconut_wallet/utils/result.dart';
-import 'package:coconut_wallet/utils/custom_wallet_icons.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart'
-    show PremiumActionCard, PremiumChip, PremiumHero, SafetyIconCircle;
+    show PremiumActionCard, PremiumChip, PremiumHero, PremiumMark, SafetyIconCircle;
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/screens/safety/security_guide_screen.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
@@ -55,6 +54,7 @@ import 'package:coconut_wallet/widgets/features/safety/safety_address_entry_shee
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:coconut_wallet/widgets/features/wallet/icon/wallet_icon_small.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -365,6 +365,16 @@ class _Prices extends Fake with ChangeNotifier implements PriceProvider {
   String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => '';
 }
 
+Finder _iconIn(Finder of, String file) => find.descendant(
+  of: of,
+  matching: find.byWidgetPredicate(
+    (w) =>
+        w is SvgPicture &&
+        w.bytesLoader is SvgAssetLoader &&
+        (w.bytesLoader as SvgAssetLoader).assetName.endsWith(file),
+  ),
+);
+
 void main() {
   setUpAll(() => NetworkType.setNetworkType(NetworkType.regtest));
   tearDown(() {
@@ -541,7 +551,9 @@ void main() {
 
   for (final network in [NetworkType.regtest, NetworkType.mainnet]) {
     for (final external in [false, true]) {
-      testWidgets('M14 review uses the rescue destination icon for $network (external: $external)', (tester) async {
+      testWidgets('M14 rescue destination uses its wallet or address icon on $network (external: $external)', (
+        tester,
+      ) async {
         final (:service, :storeCalls) = await m14Entitlement(tester, network);
         if (!service.state.value.isActive) await service.setDebugOverride(true);
         useLocale(AppLocale.ko);
@@ -575,11 +587,16 @@ void main() {
           network,
           external ? 'assist-destination-address' : 'assist-destination-wallet',
         );
-        final icon = find.descendant(of: row, matching: find.byType(SvgPicture)).first;
-        final training = m14Training(network);
-        final loader = tester.widget<SvgPicture>(icon).bytesLoader as SvgAssetLoader;
-        expect(loader.assetName, training ? FeatureWalletHealthIconPath.ambulance : CustomWalletIcons.diamond);
-        if (training) {
+        if (external) {
+          expect(_iconIn(row, FeatureWalletIconPath.walletOutlined), findsOneWidget);
+        } else {
+          expect(find.descendant(of: row, matching: find.byType(WalletIconSmall)), findsOneWidget);
+        }
+        final title = find.descendant(of: row, matching: _koText(t.safety_guide.step2.move_to_rescue));
+        final addressRow = find.byKey(const Key('safety-assist-destination-address'));
+        final addressTitle = find.descendant(of: addressRow, matching: _koText(t.premium.destination.enter_address));
+        expect(tester.getTopLeft(title).dx, tester.getTopLeft(addressTitle).dx);
+        if (m14Training(network)) {
           expectNoPremiumCopy();
           expect(storeCalls, isEmpty);
         }
@@ -665,14 +682,14 @@ void main() {
       await tester.pumpAndSettle();
       await saveM14Render(tester, renderKey, network, 'assist-prepared');
       expect(find.byKey(const Key('safety-assist-rescue-ready')), findsOneWidget);
-      final diamond = find.byWidgetPredicate(
+      final coconut = find.byWidgetPredicate(
         (w) =>
             w is SvgPicture &&
             w.bytesLoader is SvgAssetLoader &&
-            (w.bytesLoader as SvgAssetLoader).assetName == CustomWalletIcons.diamond,
+            (w.bytesLoader as SvgAssetLoader).assetName == AppIconPath.coconutMainnet,
       );
       final training = m14Training(network);
-      expect(diamond, training ? findsNothing : findsOneWidget);
+      expect(coconut, training ? findsNothing : findsOneWidget);
       if (training) {
         expectNoPremiumCopy();
         expect(storeCalls, isEmpty);
@@ -1012,7 +1029,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('safety-guide-button')));
     await tester.pumpAndSettle();
-    env.wallets.events.add(WalletAdded(5));
+    env.wallets.events.add(const WalletAdded(5));
     await tester.pump();
     Navigator.of(env.host()).pop();
     await tester.pumpAndSettle();
@@ -1278,6 +1295,7 @@ void main() {
     final card = find.byKey(const Key('safety-assist-rescue-card'));
     expect(tester.widget(card), isA<PremiumActionCard>());
     expect(find.descendant(of: card, matching: find.byType(PremiumChip)), findsNothing);
+    expect(find.descendant(of: card, matching: find.byType(PremiumMark)), findsNothing);
     expect(find.descendant(of: card, matching: find.byType(CoconutUnderlinedButton)), findsNothing);
     await tester.tap(find.byKey(const Key('safety-guide-button')));
     await tester.pumpAndSettle();
@@ -2063,24 +2081,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('safety-guide-button')));
       await tester.pumpAndSettle();
-      Finder iconIn(Finder of, String file) => find.descendant(
-        of: of,
-        matching: find.byWidgetPredicate(
-          (w) =>
-              w is SvgPicture &&
-              w.bytesLoader is SvgAssetLoader &&
-              (w.bytesLoader as SvgAssetLoader).assetName.endsWith(file),
-        ),
-      );
       final row = find.byKey(const Key('safety-assist-destination-wallet-2'));
       expect(find.descendant(of: row, matching: _koText(text)), findsOneWidget);
-      expect(iconIn(row, asset), findsWidgets);
-      if (method == VerificationMethod.user) expect(iconIn(row, 'shield-check.svg'), findsNothing); // 검증 아이콘 아님
+      expect(_iconIn(row, asset), findsWidgets);
+      if (method == VerificationMethod.user) expect(_iconIn(row, 'shield-check.svg'), findsNothing); // 검증 아이콘 아님
       await tester.tap(row);
       await tester.pumpAndSettle();
       final line = find.byKey(const Key('safety-assist-review-verification'));
       expect(find.descendant(of: line, matching: _koText(text)), findsOneWidget);
-      expect(iconIn(line, asset), findsOneWidget);
+      expect(_iconIn(line, asset), findsOneWidget);
     });
   }
 
@@ -2301,7 +2310,7 @@ void main() {
     );
     env.start();
     await tester.pumpAndSettle();
-    // H4: Premium "순간" 머리(회색 원 위 다이아 아님)
+    // 비상 이동이 준비되면 정지 마크를 표시한다.
     final page = find.byKey(const Key('safety-assist-rescue-ready'));
     expect(find.descendant(of: page, matching: find.byType(PremiumHero)), findsOneWidget);
     expect(find.descendant(of: page, matching: find.byType(SafetyIconCircle)), findsNothing);

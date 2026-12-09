@@ -1,5 +1,11 @@
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutTypography;
+import 'package:coconut_wallet/constants/icon_path.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_badge.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_coconut.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:provider/provider.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:coconut_wallet/widgets/features/safety/wallet_health_cards.dart';
@@ -8,7 +14,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
-/// POLISH §2.3 공용 Premium 부품: 로고 그라데이션 젬·링, premiumSurfaceGradient 바탕
+/// POLISH §2.3 공용 Premium 부품: 홀로그램 마크·링, premiumSurfaceGradient 바탕
 Widget _app(CoconutThemeVariant variant, Widget child) =>
     MaterialApp(theme: buildCoconutThemeData(variant: variant), home: Scaffold(body: Center(child: child)));
 
@@ -17,9 +23,6 @@ double _contrast(Color a, Color b) {
   final y = b.computeLuminance() + .05;
   return x > y ? x / y : y / x;
 }
-
-ColorFilter? _svgFilter(WidgetTester tester, Finder within) =>
-    tester.widget<SvgPicture>(find.descendant(of: within, matching: find.byType(SvgPicture))).colorFilter;
 
 BoxDecoration _box(WidgetTester tester, Finder finder) =>
     tester.widget<DecoratedBox>(finder).decoration as BoxDecoration;
@@ -126,13 +129,6 @@ void main() {
     expect(safetyKoText('Check again'), 'Check again');
   });
 
-  test('PremiumMark comes in 12, 20 and 32 only', () {
-    for (final size in [12.0, 20.0, 32.0]) {
-      expect(() => PremiumMark(size: size), returnsNormally);
-    }
-    expect(() => PremiumMark(size: 10), throwsAssertionError);
-  });
-
   for (final variant in CoconutThemeVariant.values) {
     final colors = resolveCoconutThemeExtension(variant: variant).colors;
 
@@ -175,18 +171,13 @@ void main() {
         await tester.pumpAndSettle();
       });
 
-      testWidgets('PremiumMark paints the diamond with the logo gradient; muted is plain iconSecondary', (
-        tester,
-      ) async {
-        await tester.pumpWidget(_app(variant, const PremiumMark(size: 20)));
-        final mask = tester.widget<ShaderMask>(find.byType(ShaderMask));
-        expect(mask.blendMode, BlendMode.srcIn);
-        expect(_svgFilter(tester, find.byType(PremiumMark)), const ColorFilter.mode(Colors.white, BlendMode.srcIn));
-        expect(tester.getSize(find.byType(SvgPicture)), const Size(20, 20));
-
-        await tester.pumpWidget(_app(variant, const PremiumMark(size: 12, muted: true)));
-        expect(find.byType(ShaderMask), findsNothing);
-        expect(_svgFilter(tester, find.byType(PremiumMark)), ColorFilter.mode(colors.iconSecondary, BlendMode.srcIn));
+      testWidgets('구독 마크는 망과 관계없이 원본 코코넛에 홀로그램을 입힌다', (tester) async {
+        await tester.pumpWidget(_app(variant, const PremiumMark()));
+        expect(tester.widget<ShaderMask>(find.byType(ShaderMask)).blendMode, BlendMode.srcIn);
+        final svg = tester.widget<SvgPicture>(find.byType(SvgPicture));
+        expect((svg.bytesLoader as SvgAssetLoader).assetName, AppIconPath.coconutMainnet);
+        expect(svg.excludeFromSemantics, isTrue);
+        expect(tester.getSize(find.byType(CarePlusCoconut)), const Size.square(20));
       });
 
       testWidgets('PremiumSurface draws the logo-gradient ring around the premium fill', (tester) async {
@@ -235,26 +226,58 @@ void main() {
         handle.dispose();
       });
 
-      testWidgets('PremiumChip is a 1px-ring pill with mark 12 and the badge in premiumText', (tester) async {
-        await tester.pumpWidget(_app(variant, const PremiumChip()));
-        expect(tester.widget<PremiumSurface>(find.byType(PremiumSurface)).ringWidth, 1);
-        expect(tester.widget<PremiumSurface>(find.byType(PremiumSurface)).radius, 20);
-        expect(tester.widget<PremiumMark>(find.byType(PremiumMark)).size, 12);
-        expect(tester.widget<Text>(find.text(t.premium.badge)).style!.color, colors.premiumText);
-      });
+      for (final active in [false, true]) {
+        for (final scale in [1.0, 2.0]) {
+          testWidgets('배지 활성 $active 글자 $scale 테두리, 글줄과 아이콘의 세로 중심', (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+            await tester.pumpWidget(
+              Provider<EntitlementService>.value(
+                value: FakeEntitlementService(),
+                child: _app(
+                  variant,
+                  active
+                      ? const CarePlusBadge(active: true)
+                      : PremiumChip.builder((badge) => badge ?? const SizedBox.shrink()),
+                ),
+              ),
+            );
+            final badge = find.byType(CarePlusBadge);
+            final icon = find.descendant(of: badge, matching: find.byType(CarePlusCoconut));
+            final label = find.descendant(of: badge, matching: find.byType(CarePlusLabel));
+            expect(tester.getSize(badge).height, scale == 1 ? 26 : 45);
+            expect(tester.getSize(icon).width, scale == 1 ? 20 : 28);
+            expect(tester.getCenter(icon).dy, tester.getCenter(label).dy);
+            expect(tester.widget<CarePlusCoconut>(icon).glow, active);
+            final text = tester.widget<Text>(find.descendant(of: label, matching: find.byType(Text)));
+            expect(text.style!.fontSize, CoconutTypography.body2_14_Bold.fontSize);
+            expect(text.style!.fontWeight, CoconutTypography.body2_14_Bold.fontWeight);
+            expect(text.style!.color, colors.primaryText);
+            expect(
+              find.bySemanticsLabel(active ? t.premium.subscription.active_title : t.premium.name),
+              findsOneWidget,
+            );
+            expect(tester.widget<CarePlusBadge>(badge).sheen, isNull);
+          });
+        }
+      }
 
-      testWidgets('PremiumHero is a 72 circle with a 1.5 ring and mark 32', (tester) async {
+      testWidgets('비상 이동 머리말은 72px 정지 코코넛이다', (tester) async {
         await tester.pumpWidget(_app(variant, const PremiumHero()));
-        expect(tester.getSize(find.byType(PremiumHero)), const Size(72, 72));
-        final surface = tester.widget<PremiumSurface>(find.byType(PremiumSurface));
-        expect((surface.radius, surface.ringWidth), (36, 1.5));
-        expect(tester.widget<PremiumMark>(find.byType(PremiumMark)).size, 32);
+        expect(tester.getSize(find.byType(PremiumHero)), const Size.square(72));
+        expect(tester.widget<CarePlusCoconut>(find.byType(CarePlusCoconut)).phase.value, 0);
       });
 
       testWidgets('PremiumActionCard: no ring, primaryText title, readable body and a visible button', (tester) async {
         var taps = 0;
         await tester.pumpWidget(
-          _app(variant, PremiumActionCard(title: 'Title', body: 'Body', button: 'Go', onPressed: () => taps++)),
+          Provider<EntitlementService>.value(
+            value: FakeEntitlementService(),
+            child: _app(
+              variant,
+              PremiumActionCard(title: 'Title', body: 'Body', button: 'Go', onPressed: () => taps++),
+            ),
+          ),
         );
         final gradient = colors.premiumSurfaceGradient as LinearGradient;
         final card = tester.widget<Container>(

@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 
+import 'package:coconut_wallet/widgets/features/safety/care_plus_coconut.dart';
+
 import 'app.dart';
 
 void main() {
@@ -21,7 +23,7 @@ void main() {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
-      await AppBootstrap.initialize();
+      await Future.wait([AppBootstrap.initialize(), CarePlusAura.program]);
       runApp(const CoconutWalletApp());
     },
     (error, stackTrace) {

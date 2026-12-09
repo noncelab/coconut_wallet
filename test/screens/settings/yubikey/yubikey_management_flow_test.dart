@@ -4153,7 +4153,7 @@ void main() {
       final before = await h.service.read();
       await h.show(premium: premium);
       await h.manage();
-      expect(find.text('Premium 구독이 끝났어요. 유비키 잠금은 계속 켜져 있어요.'), findsOneWidget);
+      expect(find.text('Coconut Care+ 구독이 끝났어요. 유비키 잠금은 계속 켜져 있어요.'), findsOneWidget);
       expect(find.text(t.yubikey_lock.manage.add_key), findsNothing);
       await h.tapText('잠금 멈추기');
       await h.settle();

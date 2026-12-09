@@ -6,15 +6,18 @@ import 'package:coconut_design_system/coconut_design_system.dart'
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_mark.dart';
+import 'package:coconut_wallet/widgets/features/safety/care_plus_motion.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:provider/provider.dart';
 
-/// Coconut Premium 소개(페이월 PA1). 이번 빌드에 실제로 있는 Premium 기능과 기능별 모션.
+/// Coconut Care+ 소개(페이월 PA1). 이번 빌드에 실제로 있는 Premium 기능과 기능별 모션.
 /// 모션 언어는 하나다: 나타남은 [_enter], A에서 B로 가는 움직임은 [_travel]. 기능 그림은 한 번 그려지고 멈춘다.
-/// 기능을 더하거나 빼면 `premium.intro.headline`의 개수("여덟 가지")도 함께 고친다
 enum PremiumFeature { respond, rescue, help, summary, yubikey, value, pdf, csv }
 
 const _enter = Curves.easeOutCubic;
@@ -60,10 +63,12 @@ extension PremiumFeatureCopy on PremiumFeature {
 }
 
 class PremiumIntro extends StatelessWidget {
-  const PremiumIntro({super.key, this.featured = const []});
+  const PremiumIntro({super.key, this.featured = const [], this.subscribed = false, this.coveredByLoader = false});
 
   /// 들어온 경로의 기능. 맨 위에 강조 카드로 올린다(report는 pdf + csv 한 장)
   final List<PremiumFeature> featured;
+  final bool subscribed;
+  final bool coveredByLoader;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +80,21 @@ class PremiumIntro extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const PremiumIntroHero(),
+        TickerMode(enabled: !coveredByLoader, child: const PremiumIntroHero()),
+        if (subscribed) ...[
+          CoconutLayout.spacing_300h,
+          Center(
+            child: PremiumSurface(
+              radius: 20,
+              ringWidth: 1,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Text(
+                t.premium.subscription.active_title,
+                style: CoconutTypography.body3_12_Bold.setColor(colors.premiumText),
+              ),
+            ),
+          ),
+        ],
         CoconutLayout.spacing_600h,
         if (featured.isNotEmpty) ...[
           PremiumFeatureCard(key: const Key('premium-intro-featured'), features: featured, featured: true),
@@ -239,66 +258,83 @@ class PremiumRise extends StatelessWidget {
   );
 }
 
+/// 한 경로에서 한 번만 시작한다. 스크롤과 뒤로 가기는 이 상태를 그대로 유지한다.
+class CarePlusEntrance extends StatelessWidget {
+  const CarePlusEntrance({super.key, required this.builder, this.onEnter});
+
+  final Widget Function(Animation<double> motion, Widget mark) builder;
+  final VoidCallback? onEnter;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.watch<EntitlementService?>()?.showsPremium == false) {
+      return builder(const AlwaysStoppedAnimation(1), const SizedBox.shrink());
+    }
+    return CarePlusMotion(
+      duration: CarePlusHeroMark.duration,
+      period: CarePlusHeroMark.period,
+      onEnter: onEnter,
+      builder: (motion, phase) => CarePlusHeroMark(motion: motion, phase: phase),
+      layout: builder,
+    );
+  }
+}
+
 class PremiumIntroHero extends StatelessWidget {
   const PremiumIntroHero({super.key});
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
-    return PremiumReveal(
-      duration: const Duration(milliseconds: 1400),
+    return CarePlusEntrance(
       builder:
-          (context, progress) => Column(
+          (motion, mark) => Column(
             children: [
-              _HeroMark(enter: progress),
-              PremiumRise(
-                progress: progress,
-                from: .15,
-                to: .5,
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    safetyKoText(t.premium.intro.headline),
-                    textAlign: TextAlign.center,
-                    style: CoconutTypography.heading3_21_Bold.setColor(colors.primaryText),
-                  ),
-                ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 152),
+                child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Center(child: mark)),
               ),
-              CoconutLayout.spacing_200h,
               PremiumRise(
-                progress: progress,
-                from: .22,
-                to: .57,
-                child: Text(
-                  safetyKoText(t.premium.intro.sub),
-                  textAlign: TextAlign.center,
-                  style: CoconutTypography.body2_14.setColor(colors.secondaryText),
-                ),
-              ),
-              CoconutLayout.spacing_500h,
-              ExcludeSemantics(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 316),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      for (final (index, feature) in PremiumFeature.values.indexed)
-                        AnimatedBuilder(
-                          animation: progress,
-                          builder: (context, child) {
-                            final v = _seg(progress.value, .36 + .05 * index, .62 + .05 * index);
-                            return Opacity(opacity: v, child: Transform.scale(scale: .6 + .4 * v, child: child));
-                          },
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(color: colors.surface, shape: BoxShape.circle),
-                            child: _FeatureIcon(feature, size: 18),
-                          ),
+                progress: motion,
+                from: 180 / 800,
+                to: 520 / 800,
+                dy: 6,
+                child: Column(
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        safetyKoText(t.premium.intro.headline),
+                        textAlign: TextAlign.center,
+                        style: CoconutTypography.heading3_21_Bold.setColor(colors.primaryText),
+                      ),
+                    ),
+                    CoconutLayout.spacing_200h,
+                    Text(
+                      safetyKoText(t.premium.intro.sub),
+                      textAlign: TextAlign.center,
+                      style: CoconutTypography.body2_14.setColor(colors.secondaryText),
+                    ),
+                    CoconutLayout.spacing_500h,
+                    ExcludeSemantics(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 316),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            for (final feature in PremiumFeature.values)
+                              Container(
+                                width: 32,
+                                height: 32,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(color: colors.surface, shape: BoxShape.circle),
+                                child: _FeatureIcon(feature, size: 18),
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -320,189 +356,6 @@ class _FeatureIcon extends StatelessWidget {
     height: size,
     colorFilter: ColorFilter.mode(context.coconutColors.premiumText, BlendMode.srcIn),
   );
-}
-
-/// 영웅 영역: PremiumHero(72 원 + 다이아) 둘레로 로고 그라데이션 고리가 퍼지고, 별빛이 천천히 반짝인다.
-/// 다 나타난 뒤 4초 주기로 세 번 은은하게 반짝이고 쉰다. 스크롤로 화면 밖에 나가면 그 자리에서 멈춘다
-class _HeroMark extends StatefulWidget {
-  const _HeroMark({required this.enter});
-
-  final Animation<double> enter;
-
-  @override
-  State<_HeroMark> createState() => _HeroMarkState();
-}
-
-class _HeroMarkState extends State<_HeroMark> with SingleTickerProviderStateMixin {
-  static const _height = 152.0;
-  late final _loop = AnimationController(vsync: this, duration: const Duration(seconds: 4), value: .45);
-  ScrollPosition? _position;
-  bool _reduce = false;
-  bool _rested = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _reduce = safetyReduceMotion(context);
-    final position = Scrollable.maybeOf(context)?.position;
-    if (!identical(position, _position)) {
-      _position?.removeListener(_sync);
-      _position = position?..addListener(_sync);
-    }
-    _sync();
-  }
-
-  void _sync() {
-    final position = _position;
-    final visible = position == null || !position.hasPixels || position.pixels < _height + 40;
-    if (visible && !_reduce && !_rested) {
-      // 세 번 반짝인 뒤 쉰다(계속 돌면 배터리를 쓰고, 화면이 가만히 있지 못한다)
-      if (!_loop.isAnimating) _loop.repeat(count: 3).then((_) => _rested = true);
-    } else {
-      _loop.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _position?.removeListener(_sync);
-    _loop.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.coconutColors;
-    final motion = Listenable.merge([widget.enter, _loop]);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return ExcludeSemantics(
-      child: SizedBox(
-        height: _height,
-        width: double.infinity,
-        child: RepaintBoundary(
-          child: CustomPaint(
-            painter: _HaloPainter(
-              motion,
-              enter: widget.enter,
-              loop: _loop,
-              gradient: colors.mainnetLogoGradient,
-              still: _reduce,
-            ),
-            foregroundPainter: _GlintPainter(
-              _loop,
-              color: Colors.white.withValues(alpha: dark ? .2 : .7),
-              still: _reduce,
-            ),
-            child: Center(
-              child: AnimatedBuilder(
-                animation: widget.enter,
-                builder: (context, child) {
-                  final v = _seg(widget.enter.value, 0, .36);
-                  return Opacity(opacity: v, child: Transform.scale(scale: .8 + .2 * v, child: child));
-                },
-                child: const PremiumHero(),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HaloPainter extends CustomPainter {
-  _HaloPainter(
-    Listenable motion, {
-    required this.enter,
-    required this.loop,
-    required this.gradient,
-    required this.still,
-  }) : super(repaint: motion);
-
-  final Animation<double> enter;
-  final Animation<double> loop;
-  final Gradient gradient;
-  final bool still;
-
-  // (dx, dy, 크기, 위상)
-  static const _stars = [
-    (-64.0, -36.0, 6.0, 0.0),
-    (72.0, -20.0, 4.5, .3),
-    (-80.0, 22.0, 4.0, .55),
-    (60.0, 40.0, 5.5, .8),
-    (20.0, -62.0, 3.5, .15),
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final shader = gradient.createShader(Rect.fromCircle(center: center, radius: 96));
-    final e = enter.value;
-    final l = loop.value;
-    final breath = still ? 0.0 : math.sin(2 * math.pi * l);
-    for (var k = 1; k <= 3; k++) {
-      final a = _seg(e, .08 * k, .5 + .1 * k);
-      if (a <= 0) continue;
-      canvas.drawCircle(
-        center,
-        36 + 13.0 * k * (.6 + .4 * a) + breath * k * .6,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1
-          ..shader = shader
-          ..color = Colors.white.withValues(alpha: const [.42, .24, .12][k - 1] * a),
-      );
-    }
-    for (final (i, (dx, dy, s, phase)) in _stars.indexed) {
-      final a = _seg(e, .3 + .08 * i, .6 + .08 * i);
-      if (a <= 0) continue;
-      final twinkle = still ? 1.0 : .35 + .65 * math.pow(math.sin(math.pi * (l + phase)), 2);
-      final r = s * (.8 + .2 * twinkle) * (.5 + .5 * a);
-      final c = center + Offset(dx, dy);
-      canvas.drawPath(
-        Path()
-          ..moveTo(c.dx, c.dy - r)
-          ..quadraticBezierTo(c.dx, c.dy, c.dx + r, c.dy)
-          ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + r)
-          ..quadraticBezierTo(c.dx, c.dy, c.dx - r, c.dy)
-          ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - r),
-        Paint()
-          ..shader = shader
-          ..color = Colors.white.withValues(alpha: a * twinkle),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_HaloPainter old) => old.gradient != gradient || old.still != still;
-}
-
-/// 다이아 원 위로 빛이 한 번 지나간다(주기의 앞 40%). PremiumSurface의 빛 흐름과 같은 방식
-class _GlintPainter extends CustomPainter {
-  _GlintPainter(this.loop, {required this.color, required this.still}) : super(repaint: loop);
-
-  final Animation<double> loop;
-  final Color color;
-  final bool still;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (still || loop.value > .4) return;
-    final rect = Rect.fromCircle(center: size.center(Offset.zero), radius: 34.5);
-    final position = -2 + 4 * _travel.transform(loop.value / .4);
-    canvas.drawOval(
-      rect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment(position - .7, -.4),
-          end: Alignment(position + .7, .4),
-          colors: [color.withValues(alpha: 0), color, color.withValues(alpha: 0)],
-        ).createShader(rect),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_GlintPainter old) => old.color != color || old.still != still;
 }
 
 class PremiumFeatureCard extends StatelessWidget {

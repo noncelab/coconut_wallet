@@ -321,6 +321,37 @@ void main() {
     return analytics;
   }
 
+  testWidgets('좁은 지갑 정보에서 긴 메뉴 제목은 큰 글자로 줄바꿈된다', (tester) async {
+    LocaleSettings.setLocaleSync(AppLocale.de);
+    await openTargetSheet(
+      tester,
+      focus: WalletInfoTarget.extendedPublicKey,
+      viewport: const Size(320, 568),
+      textScale: 2,
+    );
+    final title = find.text(t.wallet_info_screen.extended_public_key);
+    final row = find.ancestor(of: title, matching: find.byType(ShrinkAnimationButton));
+    final bounds = tester.getRect(row);
+    final text = tester.getRect(title);
+    expect(text.height, greaterThan(52));
+    expect(text.left, greaterThanOrEqualTo(bounds.left));
+    expect(text.right, lessThanOrEqualTo(bounds.right));
+    expect(text.bottom, lessThanOrEqualTo(bounds.bottom));
+    final addresses = find.text(t.wallet_info_screen.all_addresses);
+    final addressRow = find.ancestor(of: addresses, matching: find.byType(ShrinkAnimationButton)).first;
+    final value = find.descendant(of: addressRow, matching: find.byType(Text)).last;
+    final aligned =
+        find
+            .ancestor(
+              of: value,
+              matching: find.byWidgetPredicate((w) => w is Align && w.alignment == Alignment.centerRight),
+            )
+            .first;
+    expect(tester.getRect(value).top, greaterThanOrEqualTo(tester.getRect(addresses).bottom));
+    expect(tester.getRect(value).right, closeTo(tester.getRect(aligned).right, .01));
+    expect(tester.takeException(), isNull);
+  });
+
   for (final viewport in [const Size(360, 640), const Size(430, 932)]) {
     for (final bottomInset in [0.0, 24.0, 34.0]) {
       testWidgets('wallet info last row remains above bottom inset $bottomInset in $viewport', (tester) async {

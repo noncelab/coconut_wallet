@@ -24,6 +24,7 @@ import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart'
 import 'package:coconut_wallet/repository/shared_preference/safety_store.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_export_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_report_preview_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
@@ -184,6 +185,7 @@ class _Files extends ReportFileService {
   @override
   Future<File> writePdf(List<Widget> pages, ui.FlutterView view, String fileName) async {
     pdfPageCounts.add(pages.length);
+    await hold?.future;
     return File(fileName);
   }
 
@@ -370,6 +372,9 @@ void main() {
       expect(find.text(t.tx_export.preview_title), findsOneWidget);
       // 1쪽은 내 실제 숫자(전체 기간, 지갑 2개, 거래 7건)
       expect(find.byType(ReportSummaryPage), findsOneWidget);
+      final page = find.byType(ReportSummaryPage);
+      expect(find.descendant(of: page, matching: find.text(t.premium.name)), findsOneWidget);
+      expect(find.descendant(of: page, matching: find.text(t.premium.badge)), findsNothing);
       expect(find.text(t.tx_export.report.tx_count(count: 7)), findsWidgets);
       expect(find.textContaining(t.tx_export.preview_summary(wallets: 2, count: 7)), findsOneWidget);
       // 나머지 쪽은 제목만. 기간이 두 해(2025, 2026)에 걸치면 작은 그림은 연도별 표부터다(연도별, 지갑별, 거래)
@@ -406,7 +411,7 @@ void main() {
       Navigator.of(tester.element(find.byType(PremiumPaywallScreen))).pop(true);
       await _settle(tester);
       expect(files.pdfPageCounts, [5]);
-      expect(files.shared.single, 'coconut_report_2025-06-01_2026-12-07.pdf application/pdf');
+      expect(files.shared.single, 'coconut_care_plus_report_2025-06-01_2026-12-07.pdf application/pdf');
       expect(find.text(t.tx_export.preview_ready), findsOneWidget);
       expect(find.byType(ImageFiltered), findsNothing, reason: '결제 뒤에는 흐림을 걷는다');
     });
@@ -448,7 +453,7 @@ void main() {
       await tester.tap(_submit);
       await _settle(tester);
 
-      expect(files.shared.single, startsWith('coconut_transactions_premium_2025-06-01_'));
+      expect(files.shared.single, startsWith('coconut_care_plus_transactions_2025-06-01_'));
       expect(files.shared.single, endsWith('.csv text/csv'));
       final tables = files.csv.single.split('\r\n\r\n');
       expect(tables.length, 2);
@@ -531,7 +536,7 @@ void main() {
         await _settle(tester);
         await tester.tap(_submit);
         await _settle(tester);
-        expect(files.shared.single, 'coconut_transactions_premium_2025-01-01_2025-12-31.csv text/csv');
+        expect(files.shared.single, 'coconut_care_plus_transactions_2025-01-01_2025-12-31.csv text/csv');
         final tables = files.csv.single.split('\r\n\r\n');
         expect(tables.first.split('\r\n').length, 1, reason: '거래 표는 머리글뿐');
         expect(
@@ -613,7 +618,7 @@ void main() {
       final freeHeader = free.trimRight().split('\r\n').first;
       expect(premium, startsWith(freeHeader.substring(0, freeHeader.lastIndexOf(','))));
       expect(premium.split('\r\n\r\n').length, 2);
-      expect(files.shared.last, startsWith('coconut_transactions_premium_'));
+      expect(files.shared.last, startsWith('coconut_care_plus_transactions_'));
 
       for (final status in [
         PremiumStatus.expired,
@@ -636,7 +641,7 @@ void main() {
       await _openSheet(tester);
 
       expect(find.descendant(of: _pdfRow, matching: find.byType(PremiumChip)), findsNothing);
-      expect(find.descendant(of: _pdfRow, matching: find.byType(PremiumMark)), findsOneWidget);
+      expect(find.descendant(of: _pdfRow, matching: find.byType(PremiumMark)), findsNothing);
       await tester.tap(_pdfRow);
       await _settle(tester);
       expect(find.byType(TransactionReportPreviewScreen), findsNothing);
@@ -648,6 +653,72 @@ void main() {
       expect(files.shared.single, endsWith('.pdf application/pdf'));
       expect(find.byType(PremiumPaywallScreen), findsNothing);
       expect(find.byType(TransactionExportBottomSheet), findsNothing);
+    });
+
+    testWidgets('확인 중에는 내보내기 PDF 행에만 기능 배지가 남고 누르면 미리 보기가 열린다', (tester) async {
+      _useSize(tester, const Size(393, 852));
+      final service = _free();
+      await tester.pumpWidget(_app(entitlement: service, files: _Files()));
+      await _openSheet(tester);
+      for (final preview in [false, true]) {
+        final surface = preview ? find.byType(TransactionReportPreviewScreen) : _pdfRow;
+        if (preview) {
+          service.emit(const PremiumState(PremiumStatus.none));
+          await _settle(tester);
+          await tester.tap(_pdfRow);
+          await _settle(tester);
+        }
+        final chip = find.descendant(of: surface, matching: find.byType(PremiumChip));
+        for (final status in PremiumStatus.values) {
+          service.emit(PremiumState(status));
+          await _settle(tester);
+          expect(surface, findsOneWidget);
+          final hidden = status == PremiumStatus.active || (preview && status == PremiumStatus.verifying);
+          expect(chip, hidden ? findsNothing : findsOneWidget, reason: status.name);
+          if (!preview && (status == PremiumStatus.pending || status == PremiumStatus.verifying)) {
+            final radio = find.descendant(
+              of: _pdfRow,
+              matching: find.byWidgetPredicate(
+                (w) => w is AnimatedContainer && (w.decoration as BoxDecoration?)?.shape == BoxShape.circle,
+              ),
+            );
+            expect(radio, findsNothing);
+            await tester.tap(_pdfRow);
+            await _settle(tester);
+            final screen = find.byType(TransactionReportPreviewScreen);
+            expect(screen, findsOneWidget);
+            expect(
+              find.descendant(of: screen, matching: find.byType(PremiumChip)),
+              status == PremiumStatus.verifying ? findsNothing : findsOneWidget,
+            );
+            Navigator.of(tester.element(screen)).pop();
+            await _settle(tester);
+          }
+        }
+        await service.setDebugOverride(true);
+        await _settle(tester);
+        expect(chip, findsNothing);
+        await service.setDebugOverride(false);
+      }
+    });
+
+    testWidgets('PDF 공유를 마치면 위에 열린 소개를 유지하고 내보내기 시트만 닫는다', (tester) async {
+      _useSize(tester, const Size(393, 852));
+      final files = _Files()..hold = Completer<void>();
+      await tester.pumpWidget(_app(entitlement: _premium(), files: files));
+      await _openSheet(tester);
+      await tester.tap(_pdfRow);
+      await _settle(tester);
+      await tester.tap(_submit);
+      await _settle(tester);
+      expect(files.pdfPageCounts, isNotEmpty);
+      unawaited(PremiumSubscriberIntroScreen.open(tester.element(_pdfRow), source: PaywallSource.report));
+      await _settle(tester);
+      files.hold!.complete();
+      await _settle(tester);
+      expect(files.shared, hasLength(1));
+      expect(find.byType(PremiumSubscriberIntroScreen), findsOneWidget);
+      expect(find.byType(TransactionExportBottomSheet, skipOffstage: false), findsNothing);
     });
 
     testWidgets('공유를 취소하면 시트가 남고, 거래가 없는 기간은 내보낼 수 없다', (tester) async {
@@ -1769,21 +1840,21 @@ void main() {
     expect(csvOutcome, TransactionExportOutcome.shared);
     expect(http.clients, 0, reason: '내보내기는 네트워크를 쓰지 않는다');
     expect(share.shared, [
-      'coconut_report_2025-12-01_2026-11-30.pdf',
-      'coconut_transactions_premium_2025-12-01_2026-11-30.csv',
+      'coconut_care_plus_report_2025-12-01_2026-11-30.pdf',
+      'coconut_care_plus_transactions_2025-12-01_2026-11-30.csv',
     ]);
 
     await tester.runAsync(() async {
       // 공유가 끝나면 임시 파일을 지운다
       expect(files.directory.listSync(), isEmpty);
 
-      final pdf = File('$out/coconut_report_2025-12-01_2026-11-30.pdf');
+      final pdf = File('$out/coconut_care_plus_report_2025-12-01_2026-11-30.pdf');
       final text = String.fromCharCodes(await pdf.readAsBytes());
       expect(text.startsWith('%PDF-1.4'), isTrue);
       expect(text, contains('/Type /Pages /Count 5 '));
       expect(RegExp(r'/Width 1240 /Height 1754 ').allMatches(text).length, 5);
       // Premium CSV: 머리글 + 거래 40줄, 빈 줄, 연도 머리글 + 2025와 2026 줄
-      final csv = await File('$out/coconut_transactions_premium_2025-12-01_2026-11-30.csv').readAsString();
+      final csv = await File('$out/coconut_care_plus_transactions_2025-12-01_2026-11-30.csv').readAsString();
       final tables = csv.split('\r\n\r\n');
       expect(tables.map((table) => table.trimRight().split('\r\n').length), [41, 3]);
       expect(tables.last, contains('\r\n2025,'));
