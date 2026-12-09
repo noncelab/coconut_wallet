@@ -61,7 +61,8 @@ class P2PCalculatorScreen extends StatefulWidget {
   State<P2PCalculatorScreen> createState() => _P2PCalculatorScreenState();
 }
 
-class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerProviderStateMixin {
+class _P2PCalculatorScreenState extends State<P2PCalculatorScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   static const double _maxBtc = 21000000;
   static const double _offlineBottomCardSwapThreshold = 0.4;
   final GlobalKey _shareButtonKey = GlobalKey();
@@ -85,6 +86,8 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
   late final AnimationController _lottieController;
   late final AnimationController _flipController;
   late final ScrollController _scrollController;
+  int _runningAutoScrolls = 0;
+  double _keyboardInset = 0;
   @override
   void initState() {
     super.initState();
@@ -99,6 +102,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
 
     _premiumFocusNode.addListener(_onPremiumFocusChanged);
     _inputFocusNode.addListener(_onInputFocusChanged);
+    WidgetsBinding.instance.addObserver(this);
 
     _lottieController = AnimationController(vsync: this);
     _flipController = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
@@ -127,6 +131,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
     _inputController.dispose();
     _resultController.dispose();
     _resultFocusNode.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     _premiumFocusNode.removeListener(_onPremiumFocusChanged);
     _inputFocusNode.removeListener(_onInputFocusChanged);
     _premiumFocusNode.dispose();
@@ -141,17 +146,38 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
     setState(() {});
   }
 
-  void _onPremiumFocusChanged() {
-    if (_premiumFocusNode.hasFocus) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!_scrollController.hasClients) return;
-        await Future.delayed(const Duration(milliseconds: 600));
-        _scrollController.animateTo(
+  // 키보드가 올라온 뒤 본문을 맨 아래로 내린다.
+  void _scrollToBottomAfterKeyboard() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future.delayed(const Duration(milliseconds: 600));
+      if (!mounted || !_scrollController.hasClients) return;
+      _runningAutoScrolls++;
+      try {
+        await _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,
         );
-      });
+      } finally {
+        _runningAutoScrolls--;
+      }
+    });
+  }
+
+  // 키보드가 닫히기 시작하면(포커스를 잃거나 안드로이드 뒤로 가기) 내려가던 자동 스크롤을 멈춘다.
+  // 멈추지 않으면 키보드가 열렸을 때의 맨 아래까지 내려가 본문 아래에 빈 곳이 보인다.
+  @override
+  void didChangeMetrics() {
+    final keyboardInset = View.of(context).viewInsets.bottom;
+    if (keyboardInset < _keyboardInset && _runningAutoScrolls > 0 && _scrollController.hasClients) {
+      _scrollController.jumpTo(_scrollController.offset);
+    }
+    _keyboardInset = keyboardInset;
+  }
+
+  void _onPremiumFocusChanged() {
+    if (_premiumFocusNode.hasFocus) {
+      _scrollToBottomAfterKeyboard();
     } else {
       _formatPremiumOnFocusLost();
     }
@@ -160,15 +186,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
 
   void _onInputFocusChanged() {
     if (_inputFocusNode.hasFocus && _viewModel.isOfflineMode) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        await Future.delayed(const Duration(milliseconds: 600));
-        if (!_scrollController.hasClients) return;
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      });
+      _scrollToBottomAfterKeyboard();
     }
     if (_viewModel.inputAssetType == InputAssetType.btc && !_viewModel.currentUnit.isBasedOnSatoshi) {
       final currentInput = _viewModel.inputAmount;
@@ -1187,29 +1205,37 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
                 height: usableHeight,
                 child: Stack(
                   children: [
-                    SingleChildScrollView(
+                    // 상자 스크롤(SingleChildScrollView)은 내용을 다시 배치할 때 당겨진 위치를 끝으로 붙인다.
+                    // 시세가 올 때마다 계산 결과가 바뀌므로 슬리버 스크롤로 당김을 유지한다.
+                    CustomScrollView(
                       controller: _scrollController,
-                      child: Container(
-                        width: MediaQuery.sizeOf(context).width,
-                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CoconutLayout.spacing_400h,
-                            AnimatedSize(
-                              duration: const Duration(milliseconds: 300),
-                              curve: Curves.easeInOut,
-                              alignment: Alignment.topCenter,
-                              child: SizedBox(
-                                height: viewModel.isOfflineMode ? 0 : null,
-                                child: _buildPriceHeader(isVisible: !viewModel.isOfflineMode),
-                              ),
+                      // 키보드가 닫혀 스크롤 범위가 줄면 상자 스크롤처럼 끝에 붙인다(앱 기본 physics에는 없다).
+                      physics: const _KeepInRangeScrollPhysics(),
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Container(
+                            width: MediaQuery.sizeOf(context).width,
+                            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CoconutLayout.spacing_400h,
+                                AnimatedSize(
+                                  duration: const Duration(milliseconds: 300),
+                                  curve: Curves.easeInOut,
+                                  alignment: Alignment.topCenter,
+                                  child: SizedBox(
+                                    height: viewModel.isOfflineMode ? 0 : null,
+                                    child: _buildPriceHeader(isVisible: !viewModel.isOfflineMode),
+                                  ),
+                                ),
+                                _buildCalculatorCards(viewModel, usableHeight),
+                                CoconutLayout.spacing_2500h,
+                              ],
                             ),
-                            _buildCalculatorCards(viewModel, usableHeight),
-                            CoconutLayout.spacing_2500h,
-                          ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                     _buildKeyboardToolbar(),
                   ],
@@ -2061,5 +2087,35 @@ class _CopyableTextState extends State<_CopyableText> {
         ),
       ),
     );
+  }
+}
+
+/// 범위 유지 physics는 관성 스크롤이나 튕김처럼 움직이는 중에는 위치를 맞추지 않는다.
+/// 그래서 그때 키보드가 닫혀 범위가 줄면 본문 아래에 빈 곳이 커진다.
+/// 움직이는 중에도 맨 아래와의 거리를 지키게 맞추고, 위쪽 당김은 그대로 둬서 시세 갱신으로 튀지 않게 한다.
+class _KeepInRangeScrollPhysics extends RangeMaintainingScrollPhysics {
+  const _KeepInRangeScrollPhysics({super.parent});
+
+  @override
+  _KeepInRangeScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      _KeepInRangeScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    final pixels = super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
+    );
+    if (oldPosition.pixels < oldPosition.minScrollExtent) return pixels;
+    // 범위 안이면 줄어든 끝을 넘지 않고, 아래로 넘쳐 튕기는 중이면 넘친 만큼만 남긴다.
+    final overBottom = math.max(0.0, oldPosition.pixels - oldPosition.maxScrollExtent);
+    return math.min(pixels, newPosition.maxScrollExtent + overBottom);
   }
 }
