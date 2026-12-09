@@ -6,18 +6,22 @@ import 'package:coconut_design_system/coconut_design_system.dart'
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
-import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/home_widgets_view_model.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/screens/home/widget_configure_sheet.dart';
+import 'package:coconut_wallet/screens/home/balance_by_wallet_screen.dart';
+import 'package:coconut_wallet/screens/home/goal_amount_screen.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/goal_amount_views.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_period_chips.dart';
 import 'package:coconut_wallet/services/home/wallet_widget_definitions.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/features/home/wallet_onboarding_view.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
+import 'package:coconut_wallet/screens/home/transaction_activity_screen.dart';
+import 'package:coconut_wallet/screens/home/utxo_summary_screen.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/utxo_summary_view.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/wallet_widget_views.dart';
@@ -28,6 +32,29 @@ import 'package:flutter/foundation.dart' show precisionErrorTolerance, listEqual
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
+
+/// 인사이트 설정(지갑 선택·지갑별 목표 수량)을 열고 저장한다.
+/// 목표 수량 상세 화면은 지갑 선택 없이 목표 수량 전용 설정을 연다.
+Future<void> openHodlInsightsSettings(BuildContext context, HodlInsightsViewModel viewModel) async {
+  if (viewModel.isSavingWalletSelection) return;
+  final settings = await WidgetConfigureSheet.openSettings(
+    context,
+    title: t.hodl_insights.settings_title,
+    heading: t.hodl_insights.settings_heading,
+    description: t.hodl_insights.settings_description,
+    headingStyle: CoconutTypography.body1_16_Bold,
+    descriptionStyle: CoconutTypography.body3_12,
+    showWalletsTitle: false,
+    spec: const HomeWidgetSettingsSpec(wallets: true, goals: true),
+    wallets: viewModel.data.wallets,
+    initial: HomeWidgetSettings(walletIds: viewModel.walletIds),
+  );
+  if (settings == null || !context.mounted) return;
+  final saved = await viewModel.saveWalletSelection(settings.walletIds);
+  if (!saved && context.mounted) {
+    CoconutToast.showToast(context: context, text: t.errors.storage_write_error, level: CoconutToastLevel.warning);
+  }
+}
 
 /// 호들 인사이트: 잔액 추이, 목표, 지갑별 잔액, UTXO 요약, 거래 활동을 한 화면에서
 /// 기간을 바꿔 가며 본다.
@@ -93,6 +120,9 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
     for (final section in HodlInsightsSection.values) section: GlobalKey(),
   };
   bool _movedToInitialSection = false;
+
+  /// 이미 다 차오른 목표 막대. 목표 화면에서 돌아와 위젯이 다시 만들어져도 완료 값에서 시작한다.
+  final Set<String> _filledProgress = {};
   HodlInsightsSection? _highlighted;
   Animation<double>? _routeAnimation;
   bool _cardHeroActive = true;
@@ -165,26 +195,8 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
     );
   }
 
-  Future<void> _openSettings(BuildContext context, HodlInsightsViewModel viewModel) async {
-    if (viewModel.isSavingWalletSelection) return;
-    final settings = await WidgetConfigureSheet.openSettings(
-      context,
-      title: t.hodl_insights.settings_title,
-      heading: t.hodl_insights.settings_heading,
-      description: t.hodl_insights.settings_description,
-      headingStyle: CoconutTypography.body1_16_Bold,
-      descriptionStyle: CoconutTypography.body3_12,
-      showWalletsTitle: false,
-      spec: const HomeWidgetSettingsSpec(wallets: true, goals: true),
-      wallets: viewModel.data.wallets,
-      initial: HomeWidgetSettings(walletIds: viewModel.walletIds),
-    );
-    if (settings == null || !mounted) return;
-    final saved = await viewModel.saveWalletSelection(settings.walletIds);
-    if (!saved && context.mounted) {
-      CoconutToast.showToast(context: context, text: t.errors.storage_write_error, level: CoconutToastLevel.warning);
-    }
-  }
+  Future<void> _openSettings(BuildContext context, HodlInsightsViewModel viewModel) =>
+      openHodlInsightsSettings(context, viewModel);
 
   @override
   Widget build(BuildContext context) {
@@ -210,6 +222,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
         ],
       ),
       body: SafeArea(
+        bottom: false,
         child:
             viewModel.isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -244,6 +257,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                                     HodlInsightsSection.goal,
                                     child: _GoalCard(
                                       viewModel: viewModel,
+                                      filledProgress: _filledProgress,
                                       onSetGoal: () => _openSettings(context, viewModel),
                                     ),
                                   ),
@@ -255,20 +269,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                                 _section(
                                   HodlInsightsSection.balanceByWallet,
                                   title: _SectionTitle(t.home_widgets.balance_by_wallet, top: 10),
-                                  child: SizedBox(
-                                    height: 200,
-                                    child: _OpenProgress(
-                                      progress: 1,
-                                      builder:
-                                          (context, reveal) => BalanceByWalletView(
-                                            key: const Key('hodl-insights-balance-by-wallet'),
-                                            shares: viewModel.balanceShares(t.home_widgets.others),
-                                            total: _btcAmount(viewModel, viewModel.balance),
-                                            amountText: (sats) => _btcNumber(viewModel, sats),
-                                            reveal: reveal,
-                                          ),
-                                    ),
-                                  ),
+                                  child: _BalanceByWalletCard(viewModel: viewModel, filledProgress: _filledProgress),
                                 ),
                               ],
                             ),
@@ -280,7 +281,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                                   _section(
                                     HodlInsightsSection.utxo,
                                     title: _SectionTitle(t.hodl_insights.utxo_summary, top: 0),
-                                    child: _UtxoSummaryCard(viewModel: viewModel),
+                                    child: _UtxoSummaryCard(viewModel: viewModel, filledProgress: _filledProgress),
                                   ),
                                   _section(
                                     HodlInsightsSection.activity,
@@ -294,7 +295,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                                         backgroundColor: HomeCardSurface.of(context),
                                       ),
                                     ),
-                                    child: _ActivityCard(viewModel: viewModel),
+                                    child: _ActivityCard(viewModel: viewModel, filledProgress: _filledProgress),
                                   ),
                                 ],
                               ),
@@ -1000,7 +1001,17 @@ class _OpenProgress extends StatefulWidget {
   final Curve curve;
   final Widget Function(BuildContext context, double progress) builder;
 
-  const _OpenProgress({required this.progress, required this.builder, this.curve = Curves.easeOutCubic});
+  /// 다 차오른 뒤 [filledId]를 기록하는 집합. 이미 들어 있으면 처음부터 가득 찬 상태로 시작한다.
+  final Set<String>? filled;
+  final String? filledId;
+
+  const _OpenProgress({
+    required this.progress,
+    required this.builder,
+    this.curve = Curves.easeOutCubic,
+    this.filled,
+    this.filledId,
+  });
 
   @override
   State<_OpenProgress> createState() => _OpenProgressState();
@@ -1015,6 +1026,20 @@ class _OpenProgressState extends State<_OpenProgress> with SingleTickerProviderS
   Timer? _start;
   bool _reduceMotion = false;
   double? _flightValue;
+
+  bool get _alreadyFilled => widget.filledId != null && (widget.filled?.contains(widget.filledId) ?? false);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_alreadyFilled) {
+      _from = widget.progress;
+      _controller.value = 1;
+    }
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed && widget.filledId != null) widget.filled?.add(widget.filledId!);
+    });
+  }
 
   double get _value => _from + (_to - _from) * _curve.value;
 
@@ -1031,6 +1056,10 @@ class _OpenProgressState extends State<_OpenProgress> with SingleTickerProviderS
       _controller.value = 1;
     }
     if (_route != null) return;
+    if (_alreadyFilled) {
+      _route = kAlwaysCompleteAnimation;
+      return;
+    }
     final route = flight?.animation ?? ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation;
     _route = route;
     if (_reduceMotion) return;
@@ -1082,128 +1111,129 @@ class _OpenProgressState extends State<_OpenProgress> with SingleTickerProviderS
 
 class _GoalCard extends StatelessWidget {
   final HodlInsightsViewModel viewModel;
+  final Set<String> filledProgress;
 
   /// 목표가 없을 때 카드를 누르면 설정을 연다.
   final VoidCallback onSetGoal;
 
-  const _GoalCard({required this.viewModel, required this.onSetGoal});
+  const _GoalCard({required this.viewModel, required this.filledProgress, required this.onSetGoal});
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final goal = viewModel.goal;
-    final card = _InsightCard(
-      child: Column(
-        key: const Key('hodl-insights-goal'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          HomeWidgetHeader(
-            iconPath: FeatureWidgetIconPath.bullseyeArrow,
-            title: t.hodl_insights.goal,
-            style: CoconutTypography.body1_16_Bold,
-          ),
-          CoconutLayout.spacing_300h,
-          if (goal == null)
-            Row(
-              key: const Key('hodl-insights-goal-empty'),
-              children: [
-                Expanded(
-                  child: Text(
-                    t.hodl_insights.no_goal,
-                    style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
+    if (goal == null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onSetGoal,
+        child: _InsightCard(
+          child: Column(
+            key: const Key('hodl-insights-goal'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              HomeWidgetHeader(
+                iconPath: FeatureWidgetIconPath.bullseyeArrow,
+                title: t.hodl_insights.goal_amount,
+                style: CoconutTypography.body1_16_Bold,
+              ),
+              CoconutLayout.spacing_300h,
+              Row(
+                key: const Key('hodl-insights-goal-empty'),
+                children: [
+                  Expanded(
+                    child: Text(
+                      t.hodl_insights.no_goal,
+                      style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
+                    ),
                   ),
-                ),
-                Icon(CupertinoIcons.chevron_right, size: 14, color: colors.tertiaryText),
-              ],
-            )
-          else
-            Builder(
-              builder: (context) {
-                final numberStyle = CoconutTypography.heading4_18_NumberBold.copyWith(
-                  color: colors.primaryText,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                );
-                return _OpenProgress(
-                  progress: goal.ratio,
-                  builder: (context, ratio) {
-                    final animatedBalance =
-                        goal.ratio == 0 ? goal.balance : (goal.balance * ratio / goal.ratio).round();
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            '${_btcNumber(viewModel, animatedBalance)} / ${_btcText(viewModel, goal.target)}',
-                            key: const Key('goal-progress-amount'),
-                            style: numberStyle,
-                          ),
-                        ),
-                        CoconutLayout.spacing_200h,
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: SizedBox(
-                                  height: 12,
-                                  child: Stack(
-                                    children: [
-                                      Container(color: colors.surfaceMuted),
-                                      FractionallySizedBox(
-                                        key: const Key('goal-progress-fill'),
-                                        widthFactor: ratio.clamp(0.0, 1.0),
-                                        child: Container(
-                                          decoration: BoxDecoration(
-                                            color: colors.success,
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            CoconutLayout.spacing_400w,
-                            SizedBox(
-                              width: measureHomeText(context, goal.percentText, numberStyle) + 1,
-                              child: Text(
-                                formatGoalPercent(ratio),
-                                key: const Key('goal-progress-percent'),
-                                textAlign: TextAlign.right,
-                                maxLines: 1,
-                                style: numberStyle,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    );
-                  },
-                );
-              },
+                  Icon(CupertinoIcons.chevron_right, size: 14, color: colors.tertiaryText),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final card = _InsightCard(
+      child: _OpenProgress(
+        progress: 1,
+        filled: filledProgress,
+        filledId: 'goal',
+        builder:
+            (context, reveal) => GoalAmountSummary(
+              goal: goal,
+              shares: viewModel.goalShares,
+              amountNumber: (sats) => _btcNumber(viewModel, sats),
+              amountText: (sats) => _btcText(viewModel, sats),
+              reveal: reveal,
             ),
-        ],
       ),
     );
-    if (goal != null) return card;
-    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: onSetGoal, child: card);
+    // 홈 목표 위젯에서 열었으면 이미 그 카드의 Hero 안에 있다. 그 태그로 목표 수량 화면에 이어진다.
+    final ancestorHero = context.findAncestorWidgetOfExactType<Hero>();
+    final heroTag = ancestorHero?.tag ?? goalAmountHeroTag;
+    return GestureDetector(
+      key: const Key('hodl-insights-goal-card'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => GoalAmountScreen.open(context, viewModel, heroTag: heroTag),
+      child:
+          ancestorHero != null
+              ? card
+              : Hero(tag: goalAmountHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: card),
+    );
   }
 }
 
-class _UtxoSummaryCard extends StatelessWidget {
+/// 지갑별 잔액 카드. 누르면 지갑별 잔액 상세로 이어진다. 전환은 목표 수량 카드와 같다.
+class _BalanceByWalletCard extends StatelessWidget {
   final HodlInsightsViewModel viewModel;
+  final Set<String> filledProgress;
 
-  const _UtxoSummaryCard({required this.viewModel});
+  const _BalanceByWalletCard({required this.viewModel, required this.filledProgress});
 
   @override
   Widget build(BuildContext context) {
-    return _InsightCard(
+    // 홈 위젯에서 열었으면 이미 그 카드의 Hero 안에 있다. 그 태그로 상세 화면에 이어진다.
+    final ancestorHero = context.findAncestorWidgetOfExactType<Hero>();
+    final heroTag = ancestorHero?.tag ?? balanceByWalletHeroTag;
+    final card = SizedBox(
+      height: 200,
+      child: _OpenProgress(
+        progress: 1,
+        filled: filledProgress,
+        filledId: 'balanceByWallet',
+        builder:
+            (context, reveal) => BalanceByWalletView(
+              key: const Key('hodl-insights-balance-by-wallet'),
+              shares: viewModel.balanceShares(t.home_widgets.others),
+              total: _btcAmount(viewModel, viewModel.balance),
+              amountText: (sats) => _btcNumber(viewModel, sats),
+              reveal: reveal,
+              onPressed: () => BalanceByWalletScreen.open(context, viewModel, heroTag: heroTag),
+            ),
+      ),
+    );
+    return ancestorHero != null
+        ? card
+        : Hero(tag: balanceByWalletHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: card);
+  }
+}
+
+/// UTXO 요약 카드. 누르면 UTXO 요약 상세로 이어진다. 전환은 목표 수량·지갑별 잔액 카드와 같다.
+class _UtxoSummaryCard extends StatelessWidget {
+  final HodlInsightsViewModel viewModel;
+  final Set<String> filledProgress;
+
+  const _UtxoSummaryCard({required this.viewModel, required this.filledProgress});
+
+  @override
+  Widget build(BuildContext context) {
+    final card = _InsightCard(
       child: _OpenProgress(
         progress: 1,
         curve: Curves.linear,
+        filled: filledProgress,
+        filledId: 'utxo',
         builder:
             (context, shown) => UtxoSummaryView(
               keyPrefix: 'hodl-insights',
@@ -1214,13 +1244,26 @@ class _UtxoSummaryCard extends StatelessWidget {
             ),
       ),
     );
+    // 홈 위젯에서 열었으면 이미 그 카드의 Hero 안에 있다. 그 태그로 상세 화면에 이어진다.
+    final ancestorHero = context.findAncestorWidgetOfExactType<Hero>();
+    final heroTag = ancestorHero?.tag ?? utxoSummaryHeroTag;
+    return GestureDetector(
+      key: const Key('hodl-insights-utxo-card'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => UtxoSummaryScreen.open(context, viewModel, heroTag: heroTag),
+      child:
+          ancestorHero != null
+              ? card
+              : Hero(tag: utxoSummaryHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: card),
+    );
   }
 }
 
 class _ActivityCard extends StatefulWidget {
   final HodlInsightsViewModel viewModel;
+  final Set<String> filledProgress;
 
-  const _ActivityCard({required this.viewModel});
+  const _ActivityCard({required this.viewModel, required this.filledProgress});
 
   @override
   State<_ActivityCard> createState() => _ActivityCardState();
@@ -1247,15 +1290,21 @@ class _ActivityCardState extends State<_ActivityCard> {
   Widget build(BuildContext context) {
     final bars = viewModel.activityBars;
     final totals = viewModel.activityTotals;
-    return GestureDetector(
+    // 홈 위젯에서 열었으면 이미 그 카드의 Hero 안에 있다. 그 태그로 상세 화면에 이어진다.
+    final ancestorHero = context.findAncestorWidgetOfExactType<Hero>();
+    final heroTag = ancestorHero?.tag ?? transactionActivityHeroTag;
+    final card = GestureDetector(
       key: const Key('hodl-insights-activity'),
       behavior: HitTestBehavior.opaque,
+      onTap: () => TransactionActivityScreen.open(context, viewModel, heroTag: heroTag),
       onHorizontalDragStart: (_) => _periodSwipeDistance = 0,
       onHorizontalDragUpdate: (details) => _periodSwipeDistance += details.primaryDelta ?? 0,
       onHorizontalDragEnd: _endPeriodSwipe,
       onHorizontalDragCancel: () => _periodSwipeDistance = 0,
       child: _OpenProgress(
         progress: 1,
+        filled: widget.filledProgress,
+        filledId: 'activity',
         builder:
             (context, shown) => TransactionActivityView(
               detailed: true,
@@ -1274,5 +1323,8 @@ class _ActivityCardState extends State<_ActivityCard> {
             ),
       ),
     );
+    return ancestorHero != null
+        ? card
+        : Hero(tag: transactionActivityHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: card);
   }
 }

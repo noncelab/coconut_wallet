@@ -43,34 +43,15 @@ class BtcAmountInputFormatter extends TextInputFormatter {
 
   const BtcAmountInputFormatter({this.decimalPlaces = 8});
 
-  // decimalSeparator와 반대 구분자
-  String get _altSeparator => NumberFormatConfig.instance.decimalSeparator == '.' ? ',' : '.';
-
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    if (oldValue.text == newValue.text) return newValue;
     final decimalSep = NumberFormatConfig.instance.decimalSeparator;
     final groupingSep = NumberFormatConfig.instance.groupingSeparator;
-    final inserted = _insertedText(oldValue, newValue);
-    if (inserted.isNotEmpty) {
-      if (!RegExp(r'^[0-9.,]+$').hasMatch(inserted)) return oldValue;
-
-      // 반대 구분자 입력: 소수점이 아직 없는 경우에만 소수점으로 변환, 있으면 거부
-      if (inserted == _altSeparator) {
-        final alreadyHasDecimal = oldValue.text.contains(decimalSep);
-        if (alreadyHasDecimal) return oldValue;
-        // 소수점으로 대체
-        final newText = newValue.text.substring(0, newValue.text.length - 1) + decimalSep;
-        final next = TextEditingValue(text: newText, selection: TextSelection.collapsed(offset: newText.length));
-        return formatEditUpdate(oldValue, next);
-      }
-
-      // groupingSeparator 직접 입력은 거부
-      if (inserted == groupingSep) return oldValue;
-    }
-
-    // groupingSeparator를 먼저 제거한 뒤 마침표/쉼표를 모두 .으로 통일
-    final text = newValue.text.replaceAll(groupingSep, '').replaceAll(',', '.').replaceAll(RegExp(r'[^0-9.]'), '');
-    if (text.isEmpty) return newValue;
+    final normalized = _normalizeNumericEdit(oldValue, newValue);
+    if (normalized == null) return oldValue;
+    final text = normalized.text;
+    if (text.isEmpty) return normalized;
 
     final parts = text.split('.');
     if (parts.length > 2) return oldValue;
@@ -78,18 +59,13 @@ class BtcAmountInputFormatter extends TextInputFormatter {
     final decimalPart = parts.length > 1 ? parts[1] : '';
     if (decimalPart.length > decimalPlaces) return oldValue;
 
-    final btc = double.tryParse(text);
-    if (btc != null && btc > maxBtc) return oldValue;
+    final integer = int.tryParse(parts[0].isEmpty ? '0' : parts[0]);
+    if (integer == null || integer > maxBtc || (integer == maxBtc && decimalPart.contains(RegExp(r'[1-9]')))) {
+      return oldValue;
+    }
 
     final formattedText = _formatGroupedDecimalText(text, decimalSeparator: decimalSep, groupingSeparator: groupingSep);
-    final offset = _calculateSelectionOffset(
-      originalText: newValue.text,
-      formattedText: formattedText,
-      baseOffset: newValue.selection.baseOffset,
-      decimalSeparator: decimalSep,
-      groupingSeparator: groupingSep,
-    );
-    return TextEditingValue(text: formattedText, selection: TextSelection.collapsed(offset: offset));
+    return _formattedEditingValue(normalized, formattedText, groupingSep);
   }
 }
 
@@ -129,24 +105,14 @@ class RateInputFormatter extends TextInputFormatter {
   const RateInputFormatter({this.integerPlaces = 8, this.decimalPlaces = 2});
 
   String get _decimalSep => NumberFormatConfig.instance.decimalSeparator;
-  String get _altSep => _decimalSep == '.' ? ',' : '.';
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final inserted = _insertedText(oldValue, newValue);
-    if (inserted.isNotEmpty) {
-      if (!RegExp(r'^[0-9.,]+$').hasMatch(inserted)) return oldValue;
-
-      if (inserted == _altSep) {
-        if (oldValue.text.contains(_decimalSep)) return oldValue;
-        final newText = newValue.text.substring(0, newValue.text.length - 1) + _decimalSep;
-        final next = TextEditingValue(text: newText, selection: TextSelection.collapsed(offset: newText.length));
-        return formatEditUpdate(oldValue, next);
-      }
-    }
-
-    var normalized = newValue.text.replaceAll(',', '.').replaceAll(RegExp(r'[^0-9.]'), '');
-    if (normalized.isEmpty) return newValue;
+    if (oldValue.text == newValue.text) return newValue;
+    final normalizedValue = _normalizeNumericEdit(oldValue, newValue, grouping: false);
+    if (normalizedValue == null) return oldValue;
+    var normalized = normalizedValue.text;
+    if (normalized.isEmpty) return normalizedValue;
     // 맨 앞에 소수점이 오면 0.으로 변환
     if (normalized.startsWith('.')) {
       normalized = '0$normalized';
@@ -161,7 +127,7 @@ class RateInputFormatter extends TextInputFormatter {
     }
 
     final formatted = decimalPart != null ? '$integerPart$_decimalSep$decimalPart' : integerPart;
-    return TextEditingValue(text: formatted, selection: TextSelection.collapsed(offset: formatted.length));
+    return _formattedEditingValue(normalizedValue, formatted, '');
   }
 }
 
@@ -170,20 +136,18 @@ class SatoshiAmountInputFormatter extends TextInputFormatter {
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final text = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
-    if (text.isEmpty) return newValue;
+    if (oldValue.text == newValue.text) return newValue;
+    final normalized = _normalizeNumericEdit(oldValue, newValue);
+    if (normalized == null || normalized.text.contains('.')) return oldValue;
+    final text = normalized.text;
+    if (text.isEmpty) return normalized;
 
     final sats = int.tryParse(text);
-    if (sats != null && sats > kMaxSupplySats) return oldValue;
+    if (sats == null || sats > kMaxSupplySats) return oldValue;
 
-    final formattedText = formatIntWithGroupingSeparator(text, NumberFormatConfig.instance.groupingSeparator);
-    final offset = _calculateSelectionOffset(
-      originalText: newValue.text,
-      formattedText: formattedText,
-      baseOffset: newValue.selection.baseOffset,
-      groupingSeparator: NumberFormatConfig.instance.groupingSeparator,
-    );
-    return TextEditingValue(text: formattedText, selection: TextSelection.collapsed(offset: offset));
+    final groupingSep = NumberFormatConfig.instance.groupingSeparator;
+    final formattedText = formatIntWithGroupingSeparator(text.replaceFirst(RegExp(r'^0+(?=\d)'), ''), groupingSep);
+    return _formattedEditingValue(normalized, formattedText, groupingSep);
   }
 }
 
@@ -204,78 +168,6 @@ String? resolveAmountKeyInput(String previous, String current) {
     return '<';
   }
   return null;
-}
-
-String _insertedText(TextEditingValue oldValue, TextEditingValue newValue) {
-  if (newValue.text.length <= oldValue.text.length) return '';
-
-  final start = oldValue.selection.baseOffset.clamp(0, oldValue.text.length);
-  final end = (start + (newValue.text.length - oldValue.text.length)).clamp(0, newValue.text.length);
-  return newValue.text.substring(start, end);
-}
-
-String _formatGroupedDecimalText(String text, {required String decimalSeparator, required String groupingSeparator}) {
-  if (text == '.' || text == ',') return '0$decimalSeparator';
-
-  final parts = text.replaceAll(',', '.').split('.');
-  final rawIntegerPart = parts[0].isEmpty ? '0' : parts[0];
-  final integerPart = rawIntegerPart.replaceFirst(RegExp(r'^0+(?=\d)'), '');
-  final formattedIntegerPart = formatIntWithGroupingSeparator(integerPart, groupingSeparator);
-
-  if (parts.length == 1) {
-    return formattedIntegerPart;
-  }
-
-  return '$formattedIntegerPart$decimalSeparator${parts[1]}';
-}
-
-String formatIntWithGroupingSeparator(String integer, String groupingSeparator) {
-  final isNegative = integer.startsWith('-');
-  final digits = isNegative ? integer.substring(1) : integer;
-  final buffer = StringBuffer();
-  for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      buffer.write(groupingSeparator);
-    }
-    buffer.write(digits[i]);
-  }
-  return isNegative ? '-${buffer.toString()}' : buffer.toString();
-}
-
-int _calculateSelectionOffset({
-  required String originalText,
-  required String formattedText,
-  required int baseOffset,
-  String decimalSeparator = '.',
-  String groupingSeparator = ',',
-}) {
-  final clampedOffset = baseOffset.clamp(0, originalText.length);
-
-  // .을 입력하면 0.으로 바뀌는 경우(BTC 단위 입력 시 해당) .뒤에 커서를 두기 위해 따로 처리
-  if ((originalText.startsWith('.') || originalText.startsWith(',')) &&
-      formattedText.startsWith('0$decimalSeparator')) {
-    return (clampedOffset + 1).clamp(0, formattedText.length);
-  }
-
-  final textBeforeCursor = originalText.substring(0, clampedOffset);
-  if (textBeforeCursor.endsWith('.') || textBeforeCursor.endsWith(',')) {
-    final decimalOffset = formattedText.indexOf(decimalSeparator) + 1;
-    if (decimalOffset > 0) return decimalOffset;
-  }
-
-  final meaningfulCharCount = textBeforeCursor.replaceAll(groupingSeparator, '').length;
-
-  var seenMeaningfulChars = 0;
-  for (var i = 0; i < formattedText.length; i++) {
-    if (formattedText[i] != groupingSeparator) {
-      seenMeaningfulChars++;
-    }
-    if (seenMeaningfulChars >= meaningfulCharCount) {
-      return i + 1;
-    }
-  }
-
-  return formattedText.length;
 }
 
 TextEditingValue? _normalizeNumericEdit(TextEditingValue oldValue, TextEditingValue newValue, {bool grouping = true}) {
@@ -344,6 +236,34 @@ TextEditingValue? _normalizeNumericEdit(TextEditingValue oldValue, TextEditingVa
             )
             : TextRange.empty,
   );
+}
+
+String _formatGroupedDecimalText(String text, {required String decimalSeparator, required String groupingSeparator}) {
+  if (text == '.' || text == ',') return '0$decimalSeparator';
+
+  final parts = text.replaceAll(',', '.').split('.');
+  final rawIntegerPart = parts[0].isEmpty ? '0' : parts[0];
+  final integerPart = rawIntegerPart.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+  final formattedIntegerPart = formatIntWithGroupingSeparator(integerPart, groupingSeparator);
+
+  if (parts.length == 1) {
+    return formattedIntegerPart;
+  }
+
+  return '$formattedIntegerPart$decimalSeparator${parts[1]}';
+}
+
+String formatIntWithGroupingSeparator(String integer, String groupingSeparator) {
+  final isNegative = integer.startsWith('-');
+  final digits = isNegative ? integer.substring(1) : integer;
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      buffer.write(groupingSeparator);
+    }
+    buffer.write(digits[i]);
+  }
+  return isNegative ? '-${buffer.toString()}' : buffer.toString();
 }
 
 TextEditingValue _formattedEditingValue(TextEditingValue normalized, String formatted, String groupingSeparator) {

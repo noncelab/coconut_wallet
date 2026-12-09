@@ -218,3 +218,6 @@ rust/trezor-connect-rs/target/
 /docs/growth/
 /.qa/
 /pubspec_overrides.yaml
+
+# Kotlin compiler daemon session files
+**/android/.kotlin/

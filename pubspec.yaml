@@ -97,9 +97,18 @@ dependencies:
   firebase_analytics: ^11.6.0
   vpn_detector: ^1.2.0
   file_picker: ^8.0.5
+  # Coconut Premium 구독. 3.3부터 Play Billing 8(2026-08-31부터 Play 필수), Flutter 3.38 이상
+  in_app_purchase: ^3.3.1
+  # 안드로이드 기본 요금제·iOS 체험 정보용
+  in_app_purchase_android: ^0.5.0
+  in_app_purchase_storekit: ^0.4.0
   image_picker: ^1.2.2
   image_picker_android: 0.8.13+8
   coconut_design_system: 0.11.5
+  in_app_update: ^4.2.5
+  flutter_local_notifications: ^22.3.3
+  timezone: ^0.11.2
+  flutter_timezone: ^5.1.1
 
 dev_dependencies:
   shared_preferences_platform_interface: 2.4.2
@@ -169,6 +178,7 @@ flutter:
     - assets/svg/features/transaction/fee-rate/
     - assets/svg/features/utxo/
     - assets/svg/features/wallet/
+    - assets/svg/features/wallet-health/
     - assets/svg/features/widgets/
     - assets/svg/wallet-catalog/custom-icons/
     - assets/svg/wallet-catalog/hardware-wallets/

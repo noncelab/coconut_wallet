@@ -192,7 +192,12 @@ void main() {
     }
   }
 
-  Future<void> openOrganizer(WidgetTester tester, {Size size = const Size(393, 852), double textScale = 1}) async {
+  Future<void> openOrganizer(
+    WidgetTester tester, {
+    Size size = const Size(393, 852),
+    double textScale = 1,
+    Set<String>? initialMergeUtxoIds,
+  }) async {
     tester.view.devicePixelRatio = 2;
     tester.view.physicalSize = size * 2;
     addTearDown(tester.view.reset);
@@ -230,7 +235,7 @@ void main() {
                       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
                       child: child!,
                     ),
-            home: const LoaderOverlay(child: UtxoOrganizerScreen(id: 1)),
+            home: LoaderOverlay(child: UtxoOrganizerScreen(id: 1, initialMergeUtxoIds: initialMergeUtxoIds)),
           ),
         ),
       ),
@@ -287,6 +292,39 @@ void main() {
 
     expect(find.byType(WalletSyncingLabel), findsNothing);
     expect(applyButton(tester).isActive, isTrue);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('합치기: 미리 선택한 UTXO로 열면 그 UTXO만 골라진 채 받는 주소 단계에서 시작한다', (tester) async {
+    final hashes = [for (var i = 0; i < 3; i++) i.toRadixString(16).padLeft(64, '0')];
+    final small = {for (final hash in hashes) getUtxoId(hash, 0)};
+    // 0.001 BTC 이상(1,000,000 sats)인 UTXO가 섞여 와도 작은 금액 기준 밖이라 빠진다.
+    final large = getUtxoId('f' * 64, 0);
+    await openOrganizer(tester, initialMergeUtxoIds: {...small, large});
+    final viewModel = mergeViewModel(tester);
+
+    expect(viewModel.currentStep, UtxoMergeStep.selectReceiveAddress);
+    expect(viewModel.currentMethod, UtxoMergeMethod.smallAmounts);
+    expect(viewModel.didConfirmMergeMethod, isTrue);
+    expect(viewModel.selectedUtxosForCurrentMethod.map((utxo) => utxo.utxoId).toSet(), small);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('합치기: 미리 선택한 UTXO가 2개 미만이면 적용하지 않고 기존 순서대로 시작한다', (tester) async {
+    await openOrganizer(tester, initialMergeUtxoIds: {getUtxoId('0' * 64, 0), 'not-found'});
+    final viewModel = mergeViewModel(tester);
+
+    expect(viewModel.currentStep, isNot(UtxoMergeStep.selectReceiveAddress));
+    expect(viewModel.didConfirmMergeMethod, isFalse);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('합치기: 미리 선택이 없으면 기존처럼 정리 기준 고르기부터 시작한다', (tester) async {
+    await openOrganizer(tester);
+    final viewModel = mergeViewModel(tester);
+
+    expect(viewModel.currentStep, UtxoMergeStep.selectMergeMethod);
+    expect(viewModel.didConfirmMergeMethod, isFalse);
     await tester.pump(const Duration(seconds: 5));
   });
 

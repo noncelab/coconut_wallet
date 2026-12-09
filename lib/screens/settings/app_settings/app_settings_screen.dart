@@ -16,22 +16,26 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/constants/app_language.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
+import 'package:coconut_wallet/extensions/string_extensions.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/view_model/settings/settings_view_model.dart';
 import 'package:coconut_wallet/repository/realm/realm_manager.dart';
 import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
+import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
 import 'package:coconut_wallet/screens/settings/pin_setting_screen.dart';
 import 'package:coconut_wallet/screens/settings/realm_debug_screen.dart';
 import 'package:coconut_wallet/screens/settings/unit_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/language_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/number_format_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/fiat_bottom_sheet.dart';
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
 import 'package:coconut_wallet/widgets/common/overlays/custom_loading_overlay.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
+import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart' show PremiumMark;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
@@ -229,6 +233,8 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
       child: Consumer<SettingsViewModel>(
         builder: (context, viewModel, child) {
           final colors = context.coconutColors;
+          final premium = context.read<EntitlementService?>();
+          final premiumDebug = premium != null && premiumDebugOverrideAllowed();
           return Scaffold(
             backgroundColor: colors.background,
             appBar: CoconutAppBar.build(title: t.app_settings, context: context, isBottom: true),
@@ -375,6 +381,40 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                           );
                         },
                       ),
+                      if (premium != null)
+                        ValueListenableBuilder<PremiumState>(
+                          key: const Key('app-settings-premium'),
+                          valueListenable: premium.state,
+                          builder: (context, state, _) {
+                            final label = premiumStatusLabel(state);
+                            return LayoutBuilder(
+                              builder:
+                                  (context, constraints) => SingleButton(
+                                    enableShrinkAnim: true,
+                                    animationEndValue: 0.97,
+                                    title: t.premium.settings_name,
+                                    leftElement: PremiumMark(size: 20, muted: !state.isActive),
+                                    rightElement: ConstrainedBox(
+                                      constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.4),
+                                      child: Text(
+                                        label,
+                                        textAlign: TextAlign.end,
+                                        style: (label.containsCJK
+                                                ? CoconutTypography.body3_12.copyWith(height: 1.3)
+                                                : CoconutTypography.body3_12_Number)
+                                            .setColor(
+                                              state.isActive
+                                                  ? context.coconutColors.premiumText
+                                                  : context.coconutColors.tertiaryText,
+                                            ),
+                                      ),
+                                    ),
+                                    showRightArrowWithRightElement: true,
+                                    onPressed: () => PremiumSubscriptionScreen.open(context),
+                                  ),
+                            );
+                          },
+                        ),
                     ],
                   ),
                   CoconutLayout.spacing_400h,
@@ -436,18 +476,35 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                     ],
                   ),
 
-                  // 개발자 모드에서만 표시되는 디버그 섹션
-                  if (kDebugMode) ...[
+                  // 개발자 모드에서만 표시되는 디버그 섹션(Premium 강제 켜기는 regtest 빌드에서도. 메인넷 릴리즈엔 없음)
+                  if (kDebugMode || premiumDebug) ...[
                     CoconutLayout.spacing_400h,
                     _category('개발자 도구'),
-                    _buildAnimatedButton(
-                      title: 'Realm 디버그용 뷰어',
-                      onPressed: () {
-                        final realmManager = Provider.of<RealmManager>(context, listen: false);
-                        Navigator.of(
-                          context,
-                        ).push(MaterialPageRoute(builder: (context) => RealmDebugScreen(realmManager: realmManager)));
-                      },
+                    ButtonGroup(
+                      buttons: [
+                        if (kDebugMode)
+                          _buildAnimatedButton(
+                            title: 'Realm 디버그용 뷰어',
+                            onPressed: () {
+                              final realmManager = Provider.of<RealmManager>(context, listen: false);
+                              Navigator.of(context).push(
+                                MaterialPageRoute(builder: (context) => RealmDebugScreen(realmManager: realmManager)),
+                              );
+                            },
+                          ),
+                        if (premiumDebug)
+                          SingleButton(
+                            key: const Key('app-settings-premium-debug'),
+                            title: t.premium.subscription.dev_force_premium,
+                            rightElement: _buildSwitch(
+                              isOn: premium.debugOverride,
+                              onChanged: (isOn) async {
+                                await premium.setDebugOverride(isOn);
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                          ),
+                      ],
                     ),
                   ],
 
@@ -494,6 +551,7 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
     required String title,
     required VoidCallback onPressed,
     String? subtitle,
+    TextStyle? subtitleStyle,
     bool isVerticalSubtitle = false,
   }) {
     return SingleButton(
@@ -503,6 +561,7 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
       animationEndValue: 0.97,
       title: title,
       subtitle: subtitle,
+      subtitleStyle: subtitleStyle,
       onPressed: onPressed,
     );
   }

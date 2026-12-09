@@ -45,6 +45,7 @@ abstract final class CommonActionIconPath {
 }
 
 abstract final class CommonCommunicationIconPath {
+  static const String boldBell = 'assets/svg/common/communication/bold-bell.svg';
   static const String clip = 'assets/svg/common/communication/clip.svg';
   static const String githubLogo = 'assets/svg/common/communication/github-logo.svg';
   static const String githubLogoWhite = 'assets/svg/common/communication/github-logo-white.svg';
@@ -59,7 +60,6 @@ abstract final class CommonDividerIconPath {
 abstract final class CommonFormIconPath {
   static const String circle = 'assets/svg/common/form/circle.svg';
   static const String circleCheck = 'assets/svg/common/form/circle-check.svg';
-  static const String circleCheckFilled = 'assets/svg/common/form/circle-check-filled.svg';
   static const String circleMinus = 'assets/svg/common/form/circle-minus.svg';
   static const String circlePick = 'assets/svg/common/form/circle-pick.svg';
   static const String textFieldClear = 'assets/svg/common/form/text-field-clear.svg';
@@ -104,6 +104,8 @@ abstract final class CommonStateIconPath {
   static const String questionMark = 'assets/svg/common/state/question-mark.svg';
   static const String searchNotFound = 'assets/svg/common/state/search-not-found.svg';
   static const String shieldWarning = 'assets/svg/common/state/shield-warning.svg';
+  static const String shieldCheck = 'assets/svg/brand/motifs/shield-check.svg';
+  static const String siren = 'assets/svg/common/state/siren.svg';
   static const String starFilled = 'assets/svg/common/state/star-filled.svg';
   static const String starOutlined = 'assets/svg/common/state/star-outlined.svg';
   static const String starOutlinedBold = 'assets/svg/common/state/star-outlined-bold.svg';
@@ -201,11 +203,29 @@ abstract final class FeatureWalletIconPath {
   static const String vault = 'assets/svg/features/wallet/vault.svg'; // 코코넛 볼트 아이콘이 아님. 금고 아이콘
 }
 
+abstract final class FeatureWalletHealthIconPath {
+  static const String ambulance = 'assets/svg/features/wallet-health/ambulance.svg';
+  static const String check = 'assets/svg/features/wallet-health/check.svg';
+  static const String checkCircleFilled = 'assets/svg/features/wallet-health/check-circle-filled.svg';
+  static const String circleEmpty = 'assets/svg/features/wallet-health/circle-empty.svg';
+  static const String clockFilled = 'assets/svg/features/wallet-health/clock-filled.svg';
+  static const String gauge = 'assets/svg/features/wallet-health/gauge.svg';
+  static const String incognito = 'assets/svg/features/wallet-health/incognito.svg';
+  static const String lightEmergencyOn = 'assets/svg/features/wallet-health/light-emergency-on.svg';
+  static const String passwordLock = 'assets/svg/features/wallet-health/password-lock.svg';
+  static const String secureBackup = 'assets/svg/features/wallet-health/secure-backup.svg';
+  static const String triangleWarningFilled = 'assets/svg/features/wallet-health/triangle-warning-filled.svg';
+  static const String walletActivity = 'assets/svg/features/wallet-health/wallet-activity.svg';
+  static const String walletCheck = 'assets/svg/features/wallet-health/wallet-check.svg';
+  static const String watering = 'assets/svg/features/wallet-health/watering.svg';
+}
+
 abstract final class FeatureWidgetIconPath {
   static const String bullseyeArrow = 'assets/svg/features/widgets/bullseye-arrow.svg';
   static const String coinStack = 'assets/svg/features/widgets/coin-stack.svg';
   static const String trendingUp = 'assets/svg/features/widgets/trending-up.svg';
   static const String chartBar = 'assets/svg/features/widgets/chart-bar.svg';
+  static const String shieldCheck = 'assets/svg/features/widgets/shield-check.svg';
   static const String chart = 'assets/svg/features/widgets/chart.svg';
 }
 

@@ -16,10 +16,10 @@ void main() {
   }
   registry.registerShortcuts(FeatureRegistry.builtin());
 
-  test('there are five presets with unique ids', () {
+  test('there are six presets with unique ids, safety before statistics', () {
     final ids = builtinHomePresets().map((preset) => preset.id).toList();
 
-    expect(ids, ['default', 'classic', 'simple', 'hide_balances', 'statistics']);
+    expect(ids, ['default', 'classic', 'simple', 'hide_balances', 'safety', 'statistics']);
   });
 
   test('every preset item is registered', () {
@@ -43,9 +43,8 @@ void main() {
       HomeItemIds.allWalletStack,
       HomeItemIds.shortcut(FeatureIds.receive),
       HomeItemIds.shortcut(FeatureIds.send),
-      HomeItemIds.shortcut(FeatureIds.utxoOrganizer),
-      HomeItemIds.shortcut(FeatureIds.hodlInsights),
       HomeItemIds.shortcut(FeatureIds.myWallets),
+      HomeItemIds.shortcut(FeatureIds.hodlInsights),
       HomeItemIds.recentTransactions,
     ]);
   });

@@ -1,8 +1,10 @@
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/services/safety/home_safety_status_resolver.dart';
 import 'package:coconut_wallet/widgets/features/home/home_app_bar.dart';
 import 'package:coconut_wallet/widgets/features/home/home_connection_status_indicator.dart';
+import 'package:coconut_wallet/widgets/features/safety/home_safety_status_chip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -154,9 +156,9 @@ void main() {
                   isArranging: true,
                   addWalletButtonLink: LayerLink(),
                   onArrangeDone: () {},
-                  onEdit: () {},
                   onAddWallet: () {},
                   onSettings: () {},
+                  onEdit: () {},
                 ),
               ],
             ),
@@ -172,4 +174,87 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  testWidgets('layout: edit, add wallet, settings — no alerts bell', (tester) async {
+    await tester.pumpWidget(_bar());
+
+    expect(find.byKey(const Key('home-alerts-button')), findsNothing);
+    final left = [
+      for (final key in ['home-edit-button', 'home-add-wallet-button', 'home-settings-button'])
+        tester.getRect(find.byKey(Key(key))).left,
+    ];
+    expect(left, orderedEquals([...left]..sort()));
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  testWidgets('with a safety status the chip replaces the indicator', (tester) async {
+    await tester.pumpWidget(_bar());
+    expect(find.byType(HomeConnectionStatusIndicator), findsOneWidget);
+
+    await tester.pumpWidget(_bar(safetyStatus: const HomeSafetyStatus(HomeSafetyStatusKind.noIssues)));
+    expect(find.byType(HomeConnectionStatusIndicator), findsNothing);
+    expect(find.byType(HomeSafetyStatusChip), findsOneWidget);
+
+    await tester.pumpWidget(
+      _bar(safetyStatus: const HomeSafetyStatus(HomeSafetyStatusKind.noIssues), isArranging: true),
+    );
+    expect(find.byType(HomeSafetyStatusChip), findsNothing);
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  testWidgets('update completion survives the safety chip and keeps its navigation and hint anchor', (tester) async {
+    await tester.pumpWidget(_bar(showUpdateCompleted: true));
+    expect(find.text(t.home_connection_status.update_completed), findsOneWidget);
+
+    final link = LayerLink();
+    var taps = 0;
+    final status = resolveHomeSafetyStatus(
+      report: null,
+      networkStatus: NetworkStatus.online,
+      showReconnected: false,
+      isSyncing: false,
+      showUpdateCompleted: true,
+    );
+    await tester.pumpWidget(
+      _bar(safetyStatus: status, showUpdateCompleted: true, statusChipLink: link, onStatusTap: () => taps++),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(t.home_connection_status.update_completed), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((widget) => widget is CompositedTransformTarget && identical(widget.link, link)),
+      findsOneWidget,
+    );
+    await tester.tap(find.byType(HomeSafetyStatusChip));
+    expect(taps, 1);
+    expect(tester.takeException(), isNull);
+  });
 }
+
+Widget _bar({
+  HomeSafetyStatus? safetyStatus,
+  bool isArranging = false,
+  bool showUpdateCompleted = false,
+  LayerLink? statusChipLink,
+  VoidCallback? onStatusTap,
+}) => MaterialApp(
+  theme: buildCoconutThemeData(),
+  home: Scaffold(
+    body: CustomScrollView(
+      slivers: [
+        HomeAppBar(
+          networkStatus: NetworkStatus.online,
+          showReconnected: false,
+          isSyncing: false,
+          showUpdateCompleted: showUpdateCompleted,
+          isArranging: isArranging,
+          addWalletButtonLink: LayerLink(),
+          onArrangeDone: () {},
+          onAddWallet: () {},
+          onSettings: () {},
+          onEdit: () {},
+          safetyStatus: safetyStatus,
+          statusChipLink: statusChipLink,
+          onStatusTap: onStatusTap,
+        ),
+      ],
+    ),
+  ),
+);

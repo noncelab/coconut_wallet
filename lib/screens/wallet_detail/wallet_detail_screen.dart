@@ -48,6 +48,8 @@ import 'package:coconut_wallet/widgets/features/transaction/card/transaction_ite
 import 'package:coconut_wallet/widgets/features/wallet/badge/wallet_type_badge.dart';
 import 'package:coconut_wallet/widgets/features/wallet/amount/wallet_balance_sync_shimmer.dart';
 import 'package:coconut_wallet/widgets/features/wallet/icon/wallet_refresh_icon.dart';
+import 'package:coconut_wallet/widgets/features/safety/safety_caution_widgets.dart';
+import 'package:coconut_wallet/widgets/features/safety/wallet_safety_status_row.dart' show WalletSafetyStatusPill;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
@@ -158,8 +160,14 @@ class _WalletDetailScreenState extends State<WalletDetailScreen> with TickerProv
                         const SizedBox(height: 20),
                         for (final child in [
                           _buildBalanceHeader(),
+                          // 잔액 단위 전환과 별도로 이 지갑의 안전 상태를 연다.
+                          WalletSafetyStatusPill(
+                            walletId: widget.id,
+                            onPressed: () => _logAction(WalletDetailAction.safetyStatus),
+                          ),
                           ListenableBuilder(listenable: _viewModel, builder: (context, _) => _buildSecurityWarning()),
                           CoconutLayout.spacing_500h,
+                          SafetyCautionBanner(walletId: widget.id),
                           _buildTargetCard(),
                           CoconutLayout.spacing_500h,
                           _buildRecentTransactions(),

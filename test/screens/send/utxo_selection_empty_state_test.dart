@@ -297,6 +297,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a failed read on return from receive shows a zero amount for zero selected coins', (tester) async {
+    // A previously selected coin is gone (e.g. spent from another signer): the empty state offers receive, and
+    // reading the coins again on return fails. The header must not keep the old selection's sum
+    final wallets = _Wallets();
+    await pump(tester, wallets, selected: [_utxo(UtxoStatus.unspent, amount: 1000)]);
+    final header = find.byType(SelectedUtxoAmountHeader);
+    expect(tester.widget<SelectedUtxoAmountHeader>(header).selectedUtxoAmountSum, 1000);
+    await tester.tap(find.text(t.receive));
+    await tester.pumpAndSettle();
+    wallets.fails = true;
+    Navigator.of(tester.element(find.text('receive fixture'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text(t.utxo_selection_screen.load_error_title), findsOneWidget);
+    final after = tester.widget<SelectedUtxoAmountHeader>(header);
+    expect(after.selectedUtxoCount, 0);
+    expect(after.selectedUtxoAmountSum, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('pending-only wallet is empty, locked wallet remains visible and unselectable', (tester) async {
     await pump(tester, _Wallets()..utxos = [_utxo(UtxoStatus.incoming)]);
     expect(find.text(t.utxo_selection_screen.empty_description), findsOneWidget);

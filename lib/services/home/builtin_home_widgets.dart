@@ -15,6 +15,7 @@ import 'package:coconut_wallet/providers/view_model/home/wallet_stack_list_view_
 import 'package:coconut_wallet/screens/home/wallet_stack_list_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/card_detail/wallet_card_detail_screen.dart';
 import 'package:coconut_wallet/services/home/home_widget_math.dart';
+import 'package:coconut_wallet/services/home/safety_widget_definitions.dart';
 import 'package:coconut_wallet/services/home/wallet_widget_definitions.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_widget_views.dart';
@@ -412,4 +413,5 @@ List<HomeItemDefinition> builtinHomeWidgets() => [
           bucketColors: viewModel.utxoBucketColors,
         ),
   ),
+  ...safetyHomeWidgets(),
 ];

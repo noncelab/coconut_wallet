@@ -229,6 +229,68 @@ void main() {
     walletItems.dispose();
   });
 
+  for (final state in NodeSyncState.values) {
+    for (final initializing in [false, true]) {
+      test('VPN 감지가 남아도 오프라인이 우선한다: $state, initializing=$initializing', () {
+        connectivity.vpnActive = true;
+        final viewModel = createViewModel();
+        sync.add(state);
+        node.initializing = initializing;
+        node.connectionError = true;
+
+        connectivity.setInternet(false);
+
+        expect(viewModel.networkStatus, NetworkStatus.offline);
+        expect(viewModel.showElectrumReconnected, isFalse);
+      });
+    }
+  }
+
+  for (final cold in [false, true]) {
+    testWidgets('VPN 감지가 남아도 실제 노드의 연결 종료·초기화 보류는 오프라인이다: cold=$cold', (tester) async {
+      final isolate = _ControlledIsolate();
+      final wallets = ValueNotifier<List<WalletItemBase>>([]);
+      connectivity.internetOn = false;
+      connectivity.vpnActive = true;
+      final realNode = NodeProvider(
+        ElectrumServer.custom('localhost', 50001, false),
+        NetworkType.mainnet,
+        connectivity,
+        wallet.loadState,
+        wallets,
+        null,
+        isolateManager: isolate,
+      );
+      if (!cold) {
+        connectivity.internetOn = true;
+        await realNode.initialize();
+      }
+      final viewModel = HomeConnectionStatusViewModel(connectivity, realNode, wallets);
+      try {
+        await tester.pump();
+        if (!cold) {
+          isolate.states.add(IsolateStateMessage(IsolateStateMethod.setNodeSyncStateToCompleted, []));
+          await tester.pump();
+          connectivity.setInternet(false);
+          await tester.pump();
+        }
+
+        expect(realNode.isConnected, isFalse);
+        expect(viewModel.networkStatus, NetworkStatus.offline);
+        expect(viewModel.showElectrumReconnected, isFalse);
+        await tester.pump(const Duration(seconds: 6));
+        expect(viewModel.networkStatus, NetworkStatus.offline);
+        expect(viewModel.showElectrumReconnected, isFalse);
+      } finally {
+        viewModel.dispose();
+        realNode.dispose();
+        await tester.pump();
+        await isolate.states.close();
+        wallets.dispose();
+      }
+    });
+  }
+
   testWidgets('처음 진입해 바로 연결되면 연결됨을 보여 준 뒤 업데이트 완료로 넘어간다', (tester) async {
     final viewModel = createViewModel();
     sync.add(NodeSyncState.completed);
@@ -771,11 +833,11 @@ void main() {
     await tester.pump(kHomeUpdateCompletedNoticeDuration);
   });
 
-  test('VPN만 켜져 있어 새로고침이 아무것도 하지 못하면 업데이트 완료를 보여 주지 않는다', () async {
+  test('VPN 감지가 남은 오프라인에서 새로고침이 실패하면 업데이트 완료를 보여 주지 않는다', () async {
     final viewModel = createSettledViewModel();
     connectivity.vpnActive = true;
     connectivity.setInternet(false);
-    expect(viewModel.networkStatus, NetworkStatus.online);
+    expect(viewModel.networkStatus, NetworkStatus.offline);
     node.refreshSucceeds = false;
 
     await viewModel.refresh();

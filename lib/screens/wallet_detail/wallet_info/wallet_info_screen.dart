@@ -40,6 +40,14 @@ import 'package:coconut_wallet/providers/view_model/wallet_detail/wallet_info_vi
 import 'package:coconut_wallet/model/wallet/wallet_appearance.dart';
 import 'package:coconut_wallet/providers/wallet_appearance_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
+import 'package:coconut_wallet/model/safety/safety_check.dart';
+import 'package:coconut_wallet/providers/safety_provider.dart';
+import 'package:coconut_wallet/screens/safety/bsms_verification_screen.dart';
+import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart' show safetySaved;
+import 'package:coconut_wallet/widgets/features/safety/wallet_health_cards.dart'
+    show safetyFailedResultText, safetyPassedText;
+import 'package:coconut_wallet/screens/safety/watch_only_verification_screen.dart';
+import 'package:coconut_wallet/widgets/features/safety/wallet_safety_status_row.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_unlock_service.dart';
 import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
 import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
@@ -175,20 +183,15 @@ class _MnemonicBackupButtonState extends State<_MnemonicBackupButton> with Singl
                       children: [
                         if (widget.showWarning) ...[
                           SvgPicture.asset(
-                            CommonStateIconPath.triangleWarning,
+                            FeatureWalletHealthIconPath.triangleWarningFilled,
                             width: 16,
                             height: 16,
-                            colorFilter: ColorFilter.mode(
-                              context.coconutColors.appLockWarningBackground,
-                              BlendMode.srcIn,
-                            ),
+                            colorFilter: ColorFilter.mode(context.walletHealthColors.warning, BlendMode.srcIn),
                           ),
-                          CoconutLayout.spacing_50w,
+                          CoconutLayout.spacing_100w,
                           Text(
                             t.wallet_info_screen.backup_required,
-                            style: CoconutTypography.body2_14_Bold.setColor(
-                              context.coconutColors.appLockWarningBackground,
-                            ),
+                            style: CoconutTypography.body2_14_Bold.setColor(context.walletHealthColors.warning),
                             textAlign: TextAlign.end,
                           ),
                         ] else if (widget.backupVerifiedAt != null) ...[
@@ -443,6 +446,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
   }
 
   List<Widget> _buildDetailRows(BuildContext context, WalletInfoViewModel viewModel) {
+    final safety = context.watch<SafetyProvider?>();
     final wallet = viewModel.walletItemBase;
     final mfp = walletMasterFingerprint(wallet);
     final bipLabel = viewModel.bipLabel;
@@ -476,6 +480,11 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
           ),
           showArrowRight: viewModel.canEditMfp,
           onPressed: viewModel.canEditMfp ? () => _showMfpInputBottomSheet(initialMfp: viewModel.customMfp) : null,
+        ),
+      if (widget.walletType == WalletType.singleSignature && safety != null && !wallet.hasLocalKey)
+        _walletInfoMenu(
+          title: t.wallet_health.watch_only_verify.title,
+          onPressed: () => WatchOnlyVerificationScreen.open(context, walletId: widget.id),
         ),
       if (widget.walletType == WalletType.singleSignature)
         _focus(
@@ -527,17 +536,31 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
           ),
           onPressed: () => _showMultisigSetup(viewModel),
         ),
+        if (safety != null)
+          _walletInfoMenu(
+            title: t.wallet_health.bsms_verify.title,
+            indent: true,
+            // 이 지갑 BSMS 백업 상태(지갑 상태 시트와 같은 짧은 말, 예: 내보냄 · 미검증)
+            subWidget: switch (_bsmsStatus(safety)) {
+              final status? => Text(status, style: _menuSubTextStyle),
+              null => null,
+            },
+            onPressed: () => BsmsVerificationScreen.open(context, walletId: widget.id),
+          ),
         _focus(
           WalletInfoTarget.backupData,
           _walletInfoMenu(
             title: t.wallet_info_screen.bsms,
             indent: true,
-            onPressed:
-                () => Navigator.pushNamed(
-                  context,
-                  AppRouteNames.walletBackupData,
-                  arguments: WalletBackupDataRouteArgs(id: widget.id, walletName: viewModel.walletName),
-                ),
+            onPressed: () {
+              // BSMS를 내보낸 것으로 기록한다(검증은 아니다, R30). 지금 구성의 해시와 시각
+              context.read<SafetyProvider?>()?.recordBsmsExport(widget.id);
+              Navigator.pushNamed(
+                context,
+                AppRouteNames.walletBackupData,
+                arguments: WalletBackupDataRouteArgs(id: widget.id, walletName: viewModel.walletName),
+              );
+            },
           ),
         ),
       ],
@@ -581,6 +604,8 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
           ),
         ),
       ],
+      WalletSafetyStatusRow(walletId: widget.id),
+      WalletRescueDestinationRow(walletId: widget.id),
     ];
   }
 
@@ -1059,9 +1084,12 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
           authenticator: FlutterHotWalletAuthenticator(context),
         ).unlock(metadata.secureStorageKey),
       );
-      if (!mounted || plaintext == null) return;
+      if (plaintext == null) return;
+      Object? verified;
       try {
-        await Navigator.pushNamed(
+        // 인증 중 화면이 닫혀도 반환된 평문은 반드시 지운다.
+        if (!mounted) return;
+        verified = await Navigator.pushNamed(
           context,
           AppRouteNames.hotWalletPassphraseCheck,
           arguments: HotWalletPassphraseCheckRouteArgs(
@@ -1071,6 +1099,10 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
         );
       } finally {
         plaintext.wipe();
+      }
+      if (mounted && verified == true) {
+        final provider = context.read<SafetyProvider?>();
+        await safetySaved(context, () => provider?.recordPassphraseVerified(widget.id));
       }
     } catch (error) {
       if (!mounted) return;
@@ -1170,6 +1202,19 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
       borderRadius: 12,
       child: row,
     );
+  }
+
+  /// 지갑 상태 보고서의 이 지갑 BSMS 백업 결과(실패면 짧은 결과 글, 통과면 통과 글). 결과가 없으면 null
+  String? _bsmsStatus(SafetyProvider safety) {
+    final report = safety.report;
+    if (report == null) return null;
+    for (final r in report.reviewItems) {
+      if (r.id == SafetyCheckId.bsmsBackup && r.walletId == widget.id) return safetyFailedResultText(r);
+    }
+    for (final r in report.allGoodItems) {
+      if (r.id == SafetyCheckId.bsmsBackup && r.walletId == widget.id) return safetyPassedText(r).text;
+    }
+    return null;
   }
 
   TextStyle get _menuSubTextStyle => CoconutTypography.body2_14.setColor(context.coconutColors.tertiaryText);

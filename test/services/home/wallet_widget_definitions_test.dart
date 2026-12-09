@@ -94,7 +94,13 @@ void main() {
       ),
       isTrue,
     );
-    expect(definitions.any((definition) => definition.category == HomeItemCategory.safety), isFalse);
+    expect(definitions.where((definition) => definition.category == HomeItemCategory.safety).map((d) => d.id), [
+      HomeItemIds.safetyStatus,
+    ]);
+    expect(definitions.firstWhere((definition) => definition.id == HomeItemIds.safetyStatus).supportedSpans, [
+      HomeSpan.small,
+      HomeSpan.wide,
+    ]);
     for (final id in [HomeItemIds.recentTransactions, HomeItemIds.transactionActivity]) {
       expect(definitions.firstWhere((definition) => definition.id == id).category, HomeItemCategory.activities);
     }

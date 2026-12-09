@@ -4,13 +4,14 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/feature/feature_item.dart';
 import 'package:coconut_wallet/services/feature/feature_registry.dart';
+import 'package:coconut_wallet/services/feature/safety_features.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final registry = FeatureRegistry.builtin();
 
-  test('top-level items match the inventory chapters 3 and 4 with add wallet split in two (12 global + 9 wallet)', () {
-    expect(registry.topLevel.where((item) => item.context == FeatureContext.none), hasLength(12));
+  test('top-level items: inventory chapters 3 and 4, add wallet split in two, safety check (13 global + 8 wallet)', () {
+    expect(registry.topLevel.where((item) => item.context == FeatureContext.none), hasLength(13));
     expect(registry.topLevel.where((item) => item.context == FeatureContext.wallet), hasLength(8));
   });
 
@@ -93,6 +94,13 @@ void main() {
     expect(registry.search('xpub').first.item.id, FeatureIds.walletAddWatchOnly);
   });
 
+  // T3-10: 버튼이 "다시 점검하기"가 되어 검색어에 "다시 점검"을 더했다. 이전 말 "다시 검사"로도 그대로 찾는다
+  test('T3-10 searching 다시 점검 or the old 다시 검사 finds the safety check', () {
+    for (final query in ['다시 점검', '다시 검사']) {
+      expect(registry.search(query).first.item.id, SafetyFeatureIds.safetyCheck, reason: query);
+    }
+  });
+
   test('wordlist, glossary, my wallets and memo management are shortcuts that need no wallet', () {
     for (final id in [
       FeatureIds.mnemonicWordList,
@@ -104,7 +112,7 @@ void main() {
       expect(item.context, FeatureContext.none, reason: id);
       expect(item.shortcutEligible, isTrue, reason: id);
     }
-    expect(registry.shortcutEligible, hasLength(15));
+    expect(registry.shortcutEligible, hasLength(16));
   });
 
   test('the open store sits under added features and is not a shortcut', () {

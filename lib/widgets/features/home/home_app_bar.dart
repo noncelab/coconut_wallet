@@ -5,10 +5,13 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/services/safety/home_safety_status_resolver.dart';
 import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/features/home/home_connection_status_indicator.dart';
+import 'package:coconut_wallet/widgets/features/safety/home_safety_status_chip.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show Material, MaterialType;
+import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class HomeAppBar extends StatelessWidget {
@@ -26,6 +29,13 @@ class HomeAppBar extends StatelessWidget {
   final VoidCallback onAddWallet;
   final VoidCallback onSettings;
 
+  /// 지갑 상태 칩. 없으면 기존 연결 상태 표시를 그린다.
+  final HomeSafetyStatus? safetyStatus;
+  final VoidCallback? onStatusTap;
+
+  /// 첫 노출 말풍선이 칩 아래에 붙는 자리
+  final LayerLink? statusChipLink;
+
   const HomeAppBar({
     super.key,
     required this.networkStatus,
@@ -39,6 +49,9 @@ class HomeAppBar extends StatelessWidget {
     required this.onEdit,
     required this.onAddWallet,
     required this.onSettings,
+    this.safetyStatus,
+    this.onStatusTap,
+    this.statusChipLink,
   });
 
   @override
@@ -62,14 +75,8 @@ class HomeAppBar extends StatelessWidget {
       isLeadingSvgAssetVisible: !isArranging,
       leadingSvgAsset: Transform.translate(
         offset: const Offset(-6, 2),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: statusWidth),
-          child: HomeConnectionStatusIndicator(
-            networkStatus: networkStatus,
-            showReconnected: showReconnected,
-            isSyncing: isSyncing,
-            showUpdateCompleted: showUpdateCompleted,
-          ),
+        child: _VerticalHitSlop(
+          child: ConstrainedBox(constraints: BoxConstraints(maxWidth: statusWidth), child: _buildStatus(statusWidth)),
         ),
       ),
       appTitle: '',
@@ -143,5 +150,39 @@ class HomeAppBar extends StatelessWidget {
         ],
       ],
     );
+  }
+
+  Widget _buildStatus(double maxWidth) {
+    final status = safetyStatus;
+    if (status == null) {
+      return HomeConnectionStatusIndicator(
+        networkStatus: networkStatus,
+        showReconnected: showReconnected,
+        isSyncing: isSyncing,
+        showUpdateCompleted: showUpdateCompleted,
+      );
+    }
+    final chip = HomeSafetyStatusChip(status: status, maxWidth: maxWidth, onTap: onStatusTap);
+    final link = statusChipLink;
+    return link == null ? chip : CompositedTransformTarget(link: link, child: chip);
+  }
+}
+
+/// 상태칩(40)의 누름 영역을 위아래 4씩 넓혀 오른쪽 버튼과 같은 48로. leading 여백(위아래 8) 안이라 배치·그림은 그대로다.
+class _VerticalHitSlop extends SingleChildRenderObjectWidget {
+  static const slop = 4.0;
+
+  const _VerticalHitSlop({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderVerticalHitSlop();
+}
+
+class _RenderVerticalHitSlop extends RenderProxyBox {
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (position.dy < -_VerticalHitSlop.slop || position.dy > size.height + _VerticalHitSlop.slop) return false;
+    // 넓힌 곳의 누름은 칩 가장자리로 옮겨 칩이 받게 한다
+    return super.hitTest(result, position: Offset(position.dx, math.min(math.max(position.dy, 0), size.height - 1)));
   }
 }

@@ -11,8 +11,10 @@ import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/app_routes.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
+import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
+import 'package:coconut_wallet/enums/number_format_preset.dart';
 import 'package:coconut_wallet/enums/utxo_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
@@ -102,10 +104,11 @@ class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
 }
 
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
-  _Preferences(this.manual);
+  _Preferences(this.manual, {this.unit = BitcoinUnit.sats});
   final bool manual;
+  final BitcoinUnit unit;
   @override
-  BitcoinUnit get currentUnit => BitcoinUnit.sats;
+  BitcoinUnit get currentUnit => unit;
   @override
   String get language => 'ko';
   @override
@@ -153,7 +156,10 @@ void main() {
     LocaleSettings.setLocaleSync(AppLocale.ko);
   });
   setUp(() => manager = TestRealmManager());
-  tearDown(() => manager.dispose());
+  tearDown(() {
+    manager.dispose();
+    NumberFormatConfig.instance.applyPreset(NumberFormatPreset.dotDecimal);
+  });
 
   Future<bool> opensUtxoSelectionSheetOnEntry(
     WidgetTester tester, {
@@ -161,6 +167,8 @@ void main() {
     bool withSelectedUtxos = false,
     int? transactionDraftId,
     bool vaultEntry = false,
+    BitcoinUnit unit = BitcoinUnit.sats,
+    Future<void> Function()? exerciseAmountInput,
     bool verifyInputCompletion = false,
     bool verifyUriCompletion = false,
     bool verifyLoadingOverlay = false,
@@ -192,7 +200,7 @@ void main() {
         providers: [
           Provider<SendInfoProvider>.value(value: SendInfoProvider()),
           ChangeNotifierProvider<WalletProvider>(create: (_) => _Wallets(wallet, vault)),
-          ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences(manualMode)),
+          ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences(manualMode, unit: unit)),
           ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
           ChangeNotifierProvider<NodeProvider>(create: (_) => _Node()),
           ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
@@ -305,6 +313,7 @@ void main() {
       expect(viewModel.validRecipientList, contains(viewModel.recipientList[1]));
       expect(viewModel.showFeeBoard, isTrue);
     }
+    if (exerciseAmountInput != null) await exerciseAmountInput();
     if (verifyInputCompletion) {
       final vm = tester.element(find.byType(PageView).first).read<SendViewModel>();
       vm.setFeeRateText('1');
@@ -402,6 +411,52 @@ void main() {
   testWidgets('automatic UTXO selection does not open the UTXO selection sheet on entry', (tester) async {
     expect(await opensUtxoSelectionSheetOnEntry(tester, manualMode: false), isFalse);
   });
+
+  for (final preset in NumberFormatPreset.values) {
+    testWidgets('${preset.name}: send amount reflects batched input, replacement and deletion', (tester) async {
+      NumberFormatConfig.instance.applyPreset(preset);
+      await opensUtxoSelectionSheetOnEntry(
+        tester,
+        manualMode: false,
+        unit: BitcoinUnit.btc,
+        exerciseAmountInput: () async {
+          final field = find.byWidgetPredicate((widget) => widget is TextField && widget.showCursor == false);
+          final viewModel = tester.element(field).read<SendViewModel>();
+          final controller = tester.widget<TextField>(field).controller!;
+          final alt = preset.decimalSeparator == '.' ? ',' : '.';
+          await tester.enterText(field, '0${alt}12345678');
+          expect(viewModel.recipientList.first.amount, '0.12345678');
+          controller.selection = TextSelection(baseOffset: 0, extentOffset: controller.text.length);
+          tester.testTextInput.updateEditingValue(
+            const TextEditingValue(text: '0.25', selection: TextSelection.collapsed(offset: 4)),
+          );
+          expect(viewModel.recipientList.first.amount, '0.25');
+          tester.testTextInput.updateEditingValue(
+            TextEditingValue(
+              text: '0${preset.decimalSeparator}50',
+              selection: const TextSelection.collapsed(offset: 4),
+              composing: const TextRange(start: 2, end: 4),
+            ),
+          );
+          expect(viewModel.recipientList.first.amount, '0.25');
+          tester.testTextInput.updateEditingValue(controller.value.copyWith(composing: TextRange.empty));
+          expect(viewModel.recipientList.first.amount, '0.50');
+          tester.testTextInput.updateEditingValue(
+            const TextEditingValue(text: '0', selection: TextSelection.collapsed(offset: 1)),
+          );
+          expect(viewModel.recipientList.first.amount, '0');
+          controller.selection = const TextSelection(baseOffset: 0, extentOffset: 1);
+          tester.testTextInput.updateEditingValue(
+            const TextEditingValue(text: '-1', selection: TextSelection.collapsed(offset: 2)),
+          );
+          expect(viewModel.recipientList.first.amount, '0');
+          await tester.enterText(field, '');
+          expect(viewModel.recipientList.first.amount, '');
+          expect(tester.takeException(), isNull);
+        },
+      );
+    });
+  }
   testWidgets('vault entry prefills a read-only recipient and opens the vault address board', (tester) async {
     expect(await opensUtxoSelectionSheetOnEntry(tester, manualMode: false, vaultEntry: true), isFalse);
   });

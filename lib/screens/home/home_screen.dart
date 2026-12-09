@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:coconut_wallet/extensions/widget_animation_extensions.dart';
+import 'package:coconut_wallet/providers/safety_provider.dart';
+import 'package:coconut_wallet/screens/safety/wallet_health_screen.dart';
+import 'package:coconut_wallet/services/safety/home_safety_status_resolver.dart';
 import 'package:coconut_wallet/widgets/features/home/all_features_hint.dart';
 import 'package:coconut_wallet/widgets/features/home/add_wallet_hint.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/wallet_add_screen.dart';
@@ -56,8 +60,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// 온보딩 - 지갑 추가 말풍선
   static const _addWalletHintRightOverhang = 32.0;
+  static const _safetyHintTailFromLeft = 40.0;
 
   final LayerLink _addWalletButtonLink = LayerLink();
+  final LayerLink _statusChipLink = LayerLink();
   final GlobalKey<HomeCubePagerState> _pagerKey = GlobalKey();
   final GlobalKey<HomeItemsViewState> _itemsKey = GlobalKey();
 
@@ -158,10 +164,12 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       return;
     }
-    await FeatureLauncher(
-      wallets: () => _viewModel.wallets,
-      pickWallet: _pickWallet,
-    ).launch(context, feature, walletContext: useShortcutWallet ? _viewModel.shortcutWalletContext : null);
+    await FeatureLauncher(wallets: () => _viewModel.wallets, pickWallet: _pickWallet).launch(
+      context,
+      feature,
+      walletContext: useShortcutWallet ? _viewModel.shortcutWalletContext : null,
+      surface: useShortcutWallet ? FeatureSurface.homeShortcut : FeatureSurface.allFeatures,
+    );
     if (mounted) setState(() {});
   }
 
@@ -383,7 +391,52 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
         ),
+        Consumer<HomeViewModel>(builder: _buildSafetyHint),
       ],
+    );
+  }
+
+  /// 업데이트 뒤 처음 한 번 상태칩 아래 말풍선. 지갑 추가 말풍선이 먼저다.
+  Widget _buildSafetyHint(BuildContext context, HomeViewModel viewModel, Widget? _) {
+    final safety = context.watch<SafetyProvider?>();
+    if (safety == null || !safety.showsHomeHint || viewModel.isArranging || viewModel.showsAddWalletHint) {
+      return const SizedBox.shrink();
+    }
+    void open() {
+      safety.dismissHomeHint();
+      WalletHealthScreen.open(context, source: WalletHealthEntry.homeHint);
+    }
+
+    final title = t.wallet_health.first_hint.title;
+    final description = t.wallet_health.first_hint.description;
+    // 한 번에 읽히는 버튼 하나(누르면 열기, 화면 읽기의 닫기 동작은 X와 같다)
+    final hint = Semantics(
+      button: true,
+      label: '$title, $description',
+      onTap: open,
+      onDismiss: safety.dismissHomeHint,
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: const Key('wallet-health-hint'),
+        onTap: open,
+        child: AddWalletHint(
+          title: title,
+          description: description,
+          closeLabel: t.wallet_health.first_hint.close_a11y,
+          // 꼬리를 칩 가운데에
+          tailFromRight: AddWalletHint.width - _safetyHintTailFromLeft,
+          nudges: 0,
+          onClose: safety.dismissHomeHint,
+        ),
+      ),
+    );
+    return CompositedTransformFollower(
+      link: _statusChipLink,
+      showWhenUnlinked: false,
+      targetAnchor: Alignment.bottomCenter,
+      followerAnchor: Alignment.topLeft,
+      offset: const Offset(-_safetyHintTailFromLeft, -8),
+      child: Align(alignment: Alignment.topLeft, child: _reduceMotion ? hint : hint.fadeInAnimation()),
     );
   }
 
@@ -458,11 +511,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildAppBar(BuildContext context) {
     final status = context.watch<HomeConnectionStatusViewModel>();
-    final arranging = context.watch<HomeViewModel>().isArranging;
+    final home = context.watch<HomeViewModel>();
+    final arranging = home.isArranging;
+    final safety = context.watch<SafetyProvider?>();
+    final isSyncing = status.isSyncing && home.wallets.isNotEmpty;
     return HomeAppBar(
       networkStatus: status.networkStatus,
       showReconnected: status.showElectrumReconnected,
-      isSyncing: status.isSyncing,
+      isSyncing: isSyncing,
       showUpdateCompleted: status.showUpdateCompleted,
       isArranging: arranging,
       addWalletButtonLink: _addWalletButtonLink,
@@ -471,6 +527,21 @@ class _HomeScreenState extends State<HomeScreen> {
       onEdit: () => _openHomeEdit(context),
       onAddWallet: () => _openAddWallet(context),
       onSettings: () => _openAppSettings(context),
+      safetyStatus:
+          safety == null
+              ? null
+              : resolveHomeSafetyStatus(
+                report: safety.report,
+                networkStatus: status.networkStatus,
+                showReconnected: status.showElectrumReconnected,
+                isSyncing: isSyncing,
+                showUpdateCompleted: status.showUpdateCompleted,
+              ),
+      statusChipLink: _statusChipLink,
+      onStatusTap: () {
+        safety?.dismissHomeHint();
+        WalletHealthScreen.open(context, source: WalletHealthEntry.homeChip);
+      },
     );
   }
 }

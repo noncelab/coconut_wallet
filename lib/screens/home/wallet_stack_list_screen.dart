@@ -19,6 +19,7 @@ import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/home_items_view.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/wallet_widget_views.dart';
+import 'package:coconut_wallet/widgets/features/safety/safety_caution_widgets.dart';
 import 'package:coconut_wallet/widgets/features/wallet/card/wallet_card.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -298,6 +299,7 @@ class _WalletStackListScreenState extends State<WalletStackListScreen> {
               size: WalletCardSize.wide,
               balanceDisplay: viewModel.balanceText(wallet),
               balanceAtEnd: true,
+              statusBadge: safetyCautionBadgeFor(context, wallet.id, leadingGap: 8),
               onPressed: () => _openWallet(wallet),
             ),
           ),
@@ -516,6 +518,7 @@ class _WalletStackListScreenState extends State<WalletStackListScreen> {
         size: WalletCardSize.small,
         balanceDisplay: viewModel.balanceText(wallet),
         secondaryText: last == null ? null : formatHomeRelativeTime(last, DateTime.now()),
+        statusBadge: safetyCautionBadgeFor(context, wallet.id, compact: true),
       ),
     );
     return HeroMode(
