@@ -128,6 +128,7 @@ class ArkWalletService implements ArkWalletBackend {
   Future<void> _retryRecovery(String fingerprint, Uint8List mnemonic) async {
     if (!await File(_recoveryPendingPath(await _datadir(fingerprint))).exists()) return;
     final wallet = _openWallets[_key(fingerprint)]!;
+    if (wallet.recoveryStatus() is bark.InProgressRecoveryStatus) return;
     if ((await wallet.vtxos()).isNotEmpty || (await wallet.history()).isNotEmpty) return;
     if (!await canReachServer()) return;
     Logger.log('ArkWalletService: retrying seed recovery of $fingerprint');
@@ -156,8 +157,16 @@ class ArkWalletService implements ArkWalletBackend {
     } finally {
       await wallet.syncExits();
       await _closeClaimedExits(wallet);
+      await _clearFinishedRecovery(fingerprint, wallet);
     }
   });
+
+  /// bark 0.9.0부터 복구가 지갑을 연 뒤에도 이어짐. 끝나면 복구 대기 표시를 지움
+  Future<void> _clearFinishedRecovery(String fingerprint, bark.Wallet wallet) async {
+    if (wallet.recoveryStatus() is! bark.CompletedRecoveryStatus) return;
+    final pending = File(_recoveryPendingPath(await _datadir(fingerprint)));
+    if (await pending.exists()) await pending.delete();
+  }
 
   /// 모두 받은 출금의 bark 거래 내역 완료 처리
   Future<void> _closeClaimedExits(bark.Wallet wallet) async {
@@ -207,8 +216,8 @@ class ArkWalletService implements ArkWalletBackend {
 
   @override
   Future<ArkBoardFunding> boardFunding(String fingerprint) => withWallet(fingerprint, (wallet) async {
-    final info = await wallet.boardFundingAddress();
-    return ArkBoardFunding(address: info.address, expiryHeight: info.expiryHeight, keypairIndex: info.keypairIndex);
+    final info = await wallet.boardFundingAddress(expiryHeight: null);
+    return ArkBoardFunding(address: info.address, expiryHeight: info.expiryHeight, userPubkey: info.userPubkey);
   });
 
   @override
@@ -221,8 +230,11 @@ class ArkWalletService implements ArkWalletBackend {
         fingerprint,
         (wallet) => wallet.boardPsbt(
           psbtBase64: unsignedPsbtBase64,
-          keypairIndex: funding.keypairIndex,
-          expiryHeight: funding.expiryHeight,
+          funding: bark.BoardFundingInfo(
+            address: funding.address,
+            expiryHeight: funding.expiryHeight,
+            userPubkey: funding.userPubkey,
+          ),
         ),
       );
 
@@ -246,7 +258,7 @@ class ArkWalletService implements ArkWalletBackend {
     (wallet) async =>
         amountSats == null
             ? (await wallet.offboardAll(bitcoinAddress: address)).txid
-            : await wallet.sendOnchain(address: address, amountSats: amountSats),
+            : (await wallet.sendOnchain(address: address, amountSats: amountSats)).txid,
   );
 
   bark.OnchainWallet _exitFeeWallet(String fingerprint) =>
@@ -271,7 +283,12 @@ class ArkWalletService implements ArkWalletBackend {
     final exitable = <bark.Vtxo>[];
     for (final vtxo in vtxos) {
       try {
-        await wallet.estimateEmergencyExitFee(vtxoIds: [vtxo.id], feeRateSatPerVb: feeRate, destination: null);
+        await wallet.estimateEmergencyExitFee(
+          vtxoIds: [vtxo.id],
+          feeRateSatPerVb: feeRate,
+          destination: null,
+          feeMargin: null,
+        );
         exitable.add(vtxo);
       } catch (error) {
         Logger.error('ArkWalletService: VTXO ${vtxo.id} cannot exit on its own: $error');
@@ -285,7 +302,12 @@ class ArkWalletService implements ArkWalletBackend {
     final estimate =
         ids.isEmpty
             ? null
-            : await wallet.estimateEmergencyExitFee(vtxoIds: ids, feeRateSatPerVb: feeRate, destination: null);
+            : await wallet.estimateEmergencyExitFee(
+              vtxoIds: ids,
+              feeRateSatPerVb: feeRate,
+              destination: null,
+              feeMargin: null,
+            );
     return ArkExitQuote(
       vtxoIds: ids,
       amountSats: vtxos.fold(0, (sum, vtxo) => sum + vtxo.amountSats),
@@ -326,7 +348,12 @@ class ArkWalletService implements ArkWalletBackend {
   Future<ArkLightningInvoice> createLightningInvoice(String fingerprint, int amountSats, {String? description}) =>
       withWallet(fingerprint, (wallet) async {
         final fee = await wallet.estimateLightningReceiveFee(amountSats: amountSats);
-        final invoice = await wallet.bolt11Invoice(amountSats: amountSats, description: description, token: null);
+        final invoice = await wallet.bolt11Invoice(
+          amountSats: amountSats,
+          description: description,
+          token: null,
+          expirySecs: null,
+        );
         return ArkLightningInvoice(
           invoice: invoice.invoice,
           paymentHash: invoice.paymentHash,
@@ -366,6 +393,7 @@ class ArkWalletService implements ArkWalletBackend {
             invoice: destination,
             amountSats: invoiceHasAmount ? null : amountSats,
             wait: false,
+            retryForSecs: null,
           );
         case ArkPaymentRail.lightningAddress:
           await wallet.payLightningAddress(
@@ -373,6 +401,7 @@ class ArkWalletService implements ArkWalletBackend {
             amountSats: amountSats,
             comment: null,
             wait: false,
+            retryForSecs: null,
           );
         case ArkPaymentRail.onchain:
           throw UnsupportedError('on-chain sends come in step 4');

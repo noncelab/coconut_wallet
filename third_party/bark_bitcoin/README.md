@@ -1,289 +1,106 @@
-# Bark Dart SDK
+![bark: Ark on bitcoin](https://gitlab.com/ark-bitcoin/bark-ffi-bindings/-/raw/master/dart/assets/bark_bitcoin-header-white.png)
 
-Integrate fast, low-cost, scalable Bitcoin payments into your Flutter/Dart apps with the Bark Dart SDK. Combine on-chain, Ark and Lightning Network payments with one simple integration, no channel management and fully self-custodial.
+<div align="center">
+  <h1>bark_bitcoin</h1>
+  <p>Dart bindings for Bark</p>
+</div>
 
-## Overview
+<br />
 
-This package provides Dart bindings for [bark](https://gitlab.com/ark-bitcoin/bark), an implementation of the Ark protocol on Bitcoin led by [Second](https://second.tech). These bindings allow Dart and Flutter applications to integrate Ark wallet functionality, enabling instant, low-cost Bitcoin payments via the Ark protocol without losing custody of funds.
+Bark is an implementation of the Ark protocol on bitcoin, led by [Second](https://second.tech). The Ark protocol is a bitcoin layer 2 for making fast, low-cost, self-custodial payments at scale. Ark uses a client-server model to enable users to transact off-chain while still being able to "exit" their balances on-chain at any time.
 
-Bark enables:
-
-- 🏃‍♂️ **Instant onboarding**: No channels to open, start transacting immediately
-- 🤌 **Simplified UX**: Send and receive without managing channels or liquidity
-- 🌐 **Universal payments**: Send Ark, Lightning, and on-chain payments
-- 💸 **Lower costs**: Instant payments at a fraction of on-chain fees
-- 🔒 **Self-custodial**: Full control of your funds at all times
+Works in Dart and Flutter apps.
 
 ## Installation
 
 ### Requirements
 
-- Dart SDK ≥ 3.10.0 (for Native Assets support)
-- Rust toolchain (cargo, rustc) for building native library
-- Flutter 3.x+ (for Flutter apps)
+- Dart 3.10+ (Flutter 3.38+)
+- [rustup](https://rustup.rs): the native library is compiled from source by a Dart build hook, and the pinned Rust toolchain installs itself on the first build
+- `protoc`, the Protocol Buffers compiler (`brew install protobuf`, `apt install protobuf-compiler`, …)
+- The C toolchain for your target: Xcode for iOS and macOS, the Android NDK for Android, MSVC for Windows
 
-### Add to your project
-
-**Via pub.dev:**
-
-```yaml
-dependencies:
-  bark_bitcoin: ^0.25.0+bark-0.7.1
-```
-
-**Via git (for latest development or specific versions):**
-
-```yaml
-dependencies:
-  bark_bitcoin:
-    git:
-      url: https://gitlab.com/ark-bitcoin/bark-ffi-bindings
-      path: dart/
-      ref: v0.25.0+bark-0.7.1 # or specific tag
-```
-
-Then run:
+### pub.dev
 
 ```bash
-dart pub get  # or flutter pub get
+dart pub add bark_bitcoin    # or: flutter pub add bark_bitcoin
 ```
 
-The native library will be automatically built by Dart's Native Assets system when you run your app.
-
-### Beta/Pre-release Versions
-
-To use a beta or pre-release version:
+Or add it to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  bark_bitcoin:
-    git:
-      url: https://gitlab.com/ark-bitcoin/bark-ffi-bindings
-      path: dart/
-      ref: v0.25.0+bark-0.7.1 # Specific version tag
+  bark_bitcoin: ^0.28.0+bark-0.9.0
 ```
 
-## Usage
+The first build compiles the whole Rust dependency tree and takes a few minutes. Later builds are cached.
 
-### Create a new wallet
+## Quick start
 
 ```dart
 import 'package:bark_bitcoin/bark_bitcoin.dart';
 
-// Configure for signet
-final config = Config(
-  'https://ark.signet.2nd.dev',
-  'https://esplora.signet.2nd.dev',
-  Network.signet,
-  null,  // vtxoRefreshExpiryThreshold - use defaults
-  null,  // vtxoExitMargin - use defaults
-  null,  // htlcRecvClaimDelta - use defaults
-);
+Future<void> main() async {
+  // Store the mnemonic securely: you need it to reopen the wallet.
+  final mnemonic = generateMnemonic();
 
-// Create wallet with BIP39 mnemonic
-final wallet = Wallet.create(
-  'your twelve word mnemonic phrase goes here today',
-  config,
-  '/path/to/wallet/data',
-  false,  // forceRescan
-);
+  final config = Config(
+    serverAddress: 'https://ark.signet.2nd.dev',
+    esploraAddress: 'https://esplora.signet.2nd.dev',
+  );
 
-print('Wallet fingerprint: ${wallet.properties().fingerprint}');
-```
+  // Opens the wallet in datadir, creating it on first launch.
+  // In Flutter, use a directory from path_provider instead.
+  final wallet = await Wallet.open(
+    network: Network.signet,
+    mnemonicOrSeed: mnemonic,
+    config: config,
+    args: WalletOpenArgs(datadir: './bark-data'),
+  );
 
-### Open existing wallet
+  await wallet.sync_();
 
-```dart
-final wallet = Wallet.open(
-  'your twelve word mnemonic phrase goes here today',
-  config,
-  '/path/to/wallet/data',
-);
-```
+  final balance = await wallet.balance();
+  print('Spendable: ${balance.spendableSats} sats');
 
-### Sync and check balance
+  final address = await wallet.newAddress();
+  print('Ark address: $address');
 
-```dart
-// Lightweight sync
-wallet.sync_();
-
-// Get balance
-final balance = wallet.balance();
-print('Spendable: ${balance.spendableSats} sats');
-print('Pending in round: ${balance.pendingInRoundSats} sats');
-print('Pending exit: ${balance.pendingExitSats} sats');
-```
-
-### Receive payments
-
-```dart
-// Generate Ark address
-final arkAddress = wallet.newAddress();
-print('Send funds to: $arkAddress');
-
-// Or create a Lightning invoice
-final invoice = wallet.bolt11Invoice(10000);
-print('Lightning invoice: ${invoice.invoice}');
-```
-
-### Send payments
-
-```dart
-// Pay Lightning invoice
-try {
-  final result = wallet.payLightningInvoice('lnbc...', null);
-  print('Payment successful! Preimage: ${result.preimage}');
-} on BarkError catch (e) {
-  print('Payment failed: $e');
-}
-
-// Pay to Lightning Address
-final result = wallet.payLightningAddress(
-  'user@domain.com',
-  5000,
-  'Coffee payment',
-);
-
-// Send to Ark address (instant, out-of-round)
-wallet.sendArkoorPayment('ark1...', 1000);
-```
-
-### Claim Lightning receives
-
-```dart
-// Claim all pending Lightning receives
-wallet.tryClaimAllLightningReceives(true);
-```
-
-### Offboard to on-chain
-
-```dart
-// Offboard all funds to Bitcoin address
-final result = wallet.offboardAll('bc1q...');
-print('Offboarded in round: ${result.roundId}');
-```
-
-### Maintenance
-
-```dart
-// Full maintenance (recommended periodic operation)
-wallet.maintenance();
-```
-
-## Error Handling
-
-The package uses typed errors via `BarkError`:
-
-```dart
-try {
-  wallet.payLightningInvoice('lnbc...', null);
-} on BarkError catch (e) {
-  switch (e) {
-    case BarkError_InsufficientFunds():
-      print('Not enough balance');
-    case BarkError_InvalidInvoice():
-      print('Invalid invoice format');
-    case BarkError_ServerConnection():
-      print('Cannot connect to server');
-    default:
-      print('Error: $e');
-  }
+  wallet.dispose();
 }
 ```
 
-## Example
+Failures are thrown as `ErrorException`.
 
-### Pure Dart Example
+## Example app
 
-See [example/main.dart](example/main.dart) for a pure Dart example demonstrating how to also use a default onchain wallet or how to integrate your own existing onchain wallet for on- and offboarding operations.
+[bark-flutter-example](https://gitlab.com/ark-bitcoin/labs/bark-flutter-example) is a Flutter wallet built on this package that sends and receives over Ark and Lightning, on signet or mainnet.
 
-To run the example:
+## Platform support
 
-```bash
-dart run example/main.dart
-```
+| Platform      | Architectures                       |
+| ------------- | ----------------------------------- |
+| Android       | arm64-v8a, armeabi-v7a, x86_64, x86 |
+| iOS           | arm64                               |
+| iOS Simulator | arm64, x86_64                       |
+| macOS         | arm64, x86_64                       |
+| Linux         | x86_64, arm64                       |
+| Windows       | x86_64, arm64                       |
 
-### Flutter App Example
+Web is not supported: the bindings use `dart:ffi`.
 
-See [example/flutter_app](example/flutter_app) for a Flutter app example integrating the Bark Dart SDK.
+## Resources
 
-## Development
-
-### For Package Maintainers
-
-⚠️ **The following instructions are for bark package maintainers only.**
-End users of the bark package do not need to build from source or run the generator script.
-
-#### Generating bindings after changes
-
-When `bark-ffi` is modified, the Dart bindings must be regenerated to reflect the changes.
-
-1. Copy the updated UDL file from [bark-ffi](https://gitlab.com/ark-bitcoin/bark-ffi) to [rust/src/bark.udl](rust/src/bark.udl). For the build hook and bindgen script to work with [uniffi-dart](https://github.com/uniffi-dart/uniffi-dart), we need it in this location.
-
-2. Run the bindings generator script:
-
-   From the `dart/` directory, run:
-
-   ```bash
-   bash ./generate-bindings.sh
-   ```
-
-   or from the root of the repository, you can also run:
-
-   ```bash
-   make dart
-   ```
-
-   This script:
-   - Builds bark-ffi from the workspace
-   - Generates Dart bindings into `lib/bark.dart`
-
-3. Test the generated bindings:
-
-   ```bash
-   cd ..
-   dart pub get
-   dart test
-   ```
-
-4. Commit the changes and generated files:
-   ```bash
-   git add .
-   git commit -m "chore: update Dart bindings"
-   ```
-
-### For End Users
-
-End users installing bark **do not** need to run `generate-bindings.sh`.
-
-When you add bark as a dependency and run your app, Dart's Native Assets system automatically:
-
-1. Finds the Rust source in the `rust/` directory
-2. Compiles it for your platform
-3. Links it to your Dart/Flutter application
-
-You only need:
-
-- Dart SDK ≥ 3.10.0
-- Rust toolchain (cargo, rustc) installed on your system: run `rustup install stable` if you don't have it yet.
-
-## Documentation
-
-- [Bark Documentation](https://second.tech/docs)
-- [Getting Started on Signet](https://second.tech/docs/getting-started/bark-cli/signet)
-- [Ark Protocol](https://second.tech/docs/learn/intro)
-- [Dart Native Assets Hooks](https://dart.dev/tools/hooks)
-
-## License
-
-CC0-1.0 - See [LICENSE](../../LICENSE) for details.
-
-## Contributing
-
-See [CONTRIBUTING.md](../../CONTRIBUTING.md) for contribution guidelines.
+- [Dart SDK guide](https://second.tech/docs/bark-sdk/dart)
+- [Bark SDK documentation](https://second.tech/docs/bark-sdk)
+- [Learn about Ark](https://second.tech/docs/learn/intro)
+- [bark source code](https://gitlab.com/ark-bitcoin/bark)
 
 ## Support
 
-- [Community Forum](https://chat.second.tech)
-- [GitLab Issues](https://gitlab.com/ark-bitcoin/bark-ffi-bindings/-/issues)
-- [Website](https://second.tech)
+- [Community forum](https://chat.second.tech)
+- [GitLab issues](https://gitlab.com/ark-bitcoin/bark-ffi-bindings/-/issues)
+
+## License
+
+Released under the [MIT](https://gitlab.com/ark-bitcoin/bark-ffi-bindings/-/blob/master/LICENSE) license.

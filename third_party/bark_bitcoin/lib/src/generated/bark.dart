@@ -18,6 +18,7 @@ class Config {
   final String? bitcoindPass;
   final int? vtxoRefreshExpiryThreshold;
   final int? vtxoExitMargin;
+  final int? boardLifetime;
   final int? htlcRecvClaimDelta;
   final int? fallbackFeeRate;
   final int? roundTxRequiredConfirmations;
@@ -37,6 +38,7 @@ class Config {
     this.bitcoindPass,
     this.vtxoRefreshExpiryThreshold,
     this.vtxoExitMargin,
+    this.boardLifetime,
     this.htlcRecvClaimDelta,
     this.fallbackFeeRate,
     this.roundTxRequiredConfirmations,
@@ -101,6 +103,11 @@ class FfiConverterConfig {
     );
     final vtxoExitMargin = vtxoExitMargin_lifted.value;
     new_offset += vtxoExitMargin_lifted.bytesRead;
+    final boardLifetime_lifted = FfiConverterOptionalUInt16.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final boardLifetime = boardLifetime_lifted.value;
+    new_offset += boardLifetime_lifted.bytesRead;
     final htlcRecvClaimDelta_lifted = FfiConverterOptionalUInt16.read(
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -159,6 +166,7 @@ class FfiConverterConfig {
         bitcoindPass: bitcoindPass,
         vtxoRefreshExpiryThreshold: vtxoRefreshExpiryThreshold,
         vtxoExitMargin: vtxoExitMargin,
+        boardLifetime: boardLifetime,
         htlcRecvClaimDelta: htlcRecvClaimDelta,
         fallbackFeeRate: fallbackFeeRate,
         roundTxRequiredConfirmations: roundTxRequiredConfirmations,
@@ -186,6 +194,7 @@ class FfiConverterConfig {
           value.vtxoRefreshExpiryThreshold,
         ) +
         FfiConverterOptionalUInt16.allocationSize(value.vtxoExitMargin) +
+        FfiConverterOptionalUInt16.allocationSize(value.boardLifetime) +
         FfiConverterOptionalUInt16.allocationSize(value.htlcRecvClaimDelta) +
         FfiConverterOptionalUInt64.allocationSize(value.fallbackFeeRate) +
         FfiConverterOptionalUInt32.allocationSize(
@@ -248,6 +257,10 @@ class FfiConverterConfig {
       Uint8List.view(buf.buffer, new_offset),
     );
     new_offset += FfiConverterOptionalUInt16.write(
+      value.boardLifetime,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt16.write(
       value.htlcRecvClaimDelta,
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -298,6 +311,7 @@ class FfiConverterConfig {
           value.vtxoRefreshExpiryThreshold,
         ) +
         FfiConverterOptionalUInt16.allocationSize(value.vtxoExitMargin) +
+        FfiConverterOptionalUInt16.allocationSize(value.boardLifetime) +
         FfiConverterOptionalUInt16.allocationSize(value.htlcRecvClaimDelta) +
         FfiConverterOptionalUInt64.allocationSize(value.fallbackFeeRate) +
         FfiConverterOptionalUInt32.allocationSize(
@@ -315,6 +329,81 @@ class FfiConverterConfig {
         ) +
         FfiConverterOptionalString.allocationSize(value.userAgent) +
         FfiConverterOptionalUInt32.allocationSize(value.vtxoKeyGapLimit) +
+        0;
+  }
+}
+
+class DatadirInfo {
+  final String dbFile;
+  final Network network;
+  final String fingerprint;
+  DatadirInfo({
+    required this.dbFile,
+    required this.network,
+    required this.fingerprint,
+  });
+}
+
+class FfiConverterDatadirInfo {
+  static DatadirInfo lift(RustBuffer buf) {
+    return FfiConverterDatadirInfo.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<DatadirInfo> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final dbFile_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final dbFile = dbFile_lifted.value;
+    new_offset += dbFile_lifted.bytesRead;
+    final network_lifted = FfiConverterNetwork.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final network = network_lifted.value;
+    new_offset += network_lifted.bytesRead;
+    final fingerprint_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final fingerprint = fingerprint_lifted.value;
+    new_offset += fingerprint_lifted.bytesRead;
+    return LiftRetVal(
+      DatadirInfo(dbFile: dbFile, network: network, fingerprint: fingerprint),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(DatadirInfo value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.dbFile) +
+        FfiConverterNetwork.allocationSize(value.network) +
+        FfiConverterString.allocationSize(value.fingerprint) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(DatadirInfo value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.dbFile,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterNetwork.write(
+      value.network,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.fingerprint,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(DatadirInfo value) {
+    return FfiConverterString.allocationSize(value.dbFile) +
+        FfiConverterNetwork.allocationSize(value.network) +
+        FfiConverterString.allocationSize(value.fingerprint) +
         0;
   }
 }
@@ -516,6 +605,7 @@ class ArkInfo {
   final bool lnReceiveAntiDosRequired;
   final FeeSchedule feeSchedule;
   final int maxVtxoExitDepth;
+  final int maxRoundParticipationOutputs;
   ArkInfo({
     required this.network,
     required this.serverPubkey,
@@ -533,6 +623,7 @@ class ArkInfo {
     required this.lnReceiveAntiDosRequired,
     required this.feeSchedule,
     required this.maxVtxoExitDepth,
+    required this.maxRoundParticipationOutputs,
   });
 }
 
@@ -623,6 +714,12 @@ class FfiConverterArkInfo {
     );
     final maxVtxoExitDepth = maxVtxoExitDepth_lifted.value;
     new_offset += maxVtxoExitDepth_lifted.bytesRead;
+    final maxRoundParticipationOutputs_lifted = FfiConverterUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final maxRoundParticipationOutputs =
+        maxRoundParticipationOutputs_lifted.value;
+    new_offset += maxRoundParticipationOutputs_lifted.bytesRead;
     return LiftRetVal(
       ArkInfo(
         network: network,
@@ -641,6 +738,7 @@ class FfiConverterArkInfo {
         lnReceiveAntiDosRequired: lnReceiveAntiDosRequired,
         feeSchedule: feeSchedule,
         maxVtxoExitDepth: maxVtxoExitDepth,
+        maxRoundParticipationOutputs: maxRoundParticipationOutputs,
       ),
       new_offset - buf.offsetInBytes,
     );
@@ -664,6 +762,7 @@ class FfiConverterArkInfo {
         FfiConverterBool.allocationSize(value.lnReceiveAntiDosRequired) +
         FfiConverterFeeSchedule.allocationSize(value.feeSchedule) +
         FfiConverterUInt16.allocationSize(value.maxVtxoExitDepth) +
+        FfiConverterUInt32.allocationSize(value.maxRoundParticipationOutputs) +
         0;
     final buf = Uint8List(total_length);
     write(value, buf);
@@ -736,6 +835,10 @@ class FfiConverterArkInfo {
       value.maxVtxoExitDepth,
       Uint8List.view(buf.buffer, new_offset),
     );
+    new_offset += FfiConverterUInt32.write(
+      value.maxRoundParticipationOutputs,
+      Uint8List.view(buf.buffer, new_offset),
+    );
     return new_offset - buf.offsetInBytes;
   }
 
@@ -756,24 +859,115 @@ class FfiConverterArkInfo {
         FfiConverterBool.allocationSize(value.lnReceiveAntiDosRequired) +
         FfiConverterFeeSchedule.allocationSize(value.feeSchedule) +
         FfiConverterUInt16.allocationSize(value.maxVtxoExitDepth) +
+        FfiConverterUInt32.allocationSize(value.maxRoundParticipationOutputs) +
+        0;
+  }
+}
+
+class AvailablePaymentMethod {
+  final PaymentMethod method;
+  final List<PaymentMethodParsingException> errors;
+  final bool requiresAmount;
+  AvailablePaymentMethod({
+    required this.method,
+    required this.errors,
+    required this.requiresAmount,
+  });
+}
+
+class FfiConverterAvailablePaymentMethod {
+  static AvailablePaymentMethod lift(RustBuffer buf) {
+    return FfiConverterAvailablePaymentMethod.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<AvailablePaymentMethod> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final method_lifted = FfiConverterPaymentMethod.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final method = method_lifted.value;
+    new_offset += method_lifted.bytesRead;
+    final errors_lifted =
+        FfiConverterSequencePaymentMethodParsingException.read(
+          Uint8List.view(buf.buffer, new_offset),
+        );
+    final errors = errors_lifted.value;
+    new_offset += errors_lifted.bytesRead;
+    final requiresAmount_lifted = FfiConverterBool.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final requiresAmount = requiresAmount_lifted.value;
+    new_offset += requiresAmount_lifted.bytesRead;
+    return LiftRetVal(
+      AvailablePaymentMethod(
+        method: method,
+        errors: errors,
+        requiresAmount: requiresAmount,
+      ),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(AvailablePaymentMethod value) {
+    final total_length =
+        FfiConverterPaymentMethod.allocationSize(value.method) +
+        FfiConverterSequencePaymentMethodParsingException.allocationSize(
+          value.errors,
+        ) +
+        FfiConverterBool.allocationSize(value.requiresAmount) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(AvailablePaymentMethod value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterPaymentMethod.write(
+      value.method,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterSequencePaymentMethodParsingException.write(
+      value.errors,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterBool.write(
+      value.requiresAmount,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(AvailablePaymentMethod value) {
+    return FfiConverterPaymentMethod.allocationSize(value.method) +
+        FfiConverterSequencePaymentMethodParsingException.allocationSize(
+          value.errors,
+        ) +
+        FfiConverterBool.allocationSize(value.requiresAmount) +
         0;
   }
 }
 
 class Balance {
   final int spendableSats;
+  final int needsRefreshSats;
   final int pendingInRoundSats;
   final int pendingExitSats;
   final int pendingLightningSendSats;
   final int claimableLightningReceiveSats;
   final int pendingBoardSats;
+  final int pendingArkoorSendSats;
+  final int pendingOffboardSats;
   Balance({
     required this.spendableSats,
+    required this.needsRefreshSats,
     required this.pendingInRoundSats,
     required this.pendingExitSats,
     required this.pendingLightningSendSats,
     required this.claimableLightningReceiveSats,
     required this.pendingBoardSats,
+    required this.pendingArkoorSendSats,
+    required this.pendingOffboardSats,
   });
 }
 
@@ -789,6 +983,11 @@ class FfiConverterBalance {
     );
     final spendableSats = spendableSats_lifted.value;
     new_offset += spendableSats_lifted.bytesRead;
+    final needsRefreshSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final needsRefreshSats = needsRefreshSats_lifted.value;
+    new_offset += needsRefreshSats_lifted.bytesRead;
     final pendingInRoundSats_lifted = FfiConverterUInt64.read(
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -815,14 +1014,27 @@ class FfiConverterBalance {
     );
     final pendingBoardSats = pendingBoardSats_lifted.value;
     new_offset += pendingBoardSats_lifted.bytesRead;
+    final pendingArkoorSendSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final pendingArkoorSendSats = pendingArkoorSendSats_lifted.value;
+    new_offset += pendingArkoorSendSats_lifted.bytesRead;
+    final pendingOffboardSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final pendingOffboardSats = pendingOffboardSats_lifted.value;
+    new_offset += pendingOffboardSats_lifted.bytesRead;
     return LiftRetVal(
       Balance(
         spendableSats: spendableSats,
+        needsRefreshSats: needsRefreshSats,
         pendingInRoundSats: pendingInRoundSats,
         pendingExitSats: pendingExitSats,
         pendingLightningSendSats: pendingLightningSendSats,
         claimableLightningReceiveSats: claimableLightningReceiveSats,
         pendingBoardSats: pendingBoardSats,
+        pendingArkoorSendSats: pendingArkoorSendSats,
+        pendingOffboardSats: pendingOffboardSats,
       ),
       new_offset - buf.offsetInBytes,
     );
@@ -831,11 +1043,14 @@ class FfiConverterBalance {
   static RustBuffer lower(Balance value) {
     final total_length =
         FfiConverterUInt64.allocationSize(value.spendableSats) +
+        FfiConverterUInt64.allocationSize(value.needsRefreshSats) +
         FfiConverterUInt64.allocationSize(value.pendingInRoundSats) +
         FfiConverterUInt64.allocationSize(value.pendingExitSats) +
         FfiConverterUInt64.allocationSize(value.pendingLightningSendSats) +
         FfiConverterUInt64.allocationSize(value.claimableLightningReceiveSats) +
         FfiConverterUInt64.allocationSize(value.pendingBoardSats) +
+        FfiConverterUInt64.allocationSize(value.pendingArkoorSendSats) +
+        FfiConverterUInt64.allocationSize(value.pendingOffboardSats) +
         0;
     final buf = Uint8List(total_length);
     write(value, buf);
@@ -846,6 +1061,10 @@ class FfiConverterBalance {
     int new_offset = buf.offsetInBytes;
     new_offset += FfiConverterUInt64.write(
       value.spendableSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt64.write(
+      value.needsRefreshSats,
       Uint8List.view(buf.buffer, new_offset),
     );
     new_offset += FfiConverterUInt64.write(
@@ -868,16 +1087,338 @@ class FfiConverterBalance {
       value.pendingBoardSats,
       Uint8List.view(buf.buffer, new_offset),
     );
+    new_offset += FfiConverterUInt64.write(
+      value.pendingArkoorSendSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt64.write(
+      value.pendingOffboardSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
     return new_offset - buf.offsetInBytes;
   }
 
   static int allocationSize(Balance value) {
     return FfiConverterUInt64.allocationSize(value.spendableSats) +
+        FfiConverterUInt64.allocationSize(value.needsRefreshSats) +
         FfiConverterUInt64.allocationSize(value.pendingInRoundSats) +
         FfiConverterUInt64.allocationSize(value.pendingExitSats) +
         FfiConverterUInt64.allocationSize(value.pendingLightningSendSats) +
         FfiConverterUInt64.allocationSize(value.claimableLightningReceiveSats) +
         FfiConverterUInt64.allocationSize(value.pendingBoardSats) +
+        FfiConverterUInt64.allocationSize(value.pendingArkoorSendSats) +
+        FfiConverterUInt64.allocationSize(value.pendingOffboardSats) +
+        0;
+  }
+}
+
+class BalanceSummary {
+  final int spendableSats;
+  final int needsRefreshSats;
+  final int pendingSats;
+  final int totalSats;
+  BalanceSummary({
+    required this.spendableSats,
+    required this.needsRefreshSats,
+    required this.pendingSats,
+    required this.totalSats,
+  });
+}
+
+class FfiConverterBalanceSummary {
+  static BalanceSummary lift(RustBuffer buf) {
+    return FfiConverterBalanceSummary.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<BalanceSummary> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final spendableSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final spendableSats = spendableSats_lifted.value;
+    new_offset += spendableSats_lifted.bytesRead;
+    final needsRefreshSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final needsRefreshSats = needsRefreshSats_lifted.value;
+    new_offset += needsRefreshSats_lifted.bytesRead;
+    final pendingSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final pendingSats = pendingSats_lifted.value;
+    new_offset += pendingSats_lifted.bytesRead;
+    final totalSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final totalSats = totalSats_lifted.value;
+    new_offset += totalSats_lifted.bytesRead;
+    return LiftRetVal(
+      BalanceSummary(
+        spendableSats: spendableSats,
+        needsRefreshSats: needsRefreshSats,
+        pendingSats: pendingSats,
+        totalSats: totalSats,
+      ),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(BalanceSummary value) {
+    final total_length =
+        FfiConverterUInt64.allocationSize(value.spendableSats) +
+        FfiConverterUInt64.allocationSize(value.needsRefreshSats) +
+        FfiConverterUInt64.allocationSize(value.pendingSats) +
+        FfiConverterUInt64.allocationSize(value.totalSats) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(BalanceSummary value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterUInt64.write(
+      value.spendableSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt64.write(
+      value.needsRefreshSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt64.write(
+      value.pendingSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt64.write(
+      value.totalSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(BalanceSummary value) {
+    return FfiConverterUInt64.allocationSize(value.spendableSats) +
+        FfiConverterUInt64.allocationSize(value.needsRefreshSats) +
+        FfiConverterUInt64.allocationSize(value.pendingSats) +
+        FfiConverterUInt64.allocationSize(value.totalSats) +
+        0;
+  }
+}
+
+class Bip321Uri {
+  final String uri;
+  final String? arkAddress;
+  final LightningInvoice? lightningInvoice;
+  final String? onchainAddress;
+  Bip321Uri({
+    required this.uri,
+    this.arkAddress,
+    this.lightningInvoice,
+    this.onchainAddress,
+  });
+}
+
+class FfiConverterBip321Uri {
+  static Bip321Uri lift(RustBuffer buf) {
+    return FfiConverterBip321Uri.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<Bip321Uri> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final uri_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final uri = uri_lifted.value;
+    new_offset += uri_lifted.bytesRead;
+    final arkAddress_lifted = FfiConverterOptionalString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final arkAddress = arkAddress_lifted.value;
+    new_offset += arkAddress_lifted.bytesRead;
+    final lightningInvoice_lifted = FfiConverterOptionalLightningInvoice.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final lightningInvoice = lightningInvoice_lifted.value;
+    new_offset += lightningInvoice_lifted.bytesRead;
+    final onchainAddress_lifted = FfiConverterOptionalString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final onchainAddress = onchainAddress_lifted.value;
+    new_offset += onchainAddress_lifted.bytesRead;
+    return LiftRetVal(
+      Bip321Uri(
+        uri: uri,
+        arkAddress: arkAddress,
+        lightningInvoice: lightningInvoice,
+        onchainAddress: onchainAddress,
+      ),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(Bip321Uri value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.uri) +
+        FfiConverterOptionalString.allocationSize(value.arkAddress) +
+        FfiConverterOptionalLightningInvoice.allocationSize(
+          value.lightningInvoice,
+        ) +
+        FfiConverterOptionalString.allocationSize(value.onchainAddress) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(Bip321Uri value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.uri,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalString.write(
+      value.arkAddress,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalLightningInvoice.write(
+      value.lightningInvoice,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalString.write(
+      value.onchainAddress,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(Bip321Uri value) {
+    return FfiConverterString.allocationSize(value.uri) +
+        FfiConverterOptionalString.allocationSize(value.arkAddress) +
+        FfiConverterOptionalLightningInvoice.allocationSize(
+          value.lightningInvoice,
+        ) +
+        FfiConverterOptionalString.allocationSize(value.onchainAddress) +
+        0;
+  }
+}
+
+class Bip321UriOptions {
+  final int? amountSats;
+  final String? label;
+  final String? message;
+  final bool ark;
+  final bool lightning;
+  final String? onchainAddress;
+  Bip321UriOptions({
+    this.amountSats = null,
+    this.label = null,
+    this.message = null,
+    this.ark = true,
+    this.lightning = true,
+    this.onchainAddress = null,
+  });
+}
+
+class FfiConverterBip321UriOptions {
+  static Bip321UriOptions lift(RustBuffer buf) {
+    return FfiConverterBip321UriOptions.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<Bip321UriOptions> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final amountSats_lifted = FfiConverterOptionalUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final amountSats = amountSats_lifted.value;
+    new_offset += amountSats_lifted.bytesRead;
+    final label_lifted = FfiConverterOptionalString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final label = label_lifted.value;
+    new_offset += label_lifted.bytesRead;
+    final message_lifted = FfiConverterOptionalString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final message = message_lifted.value;
+    new_offset += message_lifted.bytesRead;
+    final ark_lifted = FfiConverterBool.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final ark = ark_lifted.value;
+    new_offset += ark_lifted.bytesRead;
+    final lightning_lifted = FfiConverterBool.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final lightning = lightning_lifted.value;
+    new_offset += lightning_lifted.bytesRead;
+    final onchainAddress_lifted = FfiConverterOptionalString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final onchainAddress = onchainAddress_lifted.value;
+    new_offset += onchainAddress_lifted.bytesRead;
+    return LiftRetVal(
+      Bip321UriOptions(
+        amountSats: amountSats,
+        label: label,
+        message: message,
+        ark: ark,
+        lightning: lightning,
+        onchainAddress: onchainAddress,
+      ),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(Bip321UriOptions value) {
+    final total_length =
+        FfiConverterOptionalUInt64.allocationSize(value.amountSats) +
+        FfiConverterOptionalString.allocationSize(value.label) +
+        FfiConverterOptionalString.allocationSize(value.message) +
+        FfiConverterBool.allocationSize(value.ark) +
+        FfiConverterBool.allocationSize(value.lightning) +
+        FfiConverterOptionalString.allocationSize(value.onchainAddress) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(Bip321UriOptions value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterOptionalUInt64.write(
+      value.amountSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalString.write(
+      value.label,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalString.write(
+      value.message,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterBool.write(
+      value.ark,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterBool.write(
+      value.lightning,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalString.write(
+      value.onchainAddress,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(Bip321UriOptions value) {
+    return FfiConverterOptionalUInt64.allocationSize(value.amountSats) +
+        FfiConverterOptionalString.allocationSize(value.label) +
+        FfiConverterOptionalString.allocationSize(value.message) +
+        FfiConverterBool.allocationSize(value.ark) +
+        FfiConverterBool.allocationSize(value.lightning) +
+        FfiConverterOptionalString.allocationSize(value.onchainAddress) +
         0;
   }
 }
@@ -1019,11 +1560,11 @@ class FfiConverterBoardFees {
 class BoardFundingInfo {
   final String address;
   final int expiryHeight;
-  final int keypairIndex;
+  final String userPubkey;
   BoardFundingInfo({
     required this.address,
     required this.expiryHeight,
-    required this.keypairIndex,
+    required this.userPubkey,
   });
 }
 
@@ -1044,16 +1585,16 @@ class FfiConverterBoardFundingInfo {
     );
     final expiryHeight = expiryHeight_lifted.value;
     new_offset += expiryHeight_lifted.bytesRead;
-    final keypairIndex_lifted = FfiConverterUInt32.read(
+    final userPubkey_lifted = FfiConverterString.read(
       Uint8List.view(buf.buffer, new_offset),
     );
-    final keypairIndex = keypairIndex_lifted.value;
-    new_offset += keypairIndex_lifted.bytesRead;
+    final userPubkey = userPubkey_lifted.value;
+    new_offset += userPubkey_lifted.bytesRead;
     return LiftRetVal(
       BoardFundingInfo(
         address: address,
         expiryHeight: expiryHeight,
-        keypairIndex: keypairIndex,
+        userPubkey: userPubkey,
       ),
       new_offset - buf.offsetInBytes,
     );
@@ -1063,7 +1604,7 @@ class FfiConverterBoardFundingInfo {
     final total_length =
         FfiConverterString.allocationSize(value.address) +
         FfiConverterUInt32.allocationSize(value.expiryHeight) +
-        FfiConverterUInt32.allocationSize(value.keypairIndex) +
+        FfiConverterString.allocationSize(value.userPubkey) +
         0;
     final buf = Uint8List(total_length);
     write(value, buf);
@@ -1080,8 +1621,8 @@ class FfiConverterBoardFundingInfo {
       value.expiryHeight,
       Uint8List.view(buf.buffer, new_offset),
     );
-    new_offset += FfiConverterUInt32.write(
-      value.keypairIndex,
+    new_offset += FfiConverterString.write(
+      value.userPubkey,
       Uint8List.view(buf.buffer, new_offset),
     );
     return new_offset - buf.offsetInBytes;
@@ -1090,7 +1631,156 @@ class FfiConverterBoardFundingInfo {
   static int allocationSize(BoardFundingInfo value) {
     return FfiConverterString.allocationSize(value.address) +
         FfiConverterUInt32.allocationSize(value.expiryHeight) +
-        FfiConverterUInt32.allocationSize(value.keypairIndex) +
+        FfiConverterString.allocationSize(value.userPubkey) +
+        0;
+  }
+}
+
+class Bolt11InvoiceDetails {
+  final String paymentHash;
+  final int? amountMsat;
+  final int? amountSats;
+  final String? description;
+  final String? descriptionHash;
+  final String payeePubkey;
+  final int createdAt;
+  final int expiresAt;
+  Bolt11InvoiceDetails({
+    required this.paymentHash,
+    this.amountMsat,
+    this.amountSats,
+    this.description,
+    this.descriptionHash,
+    required this.payeePubkey,
+    required this.createdAt,
+    required this.expiresAt,
+  });
+}
+
+class FfiConverterBolt11InvoiceDetails {
+  static Bolt11InvoiceDetails lift(RustBuffer buf) {
+    return FfiConverterBolt11InvoiceDetails.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<Bolt11InvoiceDetails> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final paymentHash_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final paymentHash = paymentHash_lifted.value;
+    new_offset += paymentHash_lifted.bytesRead;
+    final amountMsat_lifted = FfiConverterOptionalUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final amountMsat = amountMsat_lifted.value;
+    new_offset += amountMsat_lifted.bytesRead;
+    final amountSats_lifted = FfiConverterOptionalUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final amountSats = amountSats_lifted.value;
+    new_offset += amountSats_lifted.bytesRead;
+    final description_lifted = FfiConverterOptionalString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final description = description_lifted.value;
+    new_offset += description_lifted.bytesRead;
+    final descriptionHash_lifted = FfiConverterOptionalString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final descriptionHash = descriptionHash_lifted.value;
+    new_offset += descriptionHash_lifted.bytesRead;
+    final payeePubkey_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final payeePubkey = payeePubkey_lifted.value;
+    new_offset += payeePubkey_lifted.bytesRead;
+    final createdAt_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final createdAt = createdAt_lifted.value;
+    new_offset += createdAt_lifted.bytesRead;
+    final expiresAt_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final expiresAt = expiresAt_lifted.value;
+    new_offset += expiresAt_lifted.bytesRead;
+    return LiftRetVal(
+      Bolt11InvoiceDetails(
+        paymentHash: paymentHash,
+        amountMsat: amountMsat,
+        amountSats: amountSats,
+        description: description,
+        descriptionHash: descriptionHash,
+        payeePubkey: payeePubkey,
+        createdAt: createdAt,
+        expiresAt: expiresAt,
+      ),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(Bolt11InvoiceDetails value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.paymentHash) +
+        FfiConverterOptionalUInt64.allocationSize(value.amountMsat) +
+        FfiConverterOptionalUInt64.allocationSize(value.amountSats) +
+        FfiConverterOptionalString.allocationSize(value.description) +
+        FfiConverterOptionalString.allocationSize(value.descriptionHash) +
+        FfiConverterString.allocationSize(value.payeePubkey) +
+        FfiConverterUInt64.allocationSize(value.createdAt) +
+        FfiConverterUInt64.allocationSize(value.expiresAt) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(Bolt11InvoiceDetails value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.paymentHash,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt64.write(
+      value.amountMsat,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt64.write(
+      value.amountSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalString.write(
+      value.description,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalString.write(
+      value.descriptionHash,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.payeePubkey,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt64.write(
+      value.createdAt,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt64.write(
+      value.expiresAt,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(Bolt11InvoiceDetails value) {
+    return FfiConverterString.allocationSize(value.paymentHash) +
+        FfiConverterOptionalUInt64.allocationSize(value.amountMsat) +
+        FfiConverterOptionalUInt64.allocationSize(value.amountSats) +
+        FfiConverterOptionalString.allocationSize(value.description) +
+        FfiConverterOptionalString.allocationSize(value.descriptionHash) +
+        FfiConverterString.allocationSize(value.payeePubkey) +
+        FfiConverterUInt64.allocationSize(value.createdAt) +
+        FfiConverterUInt64.allocationSize(value.expiresAt) +
         0;
   }
 }
@@ -1099,12 +1789,18 @@ class CpfpParams {
   final String txHex;
   final String feesType;
   final int effectiveFeeRateSatPerVb;
-  final int? currentPackageFeeSats;
+  final int? replacedFeeSats;
+  final int? replacedFeeRateSatPerVb;
+  final int? incrementalRelayFeeSatPerVb;
+  final bool? parentInMempool;
   CpfpParams({
     required this.txHex,
     required this.feesType,
     required this.effectiveFeeRateSatPerVb,
-    this.currentPackageFeeSats,
+    this.replacedFeeSats,
+    this.replacedFeeRateSatPerVb,
+    this.incrementalRelayFeeSatPerVb,
+    this.parentInMempool,
   });
 }
 
@@ -1130,17 +1826,36 @@ class FfiConverterCpfpParams {
     );
     final effectiveFeeRateSatPerVb = effectiveFeeRateSatPerVb_lifted.value;
     new_offset += effectiveFeeRateSatPerVb_lifted.bytesRead;
-    final currentPackageFeeSats_lifted = FfiConverterOptionalUInt64.read(
+    final replacedFeeSats_lifted = FfiConverterOptionalUInt64.read(
       Uint8List.view(buf.buffer, new_offset),
     );
-    final currentPackageFeeSats = currentPackageFeeSats_lifted.value;
-    new_offset += currentPackageFeeSats_lifted.bytesRead;
+    final replacedFeeSats = replacedFeeSats_lifted.value;
+    new_offset += replacedFeeSats_lifted.bytesRead;
+    final replacedFeeRateSatPerVb_lifted = FfiConverterOptionalUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final replacedFeeRateSatPerVb = replacedFeeRateSatPerVb_lifted.value;
+    new_offset += replacedFeeRateSatPerVb_lifted.bytesRead;
+    final incrementalRelayFeeSatPerVb_lifted = FfiConverterOptionalUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final incrementalRelayFeeSatPerVb =
+        incrementalRelayFeeSatPerVb_lifted.value;
+    new_offset += incrementalRelayFeeSatPerVb_lifted.bytesRead;
+    final parentInMempool_lifted = FfiConverterOptionalBool.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final parentInMempool = parentInMempool_lifted.value;
+    new_offset += parentInMempool_lifted.bytesRead;
     return LiftRetVal(
       CpfpParams(
         txHex: txHex,
         feesType: feesType,
         effectiveFeeRateSatPerVb: effectiveFeeRateSatPerVb,
-        currentPackageFeeSats: currentPackageFeeSats,
+        replacedFeeSats: replacedFeeSats,
+        replacedFeeRateSatPerVb: replacedFeeRateSatPerVb,
+        incrementalRelayFeeSatPerVb: incrementalRelayFeeSatPerVb,
+        parentInMempool: parentInMempool,
       ),
       new_offset - buf.offsetInBytes,
     );
@@ -1151,7 +1866,14 @@ class FfiConverterCpfpParams {
         FfiConverterString.allocationSize(value.txHex) +
         FfiConverterString.allocationSize(value.feesType) +
         FfiConverterUInt64.allocationSize(value.effectiveFeeRateSatPerVb) +
-        FfiConverterOptionalUInt64.allocationSize(value.currentPackageFeeSats) +
+        FfiConverterOptionalUInt64.allocationSize(value.replacedFeeSats) +
+        FfiConverterOptionalUInt64.allocationSize(
+          value.replacedFeeRateSatPerVb,
+        ) +
+        FfiConverterOptionalUInt64.allocationSize(
+          value.incrementalRelayFeeSatPerVb,
+        ) +
+        FfiConverterOptionalBool.allocationSize(value.parentInMempool) +
         0;
     final buf = Uint8List(total_length);
     write(value, buf);
@@ -1173,7 +1895,19 @@ class FfiConverterCpfpParams {
       Uint8List.view(buf.buffer, new_offset),
     );
     new_offset += FfiConverterOptionalUInt64.write(
-      value.currentPackageFeeSats,
+      value.replacedFeeSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt64.write(
+      value.replacedFeeRateSatPerVb,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt64.write(
+      value.incrementalRelayFeeSatPerVb,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalBool.write(
+      value.parentInMempool,
       Uint8List.view(buf.buffer, new_offset),
     );
     return new_offset - buf.offsetInBytes;
@@ -1183,7 +1917,89 @@ class FfiConverterCpfpParams {
     return FfiConverterString.allocationSize(value.txHex) +
         FfiConverterString.allocationSize(value.feesType) +
         FfiConverterUInt64.allocationSize(value.effectiveFeeRateSatPerVb) +
-        FfiConverterOptionalUInt64.allocationSize(value.currentPackageFeeSats) +
+        FfiConverterOptionalUInt64.allocationSize(value.replacedFeeSats) +
+        FfiConverterOptionalUInt64.allocationSize(
+          value.replacedFeeRateSatPerVb,
+        ) +
+        FfiConverterOptionalUInt64.allocationSize(
+          value.incrementalRelayFeeSatPerVb,
+        ) +
+        FfiConverterOptionalBool.allocationSize(value.parentInMempool) +
+        0;
+  }
+}
+
+class DebugInfo {
+  final Network network;
+  final String mailboxId;
+  final String vtxoXpub;
+  DebugInfo({
+    required this.network,
+    required this.mailboxId,
+    required this.vtxoXpub,
+  });
+}
+
+class FfiConverterDebugInfo {
+  static DebugInfo lift(RustBuffer buf) {
+    return FfiConverterDebugInfo.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<DebugInfo> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final network_lifted = FfiConverterNetwork.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final network = network_lifted.value;
+    new_offset += network_lifted.bytesRead;
+    final mailboxId_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final mailboxId = mailboxId_lifted.value;
+    new_offset += mailboxId_lifted.bytesRead;
+    final vtxoXpub_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final vtxoXpub = vtxoXpub_lifted.value;
+    new_offset += vtxoXpub_lifted.bytesRead;
+    return LiftRetVal(
+      DebugInfo(network: network, mailboxId: mailboxId, vtxoXpub: vtxoXpub),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(DebugInfo value) {
+    final total_length =
+        FfiConverterNetwork.allocationSize(value.network) +
+        FfiConverterString.allocationSize(value.mailboxId) +
+        FfiConverterString.allocationSize(value.vtxoXpub) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(DebugInfo value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterNetwork.write(
+      value.network,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.mailboxId,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.vtxoXpub,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(DebugInfo value) {
+    return FfiConverterNetwork.allocationSize(value.network) +
+        FfiConverterString.allocationSize(value.mailboxId) +
+        FfiConverterString.allocationSize(value.vtxoXpub) +
         0;
   }
 }
@@ -1427,10 +2243,124 @@ class FfiConverterExitCancelResult {
   }
 }
 
+class ExitChildTransaction {
+  final String txid;
+  final String txHex;
+  final ExitTxOrigin origin;
+  final int? feeRateSatPerKwu;
+  final int? totalFeeSats;
+  ExitChildTransaction({
+    required this.txid,
+    required this.txHex,
+    required this.origin,
+    this.feeRateSatPerKwu,
+    this.totalFeeSats,
+  });
+}
+
+class FfiConverterExitChildTransaction {
+  static ExitChildTransaction lift(RustBuffer buf) {
+    return FfiConverterExitChildTransaction.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<ExitChildTransaction> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final txid_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final txid = txid_lifted.value;
+    new_offset += txid_lifted.bytesRead;
+    final txHex_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final txHex = txHex_lifted.value;
+    new_offset += txHex_lifted.bytesRead;
+    final origin_lifted = FfiConverterExitTxOrigin.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final origin = origin_lifted.value;
+    new_offset += origin_lifted.bytesRead;
+    final feeRateSatPerKwu_lifted = FfiConverterOptionalUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final feeRateSatPerKwu = feeRateSatPerKwu_lifted.value;
+    new_offset += feeRateSatPerKwu_lifted.bytesRead;
+    final totalFeeSats_lifted = FfiConverterOptionalUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final totalFeeSats = totalFeeSats_lifted.value;
+    new_offset += totalFeeSats_lifted.bytesRead;
+    return LiftRetVal(
+      ExitChildTransaction(
+        txid: txid,
+        txHex: txHex,
+        origin: origin,
+        feeRateSatPerKwu: feeRateSatPerKwu,
+        totalFeeSats: totalFeeSats,
+      ),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(ExitChildTransaction value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.txid) +
+        FfiConverterString.allocationSize(value.txHex) +
+        FfiConverterExitTxOrigin.allocationSize(value.origin) +
+        FfiConverterOptionalUInt64.allocationSize(value.feeRateSatPerKwu) +
+        FfiConverterOptionalUInt64.allocationSize(value.totalFeeSats) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(ExitChildTransaction value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.txid,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.txHex,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterExitTxOrigin.write(
+      value.origin,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt64.write(
+      value.feeRateSatPerKwu,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt64.write(
+      value.totalFeeSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(ExitChildTransaction value) {
+    return FfiConverterString.allocationSize(value.txid) +
+        FfiConverterString.allocationSize(value.txHex) +
+        FfiConverterExitTxOrigin.allocationSize(value.origin) +
+        FfiConverterOptionalUInt64.allocationSize(value.feeRateSatPerKwu) +
+        FfiConverterOptionalUInt64.allocationSize(value.totalFeeSats) +
+        0;
+  }
+}
+
 class ExitClaimTransaction {
   final String psbtBase64;
   final int feeSats;
-  ExitClaimTransaction({required this.psbtBase64, required this.feeSats});
+  final List<String> vtxoIds;
+  final List<String> skippedVtxoIds;
+  ExitClaimTransaction({
+    required this.psbtBase64,
+    required this.feeSats,
+    required this.vtxoIds,
+    required this.skippedVtxoIds,
+  });
 }
 
 class FfiConverterExitClaimTransaction {
@@ -1450,8 +2380,23 @@ class FfiConverterExitClaimTransaction {
     );
     final feeSats = feeSats_lifted.value;
     new_offset += feeSats_lifted.bytesRead;
+    final vtxoIds_lifted = FfiConverterSequenceString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final vtxoIds = vtxoIds_lifted.value;
+    new_offset += vtxoIds_lifted.bytesRead;
+    final skippedVtxoIds_lifted = FfiConverterSequenceString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final skippedVtxoIds = skippedVtxoIds_lifted.value;
+    new_offset += skippedVtxoIds_lifted.bytesRead;
     return LiftRetVal(
-      ExitClaimTransaction(psbtBase64: psbtBase64, feeSats: feeSats),
+      ExitClaimTransaction(
+        psbtBase64: psbtBase64,
+        feeSats: feeSats,
+        vtxoIds: vtxoIds,
+        skippedVtxoIds: skippedVtxoIds,
+      ),
       new_offset - buf.offsetInBytes,
     );
   }
@@ -1460,6 +2405,8 @@ class FfiConverterExitClaimTransaction {
     final total_length =
         FfiConverterString.allocationSize(value.psbtBase64) +
         FfiConverterUInt64.allocationSize(value.feeSats) +
+        FfiConverterSequenceString.allocationSize(value.vtxoIds) +
+        FfiConverterSequenceString.allocationSize(value.skippedVtxoIds) +
         0;
     final buf = Uint8List(total_length);
     write(value, buf);
@@ -1476,12 +2423,84 @@ class FfiConverterExitClaimTransaction {
       value.feeSats,
       Uint8List.view(buf.buffer, new_offset),
     );
+    new_offset += FfiConverterSequenceString.write(
+      value.vtxoIds,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterSequenceString.write(
+      value.skippedVtxoIds,
+      Uint8List.view(buf.buffer, new_offset),
+    );
     return new_offset - buf.offsetInBytes;
   }
 
   static int allocationSize(ExitClaimTransaction value) {
     return FfiConverterString.allocationSize(value.psbtBase64) +
         FfiConverterUInt64.allocationSize(value.feeSats) +
+        FfiConverterSequenceString.allocationSize(value.vtxoIds) +
+        FfiConverterSequenceString.allocationSize(value.skippedVtxoIds) +
+        0;
+  }
+}
+
+class ExitFeeInfo {
+  final int feeRateSatPerKwu;
+  final int totalFeeSats;
+  ExitFeeInfo({required this.feeRateSatPerKwu, required this.totalFeeSats});
+}
+
+class FfiConverterExitFeeInfo {
+  static ExitFeeInfo lift(RustBuffer buf) {
+    return FfiConverterExitFeeInfo.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<ExitFeeInfo> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final feeRateSatPerKwu_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final feeRateSatPerKwu = feeRateSatPerKwu_lifted.value;
+    new_offset += feeRateSatPerKwu_lifted.bytesRead;
+    final totalFeeSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final totalFeeSats = totalFeeSats_lifted.value;
+    new_offset += totalFeeSats_lifted.bytesRead;
+    return LiftRetVal(
+      ExitFeeInfo(
+        feeRateSatPerKwu: feeRateSatPerKwu,
+        totalFeeSats: totalFeeSats,
+      ),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(ExitFeeInfo value) {
+    final total_length =
+        FfiConverterUInt64.allocationSize(value.feeRateSatPerKwu) +
+        FfiConverterUInt64.allocationSize(value.totalFeeSats) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(ExitFeeInfo value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterUInt64.write(
+      value.feeRateSatPerKwu,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt64.write(
+      value.totalFeeSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(ExitFeeInfo value) {
+    return FfiConverterUInt64.allocationSize(value.feeRateSatPerKwu) +
+        FfiConverterUInt64.allocationSize(value.totalFeeSats) +
         0;
   }
 }
@@ -1557,16 +2576,156 @@ class FfiConverterExitProgressStatus {
   }
 }
 
+class ExitTransactionInfo {
+  final String txid;
+  final String txHex;
+  ExitTransactionInfo({required this.txid, required this.txHex});
+}
+
+class FfiConverterExitTransactionInfo {
+  static ExitTransactionInfo lift(RustBuffer buf) {
+    return FfiConverterExitTransactionInfo.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<ExitTransactionInfo> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final txid_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final txid = txid_lifted.value;
+    new_offset += txid_lifted.bytesRead;
+    final txHex_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final txHex = txHex_lifted.value;
+    new_offset += txHex_lifted.bytesRead;
+    return LiftRetVal(
+      ExitTransactionInfo(txid: txid, txHex: txHex),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(ExitTransactionInfo value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.txid) +
+        FfiConverterString.allocationSize(value.txHex) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(ExitTransactionInfo value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.txid,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.txHex,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(ExitTransactionInfo value) {
+    return FfiConverterString.allocationSize(value.txid) +
+        FfiConverterString.allocationSize(value.txHex) +
+        0;
+  }
+}
+
+class ExitTransactionPackage {
+  final String exitTxid;
+  final String exitTxHex;
+  final ExitChildTransaction? child;
+  ExitTransactionPackage({
+    required this.exitTxid,
+    required this.exitTxHex,
+    this.child,
+  });
+}
+
+class FfiConverterExitTransactionPackage {
+  static ExitTransactionPackage lift(RustBuffer buf) {
+    return FfiConverterExitTransactionPackage.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<ExitTransactionPackage> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final exitTxid_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final exitTxid = exitTxid_lifted.value;
+    new_offset += exitTxid_lifted.bytesRead;
+    final exitTxHex_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final exitTxHex = exitTxHex_lifted.value;
+    new_offset += exitTxHex_lifted.bytesRead;
+    final child_lifted = FfiConverterOptionalExitChildTransaction.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final child = child_lifted.value;
+    new_offset += child_lifted.bytesRead;
+    return LiftRetVal(
+      ExitTransactionPackage(
+        exitTxid: exitTxid,
+        exitTxHex: exitTxHex,
+        child: child,
+      ),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(ExitTransactionPackage value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.exitTxid) +
+        FfiConverterString.allocationSize(value.exitTxHex) +
+        FfiConverterOptionalExitChildTransaction.allocationSize(value.child) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(ExitTransactionPackage value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.exitTxid,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.exitTxHex,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalExitChildTransaction.write(
+      value.child,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(ExitTransactionPackage value) {
+    return FfiConverterString.allocationSize(value.exitTxid) +
+        FfiConverterString.allocationSize(value.exitTxHex) +
+        FfiConverterOptionalExitChildTransaction.allocationSize(value.child) +
+        0;
+  }
+}
+
 class ExitTransactionStatus {
   final String vtxoId;
   final ExitState state;
   final List<ExitState>? history;
   final int transactionCount;
+  final List<ExitTransactionPackage> transactions;
   ExitTransactionStatus({
     required this.vtxoId,
     required this.state,
     this.history,
     required this.transactionCount,
+    required this.transactions,
   });
 }
 
@@ -1597,12 +2756,18 @@ class FfiConverterExitTransactionStatus {
     );
     final transactionCount = transactionCount_lifted.value;
     new_offset += transactionCount_lifted.bytesRead;
+    final transactions_lifted = FfiConverterSequenceExitTransactionPackage.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final transactions = transactions_lifted.value;
+    new_offset += transactions_lifted.bytesRead;
     return LiftRetVal(
       ExitTransactionStatus(
         vtxoId: vtxoId,
         state: state,
         history: history,
         transactionCount: transactionCount,
+        transactions: transactions,
       ),
       new_offset - buf.offsetInBytes,
     );
@@ -1614,6 +2779,9 @@ class FfiConverterExitTransactionStatus {
         FfiConverterExitState.allocationSize(value.state) +
         FfiConverterOptionalSequenceExitState.allocationSize(value.history) +
         FfiConverterUInt32.allocationSize(value.transactionCount) +
+        FfiConverterSequenceExitTransactionPackage.allocationSize(
+          value.transactions,
+        ) +
         0;
     final buf = Uint8List(total_length);
     write(value, buf);
@@ -1638,6 +2806,10 @@ class FfiConverterExitTransactionStatus {
       value.transactionCount,
       Uint8List.view(buf.buffer, new_offset),
     );
+    new_offset += FfiConverterSequenceExitTransactionPackage.write(
+      value.transactions,
+      Uint8List.view(buf.buffer, new_offset),
+    );
     return new_offset - buf.offsetInBytes;
   }
 
@@ -1646,6 +2818,9 @@ class FfiConverterExitTransactionStatus {
         FfiConverterExitState.allocationSize(value.state) +
         FfiConverterOptionalSequenceExitState.allocationSize(value.history) +
         FfiConverterUInt32.allocationSize(value.transactionCount) +
+        FfiConverterSequenceExitTransactionPackage.allocationSize(
+          value.transactions,
+        ) +
         0;
   }
 }
@@ -2439,12 +3614,16 @@ class FfiConverterLightningReceiveFees {
 
 class LightningSend {
   final String invoice;
+  final String paymentHash;
+  final int? movementId;
   final int amountSats;
   final int feeSats;
   final int htlcVtxoCount;
   final bool hasFailedRevocation;
   LightningSend({
     required this.invoice,
+    required this.paymentHash,
+    this.movementId,
     required this.amountSats,
     required this.feeSats,
     required this.htlcVtxoCount,
@@ -2464,6 +3643,16 @@ class FfiConverterLightningSend {
     );
     final invoice = invoice_lifted.value;
     new_offset += invoice_lifted.bytesRead;
+    final paymentHash_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final paymentHash = paymentHash_lifted.value;
+    new_offset += paymentHash_lifted.bytesRead;
+    final movementId_lifted = FfiConverterOptionalUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final movementId = movementId_lifted.value;
+    new_offset += movementId_lifted.bytesRead;
     final amountSats_lifted = FfiConverterUInt64.read(
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -2487,6 +3676,8 @@ class FfiConverterLightningSend {
     return LiftRetVal(
       LightningSend(
         invoice: invoice,
+        paymentHash: paymentHash,
+        movementId: movementId,
         amountSats: amountSats,
         feeSats: feeSats,
         htlcVtxoCount: htlcVtxoCount,
@@ -2499,6 +3690,8 @@ class FfiConverterLightningSend {
   static RustBuffer lower(LightningSend value) {
     final total_length =
         FfiConverterString.allocationSize(value.invoice) +
+        FfiConverterString.allocationSize(value.paymentHash) +
+        FfiConverterOptionalUInt32.allocationSize(value.movementId) +
         FfiConverterUInt64.allocationSize(value.amountSats) +
         FfiConverterUInt64.allocationSize(value.feeSats) +
         FfiConverterUInt32.allocationSize(value.htlcVtxoCount) +
@@ -2513,6 +3706,14 @@ class FfiConverterLightningSend {
     int new_offset = buf.offsetInBytes;
     new_offset += FfiConverterString.write(
       value.invoice,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.paymentHash,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt32.write(
+      value.movementId,
       Uint8List.view(buf.buffer, new_offset),
     );
     new_offset += FfiConverterUInt64.write(
@@ -2536,6 +3737,8 @@ class FfiConverterLightningSend {
 
   static int allocationSize(LightningSend value) {
     return FfiConverterString.allocationSize(value.invoice) +
+        FfiConverterString.allocationSize(value.paymentHash) +
+        FfiConverterOptionalUInt32.allocationSize(value.movementId) +
         FfiConverterUInt64.allocationSize(value.amountSats) +
         FfiConverterUInt64.allocationSize(value.feeSats) +
         FfiConverterUInt32.allocationSize(value.htlcVtxoCount) +
@@ -3015,7 +4218,8 @@ class FfiConverterOffboardFees {
 
 class OffboardResult {
   final String txid;
-  OffboardResult({required this.txid});
+  final int movementId;
+  OffboardResult({required this.txid, required this.movementId});
 }
 
 class FfiConverterOffboardResult {
@@ -3030,14 +4234,22 @@ class FfiConverterOffboardResult {
     );
     final txid = txid_lifted.value;
     new_offset += txid_lifted.bytesRead;
+    final movementId_lifted = FfiConverterUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final movementId = movementId_lifted.value;
+    new_offset += movementId_lifted.bytesRead;
     return LiftRetVal(
-      OffboardResult(txid: txid),
+      OffboardResult(txid: txid, movementId: movementId),
       new_offset - buf.offsetInBytes,
     );
   }
 
   static RustBuffer lower(OffboardResult value) {
-    final total_length = FfiConverterString.allocationSize(value.txid) + 0;
+    final total_length =
+        FfiConverterString.allocationSize(value.txid) +
+        FfiConverterUInt32.allocationSize(value.movementId) +
+        0;
     final buf = Uint8List(total_length);
     write(value, buf);
     return toRustBuffer(buf);
@@ -3049,11 +4261,17 @@ class FfiConverterOffboardResult {
       value.txid,
       Uint8List.view(buf.buffer, new_offset),
     );
+    new_offset += FfiConverterUInt32.write(
+      value.movementId,
+      Uint8List.view(buf.buffer, new_offset),
+    );
     return new_offset - buf.offsetInBytes;
   }
 
   static int allocationSize(OffboardResult value) {
-    return FfiConverterString.allocationSize(value.txid) + 0;
+    return FfiConverterString.allocationSize(value.txid) +
+        FfiConverterUInt32.allocationSize(value.movementId) +
+        0;
   }
 }
 
@@ -3195,14 +4413,132 @@ class FfiConverterOutPoint {
   }
 }
 
+class PaymentRequest {
+  final int? amountSats;
+  final String? label;
+  final String? message;
+  final List<AvailablePaymentMethod> options;
+  final AvailablePaymentMethod? defaultOption;
+  PaymentRequest({
+    this.amountSats,
+    this.label,
+    this.message,
+    required this.options,
+    this.defaultOption,
+  });
+}
+
+class FfiConverterPaymentRequest {
+  static PaymentRequest lift(RustBuffer buf) {
+    return FfiConverterPaymentRequest.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<PaymentRequest> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final amountSats_lifted = FfiConverterOptionalUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final amountSats = amountSats_lifted.value;
+    new_offset += amountSats_lifted.bytesRead;
+    final label_lifted = FfiConverterOptionalString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final label = label_lifted.value;
+    new_offset += label_lifted.bytesRead;
+    final message_lifted = FfiConverterOptionalString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final message = message_lifted.value;
+    new_offset += message_lifted.bytesRead;
+    final options_lifted = FfiConverterSequenceAvailablePaymentMethod.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final options = options_lifted.value;
+    new_offset += options_lifted.bytesRead;
+    final defaultOption_lifted =
+        FfiConverterOptionalAvailablePaymentMethod.read(
+          Uint8List.view(buf.buffer, new_offset),
+        );
+    final defaultOption = defaultOption_lifted.value;
+    new_offset += defaultOption_lifted.bytesRead;
+    return LiftRetVal(
+      PaymentRequest(
+        amountSats: amountSats,
+        label: label,
+        message: message,
+        options: options,
+        defaultOption: defaultOption,
+      ),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(PaymentRequest value) {
+    final total_length =
+        FfiConverterOptionalUInt64.allocationSize(value.amountSats) +
+        FfiConverterOptionalString.allocationSize(value.label) +
+        FfiConverterOptionalString.allocationSize(value.message) +
+        FfiConverterSequenceAvailablePaymentMethod.allocationSize(
+          value.options,
+        ) +
+        FfiConverterOptionalAvailablePaymentMethod.allocationSize(
+          value.defaultOption,
+        ) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(PaymentRequest value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterOptionalUInt64.write(
+      value.amountSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalString.write(
+      value.label,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalString.write(
+      value.message,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterSequenceAvailablePaymentMethod.write(
+      value.options,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalAvailablePaymentMethod.write(
+      value.defaultOption,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(PaymentRequest value) {
+    return FfiConverterOptionalUInt64.allocationSize(value.amountSats) +
+        FfiConverterOptionalString.allocationSize(value.label) +
+        FfiConverterOptionalString.allocationSize(value.message) +
+        FfiConverterSequenceAvailablePaymentMethod.allocationSize(
+          value.options,
+        ) +
+        FfiConverterOptionalAvailablePaymentMethod.allocationSize(
+          value.defaultOption,
+        ) +
+        0;
+  }
+}
+
 class PendingBoard {
   final String vtxoId;
   final int amountSats;
   final String txid;
+  final int movementId;
   PendingBoard({
     required this.vtxoId,
     required this.amountSats,
     required this.txid,
+    required this.movementId,
   });
 }
 
@@ -3228,8 +4564,18 @@ class FfiConverterPendingBoard {
     );
     final txid = txid_lifted.value;
     new_offset += txid_lifted.bytesRead;
+    final movementId_lifted = FfiConverterUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final movementId = movementId_lifted.value;
+    new_offset += movementId_lifted.bytesRead;
     return LiftRetVal(
-      PendingBoard(vtxoId: vtxoId, amountSats: amountSats, txid: txid),
+      PendingBoard(
+        vtxoId: vtxoId,
+        amountSats: amountSats,
+        txid: txid,
+        movementId: movementId,
+      ),
       new_offset - buf.offsetInBytes,
     );
   }
@@ -3239,6 +4585,7 @@ class FfiConverterPendingBoard {
         FfiConverterString.allocationSize(value.vtxoId) +
         FfiConverterUInt64.allocationSize(value.amountSats) +
         FfiConverterString.allocationSize(value.txid) +
+        FfiConverterUInt32.allocationSize(value.movementId) +
         0;
     final buf = Uint8List(total_length);
     write(value, buf);
@@ -3259,6 +4606,10 @@ class FfiConverterPendingBoard {
       value.txid,
       Uint8List.view(buf.buffer, new_offset),
     );
+    new_offset += FfiConverterUInt32.write(
+      value.movementId,
+      Uint8List.view(buf.buffer, new_offset),
+    );
     return new_offset - buf.offsetInBytes;
   }
 
@@ -3266,6 +4617,7 @@ class FfiConverterPendingBoard {
     return FfiConverterString.allocationSize(value.vtxoId) +
         FfiConverterUInt64.allocationSize(value.amountSats) +
         FfiConverterString.allocationSize(value.txid) +
+        FfiConverterUInt32.allocationSize(value.movementId) +
         0;
   }
 }
@@ -3325,6 +4677,357 @@ class FfiConverterPpmExpiryFeeEntry {
   static int allocationSize(PpmExpiryFeeEntry value) {
     return FfiConverterUInt32.allocationSize(value.expiryBlocksThreshold) +
         FfiConverterUInt64.allocationSize(value.ppm) +
+        0;
+  }
+}
+
+class PresignedExit {
+  final String vtxoId;
+  final PresignedExitStatus status;
+  final List<ExitTransactionInfo> unsigned;
+  PresignedExit({
+    required this.vtxoId,
+    required this.status,
+    required this.unsigned,
+  });
+}
+
+class FfiConverterPresignedExit {
+  static PresignedExit lift(RustBuffer buf) {
+    return FfiConverterPresignedExit.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<PresignedExit> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final vtxoId_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final vtxoId = vtxoId_lifted.value;
+    new_offset += vtxoId_lifted.bytesRead;
+    final status_lifted = FfiConverterPresignedExitStatus.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final status = status_lifted.value;
+    new_offset += status_lifted.bytesRead;
+    final unsigned_lifted = FfiConverterSequenceExitTransactionInfo.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final unsigned = unsigned_lifted.value;
+    new_offset += unsigned_lifted.bytesRead;
+    return LiftRetVal(
+      PresignedExit(vtxoId: vtxoId, status: status, unsigned: unsigned),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(PresignedExit value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.vtxoId) +
+        FfiConverterPresignedExitStatus.allocationSize(value.status) +
+        FfiConverterSequenceExitTransactionInfo.allocationSize(value.unsigned) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(PresignedExit value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.vtxoId,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterPresignedExitStatus.write(
+      value.status,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterSequenceExitTransactionInfo.write(
+      value.unsigned,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(PresignedExit value) {
+    return FfiConverterString.allocationSize(value.vtxoId) +
+        FfiConverterPresignedExitStatus.allocationSize(value.status) +
+        FfiConverterSequenceExitTransactionInfo.allocationSize(value.unsigned) +
+        0;
+  }
+}
+
+class PresignedExitChild {
+  final String txid;
+  final String txHex;
+  final ExitFeeInfo feeInfo;
+  PresignedExitChild({
+    required this.txid,
+    required this.txHex,
+    required this.feeInfo,
+  });
+}
+
+class FfiConverterPresignedExitChild {
+  static PresignedExitChild lift(RustBuffer buf) {
+    return FfiConverterPresignedExitChild.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<PresignedExitChild> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final txid_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final txid = txid_lifted.value;
+    new_offset += txid_lifted.bytesRead;
+    final txHex_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final txHex = txHex_lifted.value;
+    new_offset += txHex_lifted.bytesRead;
+    final feeInfo_lifted = FfiConverterExitFeeInfo.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final feeInfo = feeInfo_lifted.value;
+    new_offset += feeInfo_lifted.bytesRead;
+    return LiftRetVal(
+      PresignedExitChild(txid: txid, txHex: txHex, feeInfo: feeInfo),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(PresignedExitChild value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.txid) +
+        FfiConverterString.allocationSize(value.txHex) +
+        FfiConverterExitFeeInfo.allocationSize(value.feeInfo) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(PresignedExitChild value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.txid,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.txHex,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterExitFeeInfo.write(
+      value.feeInfo,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(PresignedExitChild value) {
+    return FfiConverterString.allocationSize(value.txid) +
+        FfiConverterString.allocationSize(value.txHex) +
+        FfiConverterExitFeeInfo.allocationSize(value.feeInfo) +
+        0;
+  }
+}
+
+class PresignedExitPackage {
+  final String vtxoId;
+  final ExitTransactionInfo exit;
+  final PresignedExitChild child;
+  PresignedExitPackage({
+    required this.vtxoId,
+    required this.exit,
+    required this.child,
+  });
+}
+
+class FfiConverterPresignedExitPackage {
+  static PresignedExitPackage lift(RustBuffer buf) {
+    return FfiConverterPresignedExitPackage.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<PresignedExitPackage> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final vtxoId_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final vtxoId = vtxoId_lifted.value;
+    new_offset += vtxoId_lifted.bytesRead;
+    final exit_lifted = FfiConverterExitTransactionInfo.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final exit = exit_lifted.value;
+    new_offset += exit_lifted.bytesRead;
+    final child_lifted = FfiConverterPresignedExitChild.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final child = child_lifted.value;
+    new_offset += child_lifted.bytesRead;
+    return LiftRetVal(
+      PresignedExitPackage(vtxoId: vtxoId, exit: exit, child: child),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(PresignedExitPackage value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.vtxoId) +
+        FfiConverterExitTransactionInfo.allocationSize(value.exit) +
+        FfiConverterPresignedExitChild.allocationSize(value.child) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(PresignedExitPackage value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.vtxoId,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterExitTransactionInfo.write(
+      value.exit,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterPresignedExitChild.write(
+      value.child,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(PresignedExitPackage value) {
+    return FfiConverterString.allocationSize(value.vtxoId) +
+        FfiConverterExitTransactionInfo.allocationSize(value.exit) +
+        FfiConverterPresignedExitChild.allocationSize(value.child) +
+        0;
+  }
+}
+
+class PresignedExits {
+  final List<PresignedExit> exits;
+  final List<PresignedWave> waves;
+  PresignedExits({required this.exits, required this.waves});
+}
+
+class FfiConverterPresignedExits {
+  static PresignedExits lift(RustBuffer buf) {
+    return FfiConverterPresignedExits.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<PresignedExits> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final exits_lifted = FfiConverterSequencePresignedExit.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final exits = exits_lifted.value;
+    new_offset += exits_lifted.bytesRead;
+    final waves_lifted = FfiConverterSequencePresignedWave.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final waves = waves_lifted.value;
+    new_offset += waves_lifted.bytesRead;
+    return LiftRetVal(
+      PresignedExits(exits: exits, waves: waves),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(PresignedExits value) {
+    final total_length =
+        FfiConverterSequencePresignedExit.allocationSize(value.exits) +
+        FfiConverterSequencePresignedWave.allocationSize(value.waves) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(PresignedExits value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterSequencePresignedExit.write(
+      value.exits,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterSequencePresignedWave.write(
+      value.waves,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(PresignedExits value) {
+    return FfiConverterSequencePresignedExit.allocationSize(value.exits) +
+        FfiConverterSequencePresignedWave.allocationSize(value.waves) +
+        0;
+  }
+}
+
+class PresignedWave {
+  final List<PresignedExitPackage> packages;
+  final List<ExitTransactionInfo> inMempool;
+  PresignedWave({required this.packages, required this.inMempool});
+}
+
+class FfiConverterPresignedWave {
+  static PresignedWave lift(RustBuffer buf) {
+    return FfiConverterPresignedWave.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<PresignedWave> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final packages_lifted = FfiConverterSequencePresignedExitPackage.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final packages = packages_lifted.value;
+    new_offset += packages_lifted.bytesRead;
+    final inMempool_lifted = FfiConverterSequenceExitTransactionInfo.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final inMempool = inMempool_lifted.value;
+    new_offset += inMempool_lifted.bytesRead;
+    return LiftRetVal(
+      PresignedWave(packages: packages, inMempool: inMempool),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(PresignedWave value) {
+    final total_length =
+        FfiConverterSequencePresignedExitPackage.allocationSize(
+          value.packages,
+        ) +
+        FfiConverterSequenceExitTransactionInfo.allocationSize(
+          value.inMempool,
+        ) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(PresignedWave value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterSequencePresignedExitPackage.write(
+      value.packages,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterSequenceExitTransactionInfo.write(
+      value.inMempool,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(PresignedWave value) {
+    return FfiConverterSequencePresignedExitPackage.allocationSize(
+          value.packages,
+        ) +
+        FfiConverterSequenceExitTransactionInfo.allocationSize(
+          value.inMempool,
+        ) +
         0;
   }
 }
@@ -3394,6 +5097,8 @@ class RecoveryReport {
   final RecoveryBucket foreign;
   final RecoveryBucket failed;
   final RecoveryBucket exited;
+  final RecoveryBucket notFound;
+  final RecoveryBucket abandoned;
   final bool isComplete;
   RecoveryReport({
     required this.recovered,
@@ -3401,6 +5106,8 @@ class RecoveryReport {
     required this.foreign,
     required this.failed,
     required this.exited,
+    required this.notFound,
+    required this.abandoned,
     required this.isComplete,
   });
 }
@@ -3437,6 +5144,16 @@ class FfiConverterRecoveryReport {
     );
     final exited = exited_lifted.value;
     new_offset += exited_lifted.bytesRead;
+    final notFound_lifted = FfiConverterRecoveryBucket.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final notFound = notFound_lifted.value;
+    new_offset += notFound_lifted.bytesRead;
+    final abandoned_lifted = FfiConverterRecoveryBucket.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final abandoned = abandoned_lifted.value;
+    new_offset += abandoned_lifted.bytesRead;
     final isComplete_lifted = FfiConverterBool.read(
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -3449,6 +5166,8 @@ class FfiConverterRecoveryReport {
         foreign: foreign,
         failed: failed,
         exited: exited,
+        notFound: notFound,
+        abandoned: abandoned,
         isComplete: isComplete,
       ),
       new_offset - buf.offsetInBytes,
@@ -3462,6 +5181,8 @@ class FfiConverterRecoveryReport {
         FfiConverterRecoveryBucket.allocationSize(value.foreign) +
         FfiConverterRecoveryBucket.allocationSize(value.failed) +
         FfiConverterRecoveryBucket.allocationSize(value.exited) +
+        FfiConverterRecoveryBucket.allocationSize(value.notFound) +
+        FfiConverterRecoveryBucket.allocationSize(value.abandoned) +
         FfiConverterBool.allocationSize(value.isComplete) +
         0;
     final buf = Uint8List(total_length);
@@ -3491,6 +5212,14 @@ class FfiConverterRecoveryReport {
       value.exited,
       Uint8List.view(buf.buffer, new_offset),
     );
+    new_offset += FfiConverterRecoveryBucket.write(
+      value.notFound,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterRecoveryBucket.write(
+      value.abandoned,
+      Uint8List.view(buf.buffer, new_offset),
+    );
     new_offset += FfiConverterBool.write(
       value.isComplete,
       Uint8List.view(buf.buffer, new_offset),
@@ -3504,6 +5233,8 @@ class FfiConverterRecoveryReport {
         FfiConverterRecoveryBucket.allocationSize(value.foreign) +
         FfiConverterRecoveryBucket.allocationSize(value.failed) +
         FfiConverterRecoveryBucket.allocationSize(value.exited) +
+        FfiConverterRecoveryBucket.allocationSize(value.notFound) +
+        FfiConverterRecoveryBucket.allocationSize(value.abandoned) +
         FfiConverterBool.allocationSize(value.isComplete) +
         0;
   }
@@ -3567,6 +5298,128 @@ class FfiConverterRefreshFees {
     return FfiConverterUInt64.allocationSize(value.baseFeeSats) +
         FfiConverterSequencePpmExpiryFeeEntry.allocationSize(
           value.ppmExpiryTable,
+        ) +
+        0;
+  }
+}
+
+class RemainingExit {
+  final String vtxoId;
+  final List<String> txids;
+  RemainingExit({required this.vtxoId, required this.txids});
+}
+
+class FfiConverterRemainingExit {
+  static RemainingExit lift(RustBuffer buf) {
+    return FfiConverterRemainingExit.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<RemainingExit> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final vtxoId_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final vtxoId = vtxoId_lifted.value;
+    new_offset += vtxoId_lifted.bytesRead;
+    final txids_lifted = FfiConverterSequenceString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final txids = txids_lifted.value;
+    new_offset += txids_lifted.bytesRead;
+    return LiftRetVal(
+      RemainingExit(vtxoId: vtxoId, txids: txids),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(RemainingExit value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.vtxoId) +
+        FfiConverterSequenceString.allocationSize(value.txids) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(RemainingExit value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.vtxoId,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterSequenceString.write(
+      value.txids,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(RemainingExit value) {
+    return FfiConverterString.allocationSize(value.vtxoId) +
+        FfiConverterSequenceString.allocationSize(value.txids) +
+        0;
+  }
+}
+
+class RemainingExitTransactions {
+  final List<RemainingExit> exits;
+  final List<ExitTransactionInfo> transactions;
+  RemainingExitTransactions({required this.exits, required this.transactions});
+}
+
+class FfiConverterRemainingExitTransactions {
+  static RemainingExitTransactions lift(RustBuffer buf) {
+    return FfiConverterRemainingExitTransactions.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<RemainingExitTransactions> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final exits_lifted = FfiConverterSequenceRemainingExit.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final exits = exits_lifted.value;
+    new_offset += exits_lifted.bytesRead;
+    final transactions_lifted = FfiConverterSequenceExitTransactionInfo.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final transactions = transactions_lifted.value;
+    new_offset += transactions_lifted.bytesRead;
+    return LiftRetVal(
+      RemainingExitTransactions(exits: exits, transactions: transactions),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(RemainingExitTransactions value) {
+    final total_length =
+        FfiConverterSequenceRemainingExit.allocationSize(value.exits) +
+        FfiConverterSequenceExitTransactionInfo.allocationSize(
+          value.transactions,
+        ) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(RemainingExitTransactions value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterSequenceRemainingExit.write(
+      value.exits,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterSequenceExitTransactionInfo.write(
+      value.transactions,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(RemainingExitTransactions value) {
+    return FfiConverterSequenceRemainingExit.allocationSize(value.exits) +
+        FfiConverterSequenceExitTransactionInfo.allocationSize(
+          value.transactions,
         ) +
         0;
   }
@@ -4056,48 +5909,6 @@ class ErrorExceptionErrorHandler extends UniffiRustCallStatusErrorHandler {
 final ErrorExceptionErrorHandler errorExceptionErrorHandler =
     ErrorExceptionErrorHandler();
 
-enum LogLevel { error, warn, info, debug, trace }
-
-class FfiConverterLogLevel {
-  static LiftRetVal<LogLevel> read(Uint8List buf) {
-    final index = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
-    switch (index) {
-      case 1:
-        return LiftRetVal(LogLevel.error, 4);
-      case 2:
-        return LiftRetVal(LogLevel.warn, 4);
-      case 3:
-        return LiftRetVal(LogLevel.info, 4);
-      case 4:
-        return LiftRetVal(LogLevel.debug, 4);
-      case 5:
-        return LiftRetVal(LogLevel.trace, 4);
-      default:
-        throw UniffiInternalError(
-          UniffiInternalError.unexpectedEnumCase,
-          "Unable to determine enum variant",
-        );
-    }
-  }
-
-  static LogLevel lift(RustBuffer buffer) {
-    return FfiConverterLogLevel.read(buffer.asUint8List()).value;
-  }
-
-  static RustBuffer lower(LogLevel input) {
-    return toRustBuffer(createUint8ListFromInt(input.index + 1));
-  }
-
-  static int allocationSize(LogLevel _value) {
-    return 4;
-  }
-
-  static int write(LogLevel value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.index + 1);
-    return 4;
-  }
-}
-
 abstract class ExitCancelFailure {
   RustBuffer lower();
   int allocationSize();
@@ -4316,6 +6127,12 @@ class FfiConverterExitState {
           lifted.bytesRead - subview.offsetInBytes + 4,
         );
       case 8:
+        final lifted = VtxoSweptExitState.read(subview);
+        return LiftRetVal<ExitState>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 9:
         final lifted = CanceledExitState.read(subview);
         return LiftRetVal<ExitState>(
           lifted.value,
@@ -4755,6 +6572,59 @@ class VtxoAlreadySpentExitState extends ExitState {
   }
 }
 
+class VtxoSweptExitState extends ExitState {
+  final int tipHeight;
+  final List<OutPoint> spentInputs;
+  VtxoSweptExitState({
+    required int this.tipHeight,
+    required List<OutPoint> this.spentInputs,
+  });
+  VtxoSweptExitState._(int this.tipHeight, List<OutPoint> this.spentInputs);
+  static LiftRetVal<VtxoSweptExitState> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final tipHeight_lifted = FfiConverterUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final tipHeight = tipHeight_lifted.value;
+    new_offset += tipHeight_lifted.bytesRead;
+    final spentInputs_lifted = FfiConverterSequenceOutPoint.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final spentInputs = spentInputs_lifted.value;
+    new_offset += spentInputs_lifted.bytesRead;
+    return LiftRetVal(VtxoSweptExitState._(tipHeight, spentInputs), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterUInt32.allocationSize(tipHeight) +
+        FfiConverterSequenceOutPoint.allocationSize(spentInputs) +
+        4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 8);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterUInt32.write(
+      tipHeight,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterSequenceOutPoint.write(
+      spentInputs,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
 class CanceledExitState extends ExitState {
   final int tipHeight;
   CanceledExitState(int this.tipHeight);
@@ -4783,7 +6653,7 @@ class CanceledExitState extends ExitState {
 
   @override
   int write(Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 8);
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 9);
     int new_offset = buf.offsetInBytes + 4;
     new_offset += FfiConverterUInt32.write(
       tipHeight,
@@ -4801,6 +6671,7 @@ enum ExitStateKind {
   claimInProgress,
   claimed,
   vtxoAlreadySpent,
+  vtxoSwept,
   canceled,
 }
 
@@ -4823,6 +6694,8 @@ class FfiConverterExitStateKind {
       case 7:
         return LiftRetVal(ExitStateKind.vtxoAlreadySpent, 4);
       case 8:
+        return LiftRetVal(ExitStateKind.vtxoSwept, 4);
+      case 9:
         return LiftRetVal(ExitStateKind.canceled, 4);
       default:
         throw UniffiInternalError(
@@ -5478,6 +7351,48 @@ class PaidLightningSendStatus extends LightningSendStatus {
   }
 }
 
+enum LogLevel { error, warn, info, debug, trace }
+
+class FfiConverterLogLevel {
+  static LiftRetVal<LogLevel> read(Uint8List buf) {
+    final index = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    switch (index) {
+      case 1:
+        return LiftRetVal(LogLevel.error, 4);
+      case 2:
+        return LiftRetVal(LogLevel.warn, 4);
+      case 3:
+        return LiftRetVal(LogLevel.info, 4);
+      case 4:
+        return LiftRetVal(LogLevel.debug, 4);
+      case 5:
+        return LiftRetVal(LogLevel.trace, 4);
+      default:
+        throw UniffiInternalError(
+          UniffiInternalError.unexpectedEnumCase,
+          "Unable to determine enum variant",
+        );
+    }
+  }
+
+  static LogLevel lift(RustBuffer buffer) {
+    return FfiConverterLogLevel.read(buffer.asUint8List()).value;
+  }
+
+  static RustBuffer lower(LogLevel input) {
+    return toRustBuffer(createUint8ListFromInt(input.index + 1));
+  }
+
+  static int allocationSize(LogLevel _value) {
+    return 4;
+  }
+
+  static int write(LogLevel value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.index + 1);
+    return 4;
+  }
+}
+
 enum Network { bitcoin, testnet, signet, regtest }
 
 class FfiConverterNetwork {
@@ -5706,6 +7621,1041 @@ class ExitOnchainUtxo extends OnchainUtxo {
   }
 }
 
+abstract class PaymentMethod {
+  RustBuffer lower();
+  int allocationSize();
+  int write(Uint8List buf);
+}
+
+class FfiConverterPaymentMethod {
+  static PaymentMethod lift(RustBuffer buffer) {
+    return FfiConverterPaymentMethod.read(buffer.asUint8List()).value;
+  }
+
+  static LiftRetVal<PaymentMethod> read(Uint8List buf) {
+    final index = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    final subview = Uint8List.view(buf.buffer, buf.offsetInBytes + 4);
+    switch (index) {
+      case 1:
+        final lifted = ArkPaymentMethod.read(subview);
+        return LiftRetVal<PaymentMethod>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 2:
+        final lifted = BitcoinPaymentMethod.read(subview);
+        return LiftRetVal<PaymentMethod>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 3:
+        final lifted = OutputScriptPaymentMethod.read(subview);
+        return LiftRetVal<PaymentMethod>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 4:
+        final lifted = InvoicePaymentMethod.read(subview);
+        return LiftRetVal<PaymentMethod>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 5:
+        final lifted = OfferPaymentMethod.read(subview);
+        return LiftRetVal<PaymentMethod>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 6:
+        final lifted = LightningAddressPaymentMethod.read(subview);
+        return LiftRetVal<PaymentMethod>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 7:
+        final lifted = LnurlPaymentMethod.read(subview);
+        return LiftRetVal<PaymentMethod>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 8:
+        final lifted = CustomPaymentMethod.read(subview);
+        return LiftRetVal<PaymentMethod>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      default:
+        throw UniffiInternalError(
+          UniffiInternalError.unexpectedEnumCase,
+          "Unable to determine enum variant",
+        );
+    }
+  }
+
+  static RustBuffer lower(PaymentMethod value) {
+    return value.lower();
+  }
+
+  static int allocationSize(PaymentMethod value) {
+    return value.allocationSize();
+  }
+
+  static int write(PaymentMethod value, Uint8List buf) {
+    return value.write(buf) - buf.offsetInBytes;
+  }
+}
+
+class ArkPaymentMethod extends PaymentMethod {
+  final String value;
+  ArkPaymentMethod(String this.value);
+  ArkPaymentMethod._(String this.value);
+  static LiftRetVal<ArkPaymentMethod> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final value_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final value = value_lifted.value;
+    new_offset += value_lifted.bytesRead;
+    return LiftRetVal(ArkPaymentMethod._(value), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(value) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 1);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      value,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class BitcoinPaymentMethod extends PaymentMethod {
+  final String value;
+  BitcoinPaymentMethod(String this.value);
+  BitcoinPaymentMethod._(String this.value);
+  static LiftRetVal<BitcoinPaymentMethod> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final value_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final value = value_lifted.value;
+    new_offset += value_lifted.bytesRead;
+    return LiftRetVal(BitcoinPaymentMethod._(value), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(value) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 2);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      value,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class OutputScriptPaymentMethod extends PaymentMethod {
+  final String value;
+  OutputScriptPaymentMethod(String this.value);
+  OutputScriptPaymentMethod._(String this.value);
+  static LiftRetVal<OutputScriptPaymentMethod> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final value_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final value = value_lifted.value;
+    new_offset += value_lifted.bytesRead;
+    return LiftRetVal(OutputScriptPaymentMethod._(value), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(value) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 3);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      value,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class InvoicePaymentMethod extends PaymentMethod {
+  final String value;
+  InvoicePaymentMethod(String this.value);
+  InvoicePaymentMethod._(String this.value);
+  static LiftRetVal<InvoicePaymentMethod> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final value_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final value = value_lifted.value;
+    new_offset += value_lifted.bytesRead;
+    return LiftRetVal(InvoicePaymentMethod._(value), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(value) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 4);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      value,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class OfferPaymentMethod extends PaymentMethod {
+  final String value;
+  OfferPaymentMethod(String this.value);
+  OfferPaymentMethod._(String this.value);
+  static LiftRetVal<OfferPaymentMethod> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final value_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final value = value_lifted.value;
+    new_offset += value_lifted.bytesRead;
+    return LiftRetVal(OfferPaymentMethod._(value), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(value) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 5);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      value,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class LightningAddressPaymentMethod extends PaymentMethod {
+  final String value;
+  LightningAddressPaymentMethod(String this.value);
+  LightningAddressPaymentMethod._(String this.value);
+  static LiftRetVal<LightningAddressPaymentMethod> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final value_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final value = value_lifted.value;
+    new_offset += value_lifted.bytesRead;
+    return LiftRetVal(LightningAddressPaymentMethod._(value), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(value) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 6);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      value,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class LnurlPaymentMethod extends PaymentMethod {
+  final String value;
+  LnurlPaymentMethod(String this.value);
+  LnurlPaymentMethod._(String this.value);
+  static LiftRetVal<LnurlPaymentMethod> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final value_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final value = value_lifted.value;
+    new_offset += value_lifted.bytesRead;
+    return LiftRetVal(LnurlPaymentMethod._(value), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(value) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 7);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      value,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class CustomPaymentMethod extends PaymentMethod {
+  final String value;
+  CustomPaymentMethod(String this.value);
+  CustomPaymentMethod._(String this.value);
+  static LiftRetVal<CustomPaymentMethod> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final value_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final value = value_lifted.value;
+    new_offset += value_lifted.bytesRead;
+    return LiftRetVal(CustomPaymentMethod._(value), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(value) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 8);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      value,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+abstract class PaymentMethodParsingException {
+  RustBuffer lower();
+  int allocationSize();
+  int write(Uint8List buf);
+}
+
+class FfiConverterPaymentMethodParsingException {
+  static PaymentMethodParsingException lift(RustBuffer buffer) {
+    return FfiConverterPaymentMethodParsingException.read(
+      buffer.asUint8List(),
+    ).value;
+  }
+
+  static LiftRetVal<PaymentMethodParsingException> read(Uint8List buf) {
+    final index = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    final subview = Uint8List.view(buf.buffer, buf.offsetInBytes + 4);
+    switch (index) {
+      case 1:
+        final lifted = NetworkMismatchPaymentMethodParsingException.read(
+          subview,
+        );
+        return LiftRetVal<PaymentMethodParsingException>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 2:
+        final lifted = InvalidArkAddressPaymentMethodParsingException.read(
+          subview,
+        );
+        return LiftRetVal<PaymentMethodParsingException>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 3:
+        final lifted = AmountMismatchPaymentMethodParsingException.read(
+          subview,
+        );
+        return LiftRetVal<PaymentMethodParsingException>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 4:
+        final lifted = InvalidAmountPaymentMethodParsingException.read(subview);
+        return LiftRetVal<PaymentMethodParsingException>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 5:
+        final lifted = UnsupportedPaymentMethodParsingException.read(subview);
+        return LiftRetVal<PaymentMethodParsingException>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      default:
+        throw UniffiInternalError(
+          UniffiInternalError.unexpectedEnumCase,
+          "Unable to determine enum variant",
+        );
+    }
+  }
+
+  static RustBuffer lower(PaymentMethodParsingException value) {
+    return value.lower();
+  }
+
+  static int allocationSize(PaymentMethodParsingException value) {
+    return value.allocationSize();
+  }
+
+  static int write(PaymentMethodParsingException value, Uint8List buf) {
+    return value.write(buf) - buf.offsetInBytes;
+  }
+}
+
+class NetworkMismatchPaymentMethodParsingException
+    extends PaymentMethodParsingException {
+  NetworkMismatchPaymentMethodParsingException();
+  NetworkMismatchPaymentMethodParsingException._();
+  static LiftRetVal<NetworkMismatchPaymentMethodParsingException> read(
+    Uint8List buf,
+  ) {
+    int new_offset = buf.offsetInBytes;
+    return LiftRetVal(
+      NetworkMismatchPaymentMethodParsingException._(),
+      new_offset,
+    );
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 1);
+    int new_offset = buf.offsetInBytes + 4;
+    return new_offset;
+  }
+}
+
+class InvalidArkAddressPaymentMethodParsingException
+    extends PaymentMethodParsingException {
+  final String reason;
+  InvalidArkAddressPaymentMethodParsingException(String this.reason);
+  InvalidArkAddressPaymentMethodParsingException._(String this.reason);
+  static LiftRetVal<InvalidArkAddressPaymentMethodParsingException> read(
+    Uint8List buf,
+  ) {
+    int new_offset = buf.offsetInBytes;
+    final reason_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final reason = reason_lifted.value;
+    new_offset += reason_lifted.bytesRead;
+    return LiftRetVal(
+      InvalidArkAddressPaymentMethodParsingException._(reason),
+      new_offset,
+    );
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(reason) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 2);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      reason,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class AmountMismatchPaymentMethodParsingException
+    extends PaymentMethodParsingException {
+  final int expectedSats;
+  final int gotSats;
+  AmountMismatchPaymentMethodParsingException({
+    required int this.expectedSats,
+    required int this.gotSats,
+  });
+  AmountMismatchPaymentMethodParsingException._(
+    int this.expectedSats,
+    int this.gotSats,
+  );
+  static LiftRetVal<AmountMismatchPaymentMethodParsingException> read(
+    Uint8List buf,
+  ) {
+    int new_offset = buf.offsetInBytes;
+    final expectedSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final expectedSats = expectedSats_lifted.value;
+    new_offset += expectedSats_lifted.bytesRead;
+    final gotSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final gotSats = gotSats_lifted.value;
+    new_offset += gotSats_lifted.bytesRead;
+    return LiftRetVal(
+      AmountMismatchPaymentMethodParsingException._(expectedSats, gotSats),
+      new_offset,
+    );
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterUInt64.allocationSize(expectedSats) +
+        FfiConverterUInt64.allocationSize(gotSats) +
+        4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 3);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterUInt64.write(
+      expectedSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt64.write(
+      gotSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class InvalidAmountPaymentMethodParsingException
+    extends PaymentMethodParsingException {
+  InvalidAmountPaymentMethodParsingException();
+  InvalidAmountPaymentMethodParsingException._();
+  static LiftRetVal<InvalidAmountPaymentMethodParsingException> read(
+    Uint8List buf,
+  ) {
+    int new_offset = buf.offsetInBytes;
+    return LiftRetVal(
+      InvalidAmountPaymentMethodParsingException._(),
+      new_offset,
+    );
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 4);
+    int new_offset = buf.offsetInBytes + 4;
+    return new_offset;
+  }
+}
+
+class UnsupportedPaymentMethodParsingException
+    extends PaymentMethodParsingException {
+  UnsupportedPaymentMethodParsingException();
+  UnsupportedPaymentMethodParsingException._();
+  static LiftRetVal<UnsupportedPaymentMethodParsingException> read(
+    Uint8List buf,
+  ) {
+    int new_offset = buf.offsetInBytes;
+    return LiftRetVal(UnsupportedPaymentMethodParsingException._(), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 5);
+    int new_offset = buf.offsetInBytes + 4;
+    return new_offset;
+  }
+}
+
+abstract class PaymentResult {
+  RustBuffer lower();
+  int allocationSize();
+  int write(Uint8List buf);
+}
+
+class FfiConverterPaymentResult {
+  static PaymentResult lift(RustBuffer buffer) {
+    return FfiConverterPaymentResult.read(buffer.asUint8List()).value;
+  }
+
+  static LiftRetVal<PaymentResult> read(Uint8List buf) {
+    final index = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    final subview = Uint8List.view(buf.buffer, buf.offsetInBytes + 4);
+    switch (index) {
+      case 1:
+        final lifted = OnchainPaymentResult.read(subview);
+        return LiftRetVal<PaymentResult>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 2:
+        final lifted = LightningPaymentResult.read(subview);
+        return LiftRetVal<PaymentResult>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 3:
+        final lifted = ArkPaymentResult.read(subview);
+        return LiftRetVal<PaymentResult>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      default:
+        throw UniffiInternalError(
+          UniffiInternalError.unexpectedEnumCase,
+          "Unable to determine enum variant",
+        );
+    }
+  }
+
+  static RustBuffer lower(PaymentResult value) {
+    return value.lower();
+  }
+
+  static int allocationSize(PaymentResult value) {
+    return value.allocationSize();
+  }
+
+  static int write(PaymentResult value, Uint8List buf) {
+    return value.write(buf) - buf.offsetInBytes;
+  }
+}
+
+class OnchainPaymentResult extends PaymentResult {
+  final String txid;
+  OnchainPaymentResult(String this.txid);
+  OnchainPaymentResult._(String this.txid);
+  static LiftRetVal<OnchainPaymentResult> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final txid_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final txid = txid_lifted.value;
+    new_offset += txid_lifted.bytesRead;
+    return LiftRetVal(OnchainPaymentResult._(txid), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(txid) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 1);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      txid,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class LightningPaymentResult extends PaymentResult {
+  final String invoice;
+  final String paymentHash;
+  LightningPaymentResult({
+    required String this.invoice,
+    required String this.paymentHash,
+  });
+  LightningPaymentResult._(String this.invoice, String this.paymentHash);
+  static LiftRetVal<LightningPaymentResult> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final invoice_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final invoice = invoice_lifted.value;
+    new_offset += invoice_lifted.bytesRead;
+    final paymentHash_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final paymentHash = paymentHash_lifted.value;
+    new_offset += paymentHash_lifted.bytesRead;
+    return LiftRetVal(
+      LightningPaymentResult._(invoice, paymentHash),
+      new_offset,
+    );
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(invoice) +
+        FfiConverterString.allocationSize(paymentHash) +
+        4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 2);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      invoice,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      paymentHash,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class ArkPaymentResult extends PaymentResult {
+  final int movementId;
+  ArkPaymentResult(int this.movementId);
+  ArkPaymentResult._(int this.movementId);
+  static LiftRetVal<ArkPaymentResult> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final movementId_lifted = FfiConverterUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final movementId = movementId_lifted.value;
+    new_offset += movementId_lifted.bytesRead;
+    return LiftRetVal(ArkPaymentResult._(movementId), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterUInt32.allocationSize(movementId) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 3);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterUInt32.write(
+      movementId,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+abstract class PresignedExitStatus {
+  RustBuffer lower();
+  int allocationSize();
+  int write(Uint8List buf);
+}
+
+class FfiConverterPresignedExitStatus {
+  static PresignedExitStatus lift(RustBuffer buffer) {
+    return FfiConverterPresignedExitStatus.read(buffer.asUint8List()).value;
+  }
+
+  static LiftRetVal<PresignedExitStatus> read(Uint8List buf) {
+    final index = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    final subview = Uint8List.view(buf.buffer, buf.offsetInBytes + 4);
+    switch (index) {
+      case 1:
+        final lifted = FullySignedPresignedExitStatus.read(subview);
+        return LiftRetVal<PresignedExitStatus>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 2:
+        final lifted = PartiallySignedPresignedExitStatus.read(subview);
+        return LiftRetVal<PresignedExitStatus>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 3:
+        final lifted = UnsignedPresignedExitStatus.read(subview);
+        return LiftRetVal<PresignedExitStatus>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      default:
+        throw UniffiInternalError(
+          UniffiInternalError.unexpectedEnumCase,
+          "Unable to determine enum variant",
+        );
+    }
+  }
+
+  static RustBuffer lower(PresignedExitStatus value) {
+    return value.lower();
+  }
+
+  static int allocationSize(PresignedExitStatus value) {
+    return value.allocationSize();
+  }
+
+  static int write(PresignedExitStatus value, Uint8List buf) {
+    return value.write(buf) - buf.offsetInBytes;
+  }
+}
+
+class FullySignedPresignedExitStatus extends PresignedExitStatus {
+  final int? exitedInWave;
+  final ExitFeeInfo feeInfo;
+  FullySignedPresignedExitStatus({
+    required int? this.exitedInWave,
+    required ExitFeeInfo this.feeInfo,
+  });
+  FullySignedPresignedExitStatus._(
+    int? this.exitedInWave,
+    ExitFeeInfo this.feeInfo,
+  );
+  static LiftRetVal<FullySignedPresignedExitStatus> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final exitedInWave_lifted = FfiConverterOptionalUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final exitedInWave = exitedInWave_lifted.value;
+    new_offset += exitedInWave_lifted.bytesRead;
+    final feeInfo_lifted = FfiConverterExitFeeInfo.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final feeInfo = feeInfo_lifted.value;
+    new_offset += feeInfo_lifted.bytesRead;
+    return LiftRetVal(
+      FullySignedPresignedExitStatus._(exitedInWave, feeInfo),
+      new_offset,
+    );
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterOptionalUInt32.allocationSize(exitedInWave) +
+        FfiConverterExitFeeInfo.allocationSize(feeInfo) +
+        4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 1);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterOptionalUInt32.write(
+      exitedInWave,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterExitFeeInfo.write(
+      feeInfo,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class PartiallySignedPresignedExitStatus extends PresignedExitStatus {
+  final int lastWave;
+  PartiallySignedPresignedExitStatus(int this.lastWave);
+  PartiallySignedPresignedExitStatus._(int this.lastWave);
+  static LiftRetVal<PartiallySignedPresignedExitStatus> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final lastWave_lifted = FfiConverterUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final lastWave = lastWave_lifted.value;
+    new_offset += lastWave_lifted.bytesRead;
+    return LiftRetVal(
+      PartiallySignedPresignedExitStatus._(lastWave),
+      new_offset,
+    );
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterUInt32.allocationSize(lastWave) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 2);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterUInt32.write(
+      lastWave,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class UnsignedPresignedExitStatus extends PresignedExitStatus {
+  UnsignedPresignedExitStatus();
+  UnsignedPresignedExitStatus._();
+  static LiftRetVal<UnsignedPresignedExitStatus> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    return LiftRetVal(UnsignedPresignedExitStatus._(), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 3);
+    int new_offset = buf.offsetInBytes + 4;
+    return new_offset;
+  }
+}
+
 abstract class RecoveryStatus {
   RustBuffer lower();
   int allocationSize();
@@ -5734,6 +8684,12 @@ class FfiConverterRecoveryStatus {
           lifted.bytesRead - subview.offsetInBytes + 4,
         );
       case 3:
+        final lifted = InProgressRecoveryStatus.read(subview);
+        return LiftRetVal<RecoveryStatus>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 4:
         final lifted = CompletedRecoveryStatus.read(subview);
         return LiftRetVal<RecoveryStatus>(
           lifted.value,
@@ -5826,6 +8782,44 @@ class FailedRecoveryStatus extends RecoveryStatus {
   }
 }
 
+class InProgressRecoveryStatus extends RecoveryStatus {
+  final RecoveryReport report;
+  InProgressRecoveryStatus(RecoveryReport this.report);
+  InProgressRecoveryStatus._(RecoveryReport this.report);
+  static LiftRetVal<InProgressRecoveryStatus> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final report_lifted = FfiConverterRecoveryReport.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final report = report_lifted.value;
+    new_offset += report_lifted.bytesRead;
+    return LiftRetVal(InProgressRecoveryStatus._(report), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterRecoveryReport.allocationSize(report) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 3);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterRecoveryReport.write(
+      report,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
 class CompletedRecoveryStatus extends RecoveryStatus {
   final RecoveryReport report;
   CompletedRecoveryStatus(RecoveryReport this.report);
@@ -5854,7 +8848,7 @@ class CompletedRecoveryStatus extends RecoveryStatus {
 
   @override
   int write(Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 3);
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 4);
     int new_offset = buf.offsetInBytes + 4;
     new_offset += FfiConverterRecoveryReport.write(
       report,
@@ -6462,7 +9456,7 @@ abstract class CustomOnchainWalletCallbacks {
   int getBalance();
   String prepareTx(List<Destination> destinations, int feeRateSatPerVb);
   String prepareDrainTx(String address, int feeRateSatPerVb);
-  String finishPsbt(String psbtBase64);
+  String signPsbt(String psbtBase64);
   bool isMine(String scriptPubkeyHex);
   void registerTx(String txHex);
   void evictTx(String txid);
@@ -6475,10 +9469,17 @@ class FfiConverterCallbackInterfaceCustomOnchainWalletCallbacks {
   static final _handleMap = UniffiHandleMap<CustomOnchainWalletCallbacks>();
   static bool _vtableInitialized = false;
   static CustomOnchainWalletCallbacks lift(Pointer<Void> handle) {
-    return _handleMap.get(handle.address);
+    final rawHandle = handle.address;
+    if ((rawHandle & 0x1) == 0) {
+      return _CustomOnchainWalletCallbacksImpl._internal(handle);
+    }
+    return _handleMap.remove(rawHandle);
   }
 
   static Pointer<Void> lower(CustomOnchainWalletCallbacks value) {
+    if (value is _CustomOnchainWalletCallbacksImpl) {
+      return value.uniffiClonePointer();
+    }
     _ensureVTableInitialized();
     final handle = _handleMap.insert(value);
     return Pointer<Void>.fromAddress(handle);
@@ -6601,6 +9602,163 @@ typedef UniffiCallbackInterfaceCustomOnchainWalletCallbacksClone =
 typedef UniffiCallbackInterfaceCustomOnchainWalletCallbacksCloneDart =
     int Function(int);
 
+final class _CustomOnchainWalletCallbacksImpl
+    implements CustomOnchainWalletCallbacks {
+  _CustomOnchainWalletCallbacksImpl._internal(this._ptr) {
+    _CustomOnchainWalletCallbacksImplFinalizer.attach(this, _ptr, detach: this);
+  }
+  static final Finalizer<Pointer<Void>>
+  _CustomOnchainWalletCallbacksImplFinalizer = Finalizer<Pointer<Void>>((ptr) {
+    rustCall(
+      (status) =>
+          uniffi_bark_ffi_fn_free_customonchainwalletcallbacks(ptr, status),
+    );
+  });
+  Pointer<Void> _ptr;
+  Pointer<Void> uniffiClonePointer() {
+    return rustCall(
+      (status) =>
+          uniffi_bark_ffi_fn_clone_customonchainwalletcallbacks(_ptr, status),
+    );
+  }
+
+  void dispose() {
+    _CustomOnchainWalletCallbacksImplFinalizer.detach(this);
+    rustCall(
+      (status) =>
+          uniffi_bark_ffi_fn_free_customonchainwalletcallbacks(_ptr, status),
+    );
+  }
+
+  @override
+  int getBalance() {
+    return rustCallWithLifter(
+      (status) =>
+          uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_get_balance(
+            uniffiClonePointer(),
+            status,
+          ),
+      FfiConverterUInt64.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  @override
+  String prepareTx(List<Destination> destinations, int feeRateSatPerVb) {
+    return rustCallWithLifter(
+      (status) =>
+          uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_prepare_tx(
+            uniffiClonePointer(),
+            FfiConverterSequenceDestination.lower(destinations),
+            FfiConverterUInt64.lower(feeRateSatPerVb),
+            status,
+          ),
+      FfiConverterString.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  @override
+  String prepareDrainTx(String address, int feeRateSatPerVb) {
+    return rustCallWithLifter(
+      (status) =>
+          uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_prepare_drain_tx(
+            uniffiClonePointer(),
+            FfiConverterString.lower(address),
+            FfiConverterUInt64.lower(feeRateSatPerVb),
+            status,
+          ),
+      FfiConverterString.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  @override
+  String signPsbt(String psbtBase64) {
+    return rustCallWithLifter(
+      (status) =>
+          uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_sign_psbt(
+            uniffiClonePointer(),
+            FfiConverterString.lower(psbtBase64),
+            status,
+          ),
+      FfiConverterString.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  @override
+  bool isMine(String scriptPubkeyHex) {
+    return rustCallWithLifter(
+      (status) =>
+          uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_is_mine(
+            uniffiClonePointer(),
+            FfiConverterString.lower(scriptPubkeyHex),
+            status,
+          ),
+      FfiConverterBool.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  @override
+  void registerTx(String txHex) {
+    return rustCall((status) {
+      uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_register_tx(
+        uniffiClonePointer(),
+        FfiConverterString.lower(txHex),
+        status,
+      );
+    }, errorExceptionErrorHandler);
+  }
+
+  @override
+  void evictTx(String txid) {
+    return rustCall((status) {
+      uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_evict_tx(
+        uniffiClonePointer(),
+        FfiConverterString.lower(txid),
+        status,
+      );
+    }, errorExceptionErrorHandler);
+  }
+
+  @override
+  String makeSignedP2aCpfp(CpfpParams params) {
+    return rustCallWithLifter(
+      (status) =>
+          uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_make_signed_p2a_cpfp(
+            uniffiClonePointer(),
+            FfiConverterCpfpParams.lower(params),
+            status,
+          ),
+      FfiConverterString.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  @override
+  void storeSignedP2aCpfp(String txHex) {
+    return rustCall((status) {
+      uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_store_signed_p2a_cpfp(
+        uniffiClonePointer(),
+        FfiConverterString.lower(txHex),
+        status,
+      );
+    }, errorExceptionErrorHandler);
+  }
+
+  @override
+  void sync_() {
+    return rustCall((status) {
+      uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_sync(
+        uniffiClonePointer(),
+        status,
+      );
+    }, errorExceptionErrorHandler);
+  }
+}
+
 final class UniffiVTableCallbackInterfaceCustomOnchainWalletCallbacks
     extends Struct {
   external Pointer<
@@ -6626,7 +9784,7 @@ final class UniffiVTableCallbackInterfaceCustomOnchainWalletCallbacks
   external Pointer<
     NativeFunction<UniffiCallbackInterfaceCustomOnchainWalletCallbacksMethod3>
   >
-  finishPsbt;
+  signPsbt;
   external Pointer<
     NativeFunction<UniffiCallbackInterfaceCustomOnchainWalletCallbacksMethod4>
   >
@@ -6666,8 +9824,13 @@ void customOnchainWalletCallbacksGetBalance(
     final result = obj.getBalance();
     outReturn.value = FfiConverterUInt64.lower(result);
   } catch (e) {
-    status.code = CALL_UNEXPECTED_ERROR;
-    status.errorBuf = FfiConverterString.lower(e.toString());
+    if (e is ErrorException) {
+      status.code = CALL_ERROR;
+      status.errorBuf = FfiConverterErrorException.lower(e);
+    } else {
+      status.code = CALL_UNEXPECTED_ERROR;
+      status.errorBuf = FfiConverterString.lower(e.toString());
+    }
   }
 }
 
@@ -6696,8 +9859,13 @@ void customOnchainWalletCallbacksPrepareTx(
     outReturn.ref = FfiConverterString.lower(result);
     status.code = CALL_SUCCESS;
   } catch (e) {
-    status.code = CALL_UNEXPECTED_ERROR;
-    status.errorBuf = FfiConverterString.lower(e.toString());
+    if (e is ErrorException) {
+      status.code = CALL_ERROR;
+      status.errorBuf = FfiConverterErrorException.lower(e);
+    } else {
+      status.code = CALL_UNEXPECTED_ERROR;
+      status.errorBuf = FfiConverterString.lower(e.toString());
+    }
   }
 }
 
@@ -6726,8 +9894,13 @@ void customOnchainWalletCallbacksPrepareDrainTx(
     outReturn.ref = FfiConverterString.lower(result);
     status.code = CALL_SUCCESS;
   } catch (e) {
-    status.code = CALL_UNEXPECTED_ERROR;
-    status.errorBuf = FfiConverterString.lower(e.toString());
+    if (e is ErrorException) {
+      status.code = CALL_ERROR;
+      status.errorBuf = FfiConverterErrorException.lower(e);
+    } else {
+      status.code = CALL_UNEXPECTED_ERROR;
+      status.errorBuf = FfiConverterString.lower(e.toString());
+    }
   }
 }
 
@@ -6738,7 +9911,7 @@ customOnchainWalletCallbacksPrepareDrainTxPointer =
     Pointer.fromFunction<
       UniffiCallbackInterfaceCustomOnchainWalletCallbacksMethod2
     >(customOnchainWalletCallbacksPrepareDrainTx);
-void customOnchainWalletCallbacksFinishPsbt(
+void customOnchainWalletCallbacksSignPsbt(
   int uniffiHandle,
   RustBuffer psbtBase64,
   Pointer<RustBuffer> outReturn,
@@ -6750,22 +9923,27 @@ void customOnchainWalletCallbacksFinishPsbt(
         ._handleMap
         .get(uniffiHandle);
     final arg0 = FfiConverterString.lift(psbtBase64);
-    final result = obj.finishPsbt(arg0);
+    final result = obj.signPsbt(arg0);
     outReturn.ref = FfiConverterString.lower(result);
     status.code = CALL_SUCCESS;
   } catch (e) {
-    status.code = CALL_UNEXPECTED_ERROR;
-    status.errorBuf = FfiConverterString.lower(e.toString());
+    if (e is ErrorException) {
+      status.code = CALL_ERROR;
+      status.errorBuf = FfiConverterErrorException.lower(e);
+    } else {
+      status.code = CALL_UNEXPECTED_ERROR;
+      status.errorBuf = FfiConverterString.lower(e.toString());
+    }
   }
 }
 
 final Pointer<
   NativeFunction<UniffiCallbackInterfaceCustomOnchainWalletCallbacksMethod3>
 >
-customOnchainWalletCallbacksFinishPsbtPointer =
+customOnchainWalletCallbacksSignPsbtPointer =
     Pointer.fromFunction<
       UniffiCallbackInterfaceCustomOnchainWalletCallbacksMethod3
-    >(customOnchainWalletCallbacksFinishPsbt);
+    >(customOnchainWalletCallbacksSignPsbt);
 void customOnchainWalletCallbacksIsMine(
   int uniffiHandle,
   RustBuffer scriptPubkeyHex,
@@ -6781,8 +9959,13 @@ void customOnchainWalletCallbacksIsMine(
     final result = obj.isMine(arg0);
     outReturn.value = result ? 1 : 0;
   } catch (e) {
-    status.code = CALL_UNEXPECTED_ERROR;
-    status.errorBuf = FfiConverterString.lower(e.toString());
+    if (e is ErrorException) {
+      status.code = CALL_ERROR;
+      status.errorBuf = FfiConverterErrorException.lower(e);
+    } else {
+      status.code = CALL_UNEXPECTED_ERROR;
+      status.errorBuf = FfiConverterString.lower(e.toString());
+    }
   }
 }
 
@@ -6808,8 +9991,13 @@ void customOnchainWalletCallbacksRegisterTx(
     obj.registerTx(arg0);
     status.code = CALL_SUCCESS;
   } catch (e) {
-    status.code = CALL_UNEXPECTED_ERROR;
-    status.errorBuf = FfiConverterString.lower(e.toString());
+    if (e is ErrorException) {
+      status.code = CALL_ERROR;
+      status.errorBuf = FfiConverterErrorException.lower(e);
+    } else {
+      status.code = CALL_UNEXPECTED_ERROR;
+      status.errorBuf = FfiConverterString.lower(e.toString());
+    }
   }
 }
 
@@ -6835,8 +10023,13 @@ void customOnchainWalletCallbacksEvictTx(
     obj.evictTx(arg0);
     status.code = CALL_SUCCESS;
   } catch (e) {
-    status.code = CALL_UNEXPECTED_ERROR;
-    status.errorBuf = FfiConverterString.lower(e.toString());
+    if (e is ErrorException) {
+      status.code = CALL_ERROR;
+      status.errorBuf = FfiConverterErrorException.lower(e);
+    } else {
+      status.code = CALL_UNEXPECTED_ERROR;
+      status.errorBuf = FfiConverterString.lower(e.toString());
+    }
   }
 }
 
@@ -6863,8 +10056,13 @@ void customOnchainWalletCallbacksMakeSignedP2aCpfp(
     outReturn.ref = FfiConverterString.lower(result);
     status.code = CALL_SUCCESS;
   } catch (e) {
-    status.code = CALL_UNEXPECTED_ERROR;
-    status.errorBuf = FfiConverterString.lower(e.toString());
+    if (e is ErrorException) {
+      status.code = CALL_ERROR;
+      status.errorBuf = FfiConverterErrorException.lower(e);
+    } else {
+      status.code = CALL_UNEXPECTED_ERROR;
+      status.errorBuf = FfiConverterString.lower(e.toString());
+    }
   }
 }
 
@@ -6890,8 +10088,13 @@ void customOnchainWalletCallbacksStoreSignedP2aCpfp(
     obj.storeSignedP2aCpfp(arg0);
     status.code = CALL_SUCCESS;
   } catch (e) {
-    status.code = CALL_UNEXPECTED_ERROR;
-    status.errorBuf = FfiConverterString.lower(e.toString());
+    if (e is ErrorException) {
+      status.code = CALL_ERROR;
+      status.errorBuf = FfiConverterErrorException.lower(e);
+    } else {
+      status.code = CALL_UNEXPECTED_ERROR;
+      status.errorBuf = FfiConverterString.lower(e.toString());
+    }
   }
 }
 
@@ -6915,8 +10118,13 @@ void customOnchainWalletCallbacksSync(
     obj.sync_();
     status.code = CALL_SUCCESS;
   } catch (e) {
-    status.code = CALL_UNEXPECTED_ERROR;
-    status.errorBuf = FfiConverterString.lower(e.toString());
+    if (e is ErrorException) {
+      status.code = CALL_ERROR;
+      status.errorBuf = FfiConverterErrorException.lower(e);
+    } else {
+      status.code = CALL_UNEXPECTED_ERROR;
+      status.errorBuf = FfiConverterString.lower(e.toString());
+    }
   }
 }
 
@@ -6982,8 +10190,8 @@ void initCustomOnchainWalletCallbacksVTable() {
       customOnchainWalletCallbacksPrepareTxPointer;
   customOnchainWalletCallbacksVTable.ref.prepareDrainTx =
       customOnchainWalletCallbacksPrepareDrainTxPointer;
-  customOnchainWalletCallbacksVTable.ref.finishPsbt =
-      customOnchainWalletCallbacksFinishPsbtPointer;
+  customOnchainWalletCallbacksVTable.ref.signPsbt =
+      customOnchainWalletCallbacksSignPsbtPointer;
   customOnchainWalletCallbacksVTable.ref.isMine =
       customOnchainWalletCallbacksIsMinePointer;
   customOnchainWalletCallbacksVTable.ref.registerTx =
@@ -7014,10 +10222,17 @@ class FfiConverterCallbackInterfaceBarkLogger {
   static final _handleMap = UniffiHandleMap<BarkLogger>();
   static bool _vtableInitialized = false;
   static BarkLogger lift(Pointer<Void> handle) {
-    return _handleMap.get(handle.address);
+    final rawHandle = handle.address;
+    if ((rawHandle & 0x1) == 0) {
+      return _BarkLoggerImpl._internal(handle);
+    }
+    return _handleMap.remove(rawHandle);
   }
 
   static Pointer<Void> lower(BarkLogger value) {
+    if (value is _BarkLoggerImpl) {
+      return value.uniffiClonePointer();
+    }
     _ensureVTableInitialized();
     final handle = _handleMap.insert(value);
     return Pointer<Void>.fromAddress(handle);
@@ -7069,6 +10284,40 @@ typedef UniffiCallbackInterfaceBarkLoggerFree = Void Function(Uint64);
 typedef UniffiCallbackInterfaceBarkLoggerFreeDart = void Function(int);
 typedef UniffiCallbackInterfaceBarkLoggerClone = Uint64 Function(Uint64);
 typedef UniffiCallbackInterfaceBarkLoggerCloneDart = int Function(int);
+
+final class _BarkLoggerImpl implements BarkLogger {
+  _BarkLoggerImpl._internal(this._ptr) {
+    _BarkLoggerImplFinalizer.attach(this, _ptr, detach: this);
+  }
+  static final Finalizer<Pointer<Void>> _BarkLoggerImplFinalizer =
+      Finalizer<Pointer<Void>>((ptr) {
+        rustCall((status) => uniffi_bark_ffi_fn_free_barklogger(ptr, status));
+      });
+  Pointer<Void> _ptr;
+  Pointer<Void> uniffiClonePointer() {
+    return rustCall(
+      (status) => uniffi_bark_ffi_fn_clone_barklogger(_ptr, status),
+    );
+  }
+
+  void dispose() {
+    _BarkLoggerImplFinalizer.detach(this);
+    rustCall((status) => uniffi_bark_ffi_fn_free_barklogger(_ptr, status));
+  }
+
+  @override
+  void log(LogLevel level, String target, String message) {
+    return rustCall((status) {
+      uniffi_bark_ffi_fn_method_barklogger_log(
+        uniffiClonePointer(),
+        FfiConverterLogLevel.lower(level),
+        FfiConverterString.lower(target),
+        FfiConverterString.lower(message),
+        status,
+      );
+    }, null);
+  }
+}
 
 final class UniffiVTableCallbackInterfaceBarkLogger extends Struct {
   external Pointer<NativeFunction<UniffiCallbackInterfaceBarkLoggerFree>>
@@ -7388,24 +10637,30 @@ abstract class WalletInterface {
   Future<ArkInfo?> arkInfo();
   Future<void> attemptLightningReceiveExit({required String paymentHash});
   Future<Balance> balance();
-  Future<PendingBoard> boardAll();
-  Future<PendingBoard> boardAmount({required int amountSats});
-  Future<BoardFundingInfo> boardFundingAddress();
+  Future<BalanceSummary> balanceSummary();
+  Future<Bip321Uri> bip321Uri({required Bip321UriOptions options});
+  Future<PendingBoard> boardAll({required int? expiryHeight});
+  Future<PendingBoard> boardAmount({
+    required int amountSats,
+    required int? expiryHeight,
+  });
+  Future<BoardFundingInfo> boardFundingAddress({required int? expiryHeight});
   Future<PendingBoard> boardPsbt({
     required String psbtBase64,
-    required int keypairIndex,
-    required int expiryHeight,
+    required BoardFundingInfo funding,
   });
   Future<LightningInvoice> bolt11Invoice({
     required int amountSats,
     required String? description,
     required String? token,
+    required int? expirySecs,
   });
   Future<LightningInvoice> bolt11InvoiceForAddress({
     required int amountSats,
     required String claimDestination,
     required String? description,
     required String? token,
+    required int? expirySecs,
   });
   Future<String> broadcastTx({required String txHex});
   Future<void> cancelAllPendingRounds();
@@ -7418,6 +10673,7 @@ abstract class WalletInterface {
   });
   Future<int> claimableLightningReceiveBalanceSats();
   Future<Config> config();
+  Future<DebugInfo> debugInfo();
   Future<ExitClaimTransaction> drainExits({
     required List<String> vtxoIds,
     required bool drainAll,
@@ -7430,6 +10686,7 @@ abstract class WalletInterface {
     required List<String> vtxoIds,
     required int? feeRateSatPerVb,
     required String? destination,
+    required double? feeMargin,
   });
   Future<FeeEstimate> estimateLightningReceiveFee({required int amountSats});
   Future<FeeEstimate> estimateLightningSendFee({required int amountSats});
@@ -7437,6 +10694,10 @@ abstract class WalletInterface {
   Future<FeeEstimate> estimateOffboardFee({
     required String address,
     required List<String> vtxoIds,
+  });
+  Future<FeeEstimate> estimatePaymentFee({
+    required PaymentMethod method,
+    required int amountSats,
   });
   Future<FeeEstimate> estimateRefreshFee({required List<String> vtxoIds});
   Future<FeeEstimate> estimateSendOnchainFee({
@@ -7470,9 +10731,25 @@ abstract class WalletInterface {
     required ImportVtxoArgs? args,
   });
   Future<bool> isInvoicePaid({required String paymentHash});
+  Future<BoardFundingInfo> legacyBoardFundingAddress({
+    required int keypairIndex,
+    required int expiryHeight,
+  });
   Future<LightningReceive> lightningReceiveState({required String paymentHash});
   Future<LightningSendStatus> lightningSendState({required String paymentHash});
+  Future<List<ExitTransactionStatus>> listAllExits({
+    required bool includeHistory,
+    required bool includeTransactions,
+  });
   Future<List<ExitVtxo>> listClaimableExits();
+  Future<List<ExitTransactionStatus>> listFinishedExits({
+    required bool includeHistory,
+    required bool includeTransactions,
+  });
+  Future<List<ExitTransactionStatus>> listLiveExits({
+    required bool includeHistory,
+    required bool includeTransactions,
+  });
   Future<void> lockVtxos({
     required List<String> vtxoIds,
     required VtxoLockHolder? holder,
@@ -7492,27 +10769,32 @@ abstract class WalletInterface {
     required List<String> vtxoIds,
     required String bitcoinAddress,
   });
+  Future<PaymentRequest> parsePaymentRequest({required String payment});
   Future<LightningSendStatus> payLightningAddress({
     required String lightningAddress,
     required int amountSats,
     required String? comment,
     required bool wait,
+    required int? retryForSecs,
   });
   Future<LightningSendStatus> payLightningInvoice({
     required String invoice,
     required int? amountSats,
     required bool wait,
+    required int? retryForSecs,
   });
   Future<LightningSendStatus> payLightningOffer({
     required String offer,
     required int? amountSats,
     required bool wait,
+    required int? retryForSecs,
   });
   Future<LightningSendStatus> payLnurl({
     required String lnurl,
     required int amountSats,
     required String? comment,
     required bool wait,
+    required int? retryForSecs,
   });
   Future<String> peekAddress({required int index});
   Future<List<Vtxo>> pendingBoardVtxos();
@@ -7521,8 +10803,13 @@ abstract class WalletInterface {
   Future<List<LightningReceive>> pendingLightningReceives();
   Future<List<Vtxo>> pendingLightningSendVtxos();
   Future<List<LightningSend>> pendingLightningSends();
+  Future<RecoveryReport?> pendingRecovery();
   Future<List<Vtxo>> pendingRoundInputVtxos();
   Future<List<RoundState>> pendingRoundStates();
+  Future<PresignedExits> presignEmergencyExit({
+    required List<String>? vtxoIds,
+    required int? feeRateSatPerVb,
+  });
   Future<List<ExitProgressStatus>> progressExits({
     required int? feeRateSatPerVb,
   });
@@ -7541,14 +10828,24 @@ abstract class WalletInterface {
     required List<String> vtxoIds,
     required int scheduledHeight,
   });
+  Future<RemainingExitTransactions> remainingExitTransactions({
+    required List<String>? vtxoIds,
+  });
   Future<void> runDaemon();
-  Future<void> sendArkoorPayment({
+  Future<int> sendArkoorPayment({
     required String arkAddress,
     required int amountSats,
   });
-  Future<String> sendOnchain({
+  Future<OffboardResult> sendOnchain({
     required String address,
     required int amountSats,
+  });
+  Future<PaymentResult> sendPayment({
+    required PaymentMethod method,
+    required int? amountSats,
+    required String? comment,
+    required bool wait,
+    required int? retryForSecs,
   });
   Future<String> signExitClaimInputs({required String psbtBase64});
   Future<List<Vtxo>> spendableVtxos();
@@ -7564,6 +10861,7 @@ abstract class WalletInterface {
   Future<void> syncExits();
   Future<void> syncForceExitedVtxos();
   Future<void> syncPendingBoards();
+  Future<void> syncPendingRecovery();
   Future<List<LightningReceive>> tryClaimAllLightningReceives({
     required bool wait,
   });
@@ -7716,22 +11014,38 @@ class Wallet implements WalletInterface {
     );
   }
 
-  Future<PendingBoard> boardAll() {
+  Future<BalanceSummary> balanceSummary() {
     return uniffiRustCallAsync(
-      () => uniffi_bark_ffi_fn_method_wallet_board_all(uniffiClonePointer()),
+      () => uniffi_bark_ffi_fn_method_wallet_balance_summary(
+        uniffiClonePointer(),
+      ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
       ffi_bark_ffi_rust_future_free_rust_buffer,
-      FfiConverterPendingBoard.lift,
+      FfiConverterBalanceSummary.lift,
       errorExceptionErrorHandler,
     );
   }
 
-  Future<PendingBoard> boardAmount({required int amountSats}) {
+  Future<Bip321Uri> bip321Uri({required Bip321UriOptions options}) {
     return uniffiRustCallAsync(
-      () => uniffi_bark_ffi_fn_method_wallet_board_amount(
+      () => uniffi_bark_ffi_fn_method_wallet_bip321_uri(
         uniffiClonePointer(),
-        FfiConverterUInt64.lower(amountSats),
+        FfiConverterBip321UriOptions.lower(options),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterBip321Uri.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  Future<PendingBoard> boardAll({required int? expiryHeight}) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_board_all(
+        uniffiClonePointer(),
+        FfiConverterOptionalUInt32.lower(expiryHeight),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -7741,10 +11055,29 @@ class Wallet implements WalletInterface {
     );
   }
 
-  Future<BoardFundingInfo> boardFundingAddress() {
+  Future<PendingBoard> boardAmount({
+    required int amountSats,
+    required int? expiryHeight,
+  }) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_board_amount(
+        uniffiClonePointer(),
+        FfiConverterUInt64.lower(amountSats),
+        FfiConverterOptionalUInt32.lower(expiryHeight),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterPendingBoard.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  Future<BoardFundingInfo> boardFundingAddress({required int? expiryHeight}) {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_board_funding_address(
         uniffiClonePointer(),
+        FfiConverterOptionalUInt32.lower(expiryHeight),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -7756,15 +11089,13 @@ class Wallet implements WalletInterface {
 
   Future<PendingBoard> boardPsbt({
     required String psbtBase64,
-    required int keypairIndex,
-    required int expiryHeight,
+    required BoardFundingInfo funding,
   }) {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_board_psbt(
         uniffiClonePointer(),
         FfiConverterString.lower(psbtBase64),
-        FfiConverterUInt32.lower(keypairIndex),
-        FfiConverterUInt32.lower(expiryHeight),
+        FfiConverterBoardFundingInfo.lower(funding),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -7778,6 +11109,7 @@ class Wallet implements WalletInterface {
     required int amountSats,
     required String? description,
     required String? token,
+    required int? expirySecs,
   }) {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_bolt11_invoice(
@@ -7785,6 +11117,7 @@ class Wallet implements WalletInterface {
         FfiConverterUInt64.lower(amountSats),
         FfiConverterOptionalString.lower(description),
         FfiConverterOptionalString.lower(token),
+        FfiConverterOptionalUInt64.lower(expirySecs),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -7799,6 +11132,7 @@ class Wallet implements WalletInterface {
     required String claimDestination,
     required String? description,
     required String? token,
+    required int? expirySecs,
   }) {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_bolt11_invoice_for_address(
@@ -7807,6 +11141,7 @@ class Wallet implements WalletInterface {
         FfiConverterString.lower(claimDestination),
         FfiConverterOptionalString.lower(description),
         FfiConverterOptionalString.lower(token),
+        FfiConverterOptionalUInt64.lower(expirySecs),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -7928,6 +11263,17 @@ class Wallet implements WalletInterface {
     );
   }
 
+  Future<DebugInfo> debugInfo() {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_debug_info(uniffiClonePointer()),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterDebugInfo.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
   Future<ExitClaimTransaction> drainExits({
     required List<String> vtxoIds,
     required bool drainAll,
@@ -7982,6 +11328,7 @@ class Wallet implements WalletInterface {
     required List<String> vtxoIds,
     required int? feeRateSatPerVb,
     required String? destination,
+    required double? feeMargin,
   }) {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_estimate_emergency_exit_fee(
@@ -7989,6 +11336,7 @@ class Wallet implements WalletInterface {
         FfiConverterSequenceString.lower(vtxoIds),
         FfiConverterOptionalUInt64.lower(feeRateSatPerVb),
         FfiConverterOptionalString.lower(destination),
+        FfiConverterOptionalDouble64.lower(feeMargin),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -8049,6 +11397,24 @@ class Wallet implements WalletInterface {
         uniffiClonePointer(),
         FfiConverterString.lower(address),
         FfiConverterSequenceString.lower(vtxoIds),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterFeeEstimate.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  Future<FeeEstimate> estimatePaymentFee({
+    required PaymentMethod method,
+    required int amountSats,
+  }) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_estimate_payment_fee(
+        uniffiClonePointer(),
+        FfiConverterPaymentMethod.lower(method),
+        FfiConverterUInt64.lower(amountSats),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -8294,6 +11660,24 @@ class Wallet implements WalletInterface {
     );
   }
 
+  Future<BoardFundingInfo> legacyBoardFundingAddress({
+    required int keypairIndex,
+    required int expiryHeight,
+  }) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_legacy_board_funding_address(
+        uniffiClonePointer(),
+        FfiConverterUInt32.lower(keypairIndex),
+        FfiConverterUInt32.lower(expiryHeight),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterBoardFundingInfo.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
   Future<LightningReceive> lightningReceiveState({
     required String paymentHash,
   }) {
@@ -8326,6 +11710,24 @@ class Wallet implements WalletInterface {
     );
   }
 
+  Future<List<ExitTransactionStatus>> listAllExits({
+    required bool includeHistory,
+    required bool includeTransactions,
+  }) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_list_all_exits(
+        uniffiClonePointer(),
+        FfiConverterBool.lower(includeHistory),
+        FfiConverterBool.lower(includeTransactions),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterSequenceExitTransactionStatus.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
   Future<List<ExitVtxo>> listClaimableExits() {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_list_claimable_exits(
@@ -8335,6 +11737,42 @@ class Wallet implements WalletInterface {
       ffi_bark_ffi_rust_future_complete_rust_buffer,
       ffi_bark_ffi_rust_future_free_rust_buffer,
       FfiConverterSequenceExitVtxo.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  Future<List<ExitTransactionStatus>> listFinishedExits({
+    required bool includeHistory,
+    required bool includeTransactions,
+  }) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_list_finished_exits(
+        uniffiClonePointer(),
+        FfiConverterBool.lower(includeHistory),
+        FfiConverterBool.lower(includeTransactions),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterSequenceExitTransactionStatus.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  Future<List<ExitTransactionStatus>> listLiveExits({
+    required bool includeHistory,
+    required bool includeTransactions,
+  }) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_list_live_exits(
+        uniffiClonePointer(),
+        FfiConverterBool.lower(includeHistory),
+        FfiConverterBool.lower(includeTransactions),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterSequenceExitTransactionStatus.lift,
       errorExceptionErrorHandler,
     );
   }
@@ -8508,11 +11946,26 @@ class Wallet implements WalletInterface {
     );
   }
 
+  Future<PaymentRequest> parsePaymentRequest({required String payment}) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_parse_payment_request(
+        uniffiClonePointer(),
+        FfiConverterString.lower(payment),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterPaymentRequest.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
   Future<LightningSendStatus> payLightningAddress({
     required String lightningAddress,
     required int amountSats,
     required String? comment,
     required bool wait,
+    required int? retryForSecs,
   }) {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_pay_lightning_address(
@@ -8521,6 +11974,7 @@ class Wallet implements WalletInterface {
         FfiConverterUInt64.lower(amountSats),
         FfiConverterOptionalString.lower(comment),
         FfiConverterBool.lower(wait),
+        FfiConverterOptionalUInt64.lower(retryForSecs),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -8534,6 +11988,7 @@ class Wallet implements WalletInterface {
     required String invoice,
     required int? amountSats,
     required bool wait,
+    required int? retryForSecs,
   }) {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_pay_lightning_invoice(
@@ -8541,6 +11996,7 @@ class Wallet implements WalletInterface {
         FfiConverterString.lower(invoice),
         FfiConverterOptionalUInt64.lower(amountSats),
         FfiConverterBool.lower(wait),
+        FfiConverterOptionalUInt64.lower(retryForSecs),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -8554,6 +12010,7 @@ class Wallet implements WalletInterface {
     required String offer,
     required int? amountSats,
     required bool wait,
+    required int? retryForSecs,
   }) {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_pay_lightning_offer(
@@ -8561,6 +12018,7 @@ class Wallet implements WalletInterface {
         FfiConverterString.lower(offer),
         FfiConverterOptionalUInt64.lower(amountSats),
         FfiConverterBool.lower(wait),
+        FfiConverterOptionalUInt64.lower(retryForSecs),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -8575,6 +12033,7 @@ class Wallet implements WalletInterface {
     required int amountSats,
     required String? comment,
     required bool wait,
+    required int? retryForSecs,
   }) {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_pay_lnurl(
@@ -8583,6 +12042,7 @@ class Wallet implements WalletInterface {
         FfiConverterUInt64.lower(amountSats),
         FfiConverterOptionalString.lower(comment),
         FfiConverterBool.lower(wait),
+        FfiConverterOptionalUInt64.lower(retryForSecs),
       ),
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
@@ -8683,6 +12143,19 @@ class Wallet implements WalletInterface {
     );
   }
 
+  Future<RecoveryReport?> pendingRecovery() {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_pending_recovery(
+        uniffiClonePointer(),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterOptionalRecoveryReport.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
   Future<List<Vtxo>> pendingRoundInputVtxos() {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_pending_round_input_vtxos(
@@ -8705,6 +12178,24 @@ class Wallet implements WalletInterface {
       ffi_bark_ffi_rust_future_complete_rust_buffer,
       ffi_bark_ffi_rust_future_free_rust_buffer,
       FfiConverterSequenceRoundState.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  Future<PresignedExits> presignEmergencyExit({
+    required List<String>? vtxoIds,
+    required int? feeRateSatPerVb,
+  }) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_presign_emergency_exit(
+        uniffiClonePointer(),
+        FfiConverterOptionalSequenceString.lower(vtxoIds),
+        FfiConverterOptionalUInt64.lower(feeRateSatPerVb),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterPresignedExits.lift,
       errorExceptionErrorHandler,
     );
   }
@@ -8847,6 +12338,22 @@ class Wallet implements WalletInterface {
     );
   }
 
+  Future<RemainingExitTransactions> remainingExitTransactions({
+    required List<String>? vtxoIds,
+  }) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_remaining_exit_transactions(
+        uniffiClonePointer(),
+        FfiConverterOptionalSequenceString.lower(vtxoIds),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterRemainingExitTransactions.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
   Future<void> runDaemon() {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_run_daemon(uniffiClonePointer()),
@@ -8858,7 +12365,7 @@ class Wallet implements WalletInterface {
     );
   }
 
-  Future<void> sendArkoorPayment({
+  Future<int> sendArkoorPayment({
     required String arkAddress,
     required int amountSats,
   }) {
@@ -8868,15 +12375,15 @@ class Wallet implements WalletInterface {
         FfiConverterString.lower(arkAddress),
         FfiConverterUInt64.lower(amountSats),
       ),
-      ffi_bark_ffi_rust_future_poll_void,
-      ffi_bark_ffi_rust_future_complete_void,
-      ffi_bark_ffi_rust_future_free_void,
-      (_) {},
+      ffi_bark_ffi_rust_future_poll_u32,
+      ffi_bark_ffi_rust_future_complete_u32,
+      ffi_bark_ffi_rust_future_free_u32,
+      FfiConverterUInt32.lift,
       errorExceptionErrorHandler,
     );
   }
 
-  Future<String> sendOnchain({
+  Future<OffboardResult> sendOnchain({
     required String address,
     required int amountSats,
   }) {
@@ -8889,7 +12396,31 @@ class Wallet implements WalletInterface {
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
       ffi_bark_ffi_rust_future_free_rust_buffer,
-      FfiConverterString.lift,
+      FfiConverterOffboardResult.lift,
+      errorExceptionErrorHandler,
+    );
+  }
+
+  Future<PaymentResult> sendPayment({
+    required PaymentMethod method,
+    required int? amountSats,
+    required String? comment,
+    required bool wait,
+    required int? retryForSecs,
+  }) {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_send_payment(
+        uniffiClonePointer(),
+        FfiConverterPaymentMethod.lower(method),
+        FfiConverterOptionalUInt64.lower(amountSats),
+        FfiConverterOptionalString.lower(comment),
+        FfiConverterBool.lower(wait),
+        FfiConverterOptionalUInt64.lower(retryForSecs),
+      ),
+      ffi_bark_ffi_rust_future_poll_rust_buffer,
+      ffi_bark_ffi_rust_future_complete_rust_buffer,
+      ffi_bark_ffi_rust_future_free_rust_buffer,
+      FfiConverterPaymentResult.lift,
       errorExceptionErrorHandler,
     );
   }
@@ -9040,6 +12571,19 @@ class Wallet implements WalletInterface {
   Future<void> syncPendingBoards() {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_sync_pending_boards(
+        uniffiClonePointer(),
+      ),
+      ffi_bark_ffi_rust_future_poll_void,
+      ffi_bark_ffi_rust_future_complete_void,
+      ffi_bark_ffi_rust_future_free_void,
+      (_) {},
+      errorExceptionErrorHandler,
+    );
+  }
+
+  Future<void> syncPendingRecovery() {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_sync_pending_recovery(
         uniffiClonePointer(),
       ),
       ffi_bark_ffi_rust_future_poll_void,
@@ -9356,165 +12900,62 @@ Uint8List createUint8ListFromInt(int value) {
   return uint8List;
 }
 
-class FfiConverterOptionalRoundState {
-  static RoundState? lift(RustBuffer buf) {
-    return FfiConverterOptionalRoundState.read(buf.asUint8List()).value;
+class FfiConverterBool {
+  static bool lift(int value) {
+    return value == 1;
   }
 
-  static LiftRetVal<RoundState?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterRoundState.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<RoundState?>(result.value, result.bytesRead + 1);
+  static int lower(bool value) {
+    return value ? 1 : 0;
   }
 
-  static int allocationSize([RoundState? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterRoundState.allocationSize(value) + 1;
+  static LiftRetVal<bool> read(Uint8List buf) {
+    return LiftRetVal(FfiConverterBool.lift(buf.first), 1);
   }
 
-  static RustBuffer lower(RoundState? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalRoundState.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalRoundState.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
+  static RustBuffer lowerIntoRustBuffer(bool value) {
+    return toRustBuffer(Uint8List.fromList([FfiConverterBool.lower(value)]));
   }
 
-  static int write(RoundState? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterRoundState.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
+  static int allocationSize([bool value = false]) {
+    return 1;
+  }
+
+  static int write(bool value, Uint8List buf) {
+    buf.setAll(0, [value ? 1 : 0]);
+    return allocationSize();
   }
 }
 
-class FfiConverterOptionalWalletNotification {
-  static WalletNotification? lift(RustBuffer buf) {
-    return FfiConverterOptionalWalletNotification.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<WalletNotification?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterWalletNotification.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+class FfiConverterDouble64 {
+  static double lift(double value) => value;
+  static LiftRetVal<double> read(Uint8List buf) {
+    return LiftRetVal(
+      buf.buffer.asByteData(buf.offsetInBytes).getFloat64(0),
+      8,
     );
-    return LiftRetVal<WalletNotification?>(result.value, result.bytesRead + 1);
   }
 
-  static int allocationSize([WalletNotification? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterWalletNotification.allocationSize(value) + 1;
+  static double lower(double value) => value;
+  static int allocationSize([double value = 0]) {
+    return 8;
   }
 
-  static RustBuffer lower(WalletNotification? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalWalletNotification.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalWalletNotification.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(WalletNotification? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterWalletNotification.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
+  static int write(double value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setFloat64(0, value);
+    return FfiConverterDouble64.allocationSize();
   }
 }
 
-class FfiConverterOptionalUInt16 {
-  static int? lift(RustBuffer buf) {
-    return FfiConverterOptionalUInt16.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<int?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterUInt16.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<int?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([int? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterUInt16.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(int? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalUInt16.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalUInt16.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(int? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterUInt16.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterUInt64 {
+class FfiConverterInt64 {
   static int lift(int value) => value;
   static LiftRetVal<int> read(Uint8List buf) {
-    return LiftRetVal(buf.buffer.asByteData(buf.offsetInBytes).getUint64(0), 8);
+    return LiftRetVal(buf.buffer.asByteData(buf.offsetInBytes).getInt64(0), 8);
   }
 
   static int lower(int value) {
-    if (value < 0) {
-      throw ArgumentError("Value out of range for u64: " + value.toString());
+    if (value < -9223372036854775808 || value > 9223372036854775807) {
+      throw ArgumentError("Value out of range for i64: " + value.toString());
     }
     return value;
   }
@@ -9524,31 +12965,479 @@ class FfiConverterUInt64 {
   }
 
   static int write(int value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setUint64(0, lower(value));
+    buf.buffer.asByteData(buf.offsetInBytes).setInt64(0, lower(value));
     return 8;
   }
 }
 
-class FfiConverterUInt32 {
-  static int lift(int value) => value;
-  static LiftRetVal<int> read(Uint8List buf) {
-    return LiftRetVal(buf.buffer.asByteData(buf.offsetInBytes).getUint32(0), 4);
+class FfiConverterOptionalArkInfo {
+  static ArkInfo? lift(RustBuffer buf) {
+    return FfiConverterOptionalArkInfo.read(buf.asUint8List()).value;
   }
 
-  static int lower(int value) {
-    if (value < 0 || value > 4294967295) {
-      throw ArgumentError("Value out of range for u32: " + value.toString());
+  static LiftRetVal<ArkInfo?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
     }
-    return value;
+    final result = FfiConverterArkInfo.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<ArkInfo?>(result.value, result.bytesRead + 1);
   }
 
-  static int allocationSize([int value = 0]) {
-    return 4;
+  static int allocationSize([ArkInfo? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterArkInfo.allocationSize(value) + 1;
   }
 
-  static int write(int value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setUint32(0, lower(value));
-    return 4;
+  static RustBuffer lower(ArkInfo? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalArkInfo.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalArkInfo.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(ArkInfo? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterArkInfo.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalAvailablePaymentMethod {
+  static AvailablePaymentMethod? lift(RustBuffer buf) {
+    return FfiConverterOptionalAvailablePaymentMethod.read(
+      buf.asUint8List(),
+    ).value;
+  }
+
+  static LiftRetVal<AvailablePaymentMethod?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterAvailablePaymentMethod.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<AvailablePaymentMethod?>(
+      result.value,
+      result.bytesRead + 1,
+    );
+  }
+
+  static int allocationSize([AvailablePaymentMethod? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterAvailablePaymentMethod.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(AvailablePaymentMethod? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalAvailablePaymentMethod.allocationSize(
+      value,
+    );
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalAvailablePaymentMethod.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(AvailablePaymentMethod? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterAvailablePaymentMethod.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalBlockRef {
+  static BlockRef? lift(RustBuffer buf) {
+    return FfiConverterOptionalBlockRef.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<BlockRef?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterBlockRef.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<BlockRef?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([BlockRef? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterBlockRef.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(BlockRef? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalBlockRef.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalBlockRef.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(BlockRef? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterBlockRef.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalBool {
+  static bool? lift(RustBuffer buf) {
+    return FfiConverterOptionalBool.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<bool?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterBool.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<bool?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([bool? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterBool.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(bool? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalBool.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalBool.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(bool? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterBool.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalDatadirInfo {
+  static DatadirInfo? lift(RustBuffer buf) {
+    return FfiConverterOptionalDatadirInfo.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<DatadirInfo?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterDatadirInfo.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<DatadirInfo?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([DatadirInfo? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterDatadirInfo.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(DatadirInfo? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalDatadirInfo.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalDatadirInfo.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(DatadirInfo? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterDatadirInfo.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalDouble64 {
+  static double? lift(RustBuffer buf) {
+    return FfiConverterOptionalDouble64.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<double?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterDouble64.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<double?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([double? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterDouble64.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(double? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalDouble64.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalDouble64.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(double? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterDouble64.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalExitCancelFailure {
+  static ExitCancelFailure? lift(RustBuffer buf) {
+    return FfiConverterOptionalExitCancelFailure.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<ExitCancelFailure?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterExitCancelFailure.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<ExitCancelFailure?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([ExitCancelFailure? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterExitCancelFailure.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(ExitCancelFailure? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalExitCancelFailure.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalExitCancelFailure.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(ExitCancelFailure? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterExitCancelFailure.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalExitChildTransaction {
+  static ExitChildTransaction? lift(RustBuffer buf) {
+    return FfiConverterOptionalExitChildTransaction.read(
+      buf.asUint8List(),
+    ).value;
+  }
+
+  static LiftRetVal<ExitChildTransaction?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterExitChildTransaction.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<ExitChildTransaction?>(
+      result.value,
+      result.bytesRead + 1,
+    );
+  }
+
+  static int allocationSize([ExitChildTransaction? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterExitChildTransaction.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(ExitChildTransaction? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalExitChildTransaction.allocationSize(
+      value,
+    );
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalExitChildTransaction.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(ExitChildTransaction? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterExitChildTransaction.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalExitTransactionStatus {
+  static ExitTransactionStatus? lift(RustBuffer buf) {
+    return FfiConverterOptionalExitTransactionStatus.read(
+      buf.asUint8List(),
+    ).value;
+  }
+
+  static LiftRetVal<ExitTransactionStatus?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterExitTransactionStatus.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<ExitTransactionStatus?>(
+      result.value,
+      result.bytesRead + 1,
+    );
+  }
+
+  static int allocationSize([ExitTransactionStatus? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterExitTransactionStatus.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(ExitTransactionStatus? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalExitTransactionStatus.allocationSize(
+      value,
+    );
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalExitTransactionStatus.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(ExitTransactionStatus? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterExitTransactionStatus.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
   }
 }
 
@@ -9595,6 +13484,156 @@ class FfiConverterOptionalImportVtxoArgs {
     }
     buf[0] = 1;
     return FfiConverterImportVtxoArgs.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalInt64 {
+  static int? lift(RustBuffer buf) {
+    return FfiConverterOptionalInt64.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<int?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterInt64.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<int?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([int? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterInt64.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(int? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalInt64.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalInt64.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(int? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterInt64.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalLightningInvoice {
+  static LightningInvoice? lift(RustBuffer buf) {
+    return FfiConverterOptionalLightningInvoice.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<LightningInvoice?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterLightningInvoice.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<LightningInvoice?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([LightningInvoice? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterLightningInvoice.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(LightningInvoice? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalLightningInvoice.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalLightningInvoice.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(LightningInvoice? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterLightningInvoice.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalOnchainWallet {
+  static OnchainWallet? lift(RustBuffer buf) {
+    return FfiConverterOptionalOnchainWallet.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<OnchainWallet?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = OnchainWallet.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<OnchainWallet?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([OnchainWallet? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return OnchainWallet.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(OnchainWallet? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalOnchainWallet.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalOnchainWallet.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(OnchainWallet? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return OnchainWallet.write(
           value,
           Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
         ) +
@@ -9652,134 +13691,153 @@ class FfiConverterOptionalRecoveryReport {
   }
 }
 
-class FfiConverterSequenceString {
-  static List<String> lift(RustBuffer buf) {
-    return FfiConverterSequenceString.read(buf.asUint8List()).value;
+class FfiConverterOptionalRoundState {
+  static RoundState? lift(RustBuffer buf) {
+    return FfiConverterOptionalRoundState.read(buf.asUint8List()).value;
   }
 
-  static LiftRetVal<List<String>> read(Uint8List buf) {
-    List<String> res = [];
-    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < length; i++) {
-      final ret = FfiConverterString.read(Uint8List.view(buf.buffer, offset));
-      offset += ret.bytesRead;
-      res.add(ret.value);
+  static LiftRetVal<RoundState?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
     }
-    return LiftRetVal(res, offset - buf.offsetInBytes);
+    final result = FfiConverterRoundState.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<RoundState?>(result.value, result.bytesRead + 1);
   }
 
-  static int write(List<String> value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterString.write(
-        value[i],
-        Uint8List.view(buf.buffer, offset),
-      );
+  static int allocationSize([RoundState? value]) {
+    if (value == null) {
+      return 1;
     }
-    return offset - buf.offsetInBytes;
+    return FfiConverterRoundState.allocationSize(value) + 1;
   }
 
-  static int allocationSize(List<String> value) {
-    return value
-            .map((l) => FfiConverterString.allocationSize(l))
-            .fold(0, (a, b) => a + b) +
-        4;
+  static RustBuffer lower(RoundState? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalRoundState.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalRoundState.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
   }
 
-  static RustBuffer lower(List<String> value) {
-    final buf = Uint8List(allocationSize(value));
-    write(value, buf);
-    return toRustBuffer(buf);
+  static int write(RoundState? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterRoundState.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
   }
 }
 
-class FfiConverterSequenceDestination {
-  static List<Destination> lift(RustBuffer buf) {
-    return FfiConverterSequenceDestination.read(buf.asUint8List()).value;
+class FfiConverterOptionalSequenceExitState {
+  static List<ExitState>? lift(RustBuffer buf) {
+    return FfiConverterOptionalSequenceExitState.read(buf.asUint8List()).value;
   }
 
-  static LiftRetVal<List<Destination>> read(Uint8List buf) {
-    List<Destination> res = [];
-    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < length; i++) {
-      final ret = FfiConverterDestination.read(
-        Uint8List.view(buf.buffer, offset),
-      );
-      offset += ret.bytesRead;
-      res.add(ret.value);
+  static LiftRetVal<List<ExitState>?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
     }
-    return LiftRetVal(res, offset - buf.offsetInBytes);
+    final result = FfiConverterSequenceExitState.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<List<ExitState>?>(result.value, result.bytesRead + 1);
   }
 
-  static int write(List<Destination> value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterDestination.write(
-        value[i],
-        Uint8List.view(buf.buffer, offset),
-      );
+  static int allocationSize([List<ExitState>? value]) {
+    if (value == null) {
+      return 1;
     }
-    return offset - buf.offsetInBytes;
+    return FfiConverterSequenceExitState.allocationSize(value) + 1;
   }
 
-  static int allocationSize(List<Destination> value) {
-    return value
-            .map((l) => FfiConverterDestination.allocationSize(l))
-            .fold(0, (a, b) => a + b) +
-        4;
+  static RustBuffer lower(List<ExitState>? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalSequenceExitState.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalSequenceExitState.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
   }
 
-  static RustBuffer lower(List<Destination> value) {
-    final buf = Uint8List(allocationSize(value));
-    write(value, buf);
-    return toRustBuffer(buf);
+  static int write(List<ExitState>? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterSequenceExitState.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
   }
 }
 
-class FfiConverterSequenceVtxo {
-  static List<Vtxo> lift(RustBuffer buf) {
-    return FfiConverterSequenceVtxo.read(buf.asUint8List()).value;
+class FfiConverterOptionalSequenceString {
+  static List<String>? lift(RustBuffer buf) {
+    return FfiConverterOptionalSequenceString.read(buf.asUint8List()).value;
   }
 
-  static LiftRetVal<List<Vtxo>> read(Uint8List buf) {
-    List<Vtxo> res = [];
-    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < length; i++) {
-      final ret = FfiConverterVtxo.read(Uint8List.view(buf.buffer, offset));
-      offset += ret.bytesRead;
-      res.add(ret.value);
+  static LiftRetVal<List<String>?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
     }
-    return LiftRetVal(res, offset - buf.offsetInBytes);
+    final result = FfiConverterSequenceString.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<List<String>?>(result.value, result.bytesRead + 1);
   }
 
-  static int write(List<Vtxo> value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterVtxo.write(
-        value[i],
-        Uint8List.view(buf.buffer, offset),
-      );
+  static int allocationSize([List<String>? value]) {
+    if (value == null) {
+      return 1;
     }
-    return offset - buf.offsetInBytes;
+    return FfiConverterSequenceString.allocationSize(value) + 1;
   }
 
-  static int allocationSize(List<Vtxo> value) {
-    return value
-            .map((l) => FfiConverterVtxo.allocationSize(l))
-            .fold(0, (a, b) => a + b) +
-        4;
+  static RustBuffer lower(List<String>? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalSequenceString.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalSequenceString.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
   }
 
-  static RustBuffer lower(List<Vtxo> value) {
-    final buf = Uint8List(allocationSize(value));
-    write(value, buf);
-    return toRustBuffer(buf);
+  static int write(List<String>? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterSequenceString.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
   }
 }
 
@@ -9826,6 +13884,206 @@ class FfiConverterOptionalString {
     }
     buf[0] = 1;
     return FfiConverterString.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalUInt16 {
+  static int? lift(RustBuffer buf) {
+    return FfiConverterOptionalUInt16.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<int?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterUInt16.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<int?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([int? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterUInt16.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(int? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalUInt16.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalUInt16.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(int? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterUInt16.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalUInt32 {
+  static int? lift(RustBuffer buf) {
+    return FfiConverterOptionalUInt32.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<int?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterUInt32.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<int?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([int? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterUInt32.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(int? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalUInt32.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalUInt32.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(int? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterUInt32.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalUInt64 {
+  static int? lift(RustBuffer buf) {
+    return FfiConverterOptionalUInt64.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<int?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<int?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([int? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterUInt64.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(int? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalUInt64.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalUInt64.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(int? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterUInt64.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalUInt8 {
+  static int? lift(RustBuffer buf) {
+    return FfiConverterOptionalUInt8.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<int?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterUInt8.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<int?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([int? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterUInt8.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(int? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalUInt8.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalUInt8.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(int? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterUInt8.write(
           value,
           Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
         ) +
@@ -9883,6 +14141,465 @@ class FfiConverterOptionalVtxoLockHolder {
   }
 }
 
+class FfiConverterOptionalWalletNotification {
+  static WalletNotification? lift(RustBuffer buf) {
+    return FfiConverterOptionalWalletNotification.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<WalletNotification?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterWalletNotification.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<WalletNotification?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([WalletNotification? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterWalletNotification.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(WalletNotification? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalWalletNotification.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalWalletNotification.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(WalletNotification? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterWalletNotification.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterSequenceAvailablePaymentMethod {
+  static List<AvailablePaymentMethod> lift(RustBuffer buf) {
+    return FfiConverterSequenceAvailablePaymentMethod.read(
+      buf.asUint8List(),
+    ).value;
+  }
+
+  static LiftRetVal<List<AvailablePaymentMethod>> read(Uint8List buf) {
+    List<AvailablePaymentMethod> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterAvailablePaymentMethod.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<AvailablePaymentMethod> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterAvailablePaymentMethod.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<AvailablePaymentMethod> value) {
+    return value
+            .map((l) => FfiConverterAvailablePaymentMethod.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<AvailablePaymentMethod> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceDestination {
+  static List<Destination> lift(RustBuffer buf) {
+    return FfiConverterSequenceDestination.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<Destination>> read(Uint8List buf) {
+    List<Destination> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterDestination.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<Destination> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterDestination.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<Destination> value) {
+    return value
+            .map((l) => FfiConverterDestination.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<Destination> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceExitProgressStatus {
+  static List<ExitProgressStatus> lift(RustBuffer buf) {
+    return FfiConverterSequenceExitProgressStatus.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<ExitProgressStatus>> read(Uint8List buf) {
+    List<ExitProgressStatus> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterExitProgressStatus.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<ExitProgressStatus> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterExitProgressStatus.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<ExitProgressStatus> value) {
+    return value
+            .map((l) => FfiConverterExitProgressStatus.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<ExitProgressStatus> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceExitState {
+  static List<ExitState> lift(RustBuffer buf) {
+    return FfiConverterSequenceExitState.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<ExitState>> read(Uint8List buf) {
+    List<ExitState> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterExitState.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<ExitState> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterExitState.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<ExitState> value) {
+    return value
+            .map((l) => FfiConverterExitState.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<ExitState> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceExitTransactionInfo {
+  static List<ExitTransactionInfo> lift(RustBuffer buf) {
+    return FfiConverterSequenceExitTransactionInfo.read(
+      buf.asUint8List(),
+    ).value;
+  }
+
+  static LiftRetVal<List<ExitTransactionInfo>> read(Uint8List buf) {
+    List<ExitTransactionInfo> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterExitTransactionInfo.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<ExitTransactionInfo> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterExitTransactionInfo.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<ExitTransactionInfo> value) {
+    return value
+            .map((l) => FfiConverterExitTransactionInfo.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<ExitTransactionInfo> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceExitTransactionPackage {
+  static List<ExitTransactionPackage> lift(RustBuffer buf) {
+    return FfiConverterSequenceExitTransactionPackage.read(
+      buf.asUint8List(),
+    ).value;
+  }
+
+  static LiftRetVal<List<ExitTransactionPackage>> read(Uint8List buf) {
+    List<ExitTransactionPackage> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterExitTransactionPackage.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<ExitTransactionPackage> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterExitTransactionPackage.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<ExitTransactionPackage> value) {
+    return value
+            .map((l) => FfiConverterExitTransactionPackage.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<ExitTransactionPackage> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceExitTransactionStatus {
+  static List<ExitTransactionStatus> lift(RustBuffer buf) {
+    return FfiConverterSequenceExitTransactionStatus.read(
+      buf.asUint8List(),
+    ).value;
+  }
+
+  static LiftRetVal<List<ExitTransactionStatus>> read(Uint8List buf) {
+    List<ExitTransactionStatus> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterExitTransactionStatus.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<ExitTransactionStatus> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterExitTransactionStatus.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<ExitTransactionStatus> value) {
+    return value
+            .map((l) => FfiConverterExitTransactionStatus.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<ExitTransactionStatus> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceExitTx {
+  static List<ExitTx> lift(RustBuffer buf) {
+    return FfiConverterSequenceExitTx.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<ExitTx>> read(Uint8List buf) {
+    List<ExitTx> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterExitTx.read(Uint8List.view(buf.buffer, offset));
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<ExitTx> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterExitTx.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<ExitTx> value) {
+    return value
+            .map((l) => FfiConverterExitTx.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<ExitTx> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceExitVtxo {
+  static List<ExitVtxo> lift(RustBuffer buf) {
+    return FfiConverterSequenceExitVtxo.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<ExitVtxo>> read(Uint8List buf) {
+    List<ExitVtxo> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterExitVtxo.read(Uint8List.view(buf.buffer, offset));
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<ExitVtxo> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterExitVtxo.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<ExitVtxo> value) {
+    return value
+            .map((l) => FfiConverterExitVtxo.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<ExitVtxo> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
 class FfiConverterSequenceLightningReceive {
   static List<LightningReceive> lift(RustBuffer buf) {
     return FfiConverterSequenceLightningReceive.read(buf.asUint8List()).value;
@@ -9928,17 +14645,17 @@ class FfiConverterSequenceLightningReceive {
   }
 }
 
-class FfiConverterSequencePendingBoard {
-  static List<PendingBoard> lift(RustBuffer buf) {
-    return FfiConverterSequencePendingBoard.read(buf.asUint8List()).value;
+class FfiConverterSequenceLightningSend {
+  static List<LightningSend> lift(RustBuffer buf) {
+    return FfiConverterSequenceLightningSend.read(buf.asUint8List()).value;
   }
 
-  static LiftRetVal<List<PendingBoard>> read(Uint8List buf) {
-    List<PendingBoard> res = [];
+  static LiftRetVal<List<LightningSend>> read(Uint8List buf) {
+    List<LightningSend> res = [];
     final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
     int offset = buf.offsetInBytes + 4;
     for (var i = 0; i < length; i++) {
-      final ret = FfiConverterPendingBoard.read(
+      final ret = FfiConverterLightningSend.read(
         Uint8List.view(buf.buffer, offset),
       );
       offset += ret.bytesRead;
@@ -9947,11 +14664,11 @@ class FfiConverterSequencePendingBoard {
     return LiftRetVal(res, offset - buf.offsetInBytes);
   }
 
-  static int write(List<PendingBoard> value, Uint8List buf) {
+  static int write(List<LightningSend> value, Uint8List buf) {
     buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
     int offset = buf.offsetInBytes + 4;
     for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterPendingBoard.write(
+      offset += FfiConverterLightningSend.write(
         value[i],
         Uint8List.view(buf.buffer, offset),
       );
@@ -9959,67 +14676,17 @@ class FfiConverterSequencePendingBoard {
     return offset - buf.offsetInBytes;
   }
 
-  static int allocationSize(List<PendingBoard> value) {
+  static int allocationSize(List<LightningSend> value) {
     return value
-            .map((l) => FfiConverterPendingBoard.allocationSize(l))
+            .map((l) => FfiConverterLightningSend.allocationSize(l))
             .fold(0, (a, b) => a + b) +
         4;
   }
 
-  static RustBuffer lower(List<PendingBoard> value) {
+  static RustBuffer lower(List<LightningSend> value) {
     final buf = Uint8List(allocationSize(value));
     write(value, buf);
     return toRustBuffer(buf);
-  }
-}
-
-class FfiConverterOptionalExitCancelFailure {
-  static ExitCancelFailure? lift(RustBuffer buf) {
-    return FfiConverterOptionalExitCancelFailure.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<ExitCancelFailure?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterExitCancelFailure.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<ExitCancelFailure?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([ExitCancelFailure? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterExitCancelFailure.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(ExitCancelFailure? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalExitCancelFailure.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalExitCancelFailure.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(ExitCancelFailure? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterExitCancelFailure.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
   }
 }
 
@@ -10111,80 +14778,28 @@ class FfiConverterSequenceOnchainUtxo {
   }
 }
 
-class FfiConverterOptionalInt64 {
-  static int? lift(RustBuffer buf) {
-    return FfiConverterOptionalInt64.read(buf.asUint8List()).value;
+class FfiConverterSequenceOutPoint {
+  static List<OutPoint> lift(RustBuffer buf) {
+    return FfiConverterSequenceOutPoint.read(buf.asUint8List()).value;
   }
 
-  static LiftRetVal<int?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterInt64.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<int?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([int? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterInt64.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(int? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalInt64.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalInt64.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(int? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterInt64.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterSequenceWalletTransaction {
-  static List<WalletTransaction> lift(RustBuffer buf) {
-    return FfiConverterSequenceWalletTransaction.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<List<WalletTransaction>> read(Uint8List buf) {
-    List<WalletTransaction> res = [];
+  static LiftRetVal<List<OutPoint>> read(Uint8List buf) {
+    List<OutPoint> res = [];
     final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
     int offset = buf.offsetInBytes + 4;
     for (var i = 0; i < length; i++) {
-      final ret = FfiConverterWalletTransaction.read(
-        Uint8List.view(buf.buffer, offset),
-      );
+      final ret = FfiConverterOutPoint.read(Uint8List.view(buf.buffer, offset));
       offset += ret.bytesRead;
       res.add(ret.value);
     }
     return LiftRetVal(res, offset - buf.offsetInBytes);
   }
 
-  static int write(List<WalletTransaction> value, Uint8List buf) {
+  static int write(List<OutPoint> value, Uint8List buf) {
     buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
     int offset = buf.offsetInBytes + 4;
     for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterWalletTransaction.write(
+      offset += FfiConverterOutPoint.write(
         value[i],
         Uint8List.view(buf.buffer, offset),
       );
@@ -10192,307 +14807,33 @@ class FfiConverterSequenceWalletTransaction {
     return offset - buf.offsetInBytes;
   }
 
-  static int allocationSize(List<WalletTransaction> value) {
+  static int allocationSize(List<OutPoint> value) {
     return value
-            .map((l) => FfiConverterWalletTransaction.allocationSize(l))
+            .map((l) => FfiConverterOutPoint.allocationSize(l))
             .fold(0, (a, b) => a + b) +
         4;
   }
 
-  static RustBuffer lower(List<WalletTransaction> value) {
+  static RustBuffer lower(List<OutPoint> value) {
     final buf = Uint8List(allocationSize(value));
     write(value, buf);
     return toRustBuffer(buf);
   }
 }
 
-class FfiConverterOptionalUInt64 {
-  static int? lift(RustBuffer buf) {
-    return FfiConverterOptionalUInt64.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<int?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterUInt64.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<int?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([int? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterUInt64.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(int? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalUInt64.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalUInt64.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(int? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterUInt64.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterString {
-  static String lift(RustBuffer buf) {
-    return utf8.decoder.convert(buf.asUint8List());
-  }
-
-  static RustBuffer lower(String value) {
-    return toRustBuffer(Utf8Encoder().convert(value));
-  }
-
-  static LiftRetVal<String> read(Uint8List buf) {
-    final end = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0) + 4;
-    return LiftRetVal(utf8.decoder.convert(buf, 4, end), end);
-  }
-
-  static int allocationSize([String value = ""]) {
-    return utf8.encoder.convert(value).length + 4;
-  }
-
-  static int write(String value, Uint8List buf) {
-    final list = utf8.encoder.convert(value);
-    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, list.length);
-    buf.setAll(4, list);
-    return list.length + 4;
-  }
-}
-
-class FfiConverterOptionalBlockRef {
-  static BlockRef? lift(RustBuffer buf) {
-    return FfiConverterOptionalBlockRef.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<BlockRef?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterBlockRef.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<BlockRef?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([BlockRef? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterBlockRef.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(BlockRef? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalBlockRef.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalBlockRef.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(BlockRef? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterBlockRef.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterSequenceExitVtxo {
-  static List<ExitVtxo> lift(RustBuffer buf) {
-    return FfiConverterSequenceExitVtxo.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<List<ExitVtxo>> read(Uint8List buf) {
-    List<ExitVtxo> res = [];
-    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < length; i++) {
-      final ret = FfiConverterExitVtxo.read(Uint8List.view(buf.buffer, offset));
-      offset += ret.bytesRead;
-      res.add(ret.value);
-    }
-    return LiftRetVal(res, offset - buf.offsetInBytes);
-  }
-
-  static int write(List<ExitVtxo> value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterExitVtxo.write(
-        value[i],
-        Uint8List.view(buf.buffer, offset),
-      );
-    }
-    return offset - buf.offsetInBytes;
-  }
-
-  static int allocationSize(List<ExitVtxo> value) {
-    return value
-            .map((l) => FfiConverterExitVtxo.allocationSize(l))
-            .fold(0, (a, b) => a + b) +
-        4;
-  }
-
-  static RustBuffer lower(List<ExitVtxo> value) {
-    final buf = Uint8List(allocationSize(value));
-    write(value, buf);
-    return toRustBuffer(buf);
-  }
-}
-
-class FfiConverterOptionalUInt32 {
-  static int? lift(RustBuffer buf) {
-    return FfiConverterOptionalUInt32.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<int?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterUInt32.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<int?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([int? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterUInt32.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(int? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalUInt32.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalUInt32.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(int? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterUInt32.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterOptionalExitTransactionStatus {
-  static ExitTransactionStatus? lift(RustBuffer buf) {
-    return FfiConverterOptionalExitTransactionStatus.read(
+class FfiConverterSequencePaymentMethodParsingException {
+  static List<PaymentMethodParsingException> lift(RustBuffer buf) {
+    return FfiConverterSequencePaymentMethodParsingException.read(
       buf.asUint8List(),
     ).value;
   }
 
-  static LiftRetVal<ExitTransactionStatus?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterExitTransactionStatus.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<ExitTransactionStatus?>(
-      result.value,
-      result.bytesRead + 1,
-    );
-  }
-
-  static int allocationSize([ExitTransactionStatus? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterExitTransactionStatus.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(ExitTransactionStatus? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalExitTransactionStatus.allocationSize(
-      value,
-    );
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalExitTransactionStatus.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(ExitTransactionStatus? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterExitTransactionStatus.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterSequenceLightningSend {
-  static List<LightningSend> lift(RustBuffer buf) {
-    return FfiConverterSequenceLightningSend.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<List<LightningSend>> read(Uint8List buf) {
-    List<LightningSend> res = [];
+  static LiftRetVal<List<PaymentMethodParsingException>> read(Uint8List buf) {
+    List<PaymentMethodParsingException> res = [];
     final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
     int offset = buf.offsetInBytes + 4;
     for (var i = 0; i < length; i++) {
-      final ret = FfiConverterLightningSend.read(
+      final ret = FfiConverterPaymentMethodParsingException.read(
         Uint8List.view(buf.buffer, offset),
       );
       offset += ret.bytesRead;
@@ -10501,11 +14842,11 @@ class FfiConverterSequenceLightningSend {
     return LiftRetVal(res, offset - buf.offsetInBytes);
   }
 
-  static int write(List<LightningSend> value, Uint8List buf) {
+  static int write(List<PaymentMethodParsingException> value, Uint8List buf) {
     buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
     int offset = buf.offsetInBytes + 4;
     for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterLightningSend.write(
+      offset += FfiConverterPaymentMethodParsingException.write(
         value[i],
         Uint8List.view(buf.buffer, offset),
       );
@@ -10513,81 +14854,34 @@ class FfiConverterSequenceLightningSend {
     return offset - buf.offsetInBytes;
   }
 
-  static int allocationSize(List<LightningSend> value) {
+  static int allocationSize(List<PaymentMethodParsingException> value) {
     return value
-            .map((l) => FfiConverterLightningSend.allocationSize(l))
+            .map(
+              (l) =>
+                  FfiConverterPaymentMethodParsingException.allocationSize(l),
+            )
             .fold(0, (a, b) => a + b) +
         4;
   }
 
-  static RustBuffer lower(List<LightningSend> value) {
+  static RustBuffer lower(List<PaymentMethodParsingException> value) {
     final buf = Uint8List(allocationSize(value));
     write(value, buf);
     return toRustBuffer(buf);
   }
 }
 
-class FfiConverterOptionalSequenceExitState {
-  static List<ExitState>? lift(RustBuffer buf) {
-    return FfiConverterOptionalSequenceExitState.read(buf.asUint8List()).value;
+class FfiConverterSequencePendingBoard {
+  static List<PendingBoard> lift(RustBuffer buf) {
+    return FfiConverterSequencePendingBoard.read(buf.asUint8List()).value;
   }
 
-  static LiftRetVal<List<ExitState>?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterSequenceExitState.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<List<ExitState>?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([List<ExitState>? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterSequenceExitState.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(List<ExitState>? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalSequenceExitState.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalSequenceExitState.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(List<ExitState>? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterSequenceExitState.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterSequenceExitState {
-  static List<ExitState> lift(RustBuffer buf) {
-    return FfiConverterSequenceExitState.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<List<ExitState>> read(Uint8List buf) {
-    List<ExitState> res = [];
+  static LiftRetVal<List<PendingBoard>> read(Uint8List buf) {
+    List<PendingBoard> res = [];
     final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
     int offset = buf.offsetInBytes + 4;
     for (var i = 0; i < length; i++) {
-      final ret = FfiConverterExitState.read(
+      final ret = FfiConverterPendingBoard.read(
         Uint8List.view(buf.buffer, offset),
       );
       offset += ret.bytesRead;
@@ -10596,11 +14890,11 @@ class FfiConverterSequenceExitState {
     return LiftRetVal(res, offset - buf.offsetInBytes);
   }
 
-  static int write(List<ExitState> value, Uint8List buf) {
+  static int write(List<PendingBoard> value, Uint8List buf) {
     buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
     int offset = buf.offsetInBytes + 4;
     for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterExitState.write(
+      offset += FfiConverterPendingBoard.write(
         value[i],
         Uint8List.view(buf.buffer, offset),
       );
@@ -10608,376 +14902,17 @@ class FfiConverterSequenceExitState {
     return offset - buf.offsetInBytes;
   }
 
-  static int allocationSize(List<ExitState> value) {
+  static int allocationSize(List<PendingBoard> value) {
     return value
-            .map((l) => FfiConverterExitState.allocationSize(l))
+            .map((l) => FfiConverterPendingBoard.allocationSize(l))
             .fold(0, (a, b) => a + b) +
         4;
   }
 
-  static RustBuffer lower(List<ExitState> value) {
+  static RustBuffer lower(List<PendingBoard> value) {
     final buf = Uint8List(allocationSize(value));
     write(value, buf);
     return toRustBuffer(buf);
-  }
-}
-
-class FfiConverterSequenceExitProgressStatus {
-  static List<ExitProgressStatus> lift(RustBuffer buf) {
-    return FfiConverterSequenceExitProgressStatus.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<List<ExitProgressStatus>> read(Uint8List buf) {
-    List<ExitProgressStatus> res = [];
-    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < length; i++) {
-      final ret = FfiConverterExitProgressStatus.read(
-        Uint8List.view(buf.buffer, offset),
-      );
-      offset += ret.bytesRead;
-      res.add(ret.value);
-    }
-    return LiftRetVal(res, offset - buf.offsetInBytes);
-  }
-
-  static int write(List<ExitProgressStatus> value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterExitProgressStatus.write(
-        value[i],
-        Uint8List.view(buf.buffer, offset),
-      );
-    }
-    return offset - buf.offsetInBytes;
-  }
-
-  static int allocationSize(List<ExitProgressStatus> value) {
-    return value
-            .map((l) => FfiConverterExitProgressStatus.allocationSize(l))
-            .fold(0, (a, b) => a + b) +
-        4;
-  }
-
-  static RustBuffer lower(List<ExitProgressStatus> value) {
-    final buf = Uint8List(allocationSize(value));
-    write(value, buf);
-    return toRustBuffer(buf);
-  }
-}
-
-class FfiConverterInt64 {
-  static int lift(int value) => value;
-  static LiftRetVal<int> read(Uint8List buf) {
-    return LiftRetVal(buf.buffer.asByteData(buf.offsetInBytes).getInt64(0), 8);
-  }
-
-  static int lower(int value) {
-    if (value < -9223372036854775808 || value > 9223372036854775807) {
-      throw ArgumentError("Value out of range for i64: " + value.toString());
-    }
-    return value;
-  }
-
-  static int allocationSize([int value = 0]) {
-    return 8;
-  }
-
-  static int write(int value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setInt64(0, lower(value));
-    return 8;
-  }
-}
-
-class FfiConverterOptionalArkInfo {
-  static ArkInfo? lift(RustBuffer buf) {
-    return FfiConverterOptionalArkInfo.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<ArkInfo?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterArkInfo.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<ArkInfo?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([ArkInfo? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterArkInfo.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(ArkInfo? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalArkInfo.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalArkInfo.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(ArkInfo? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterArkInfo.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterOptionalOnchainWallet {
-  static OnchainWallet? lift(RustBuffer buf) {
-    return FfiConverterOptionalOnchainWallet.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<OnchainWallet?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = OnchainWallet.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<OnchainWallet?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([OnchainWallet? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return OnchainWallet.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(OnchainWallet? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalOnchainWallet.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalOnchainWallet.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(OnchainWallet? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return OnchainWallet.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterOptionalUInt8 {
-  static int? lift(RustBuffer buf) {
-    return FfiConverterOptionalUInt8.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<int?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterUInt8.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<int?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([int? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterUInt8.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(int? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalUInt8.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalUInt8.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(int? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterUInt8.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterUInt8 {
-  static int lift(int value) => value;
-  static LiftRetVal<int> read(Uint8List buf) {
-    return LiftRetVal(buf.buffer.asByteData(buf.offsetInBytes).getUint8(0), 1);
-  }
-
-  static int lower(int value) {
-    if (value < 0 || value > 255) {
-      throw ArgumentError("Value out of range for u8: " + value.toString());
-    }
-    return value;
-  }
-
-  static int allocationSize([int value = 0]) {
-    return 1;
-  }
-
-  static int write(int value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setUint8(0, lower(value));
-    return 1;
-  }
-}
-
-class FfiConverterOptionalBool {
-  static bool? lift(RustBuffer buf) {
-    return FfiConverterOptionalBool.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<bool?> read(Uint8List buf) {
-    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
-      return LiftRetVal(null, 1);
-    }
-    final result = FfiConverterBool.read(
-      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-    );
-    return LiftRetVal<bool?>(result.value, result.bytesRead + 1);
-  }
-
-  static int allocationSize([bool? value]) {
-    if (value == null) {
-      return 1;
-    }
-    return FfiConverterBool.allocationSize(value) + 1;
-  }
-
-  static RustBuffer lower(bool? value) {
-    if (value == null) {
-      return toRustBuffer(Uint8List.fromList([0]));
-    }
-    final length = FfiConverterOptionalBool.allocationSize(value);
-    final Pointer<Uint8> frameData = calloc<Uint8>(length);
-    final buf = frameData.asTypedList(length);
-    FfiConverterOptionalBool.write(value, buf);
-    final bytes = calloc<ForeignBytes>();
-    bytes.ref.len = length;
-    bytes.ref.data = frameData;
-    return RustBuffer.fromBytes(bytes.ref);
-  }
-
-  static int write(bool? value, Uint8List buf) {
-    if (value == null) {
-      buf[0] = 0;
-      return 1;
-    }
-    buf[0] = 1;
-    return FfiConverterBool.write(
-          value,
-          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
-        ) +
-        1;
-  }
-}
-
-class FfiConverterSequenceRoundState {
-  static List<RoundState> lift(RustBuffer buf) {
-    return FfiConverterSequenceRoundState.read(buf.asUint8List()).value;
-  }
-
-  static LiftRetVal<List<RoundState>> read(Uint8List buf) {
-    List<RoundState> res = [];
-    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < length; i++) {
-      final ret = FfiConverterRoundState.read(
-        Uint8List.view(buf.buffer, offset),
-      );
-      offset += ret.bytesRead;
-      res.add(ret.value);
-    }
-    return LiftRetVal(res, offset - buf.offsetInBytes);
-  }
-
-  static int write(List<RoundState> value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
-    int offset = buf.offsetInBytes + 4;
-    for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterRoundState.write(
-        value[i],
-        Uint8List.view(buf.buffer, offset),
-      );
-    }
-    return offset - buf.offsetInBytes;
-  }
-
-  static int allocationSize(List<RoundState> value) {
-    return value
-            .map((l) => FfiConverterRoundState.allocationSize(l))
-            .fold(0, (a, b) => a + b) +
-        4;
-  }
-
-  static RustBuffer lower(List<RoundState> value) {
-    final buf = Uint8List(allocationSize(value));
-    write(value, buf);
-    return toRustBuffer(buf);
-  }
-}
-
-class FfiConverterUInt16 {
-  static int lift(int value) => value;
-  static LiftRetVal<int> read(Uint8List buf) {
-    return LiftRetVal(buf.buffer.asByteData(buf.offsetInBytes).getUint16(0), 2);
-  }
-
-  static int lower(int value) {
-    if (value < 0 || value > 65535) {
-      throw ArgumentError("Value out of range for u16: " + value.toString());
-    }
-    return value;
-  }
-
-  static int allocationSize([int value = 0]) {
-    return 2;
-  }
-
-  static int write(int value, Uint8List buf) {
-    buf.buffer.asByteData(buf.offsetInBytes).setUint16(0, lower(value));
-    return 2;
   }
 }
 
@@ -11026,28 +14961,30 @@ class FfiConverterSequencePpmExpiryFeeEntry {
   }
 }
 
-class FfiConverterSequenceExitTx {
-  static List<ExitTx> lift(RustBuffer buf) {
-    return FfiConverterSequenceExitTx.read(buf.asUint8List()).value;
+class FfiConverterSequencePresignedExit {
+  static List<PresignedExit> lift(RustBuffer buf) {
+    return FfiConverterSequencePresignedExit.read(buf.asUint8List()).value;
   }
 
-  static LiftRetVal<List<ExitTx>> read(Uint8List buf) {
-    List<ExitTx> res = [];
+  static LiftRetVal<List<PresignedExit>> read(Uint8List buf) {
+    List<PresignedExit> res = [];
     final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
     int offset = buf.offsetInBytes + 4;
     for (var i = 0; i < length; i++) {
-      final ret = FfiConverterExitTx.read(Uint8List.view(buf.buffer, offset));
+      final ret = FfiConverterPresignedExit.read(
+        Uint8List.view(buf.buffer, offset),
+      );
       offset += ret.bytesRead;
       res.add(ret.value);
     }
     return LiftRetVal(res, offset - buf.offsetInBytes);
   }
 
-  static int write(List<ExitTx> value, Uint8List buf) {
+  static int write(List<PresignedExit> value, Uint8List buf) {
     buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
     int offset = buf.offsetInBytes + 4;
     for (var i = 0; i < value.length; i++) {
-      offset += FfiConverterExitTx.write(
+      offset += FfiConverterPresignedExit.write(
         value[i],
         Uint8List.view(buf.buffer, offset),
       );
@@ -11055,44 +14992,448 @@ class FfiConverterSequenceExitTx {
     return offset - buf.offsetInBytes;
   }
 
-  static int allocationSize(List<ExitTx> value) {
+  static int allocationSize(List<PresignedExit> value) {
     return value
-            .map((l) => FfiConverterExitTx.allocationSize(l))
+            .map((l) => FfiConverterPresignedExit.allocationSize(l))
             .fold(0, (a, b) => a + b) +
         4;
   }
 
-  static RustBuffer lower(List<ExitTx> value) {
+  static RustBuffer lower(List<PresignedExit> value) {
     final buf = Uint8List(allocationSize(value));
     write(value, buf);
     return toRustBuffer(buf);
   }
 }
 
-class FfiConverterBool {
-  static bool lift(int value) {
-    return value == 1;
+class FfiConverterSequencePresignedExitPackage {
+  static List<PresignedExitPackage> lift(RustBuffer buf) {
+    return FfiConverterSequencePresignedExitPackage.read(
+      buf.asUint8List(),
+    ).value;
   }
 
-  static int lower(bool value) {
-    return value ? 1 : 0;
+  static LiftRetVal<List<PresignedExitPackage>> read(Uint8List buf) {
+    List<PresignedExitPackage> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterPresignedExitPackage.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
   }
 
-  static LiftRetVal<bool> read(Uint8List buf) {
-    return LiftRetVal(FfiConverterBool.lift(buf.first), 1);
+  static int write(List<PresignedExitPackage> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterPresignedExitPackage.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
   }
 
-  static RustBuffer lowerIntoRustBuffer(bool value) {
-    return toRustBuffer(Uint8List.fromList([FfiConverterBool.lower(value)]));
+  static int allocationSize(List<PresignedExitPackage> value) {
+    return value
+            .map((l) => FfiConverterPresignedExitPackage.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
   }
 
-  static int allocationSize([bool value = false]) {
+  static RustBuffer lower(List<PresignedExitPackage> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequencePresignedWave {
+  static List<PresignedWave> lift(RustBuffer buf) {
+    return FfiConverterSequencePresignedWave.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<PresignedWave>> read(Uint8List buf) {
+    List<PresignedWave> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterPresignedWave.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<PresignedWave> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterPresignedWave.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<PresignedWave> value) {
+    return value
+            .map((l) => FfiConverterPresignedWave.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<PresignedWave> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceRemainingExit {
+  static List<RemainingExit> lift(RustBuffer buf) {
+    return FfiConverterSequenceRemainingExit.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<RemainingExit>> read(Uint8List buf) {
+    List<RemainingExit> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterRemainingExit.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<RemainingExit> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterRemainingExit.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<RemainingExit> value) {
+    return value
+            .map((l) => FfiConverterRemainingExit.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<RemainingExit> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceRoundState {
+  static List<RoundState> lift(RustBuffer buf) {
+    return FfiConverterSequenceRoundState.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<RoundState>> read(Uint8List buf) {
+    List<RoundState> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterRoundState.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<RoundState> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterRoundState.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<RoundState> value) {
+    return value
+            .map((l) => FfiConverterRoundState.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<RoundState> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceString {
+  static List<String> lift(RustBuffer buf) {
+    return FfiConverterSequenceString.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<String>> read(Uint8List buf) {
+    List<String> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterString.read(Uint8List.view(buf.buffer, offset));
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<String> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterString.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<String> value) {
+    return value
+            .map((l) => FfiConverterString.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<String> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceVtxo {
+  static List<Vtxo> lift(RustBuffer buf) {
+    return FfiConverterSequenceVtxo.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<Vtxo>> read(Uint8List buf) {
+    List<Vtxo> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterVtxo.read(Uint8List.view(buf.buffer, offset));
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<Vtxo> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterVtxo.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<Vtxo> value) {
+    return value
+            .map((l) => FfiConverterVtxo.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<Vtxo> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterSequenceWalletTransaction {
+  static List<WalletTransaction> lift(RustBuffer buf) {
+    return FfiConverterSequenceWalletTransaction.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<List<WalletTransaction>> read(Uint8List buf) {
+    List<WalletTransaction> res = [];
+    final length = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < length; i++) {
+      final ret = FfiConverterWalletTransaction.read(
+        Uint8List.view(buf.buffer, offset),
+      );
+      offset += ret.bytesRead;
+      res.add(ret.value);
+    }
+    return LiftRetVal(res, offset - buf.offsetInBytes);
+  }
+
+  static int write(List<WalletTransaction> value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.length);
+    int offset = buf.offsetInBytes + 4;
+    for (var i = 0; i < value.length; i++) {
+      offset += FfiConverterWalletTransaction.write(
+        value[i],
+        Uint8List.view(buf.buffer, offset),
+      );
+    }
+    return offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(List<WalletTransaction> value) {
+    return value
+            .map((l) => FfiConverterWalletTransaction.allocationSize(l))
+            .fold(0, (a, b) => a + b) +
+        4;
+  }
+
+  static RustBuffer lower(List<WalletTransaction> value) {
+    final buf = Uint8List(allocationSize(value));
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+}
+
+class FfiConverterString {
+  static String lift(RustBuffer buf) {
+    return utf8.decoder.convert(buf.asUint8List());
+  }
+
+  static RustBuffer lower(String value) {
+    return toRustBuffer(Utf8Encoder().convert(value));
+  }
+
+  static LiftRetVal<String> read(Uint8List buf) {
+    final end = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0) + 4;
+    return LiftRetVal(utf8.decoder.convert(buf, 4, end), end);
+  }
+
+  static int allocationSize([String value = ""]) {
+    return utf8.encoder.convert(value).length + 4;
+  }
+
+  static int write(String value, Uint8List buf) {
+    final list = utf8.encoder.convert(value);
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, list.length);
+    buf.setAll(4, list);
+    return list.length + 4;
+  }
+}
+
+class FfiConverterUInt16 {
+  static int lift(int value) => value;
+  static LiftRetVal<int> read(Uint8List buf) {
+    return LiftRetVal(buf.buffer.asByteData(buf.offsetInBytes).getUint16(0), 2);
+  }
+
+  static int lower(int value) {
+    if (value < 0 || value > 65535) {
+      throw ArgumentError("Value out of range for u16: " + value.toString());
+    }
+    return value;
+  }
+
+  static int allocationSize([int value = 0]) {
+    return 2;
+  }
+
+  static int write(int value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setUint16(0, lower(value));
+    return 2;
+  }
+}
+
+class FfiConverterUInt32 {
+  static int lift(int value) => value;
+  static LiftRetVal<int> read(Uint8List buf) {
+    return LiftRetVal(buf.buffer.asByteData(buf.offsetInBytes).getUint32(0), 4);
+  }
+
+  static int lower(int value) {
+    if (value < 0 || value > 4294967295) {
+      throw ArgumentError("Value out of range for u32: " + value.toString());
+    }
+    return value;
+  }
+
+  static int allocationSize([int value = 0]) {
+    return 4;
+  }
+
+  static int write(int value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setUint32(0, lower(value));
+    return 4;
+  }
+}
+
+class FfiConverterUInt64 {
+  static int lift(int value) => value;
+  static LiftRetVal<int> read(Uint8List buf) {
+    return LiftRetVal(buf.buffer.asByteData(buf.offsetInBytes).getUint64(0), 8);
+  }
+
+  static int lower(int value) {
+    if (value < 0) {
+      throw ArgumentError("Value out of range for u64: " + value.toString());
+    }
+    return value;
+  }
+
+  static int allocationSize([int value = 0]) {
+    return 8;
+  }
+
+  static int write(int value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setUint64(0, lower(value));
+    return 8;
+  }
+}
+
+class FfiConverterUInt8 {
+  static int lift(int value) => value;
+  static LiftRetVal<int> read(Uint8List buf) {
+    return LiftRetVal(buf.buffer.asByteData(buf.offsetInBytes).getUint8(0), 1);
+  }
+
+  static int lower(int value) {
+    if (value < 0 || value > 255) {
+      throw ArgumentError("Value out of range for u8: " + value.toString());
+    }
+    return value;
+  }
+
+  static int allocationSize([int value = 0]) {
     return 1;
   }
 
-  static int write(bool value, Uint8List buf) {
-    buf.setAll(0, [value ? 1 : 0]);
-    return allocationSize();
+  static int write(int value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setUint8(0, lower(value));
+    return 1;
   }
 }
 
@@ -11215,13 +15556,15 @@ class UniffiHandleMap<T> {
     return obj;
   }
 
-  void remove(int handle) {
-    if (maybeRemove(handle) == null) {
+  T remove(int handle) {
+    final obj = maybeRemove(handle);
+    if (obj == null) {
       throw UniffiInternalError(
         UniffiInternalError.unexpectedStaleHandle,
         "Handle not found",
       );
     }
+    return obj;
   }
 
   T? maybeRemove(int handle) {
@@ -11230,6 +15573,17 @@ class UniffiHandleMap<T> {
 }
 
 const _uniffiAssetId = "package:bark_bitcoin/uniffi:bark_ffi";
+Bolt11InvoiceDetails decodeBolt11Invoice({required String invoice}) {
+  return rustCallWithLifter(
+    (status) => uniffi_bark_ffi_fn_func_decode_bolt11_invoice(
+      FfiConverterString.lower(invoice),
+      status,
+    ),
+    FfiConverterBolt11InvoiceDetails.lift,
+    errorExceptionErrorHandler,
+  );
+}
+
 int defaultVtxoKeyGapLimit() {
   return rustCallWithLifter(
     (status) => uniffi_bark_ffi_fn_func_default_vtxo_key_gap_limit(status),
@@ -11285,6 +15639,34 @@ bool validateMnemonic({required String mnemonic}) {
     FfiConverterBool.lift,
     errorExceptionErrorHandler,
   );
+}
+
+DatadirInfo? readDatadirInfo({required String datadir}) {
+  return rustCallWithLifter(
+    (status) => uniffi_bark_ffi_fn_func_read_datadir_info(
+      FfiConverterString.lower(datadir),
+      status,
+    ),
+    FfiConverterOptionalDatadirInfo.lift,
+    errorExceptionErrorHandler,
+  );
+}
+
+bool walletExists({required String datadir}) {
+  return rustCallWithLifter(
+    (status) => uniffi_bark_ffi_fn_func_wallet_exists(
+      FfiConverterString.lower(datadir),
+      status,
+    ),
+    FfiConverterBool.lift,
+    errorExceptionErrorHandler,
+  );
+}
+
+void clearLogger() {
+  return rustCall((status) {
+    uniffi_bark_ffi_fn_func_clear_logger(status);
+  }, null);
 }
 
 void setLogger({required BarkLogger logger, required LogLevel maxLevel}) {
@@ -11421,7 +15803,7 @@ uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_prepare_drain_tx(
   RustBuffer Function(Pointer<Void>, RustBuffer, Pointer<RustCallStatus>)
 >(assetId: _uniffiAssetId)
 external RustBuffer
-uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_finish_psbt(
+uniffi_bark_ffi_fn_method_customonchainwalletcallbacks_sign_psbt(
   Pointer<Void> ptr,
   RustBuffer psbt_base64,
   Pointer<RustCallStatus> uniffiStatus,
@@ -11684,45 +16066,74 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_balance(
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
-external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_board_all(
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_balance_summary(
   Pointer<Void> ptr,
 );
 
-@Native<Pointer<Void> Function(Pointer<Void>, Uint64)>(assetId: _uniffiAssetId)
+@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
+  assetId: _uniffiAssetId,
+)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_bip321_uri(
+  Pointer<Void> ptr,
+  RustBuffer options,
+);
+
+@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
+  assetId: _uniffiAssetId,
+)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_board_all(
+  Pointer<Void> ptr,
+  RustBuffer expiry_height,
+);
+
+@Native<Pointer<Void> Function(Pointer<Void>, Uint64, RustBuffer)>(
+  assetId: _uniffiAssetId,
+)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_board_amount(
   Pointer<Void> ptr,
   int amount_sats,
+  RustBuffer expiry_height,
 );
 
-@Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
+@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
+  assetId: _uniffiAssetId,
+)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_board_funding_address(
   Pointer<Void> ptr,
+  RustBuffer expiry_height,
 );
 
-@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer, Uint32, Uint32)>(
+@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer, RustBuffer)>(
   assetId: _uniffiAssetId,
 )
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_board_psbt(
   Pointer<Void> ptr,
   RustBuffer psbt_base64,
-  int keypair_index,
-  int expiry_height,
-);
-
-@Native<Pointer<Void> Function(Pointer<Void>, Uint64, RustBuffer, RustBuffer)>(
-  assetId: _uniffiAssetId,
-)
-external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_bolt11_invoice(
-  Pointer<Void> ptr,
-  int amount_sats,
-  RustBuffer description,
-  RustBuffer token,
+  RustBuffer funding,
 );
 
 @Native<
   Pointer<Void> Function(
     Pointer<Void>,
     Uint64,
+    RustBuffer,
+    RustBuffer,
+    RustBuffer,
+  )
+>(assetId: _uniffiAssetId)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_bolt11_invoice(
+  Pointer<Void> ptr,
+  int amount_sats,
+  RustBuffer description,
+  RustBuffer token,
+  RustBuffer expiry_secs,
+);
+
+@Native<
+  Pointer<Void> Function(
+    Pointer<Void>,
+    Uint64,
+    RustBuffer,
     RustBuffer,
     RustBuffer,
     RustBuffer,
@@ -11735,6 +16146,7 @@ uniffi_bark_ffi_fn_method_wallet_bolt11_invoice_for_address(
   RustBuffer claim_destination,
   RustBuffer description,
   RustBuffer token,
+  RustBuffer expiry_secs,
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
@@ -11792,6 +16204,11 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_config(
   Pointer<Void> ptr,
 );
 
+@Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_debug_info(
+  Pointer<Void> ptr,
+);
+
 @Native<
   Pointer<Void> Function(
     Pointer<Void>,
@@ -11823,7 +16240,13 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_estimate_board_fee(
 );
 
 @Native<
-  Pointer<Void> Function(Pointer<Void>, RustBuffer, RustBuffer, RustBuffer)
+  Pointer<Void> Function(
+    Pointer<Void>,
+    RustBuffer,
+    RustBuffer,
+    RustBuffer,
+    RustBuffer,
+  )
 >(assetId: _uniffiAssetId)
 external Pointer<Void>
 uniffi_bark_ffi_fn_method_wallet_estimate_emergency_exit_fee(
@@ -11831,6 +16254,7 @@ uniffi_bark_ffi_fn_method_wallet_estimate_emergency_exit_fee(
   RustBuffer vtxo_ids,
   RustBuffer fee_rate_sat_per_vb,
   RustBuffer destination,
+  RustBuffer fee_margin,
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>, Uint64)>(assetId: _uniffiAssetId)
@@ -11863,6 +16287,15 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_estimate_offboard_fee(
   Pointer<Void> ptr,
   RustBuffer address,
   RustBuffer vtxo_ids,
+);
+
+@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer, Uint64)>(
+  assetId: _uniffiAssetId,
+)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_estimate_payment_fee(
+  Pointer<Void> ptr,
+  RustBuffer method,
+  int amount_sats,
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
@@ -11983,6 +16416,16 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_is_invoice_paid(
   RustBuffer payment_hash,
 );
 
+@Native<Pointer<Void> Function(Pointer<Void>, Uint32, Uint32)>(
+  assetId: _uniffiAssetId,
+)
+external Pointer<Void>
+uniffi_bark_ffi_fn_method_wallet_legacy_board_funding_address(
+  Pointer<Void> ptr,
+  int keypair_index,
+  int expiry_height,
+);
+
 @Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
   assetId: _uniffiAssetId,
 )
@@ -11999,9 +16442,36 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_lightning_send_state(
   RustBuffer payment_hash,
 );
 
+@Native<Pointer<Void> Function(Pointer<Void>, Int8, Int8)>(
+  assetId: _uniffiAssetId,
+)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_list_all_exits(
+  Pointer<Void> ptr,
+  int include_history,
+  int include_transactions,
+);
+
 @Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_list_claimable_exits(
   Pointer<Void> ptr,
+);
+
+@Native<Pointer<Void> Function(Pointer<Void>, Int8, Int8)>(
+  assetId: _uniffiAssetId,
+)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_list_finished_exits(
+  Pointer<Void> ptr,
+  int include_history,
+  int include_transactions,
+);
+
+@Native<Pointer<Void> Function(Pointer<Void>, Int8, Int8)>(
+  assetId: _uniffiAssetId,
+)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_list_live_exits(
+  Pointer<Void> ptr,
+  int include_history,
+  int include_transactions,
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>, RustBuffer, RustBuffer)>(
@@ -12090,8 +16560,23 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_offboard_vtxos(
   RustBuffer bitcoin_address,
 );
 
+@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
+  assetId: _uniffiAssetId,
+)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_parse_payment_request(
+  Pointer<Void> ptr,
+  RustBuffer payment,
+);
+
 @Native<
-  Pointer<Void> Function(Pointer<Void>, RustBuffer, Uint64, RustBuffer, Int8)
+  Pointer<Void> Function(
+    Pointer<Void>,
+    RustBuffer,
+    Uint64,
+    RustBuffer,
+    Int8,
+    RustBuffer,
+  )
 >(assetId: _uniffiAssetId)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_pay_lightning_address(
   Pointer<Void> ptr,
@@ -12099,30 +16584,52 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_pay_lightning_address(
   int amount_sats,
   RustBuffer comment,
   int wait,
+  RustBuffer retry_for_secs,
 );
 
-@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer, RustBuffer, Int8)>(
-  assetId: _uniffiAssetId,
-)
+@Native<
+  Pointer<Void> Function(
+    Pointer<Void>,
+    RustBuffer,
+    RustBuffer,
+    Int8,
+    RustBuffer,
+  )
+>(assetId: _uniffiAssetId)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_pay_lightning_invoice(
   Pointer<Void> ptr,
   RustBuffer invoice,
   RustBuffer amount_sats,
   int wait,
+  RustBuffer retry_for_secs,
 );
 
-@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer, RustBuffer, Int8)>(
-  assetId: _uniffiAssetId,
-)
+@Native<
+  Pointer<Void> Function(
+    Pointer<Void>,
+    RustBuffer,
+    RustBuffer,
+    Int8,
+    RustBuffer,
+  )
+>(assetId: _uniffiAssetId)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_pay_lightning_offer(
   Pointer<Void> ptr,
   RustBuffer offer,
   RustBuffer amount_sats,
   int wait,
+  RustBuffer retry_for_secs,
 );
 
 @Native<
-  Pointer<Void> Function(Pointer<Void>, RustBuffer, Uint64, RustBuffer, Int8)
+  Pointer<Void> Function(
+    Pointer<Void>,
+    RustBuffer,
+    Uint64,
+    RustBuffer,
+    Int8,
+    RustBuffer,
+  )
 >(assetId: _uniffiAssetId)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_pay_lnurl(
   Pointer<Void> ptr,
@@ -12130,6 +16637,7 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_pay_lnurl(
   int amount_sats,
   RustBuffer comment,
   int wait,
+  RustBuffer retry_for_secs,
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>, Uint32)>(assetId: _uniffiAssetId)
@@ -12168,12 +16676,26 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_pending_lightning_sends(
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_pending_recovery(
+  Pointer<Void> ptr,
+);
+
+@Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
 external Pointer<Void>
 uniffi_bark_ffi_fn_method_wallet_pending_round_input_vtxos(Pointer<Void> ptr);
 
 @Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_pending_round_states(
   Pointer<Void> ptr,
+);
+
+@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer, RustBuffer)>(
+  assetId: _uniffiAssetId,
+)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_presign_emergency_exit(
+  Pointer<Void> ptr,
+  RustBuffer vtxo_ids,
+  RustBuffer fee_rate_sat_per_vb,
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
@@ -12249,6 +16771,15 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_refresh_vtxos_scheduled(
   int scheduled_height,
 );
 
+@Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
+  assetId: _uniffiAssetId,
+)
+external Pointer<Void>
+uniffi_bark_ffi_fn_method_wallet_remaining_exit_transactions(
+  Pointer<Void> ptr,
+  RustBuffer vtxo_ids,
+);
+
 @Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_run_daemon(
   Pointer<Void> ptr,
@@ -12270,6 +16801,25 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_send_onchain(
   Pointer<Void> ptr,
   RustBuffer address,
   int amount_sats,
+);
+
+@Native<
+  Pointer<Void> Function(
+    Pointer<Void>,
+    RustBuffer,
+    RustBuffer,
+    RustBuffer,
+    Int8,
+    RustBuffer,
+  )
+>(assetId: _uniffiAssetId)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_send_payment(
+  Pointer<Void> ptr,
+  RustBuffer method,
+  RustBuffer amount_sats,
+  RustBuffer comment,
+  int wait,
+  RustBuffer retry_for_secs,
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
@@ -12342,6 +16892,11 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_sync_pending_boards(
   Pointer<Void> ptr,
 );
 
+@Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_sync_pending_recovery(
+  Pointer<Void> ptr,
+);
+
 @Native<Pointer<Void> Function(Pointer<Void>, Int8)>(assetId: _uniffiAssetId)
 external Pointer<Void>
 uniffi_bark_ffi_fn_method_wallet_try_claim_all_lightning_receives(
@@ -12389,6 +16944,14 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_vtxos(
   Pointer<Void> ptr,
 );
 
+@Native<RustBuffer Function(RustBuffer, Pointer<RustCallStatus>)>(
+  assetId: _uniffiAssetId,
+)
+external RustBuffer uniffi_bark_ffi_fn_func_decode_bolt11_invoice(
+  RustBuffer invoice,
+  Pointer<RustCallStatus> uniffiStatus,
+);
+
 @Native<Uint32 Function(Pointer<RustCallStatus>)>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_fn_func_default_vtxo_key_gap_limit(
   Pointer<RustCallStatus> uniffiStatus,
@@ -12425,6 +16988,27 @@ external int uniffi_bark_ffi_fn_func_validate_ark_address(
 )
 external int uniffi_bark_ffi_fn_func_validate_mnemonic(
   RustBuffer mnemonic,
+  Pointer<RustCallStatus> uniffiStatus,
+);
+
+@Native<RustBuffer Function(RustBuffer, Pointer<RustCallStatus>)>(
+  assetId: _uniffiAssetId,
+)
+external RustBuffer uniffi_bark_ffi_fn_func_read_datadir_info(
+  RustBuffer datadir,
+  Pointer<RustCallStatus> uniffiStatus,
+);
+
+@Native<Int8 Function(RustBuffer, Pointer<RustCallStatus>)>(
+  assetId: _uniffiAssetId,
+)
+external int uniffi_bark_ffi_fn_func_wallet_exists(
+  RustBuffer datadir,
+  Pointer<RustCallStatus> uniffiStatus,
+);
+
+@Native<Void Function(Pointer<RustCallStatus>)>(assetId: _uniffiAssetId)
+external void uniffi_bark_ffi_fn_func_clear_logger(
   Pointer<RustCallStatus> uniffiStatus,
 );
 
@@ -12806,6 +17390,9 @@ external void ffi_bark_ffi_rust_future_complete_void(
 );
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_func_decode_bolt11_invoice();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_func_default_vtxo_key_gap_limit();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
@@ -12822,6 +17409,15 @@ external int uniffi_bark_ffi_checksum_func_validate_ark_address();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_func_validate_mnemonic();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_func_read_datadir_info();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_func_wallet_exists();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_func_clear_logger();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_func_set_logger();
@@ -12851,7 +17447,7 @@ uniffi_bark_ffi_checksum_method_customonchainwalletcallbacks_prepare_drain_tx();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int
-uniffi_bark_ffi_checksum_method_customonchainwalletcallbacks_finish_psbt();
+uniffi_bark_ffi_checksum_method_customonchainwalletcallbacks_sign_psbt();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int
@@ -12932,6 +17528,12 @@ uniffi_bark_ffi_checksum_method_wallet_attempt_lightning_receive_exit();
 external int uniffi_bark_ffi_checksum_method_wallet_balance();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_balance_summary();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_bip321_uri();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_board_all();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
@@ -12976,6 +17578,9 @@ uniffi_bark_ffi_checksum_method_wallet_claimable_lightning_receive_balance_sats(
 external int uniffi_bark_ffi_checksum_method_wallet_config();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_debug_info();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_drain_exits();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
@@ -13002,6 +17607,9 @@ external int uniffi_bark_ffi_checksum_method_wallet_estimate_offboard_all_fee();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_estimate_offboard_fee();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_estimate_payment_fee();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_estimate_refresh_fee();
@@ -13054,13 +17662,26 @@ external int uniffi_bark_ffi_checksum_method_wallet_import_vtxos();
 external int uniffi_bark_ffi_checksum_method_wallet_is_invoice_paid();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int
+uniffi_bark_ffi_checksum_method_wallet_legacy_board_funding_address();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_lightning_receive_state();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_lightning_send_state();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_list_all_exits();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_list_claimable_exits();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_list_finished_exits();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_list_live_exits();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_lock_vtxos();
@@ -13102,6 +17723,9 @@ external int uniffi_bark_ffi_checksum_method_wallet_offboard_all();
 external int uniffi_bark_ffi_checksum_method_wallet_offboard_vtxos();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_parse_payment_request();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_pay_lightning_address();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
@@ -13137,10 +17761,16 @@ uniffi_bark_ffi_checksum_method_wallet_pending_lightning_send_vtxos();
 external int uniffi_bark_ffi_checksum_method_wallet_pending_lightning_sends();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_pending_recovery();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_pending_round_input_vtxos();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_pending_round_states();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_presign_emergency_exit();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_progress_exits();
@@ -13173,6 +17803,10 @@ external int uniffi_bark_ffi_checksum_method_wallet_refresh_vtxos_delegated();
 external int uniffi_bark_ffi_checksum_method_wallet_refresh_vtxos_scheduled();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int
+uniffi_bark_ffi_checksum_method_wallet_remaining_exit_transactions();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_run_daemon();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
@@ -13180,6 +17814,9 @@ external int uniffi_bark_ffi_checksum_method_wallet_send_arkoor_payment();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_send_onchain();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_send_payment();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_sign_exit_claim_inputs();
@@ -13219,6 +17856,9 @@ external int uniffi_bark_ffi_checksum_method_wallet_sync_force_exited_vtxos();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_sync_pending_boards();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_sync_pending_recovery();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int
@@ -13263,6 +17903,9 @@ void _checkApiVersion() {
 }
 
 void _checkApiChecksums() {
+  if (uniffi_bark_ffi_checksum_func_decode_bolt11_invoice() != 43493) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
   if (uniffi_bark_ffi_checksum_func_default_vtxo_key_gap_limit() != 3344) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
@@ -13281,10 +17924,19 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_func_validate_mnemonic() != 33507) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_func_set_logger() != 16477) {
+  if (uniffi_bark_ffi_checksum_func_read_datadir_info() != 62647) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_func_init_wallet() != 41495) {
+  if (uniffi_bark_ffi_checksum_func_wallet_exists() != 29370) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_func_clear_logger() != 48287) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_func_set_logger() != 17909) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_func_init_wallet() != 2602) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_notificationholder_cancel_next_notification_wait() !=
@@ -13307,8 +17959,8 @@ void _checkApiChecksums() {
       43328) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_customonchainwalletcallbacks_finish_psbt() !=
-      24435) {
+  if (uniffi_bark_ffi_checksum_method_customonchainwalletcallbacks_sign_psbt() !=
+      17958) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_customonchainwalletcallbacks_is_mine() !=
@@ -13324,7 +17976,7 @@ void _checkApiChecksums() {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_customonchainwalletcallbacks_make_signed_p2a_cpfp() !=
-      46075) {
+      54481) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_customonchainwalletcallbacks_store_signed_p2a_cpfp() !=
@@ -13335,7 +17987,7 @@ void _checkApiChecksums() {
       29018) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_barklogger_log() != 30279) {
+  if (uniffi_bark_ffi_checksum_method_barklogger_log() != 3468) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_onchainwallet_balance() != 39213) {
@@ -13389,23 +18041,29 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_balance() != 37345) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_board_all() != 5667) {
+  if (uniffi_bark_ffi_checksum_method_wallet_balance_summary() != 9541) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_board_amount() != 54692) {
+  if (uniffi_bark_ffi_checksum_method_wallet_bip321_uri() != 64697) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_board_funding_address() != 8961) {
+  if (uniffi_bark_ffi_checksum_method_wallet_board_all() != 20725) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_board_psbt() != 28300) {
+  if (uniffi_bark_ffi_checksum_method_wallet_board_amount() != 52165) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_bolt11_invoice() != 54959) {
+  if (uniffi_bark_ffi_checksum_method_wallet_board_funding_address() != 44995) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_method_wallet_board_psbt() != 24319) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_method_wallet_bolt11_invoice() != 32731) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_bolt11_invoice_for_address() !=
-      56368) {
+      25554) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_broadcast_tx() != 46367) {
@@ -13436,6 +18094,9 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_config() != 23594) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
+  if (uniffi_bark_ffi_checksum_method_wallet_debug_info() != 12282) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
   if (uniffi_bark_ffi_checksum_method_wallet_drain_exits() != 45364) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
@@ -13447,7 +18108,7 @@ void _checkApiChecksums() {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_estimate_emergency_exit_fee() !=
-      44713) {
+      5118) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_estimate_lightning_receive_fee() !=
@@ -13465,6 +18126,9 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_estimate_offboard_fee() != 37073) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
+  if (uniffi_bark_ffi_checksum_method_wallet_estimate_payment_fee() != 53689) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
   if (uniffi_bark_ffi_checksum_method_wallet_estimate_refresh_fee() != 18182) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
@@ -13475,10 +18139,10 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_fingerprint() != 51021) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_get_exit_status() != 33054) {
+  if (uniffi_bark_ffi_checksum_method_wallet_get_exit_status() != 3037) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_get_exit_vtxos() != 20147) {
+  if (uniffi_bark_ffi_checksum_method_wallet_get_exit_vtxos() != 35836) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_get_expiring_vtxos() != 39689) {
@@ -13517,6 +18181,10 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_is_invoice_paid() != 5699) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
+  if (uniffi_bark_ffi_checksum_method_wallet_legacy_board_funding_address() !=
+      9227) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
   if (uniffi_bark_ffi_checksum_method_wallet_lightning_receive_state() !=
       27834) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
@@ -13524,7 +18192,16 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_lightning_send_state() != 53422) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
+  if (uniffi_bark_ffi_checksum_method_wallet_list_all_exits() != 11191) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
   if (uniffi_bark_ffi_checksum_method_wallet_list_claimable_exits() != 58660) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_method_wallet_list_finished_exits() != 44459) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_method_wallet_list_live_exits() != 16771) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_lock_vtxos() != 13415) {
@@ -13567,16 +18244,19 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_offboard_vtxos() != 64605) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_pay_lightning_address() != 43061) {
+  if (uniffi_bark_ffi_checksum_method_wallet_parse_payment_request() != 2160) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_pay_lightning_invoice() != 26921) {
+  if (uniffi_bark_ffi_checksum_method_wallet_pay_lightning_address() != 45319) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_pay_lightning_offer() != 25462) {
+  if (uniffi_bark_ffi_checksum_method_wallet_pay_lightning_invoice() != 48095) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_pay_lnurl() != 1459) {
+  if (uniffi_bark_ffi_checksum_method_wallet_pay_lightning_offer() != 53553) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_method_wallet_pay_lnurl() != 19202) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_peek_address() != 31847) {
@@ -13604,11 +18284,18 @@ void _checkApiChecksums() {
       8847) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
+  if (uniffi_bark_ffi_checksum_method_wallet_pending_recovery() != 25503) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
   if (uniffi_bark_ffi_checksum_method_wallet_pending_round_input_vtxos() !=
       54307) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_pending_round_states() != 11480) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_method_wallet_presign_emergency_exit() !=
+      32185) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_progress_exits() != 6255) {
@@ -13621,13 +18308,13 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_properties() != 9773) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_recover_vtxos() != 56476) {
+  if (uniffi_bark_ffi_checksum_method_wallet_recover_vtxos() != 57570) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_recovery_report() != 10331) {
+  if (uniffi_bark_ffi_checksum_method_wallet_recovery_report() != 3988) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_recovery_status() != 14132) {
+  if (uniffi_bark_ffi_checksum_method_wallet_recovery_status() != 60997) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_refresh_server() != 41162) {
@@ -13644,13 +18331,20 @@ void _checkApiChecksums() {
       50488) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
+  if (uniffi_bark_ffi_checksum_method_wallet_remaining_exit_transactions() !=
+      44959) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
   if (uniffi_bark_ffi_checksum_method_wallet_run_daemon() != 9520) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_send_arkoor_payment() != 32252) {
+  if (uniffi_bark_ffi_checksum_method_wallet_send_arkoor_payment() != 61332) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_send_onchain() != 42570) {
+  if (uniffi_bark_ffi_checksum_method_wallet_send_onchain() != 11375) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_method_wallet_send_payment() != 15378) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_sign_exit_claim_inputs() !=
@@ -13674,7 +18368,7 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_stop_daemon() != 7109) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_stop_daemon_wait() != 1734) {
+  if (uniffi_bark_ffi_checksum_method_wallet_stop_daemon_wait() != 53241) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_stuck_failed_lightning_sends() !=
@@ -13692,6 +18386,9 @@ void _checkApiChecksums() {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_sync_pending_boards() != 63453) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_method_wallet_sync_pending_recovery() != 40039) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_try_claim_all_lightning_receives() !=
@@ -13718,7 +18415,7 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_constructor_onchainwallet_custom() != 33645) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_constructor_onchainwallet_default() != 61714) {
+  if (uniffi_bark_ffi_checksum_constructor_onchainwallet_default() != 23070) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_constructor_wallet_open() != 45531) {

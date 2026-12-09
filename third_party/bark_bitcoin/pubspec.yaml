@@ -1,6 +1,6 @@
 name: bark_bitcoin
 description: An implementation of the Ark protocol on Bitcoin.
-version: 0.25.0+bark-0.7.1
+version: 0.28.0+bark-0.9.0
 repository: https://gitlab.com/ark-bitcoin/bark-ffi-bindings
 homepage: https://www.second.tech/
 

@@ -122,7 +122,7 @@ mixin FakeArkMoves implements ArkWalletBackend {
   @override
   Future<ArkBoardFunding> boardFunding(String fingerprint) async {
     fundingCalls++;
-    return ArkBoardFunding(address: 'bcrt1pboard$fundingCalls', expiryHeight: 5000, keypairIndex: fundingCalls);
+    return ArkBoardFunding(address: 'bcrt1pboard$fundingCalls', expiryHeight: 5000, userPubkey: 'pubkey$fundingCalls');
   }
 
   @override

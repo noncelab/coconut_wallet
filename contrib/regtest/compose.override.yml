@@ -28,3 +28,17 @@ services:
     volumes:
       # The faucet's dummy secrets plus the GitHub login files it requires (see regtest.sh)
       - ${COCONUT_FAUCET_SECRETS_DIR}:/secrets
+
+  # bark 0.9.0 from Second's images, like ark.second.tech, ahead of the faucet repo (bark 0.8.0)
+  captaind:
+    build:
+      dockerfile: ${COCONUT_REGTEST_DIR}/captaind.Dockerfile
+  watchmand:
+    build:
+      dockerfile: ${COCONUT_REGTEST_DIR}/captaind.Dockerfile
+  bark:
+    build:
+      dockerfile: ${COCONUT_REGTEST_DIR}/bark.Dockerfile
+  cln:
+    build:
+      dockerfile: ${COCONUT_REGTEST_DIR}/cln.Dockerfile

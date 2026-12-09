@@ -18,14 +18,28 @@ extension WalletNotificationsExtension on WalletInterface {
         final localHolder = notifications();
         holder = localHolder;
         () async {
+          // The loop stays live only while `holder` is still `localHolder`.
+          // `controller.hasListener` is not enough: a cancel that lands while
+          // no native wait is pending is a no-op, and a quick re-subscribe
+          // would make this stale loop look live again.
           try {
-            while (true) {
+            while (identical(holder, localHolder)) {
               final event = await localHolder.nextNotification();
-              if (event == null) break; // null signals cancellation
+              if (event == null || !identical(holder, localHolder)) {
+                break; // null signals cancellation
+              }
               controller.add(event);
             }
           } catch (e, st) {
-            controller.addError(e, st);
+            // A replaced holder's failure must not reach the new listener.
+            if (identical(holder, localHolder)) {
+              controller.addError(e, st);
+            }
+          } finally {
+            localHolder.dispose();
+            if (identical(holder, localHolder)) {
+              holder = null;
+            }
           }
         }();
       },

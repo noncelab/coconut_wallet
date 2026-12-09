@@ -3,13 +3,13 @@ import 'dart:convert';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 
-/// 핫월렛 온체인 잔액을 아크로 채울 때(보딩) 보낼 주소. 주소가 [expiryHeight]와 [keypairIndex]를 담고 있어 보딩 등록 때 같이 넘김
+/// 핫월렛 온체인 잔액을 아크로 채울 때(보딩) 보낼 주소. 주소가 [expiryHeight]와 [userPubkey]를 담고 있어 보딩 등록 때 같이 넘김
 class ArkBoardFunding {
-  const ArkBoardFunding({required this.address, required this.expiryHeight, required this.keypairIndex});
+  const ArkBoardFunding({required this.address, required this.expiryHeight, required this.userPubkey});
 
   final String address;
   final int expiryHeight;
-  final int keypairIndex;
+  final String userPubkey;
 }
 
 /// 아크 서버의 보딩 한도

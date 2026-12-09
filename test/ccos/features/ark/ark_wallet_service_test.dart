@@ -10,7 +10,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_wallet_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('the total adds spendable and every pending part', () {
+  test('the total adds spendable, what needs a refresh and every pending part', () {
     final balance = ArkBalance.fromBark(
       bark.Balance(
         spendableSats: 1000,
@@ -19,12 +19,16 @@ void main() {
         pendingLightningSendSats: 3,
         claimableLightningReceiveSats: 4,
         pendingBoardSats: 5,
+        needsRefreshSats: 100,
+        pendingArkoorSendSats: 6,
+        pendingOffboardSats: 7,
       ),
     );
 
     expect(balance.spendable, 1000);
-    expect(balance.pending, 15);
-    expect(balance.total, 1015);
+    expect(balance.needsRefresh, 100);
+    expect(balance.pending, 28);
+    expect(balance.total, 1128);
   });
 
   test('the fingerprint is the BIP32 master fingerprint without a passphrase', () async {

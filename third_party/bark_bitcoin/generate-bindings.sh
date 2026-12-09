@@ -59,10 +59,10 @@ if [ -z "$CARGO_TARGET" ] || [ "$CARGO_TARGET" = "null" ]; then
 fi
 
 echo "🔨 Building bark_ffi_dart..."
-cargo build --release
+cargo build --locked --release
 
 # Find bark-ffi library in deps (it has the UniFFI metadata embedded).
-# Pick the NEWEST match: stale builds from older `cargo build` runs linger in
+# Pick the NEWEST match: stale builds from older `cargo build --locked` runs linger in
 # deps/ under different hashes, and an old one carries outdated UniFFI metadata
 # (e.g. a renamed method), producing bindings that mismatch the freshly-built
 # dylib. Sort by mtime so we always use the lib just built above.
@@ -85,7 +85,7 @@ echo ""
 # 2. Auto-locate bark.udl from bark-ffi's source using cargo_metadata
 # 3. Generate Dart bindings to lib/src/generated/{namespace}.dart (namespace from bark.udl)
 echo "🔧 Generating Dart bindings with library mode..."
-cargo run --release --bin uniffi-bindgen -- "$BARK_FFI_LIB" --out-dir "$DART_PKG_DIR/lib/src/generated"
+cargo run --locked --release --bin uniffi-bindgen -- "$BARK_FFI_LIB" --out-dir "$DART_PKG_DIR/lib/src/generated"
 
 echo ""
 echo "✅ Dart bindings generated successfully!"

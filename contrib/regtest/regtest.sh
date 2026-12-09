@@ -29,10 +29,11 @@ if [[ ! -f "${FAUCET_DIR:-}/docker-compose.yml" ]]; then
 fi
 FAUCET_DIR="$(cd "$FAUCET_DIR" && pwd)"
 
-# Faucet commit whose captaind matches the app's bark version (bark 0.7.1)
-FAUCET_REV=b590fd2
+# Faucet commit the stack and configs come from (master, bark 0.8.0). captaind, watchmand and
+# bark come from Second's 0.9.0 images (./captaind.Dockerfile, ./bark.Dockerfile), matching the app
+FAUCET_REV=aaf655c
 if [[ "$(git -C "$FAUCET_DIR" rev-parse --short=7 HEAD 2>/dev/null)" != "$FAUCET_REV" ]]; then
-    echo "Warning: faucet repo is not at $FAUCET_REV (bark 0.7.1). Run: git -C \"$FAUCET_DIR\" checkout $FAUCET_REV" >&2
+    echo "Warning: faucet repo is not at $FAUCET_REV (faucet master). Run: git -C \"$FAUCET_DIR\" checkout $FAUCET_REV" >&2
 fi
 
 # The faucet always sets up GitHub login, but its dummy secrets lack those files

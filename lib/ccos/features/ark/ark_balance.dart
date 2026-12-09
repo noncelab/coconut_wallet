@@ -9,6 +9,9 @@ class ArkBalance {
     required this.pendingExit,
     required this.pendingLightningSend,
     required this.claimableLightningReceive,
+    this.needsRefresh = 0,
+    this.pendingArkoorSend = 0,
+    this.pendingOffboard = 0,
   });
 
   static const zero = ArkBalance(
@@ -27,6 +30,9 @@ class ArkBalance {
     pendingExit: balance.pendingExitSats,
     pendingLightningSend: balance.pendingLightningSendSats,
     claimableLightningReceive: balance.claimableLightningReceiveSats,
+    needsRefresh: balance.needsRefreshSats,
+    pendingArkoorSend: balance.pendingArkoorSendSats,
+    pendingOffboard: balance.pendingOffboardSats,
   );
 
   final int spendable;
@@ -36,14 +42,23 @@ class ArkBalance {
   final int pendingLightningSend;
   final int claimableLightningReceive;
 
-  /// Sats held by operations in progress.
-  int get pending => pendingInRound + pendingBoard + pendingExit + pendingLightningSend + claimableLightningReceive;
+  /// 만료되어 보낼 수 없고 갱신해야 쓸 수 있는 금액
+  final int needsRefresh;
+  final int pendingArkoorSend;
+  final int pendingOffboard;
 
-  /// Everything that belongs to the Ark wallet, mirroring `Balance::total()` on bark master.
-  ///
-  /// bark 0.7.1 has no total of its own. Sats held by an offboard or an Ark send in progress are
-  /// in no field. Switch to bark's `summary()` once the SDK ships it.
-  int get total => spendable + pending;
+  /// Sats held by operations in progress.
+  int get pending =>
+      pendingInRound +
+      pendingBoard +
+      pendingExit +
+      pendingLightningSend +
+      claimableLightningReceive +
+      pendingArkoorSend +
+      pendingOffboard;
+
+  /// Ark 지갑에 속한 전부, bark `Balance::total()`과 같음
+  int get total => spendable + needsRefresh + pending;
 
   /// bark 0.7.1 counts the inputs of a delegated round the server hasn't picked up yet both as
   /// spendable and as pending in round. Takes those [sats] out of pending in round once.
@@ -57,5 +72,8 @@ class ArkBalance {
             pendingExit: pendingExit,
             pendingLightningSend: pendingLightningSend,
             claimableLightningReceive: claimableLightningReceive,
+            needsRefresh: needsRefresh,
+            pendingArkoorSend: pendingArkoorSend,
+            pendingOffboard: pendingOffboard,
           );
 }
