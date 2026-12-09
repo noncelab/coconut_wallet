@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert' show latin1;
+import 'dart:math' show min;
 
 import 'package:coconut_design_system/coconut_design_system.dart' show CoconutSwitch;
 import 'package:coconut_lib/coconut_lib.dart';
@@ -20,6 +22,7 @@ import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.da
 import 'package:coconut_wallet/widgets/common/buttons/single_button.dart';
 import 'package:coconut_wallet/widgets/common/loading/loading_indicator.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
+import 'package:flutter/cupertino.dart' show CupertinoApp;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader, PlatformException, rootBundle;
@@ -131,13 +134,7 @@ void main() {
     NetworkType.setNetworkType(NetworkType.regtest);
   });
 
-  Widget app(
-    EntitlementService? premium,
-    Widget home, {
-    bool reduceMotion = false,
-    double textScale = 1,
-    ScreenViewRecorder? recorder,
-  }) => MultiProvider(
+  Widget withServices(EntitlementService? premium, Widget child, {ScreenViewRecorder? recorder}) => MultiProvider(
     providers: [
       if (recorder != null)
         Provider<AnalyticsService>.value(value: recorder)
@@ -147,7 +144,19 @@ void main() {
       ChangeNotifierProvider<AuthProvider>.value(value: _Auth()),
       if (premium != null) Provider<EntitlementService>.value(value: premium),
     ],
-    child: MaterialApp(
+    child: child,
+  );
+
+  Widget app(
+    EntitlementService? premium,
+    Widget home, {
+    bool reduceMotion = false,
+    double textScale = 1,
+    ScreenViewRecorder? recorder,
+  }) => withServices(
+    premium,
+    recorder: recorder,
+    MaterialApp(
       theme: buildCoconutThemeData(variant: CoconutThemeVariant.light),
       navigatorObservers: [if (recorder != null) recorder.observer],
       builder:
@@ -988,6 +997,226 @@ void main() {
       await tester.tap(findText('open'));
       await tester.pumpAndSettle();
     }
+
+    Future<GlobalKey> openSubscriptionForFrames(WidgetTester tester, CoconutThemeVariant theme) async {
+      final renderKey = GlobalKey();
+      await tester.runAsync(() async {
+        await (FontLoader('Pretendard')..addFont(rootBundle.load('assets/fonts/Pretendard-Regular.ttf'))).load();
+      });
+      await tester.pumpWidget(
+        withServices(
+          FakeEntitlementService(products: _products),
+          CupertinoApp(
+            localizationsDelegates: const [DefaultMaterialLocalizations.delegate],
+            builder:
+                (_, child) => Theme(
+                  data: buildCoconutThemeData(variant: theme),
+                  child: RepaintBoundary(key: renderKey, child: child!),
+                ),
+            home: const AppSettingsScreen(),
+          ),
+        ),
+      );
+      final settingsRow = find.byKey(const Key('app-settings-premium'));
+      await tester.ensureVisible(settingsRow);
+      await tester.tap(settingsRow);
+      await tester.pumpAndSettle();
+      return renderKey;
+    }
+
+    for (final (from, to) in [(390, 390), (680, 360), (360, 680)]) {
+      testWidgets(
+        'Premium 소개를 열고 닫는 매 프레임에 제목 하나가 중앙에 있다 ($from → $to)',
+        (tester) async {
+          NetworkType.setNetworkType(NetworkType.mainnet);
+          final dpr = from == to ? 3.0 : 2.5;
+          tester.view.devicePixelRatio = dpr;
+          void resize(int width) => tester.view.physicalSize = Size(width * dpr, (from == to ? 844 : 840) * dpr);
+          resize(to);
+          addTearDown(tester.view.reset);
+          final renderKey = await openSubscriptionForFrames(tester, CoconutThemeVariant.light);
+          final layer = tester.renderObject<RenderRepaintBoundary>(find.byKey(renderKey)).debugLayer! as OffsetLayer;
+          // RGBA 한 바이트를 Latin-1 한 문자로 보관하면 전체 화면에서 글자 무늬를 그대로 검색할 수 있다.
+          Future<String> captureRgba() async =>
+              (await tester.runAsync(() async {
+                final image = await layer.toImage(Offset.zero & (tester.view.physicalSize / dpr), pixelRatio: dpr);
+                try {
+                  return latin1.decode((await image.toByteData())!.buffer.asUint8List());
+                } finally {
+                  image.dispose();
+                }
+              }))!;
+
+          Future<({Map<int, String> rowsAtOffset, String glyphScanline})> restingTitle(int width) async {
+            resize(width);
+            await tester.pumpAndSettle();
+            final title = tester.getRect(find.text(t.premium.name));
+            expect(title.center.dx, closeTo(width / 2, 0.01));
+            final rect = title.inflate(4);
+            final rgba = await captureRgba();
+            final stride = tester.view.physicalSize.width.round() * 4;
+            final left = (rect.left * dpr).floor() * 4;
+            final right = (rect.right * dpr).ceil() * 4;
+            final rowsAtOffset = {
+              for (var y = (rect.top * dpr).floor(); y < (rect.bottom * dpr).ceil(); y++)
+                y * stride + left: rgba.substring(y * stride + left, y * stride + right),
+            };
+            // 제목 가운데를 가로지르는 한 줄에서 흰 여백을 버리면 다른 위치의 복제도 검출한다.
+            final middle = rowsAtOffset.values.elementAt(rowsAtOffset.length ~/ 2);
+            final firstInk = middle.codeUnits.indexWhere((channel) => channel < 128);
+            expect(firstInk, isNonNegative);
+            final glyphScanline = middle.substring(firstInk ~/ 4 * 4);
+            expect(glyphScanline.allMatches(rgba), hasLength(1));
+            return (rowsAtOffset: rowsAtOffset, glyphScanline: glyphScanline);
+          }
+
+          final end = await restingTitle(to);
+          final start = from == to ? end : await restingTitle(from);
+          final close = find.descendant(of: find.byType(PremiumPaywallScreen), matching: find.byTooltip('Close')).first;
+          final footer = find.byKey(const Key('premium-paywall-bottom'));
+          final failures = <String>[];
+          Future<void> checkTransition(String direction, {double? footerAtRest}) async {
+            await tester.pump();
+            for (var ms = 0; ms <= 520; ms += 4) {
+              if (ms == 64 && from != to) resize(to);
+              if (ms > 0) await tester.pump(const Duration(milliseconds: 4));
+              if (footerAtRest != null && ms == 32) expect(tester.getTopLeft(footer).dy, footerAtRest);
+              if (footerAtRest != null && ms == 200) expect(tester.getTopLeft(footer).dy, greaterThan(footerAtRest));
+              final reference = ms < 64 ? start : end;
+              final rgba = await captureRgba();
+              final centered = reference.rowsAtOffset.entries.every((row) => rgba.startsWith(row.value, row.key));
+              final copies = reference.glyphScanline.allMatches(rgba).length;
+              if (!centered || copies != 1) failures.add('$direction ${ms}ms centered=$centered copies=$copies');
+              await saveM14Render(tester, renderKey, NetworkType.mainnet, 'premium-$direction-$from-$to-$ms');
+            }
+          }
+
+          await tester.tap(find.byKey(const Key('premium-subscription-see-plans')));
+          await checkTransition('push');
+          expect(tester.widget<AppBar>(find.byType(AppBar)).toolbarHeight, kToolbarHeight);
+          resize(from);
+          await tester.pumpAndSettle();
+          final footerAtRest = tester.getTopLeft(footer).dy;
+          await tester.tap(close.hitTestable());
+          await checkTransition('pop', footerAtRest: footerAtRest);
+          expect(find.byType(PremiumPaywallScreen), findsNothing);
+          expect(failures, isEmpty);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
+      );
+    }
+
+    for (final theme in [CoconutThemeVariant.light, CoconutThemeVariant.dark]) {
+      for (final inset in [0, 24]) {
+        testWidgets(
+          'Premium 소개 아이콘이 제자리에서 겹치지 않고 바뀐다 (${theme.name}, 여백 ${inset}dp)',
+          (tester) async {
+            NetworkType.setNetworkType(NetworkType.mainnet);
+            const dpr = 3.0;
+            tester.view.devicePixelRatio = dpr;
+            tester.view.physicalSize = const Size(390 * dpr, 844 * dpr);
+            tester.view.padding = tester.view.viewPadding = FakeViewPadding(top: inset * dpr);
+            addTearDown(tester.view.reset);
+            final renderKey = await openSubscriptionForFrames(tester, theme);
+            final layer = tester.renderObject<RenderRepaintBoundary>(find.byKey(renderKey)).debugLayer! as OffsetLayer;
+            final backCenter = tester.getCenter(find.byTooltip('Back').hitTestable());
+            expect(backCenter.dy, inset + kToolbarHeight / 2);
+            final close = find.descendant(of: find.byType(PremiumPaywallScreen), matching: find.byTooltip('Close'));
+
+            // 고정된 버튼과 본문을 지나는 버튼을 함께 볼 수 있게 왼쪽 세로 띠만 읽는다.
+            final strip = Rect.fromLTRB(backCenter.dx - 12, 0, backCenter.dx + 16, 844);
+            final stride = (strip.width * dpr).round();
+            Future<({int back, int cross})> strokeContrast(Offset? closeCenter) async {
+              final pixels =
+                  (await tester.runAsync(() async {
+                    final image = await layer.toImage(strip, pixelRatio: dpr);
+                    try {
+                      return (await image.toByteData())!;
+                    } finally {
+                      image.dispose();
+                    }
+                  }))!;
+              int contrast(double dx, double y) {
+                if (y < strip.top || y >= strip.bottom) return 0;
+                final row = (y * dpr).floor() * stride;
+                int red(double x) => pixels.getUint8(4 * (row + ((x - strip.left) * dpr).floor()));
+                final difference = red(backCenter.dx + 14) - red(backCenter.dx + dx);
+                return theme == CoconutThemeVariant.light ? difference : -difference;
+              }
+
+              // 화살표의 오른쪽 가로획과 ✕의 네 대각선은 서로 구별된다. 가장 옅은 점까지 확인한다.
+              final back = [
+                for (final x in [2.0, 4.0, 6.0]) contrast(x, backCenter.dy),
+              ].reduce(min);
+              final cross =
+                  closeCenter == null
+                      ? 0
+                      : [
+                        for (final x in [-4.0, 4.0])
+                          for (final y in [-4.0, 4.0]) contrast(x, closeCenter.dy + y),
+                      ].reduce(min);
+              return (back: back, cross: cross);
+            }
+
+            // 4ms 간격에 실제 60Hz 시각을 합쳐 383⅓~466⅔ms의 여섯 프레임도 그대로 검사한다.
+            final times =
+                {
+                    for (var ms = 0; ms <= 520; ms += 4) ms * 1000,
+                    for (var frame = 0; frame <= 31; frame++) (frame * Duration.microsecondsPerSecond / 60).round(),
+                  }.toList()
+                  ..sort();
+            final overlaps = <String>[], outsideBar = <String>[], offCenter = <String>[], wrongGlyph = <String>[];
+            Future<void> checkIcons(String direction) async {
+              await tester.pump();
+              var previous = 0;
+              final fadedBack = <int>{}, fadedClose = <int>{};
+              for (final us in times) {
+                if (us > previous) await tester.pump(Duration(microseconds: us - previous));
+                previous = us;
+                final center = close.evaluate().isEmpty ? null : tester.getCenter(close.first);
+                final ink = await strokeContrast(center);
+                final frame = '$direction $us µs';
+                // 한 채널의 2단계 반올림까지 허용한다. 아주 옅은 획도 겹침에 포함한다.
+                if (center != null && ink.cross > 2) {
+                  if (ink.back > 2) overlaps.add(frame);
+                  if (center.dy + 8 > inset + kToolbarHeight) outsideBar.add(frame);
+                  if ((center - backCenter).distance > 0.5) offCenter.add(frame);
+                }
+                if (ink.back > 8 && ink.back < 200) fadedBack.add(ink.back);
+                if (ink.cross > 8 && ink.cross < 200) fadedClose.add(ink.cross);
+                final open = direction == 'push' ? us : 500000 - us;
+                if (open <= 240000 && (ink.back < 200 || ink.cross > 2)) wrongGlyph.add(frame);
+                if (open >= 450000 && (ink.back > 2 || ink.cross < 24)) wrongGlyph.add(frame);
+                await saveM14Render(
+                  tester,
+                  renderKey,
+                  NetworkType.mainnet,
+                  'icons-${theme.name}-$inset-$direction-$us',
+                );
+              }
+              if (fadedBack.length < 3 || fadedClose.length < 3) wrongGlyph.add('$direction 페이드 단계 부족');
+            }
+
+            await tester.tap(find.byKey(const Key('premium-subscription-see-plans')));
+            await checkIcons('push');
+            await tester.tap(close.hitTestable());
+            await checkIcons('pop');
+            expect(
+              {'겹침': overlaps, '본문 위 ✕': outsideBar, '제자리 밖 ✕': offCenter, '아이콘 전환': wrongGlyph},
+              {'겹침': isEmpty, '본문 위 ✕': isEmpty, '제자리 밖 ✕': isEmpty, '아이콘 전환': isEmpty},
+            );
+          },
+          variant: TargetPlatformVariant.only(TargetPlatform.android),
+        );
+      }
+    }
+
+    testWidgets('리포트에서 직접 연 Premium 소개는 60dp 앱 바를 쓴다', (tester) async {
+      final premium = FakeEntitlementService(products: _products);
+      addTearDown(premium.dispose);
+      await pumpPaywall(tester, premium, source: PaywallSource.report);
+      expect(tester.widget<AppBar>(find.byType(AppBar)).toolbarHeight, 60);
+    });
 
     testWidgets('restore feedback in subscription management reflects a pending payment', (tester) async {
       final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.pending));
