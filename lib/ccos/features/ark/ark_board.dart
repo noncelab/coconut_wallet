@@ -38,15 +38,16 @@ class ArkBoardTerms {
   bool allows(int amountSats) => amountSats >= minimumSats && (maxAmountSats == null || amountSats <= maxAmountSats!);
 }
 
-/// 채우기 거래 ID. RBF로 바뀐 거래는 bark가 보딩으로 알아보지 못해 수수료 올리기를 막음
-class ArkBoardFundingTxids {
-  ArkBoardFundingTxids([SharedPrefsRepository? prefs]) : _prefs = prefs ?? SharedPrefsRepository();
+/// 아크가 만든 핫월렛 거래 ID 목록. 거래 상세 안내 카드에 씀
+class ArkTxids {
+  ArkTxids(this._key, [SharedPrefsRepository? prefs]) : _prefs = prefs ?? SharedPrefsRepository();
 
+  final String _key;
   final SharedPrefsRepository _prefs;
   static const _keep = 50;
 
   List<String> _read() {
-    final encoded = _prefs.getStringOrNull(SharedPrefKeys.kArkBoardFundingTxids);
+    final encoded = _prefs.getStringOrNull(_key);
     if (encoded == null || encoded.isEmpty) return const [];
     return (jsonDecode(encoded) as List).cast<String>();
   }
@@ -56,6 +57,21 @@ class ArkBoardFundingTxids {
   Future<void> add(String txid) async {
     final txids = [..._read().where((known) => known != txid), txid];
     final kept = txids.length > _keep ? txids.sublist(txids.length - _keep) : txids;
-    await _prefs.setString(SharedPrefKeys.kArkBoardFundingTxids, jsonEncode(kept));
+    await _prefs.setString(_key, jsonEncode(kept));
   }
+}
+
+/// 채우기 거래 ID. RBF로 바뀐 거래는 bark가 보딩으로 알아보지 못해 수수료 올리기를 막음
+class ArkBoardFundingTxids extends ArkTxids {
+  ArkBoardFundingTxids([SharedPrefsRepository? prefs]) : super(SharedPrefKeys.kArkBoardFundingTxids, prefs);
+}
+
+/// 서버 없이 출금 수수료를 bark 내장 지갑으로 옮긴 거래 ID
+class ArkExitFeeTxids extends ArkTxids {
+  ArkExitFeeTxids([SharedPrefsRepository? prefs]) : super(SharedPrefKeys.kArkExitFeeTxids, prefs);
+}
+
+/// 서버 없이 출금 뒤 남은 수수료를 돌려준 거래 ID
+class ArkExitFeeReturnTxids extends ArkTxids {
+  ArkExitFeeReturnTxids([SharedPrefsRepository? prefs]) : super(SharedPrefKeys.kArkExitFeeReturnTxids, prefs);
 }

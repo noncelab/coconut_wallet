@@ -146,6 +146,8 @@ class SharedPrefKeys {
     kArkWalletExit,
     kArkWalletExitHistory,
     kArkBoardFundingTxids,
+    kArkExitFeeTxids,
+    kArkExitFeeReturnTxids,
   ];
 
   /// 코코넛 오픈 스토어 소개 카드 숨김 만료일
@@ -168,6 +170,10 @@ class SharedPrefKeys {
 
   /// 아크 채우기 거래 ID들. 핫월렛 거래 상세에서 RBF를 막는 데 씀
   static const String kArkBoardFundingTxids = 'ark_board_funding_txids_v1';
+
+  /// 서버 없이 출금 수수료를 옮긴 거래와 남은 수수료를 돌려준 거래 ID들. 핫월렛 거래 상세 안내 카드에 씀
+  static const String kArkExitFeeTxids = 'ark_exit_fee_txids_v1';
+  static const String kArkExitFeeReturnTxids = 'ark_exit_fee_return_txids_v1';
 
   /// CCOS feature runtime
   static const String kCcosActivatedFeatureIds = 'CCOS_ACTIVATED_FEATURE_IDS';

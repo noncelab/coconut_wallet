@@ -30,10 +30,10 @@ void main() {
       ),
     );
 
-    final from = tester.getTopLeft(find.text('내 지갑'));
+    final from = tester.getTopLeft(find.text(arkWrapWords('내 지갑')));
     final amount = tester.getTopLeft(find.text('amount box'));
-    final fee = tester.getTopLeft(find.text('네트워크 수수료 530 sats'));
-    final to = tester.getTopLeft(find.text('아크 지갑'));
+    final fee = tester.getTopLeft(find.text(arkWrapWords('네트워크 수수료 530 sats')));
+    final to = tester.getTopLeft(find.text(arkWrapWords('아크 지갑')));
     final arrival = tester.getTopLeft(find.text('+ 49,470 sats'));
     expect([
       from.dy,
@@ -46,7 +46,7 @@ void main() {
     expect(find.text(t.ark_wallet.export_to), findsOneWidget);
     expect(find.text(t.ark_wallet.wallet_balance(amount: '240,198 sats')), findsOneWidget);
     expect(find.text(t.ark_wallet.wallet_balance(amount: '310 sats')), findsOneWidget);
-    expect(find.text('3블록(약 30분) 뒤 아크 잔액에 들어와요'), findsOneWidget);
+    expect(find.text(arkWrapWords('3블록(약 30분) 뒤 아크 잔액에 들어와요')), findsOneWidget);
     expect(find.text(t.ark_wallet.move_total), findsOneWidget);
     final total = tester.getTopLeft(find.text('50,000 sats')).dy;
     expect(total, greaterThan(fee.dy));
@@ -86,7 +86,7 @@ void main() {
 
     expect(find.byKey(const Key('ark-move-from-change')), findsOneWidget);
     expect(find.byKey(const Key('ark-move-to-change')), findsNothing);
-    await tester.tap(find.text('내 지갑'));
+    await tester.tap(find.text(arkWrapWords('내 지갑')));
     expect(tapped, 1);
   });
 }

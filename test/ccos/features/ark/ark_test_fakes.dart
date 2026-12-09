@@ -359,6 +359,15 @@ class FakeArkWallets extends Fake with ChangeNotifier implements WalletProvider 
 
   @override
   WalletAddress getReceiveAddress(int walletId) => receiveAddresses[walletId]!;
+
+  /// 주소 → 그 주소를 가진 지갑 id
+  final Map<String, int> addressOwners = {};
+
+  @override
+  int? findWalletIdContainingAddress(String address) => addressOwners[address];
+
+  @override
+  WalletItemBase getWalletById(int id) => wallets.firstWhere((wallet) => wallet.id == id);
 }
 
 /// 내 지갑 하나, 내보내기 주소 고르기에서 봄

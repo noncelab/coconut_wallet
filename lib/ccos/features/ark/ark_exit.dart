@@ -93,6 +93,7 @@ class ArkExitSession {
     this.returnedSats,
     this.destinationPath,
     this.feeWalletId,
+    this.feeReturnAddress,
   });
 
   final List<String> vtxoIds;
@@ -106,6 +107,9 @@ class ArkExitSession {
 
   /// 수수료를 가져온 지갑
   final int? feeWalletId;
+
+  /// 남은 수수료를 돌려줄 수수료 낸 지갑 주소. 없으면 받는 주소
+  final String? feeReturnAddress;
   final int fundingSats;
   final int feeRateSatPerVb;
 
@@ -181,6 +185,7 @@ class ArkExitSession {
     returnedSats: returnedSats ?? this.returnedSats,
     destinationPath: destinationPath,
     feeWalletId: feeWalletId,
+    feeReturnAddress: feeReturnAddress,
   );
 
   Map<String, dynamic> toJson() => {
@@ -205,6 +210,7 @@ class ArkExitSession {
     'returnedSats': returnedSats,
     'destinationPath': destinationPath,
     'feeWalletId': feeWalletId,
+    'feeReturnAddress': feeReturnAddress,
   };
 
   factory ArkExitSession.fromJson(Map<String, dynamic> json) => ArkExitSession(
@@ -235,6 +241,7 @@ class ArkExitSession {
     returnedSats: json['returnedSats'] as int?,
     destinationPath: json['destinationPath'] as String?,
     feeWalletId: json['feeWalletId'] as int?,
+    feeReturnAddress: json['feeReturnAddress'] as String?,
   );
 }
 
@@ -308,6 +315,6 @@ Future<ArkExitSession> _claim(ArkExitSteps steps, ArkExitSession session) async 
 /// 수수료 지갑에 미확정 거래가 있으면 다음에 다시
 Future<ArkExitSession> _settle(ArkExitSteps steps, ArkExitSession session) async {
   if (session.feeReturned || await steps.exitFeePendingSats() > 0) return session;
-  final returned = await steps.returnExitFee(session.destination, session.feeRateSatPerVb);
+  final returned = await steps.returnExitFee(session.feeReturnAddress ?? session.destination, session.feeRateSatPerVb);
   return session.copyWith(feeReturned: true, returnedSats: returned);
 }

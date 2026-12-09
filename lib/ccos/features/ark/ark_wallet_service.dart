@@ -583,7 +583,8 @@ class _BarkExitSteps implements ArkExitSteps {
     // 입력 하나 약 68vB, 출력과 기본 약 54vB로 넉넉히 잡음
     final amount = total - feeRateSatPerVb * (68 * confirmed.length + 54);
     if (amount < 1000) return 0;
-    await feeWallet.send(address: address, amountSats: amount, feeRateSatPerVb: feeRateSatPerVb);
+    final txid = await feeWallet.send(address: address, amountSats: amount, feeRateSatPerVb: feeRateSatPerVb);
+    await ArkExitFeeReturnTxids().add(txid);
     return amount;
   });
 }

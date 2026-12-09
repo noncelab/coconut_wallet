@@ -17,6 +17,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/view_model/ccos/ark/ark_wallet_home_view_model.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_home_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_settings_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_vtxo_list_screen.dart';
@@ -656,19 +657,20 @@ void main() {
         await tester.tap(find.byKey(const Key('ark-exit-next')));
         await tester.pumpAndSettle();
 
-        final from = tester.getTopLeft(find.text(t.ark_wallet.wallet_name)).dy;
+        final from = tester.getTopLeft(find.text(arkWrapWords(t.ark_wallet.wallet_name))).dy;
         final arrival = tester.getTopLeft(find.byKey(const Key('ark-move-arrival'))).dy;
         expect(find.byKey(const Key('ark-exit-route')), findsOneWidget);
         expect(from, lessThan(arrival));
         expect(find.byKey(const Key('ark-exit-fee-wallet')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('ark-exit-claim-tooltip')));
-        await tester.pumpAndSettle();
+        final arrivalSuffix = t.ark_wallet.exit_arrival_detail(time: 'T', fee: 'F').split('F').last;
         expect(
-          find.text(TextUtils.preventLineBreakInsideWords(t.ark_wallet.exit_claim_fee_tooltip), findRichText: true),
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                (widget.data ?? widget.textSpan?.toPlainText() ?? '').replaceAll('\u2060', '').endsWith(arrivalSuffix),
+          ),
           findsOneWidget,
         );
-        await tester.tapAt(const Offset(20, 700));
-        await tester.pumpAndSettle();
         expect(find.byKey(const Key('ark-move-to-change')), findsNothing);
         expect(find.byType(InfoRowArrow), findsNothing);
         expect(find.text(TextUtils.preventLineBreakInsideWords(t.ark_wallet.exit_no_fee_wallet)), findsOneWidget);
@@ -801,7 +803,7 @@ void main() {
       );
       await openExit(tester, wallet);
 
-      expect(find.text(t.ark_wallet.exit_phase_done), findsOneWidget);
+      expect(find.text(arkWrapWords(t.ark_wallet.exit_phase_done_unknown)), findsOneWidget);
       expect(find.text(t.ark_wallet.duration_minutes(n: 30)), findsOneWidget);
       expect(find.text(t.ark_wallet.from), findsOneWidget);
       expect(

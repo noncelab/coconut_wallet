@@ -75,6 +75,14 @@ class TransactionDetailViewModel extends ChangeNotifier {
   /// Bark Wallet 채우기 거래. 대체 거래는 bark가 따라가지 않아 빨리 보내기를 감춤
   bool isArkFill(TransactionRecord tx) => _isSendType && ArkBoardFundingTxids().contains(tx.transactionHash);
 
+  /// Bark Wallet이 만든 거래면 그 종류. 거래 상세 안내 카드에 씀
+  ArkTxNote? arkTxNote(TransactionRecord tx) {
+    if (isArkFill(tx)) return ArkTxNote.fill;
+    if (ArkExitFeeTxids().contains(tx.transactionHash)) return ArkTxNote.exitFee;
+    if (ArkExitFeeReturnTxids().contains(tx.transactionHash)) return ArkTxNote.exitFeeReturn;
+    return null;
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -552,3 +560,5 @@ class TransactionDetailViewModel extends ChangeNotifier {
     // }
   }
 }
+
+enum ArkTxNote { fill, exitFee, exitFeeReturn }

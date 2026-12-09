@@ -148,15 +148,8 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
                         CoconutLayout.spacing_500h,
                         _buildAmount(tx),
                         CoconutLayout.spacing_400h,
-                        if (viewModel.isArkFill(tx)) ...[
-                          TransactionNoteCard(
-                            key: const ValueKey('tx-detail-ark-fill'),
-                            title: t.ark_wallet.fill_tx_badge,
-                            text:
-                                tx.blockHeight == 0
-                                    ? t.ark_wallet.fill_tx_fee_bump_unavailable
-                                    : t.ark_wallet.fill_tx_explain,
-                          ),
+                        if (viewModel.arkTxNote(tx) case final note?) ...[
+                          _buildArkTxNote(tx, note),
                           CoconutLayout.spacing_300h,
                         ],
                         if (_isTransactionStatusPending(txList.last) && viewModel.isSendType != null) ...[
@@ -684,6 +677,24 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
       ),
     );
   }
+
+  Widget _buildArkTxNote(TransactionRecord tx, ArkTxNote note) => switch (note) {
+    ArkTxNote.fill => TransactionNoteCard(
+      key: const ValueKey('tx-detail-ark-fill'),
+      title: t.ark_wallet.fill_tx_badge,
+      text: tx.blockHeight == 0 ? t.ark_wallet.fill_tx_fee_bump_unavailable : t.ark_wallet.fill_tx_explain,
+    ),
+    ArkTxNote.exitFee => TransactionNoteCard(
+      key: const ValueKey('tx-detail-ark-exit-fee'),
+      title: t.ark_wallet.exit_fee_tx_badge,
+      text: t.ark_wallet.exit_fee_tx_explain,
+    ),
+    ArkTxNote.exitFeeReturn => TransactionNoteCard(
+      key: const ValueKey('tx-detail-ark-exit-fee-return'),
+      title: t.ark_wallet.exit_fee_return_tx_badge,
+      text: t.ark_wallet.exit_fee_return_tx_explain,
+    ),
+  };
 
   List<UtxoTag> _getOutputTagsForTransaction(BuildContext context, int walletId, TransactionRecord tx) {
     final tagProvider = context.read<UtxoTagProvider>();

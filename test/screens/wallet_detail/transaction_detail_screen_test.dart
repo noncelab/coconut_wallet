@@ -391,6 +391,36 @@ void main() {
       expect((pushedArguments.single as TransactionFeeBumpingRouteArgs).feeBumpingType, FeeBumpingType.rbf);
     });
 
+    testWidgets('서버 없이 출금 수수료를 옮긴 거래에는 안내 카드를 보여 주고 빨리 보내기는 그대로 둔다', (tester) async {
+      node.setSyncing(1, false);
+      await ArkExitFeeTxids().add(_tx.transactionHash);
+      await openDetail(tester, _normalTransaction, blockHeight: 0);
+      final transactions =
+          tester.element(find.byType(TransactionDetailScreen)).read<TransactionProvider>() as _Transactions;
+      transactions.replaceRecord(correctedSentRecord());
+      await tester.pump(const Duration(milliseconds: 300));
+      await capture(tester, 'exit_fee_tx_card');
+
+      expect(find.byKey(const ValueKey('tx-detail-ark-exit-fee')), findsOneWidget);
+      expect(find.text(t.ark_wallet.exit_fee_tx_explain), findsOneWidget);
+      expect(
+        tester
+            .widget<Visibility>(find.ancestor(of: find.text(t.quick_send), matching: find.byType(Visibility)))
+            .visible,
+        isTrue,
+      );
+    });
+
+    testWidgets('남은 수수료를 돌려받은 거래에는 반환 안내 카드를 보여 준다', (tester) async {
+      await ArkExitFeeReturnTxids().add(_tx.transactionHash);
+      await openDetail(tester, _normalTransaction);
+      await tester.pump(const Duration(milliseconds: 300));
+      await capture(tester, 'exit_fee_return_tx_card');
+
+      expect(find.byKey(const ValueKey('tx-detail-ark-exit-fee-return')), findsOneWidget);
+      expect(find.text(t.ark_wallet.exit_fee_return_tx_explain), findsOneWidget);
+    });
+
     testWidgets('아크 지갑 채우기 거래는 빨리 보내기를 막는다', (tester) async {
       node.setSyncing(1, false);
       await openDetail(tester, _normalTransaction, blockHeight: 0);

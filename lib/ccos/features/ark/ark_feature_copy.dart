@@ -79,7 +79,7 @@ class ArkFeatureCopySource {
       '2026년 BTC Prague에서 코코넛에 아크를 넣은 데모를 보여 드렸어요. 코코넛 사용자는 이미 키를 직접 갖고 있으니, 같은 앱에서 채널 관리 없이 라이트닝과 아크 결제도 쓸 수 있으면 했어요.',
       '그 뒤 Bark로 개념 증명을 만들었고, 코코넛 팀과 함께 다듬어 지금 오픈 스토어의 Bark Wallet이 되었어요.',
     ],
-    belief: '키를 직접 가진다고 라이트닝을 포기할 필요는 없어요.',
+    belief: '라이트닝을 사용한다고 셀프 커스터디를 포기할 필요는 없어요.',
   );
 
   static const ArkFeatureCopy _en = ArkFeatureCopy(

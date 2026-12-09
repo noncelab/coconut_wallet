@@ -115,6 +115,28 @@ void main() {
     },
   );
 
+  test('the leftover fee goes back to the wallet that paid it, and old sessions keep the receiving address', () async {
+    steps.progress = const ArkExitProgress(
+      spent: false,
+      onChain: true,
+      allClaimable: true,
+      claimableHeight: 1144,
+      txDone: 3,
+      txTotal: 3,
+    );
+    final paidFrom = ArkExitSession.fromJson({
+      ..._session(phase: ArkExitPhase.exiting).toJson(),
+      'feeReturnAddress': 'bcrt1qfeewallet',
+    });
+    await nextArkExitState(steps, paidFrom, tipHeight: 1144);
+    expect(steps.calls.sublist(steps.calls.length - 2), ['claim bcrt1qmine', 'return bcrt1qfeewallet']);
+
+    steps.calls.clear();
+    final old = ArkExitSession.fromJson(_session(phase: ArkExitPhase.exiting).toJson()..remove('feeReturnAddress'));
+    await nextArkExitState(steps, old, tipHeight: 1144);
+    expect(steps.calls.sublist(steps.calls.length - 2), ['claim bcrt1qmine', 'return bcrt1qmine']);
+  });
+
   test('the fee paid counts the funding fee, what the fee wallet kept and the claim fee, not what came back', () async {
     steps.returned = 1800;
     steps.progress = const ArkExitProgress(

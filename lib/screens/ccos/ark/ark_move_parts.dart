@@ -192,6 +192,10 @@ Widget arkMoveProblemText(BuildContext context, String message, {Color? color}) 
 String arkFeeRateText(num satPerVb) =>
     '${satPerVb.toStringAsFixed(1).replaceAll('.', NumberFormatConfig.instance.decimalSeparator)} ${t.send_screen.fee_rate_suffix}';
 
+/// 한국어는 단어 중간에서 줄이 바뀌지 않게
+String arkWrapWords(String text) =>
+    LocaleSettings.currentLocale == AppLocale.ko ? TextUtils.preventLineBreakInsideWords(text) : text;
+
 /// 채우기·내보내기의 흐름. 위에서 아래로 보내는 지갑(금액 칸) → 수수료 → 받는 지갑(들어오는 금액)
 class ArkMoveRoute extends StatelessWidget {
   /// 수수료 한 줄과 총 소요 금액 한 줄 높이. 계산 전후로 카드 사이가 벌어지지 않게 미리 잡아 둠
@@ -305,7 +309,7 @@ class ArkMoveRoute extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  for (final fee in fees) Text(fee, style: secondary),
+                                  for (final fee in fees) Text(arkWrapWords(fee), style: secondary),
                                   if (total != null) ...[
                                     CoconutLayout.spacing_100h,
                                     Row(
@@ -352,7 +356,10 @@ class ArkMoveRoute extends StatelessWidget {
                 key: const Key('ark-move-arrival'),
                 style: CoconutTypography.heading4_18_NumberBold.setColor(colors.primaryText),
               ),
-              if (arrivalDetail != null) ...[CoconutLayout.spacing_100h, Text(arrivalDetail!, style: secondary)],
+              if (arrivalDetail != null) ...[
+                CoconutLayout.spacing_100h,
+                Text(arkWrapWords(arrivalDetail!), style: secondary),
+              ],
             ],
           ],
         ),
@@ -393,6 +400,7 @@ class _ArkMoveCard extends StatelessWidget {
           CoconutLayout.spacing_100h,
           if (name != null)
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: GestureDetector(
@@ -401,7 +409,10 @@ class _ArkMoveCard extends StatelessWidget {
                     child: Row(
                       children: [
                         Flexible(
-                          child: Text(name!, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText)),
+                          child: Text(
+                            arkWrapWords(name!),
+                            style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText),
+                          ),
                         ),
                         if (onTap != null) ...[CoconutLayout.spacing_100w, InfoRowArrow(key: changeKey)],
                       ],
@@ -409,9 +420,12 @@ class _ArkMoveCard extends StatelessWidget {
                   ),
                 ),
                 if (balance != null)
-                  Text(
-                    t.ark_wallet.wallet_balance(amount: balance!),
-                    style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8, top: 4),
+                    child: Text(
+                      t.ark_wallet.wallet_balance(amount: balance!),
+                      style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
+                    ),
                   ),
               ],
             ),
