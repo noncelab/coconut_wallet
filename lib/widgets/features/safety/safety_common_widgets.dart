@@ -510,11 +510,29 @@ class _PremiumSheenState extends State<_PremiumSheen> with SingleTickerProviderS
 
 /// "Premium" 알약. 보통 바탕(목록 줄·지갑 정보 행·화면 머리말)에만 두고 Premium 바탕 위에는 두지 않는다
 class PremiumChip extends StatelessWidget {
-  const PremiumChip({super.key});
+  const PremiumChip._();
+
+  /// 구독 전의 유료 기능 표시. 표시하지 않을 때는 배지 여백까지 레이아웃에서 뺀다.
+  static Widget builder(
+    Widget Function(Widget? badge) layout, {
+    Widget badge = const PremiumChip._(),
+    bool showWhileVerifying = false,
+  }) => Builder(
+    builder: (context) {
+      final service = context.watch<EntitlementService?>();
+      if (service == null || !service.showsPremium) return layout(null);
+      return ValueListenableBuilder<PremiumState>(
+        valueListenable: service.state,
+        builder: (_, state, _) {
+          final hideWhileVerifying = state.status == PremiumStatus.verifying && !showWhileVerifying;
+          return layout(state.isActive || service.debugOverride || hideWhileVerifying ? null : badge);
+        },
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
-    if (context.watch<EntitlementService?>()?.showsPremium == false) return const SizedBox.shrink();
     return PremiumSurface(
       radius: 20,
       ringWidth: 1,
@@ -555,14 +573,12 @@ class PremiumActionCard extends StatelessWidget {
   const PremiumActionCard({
     super.key,
     required this.title,
-    this.onTitleTap,
     required this.body,
     required this.button,
     required this.onPressed,
   });
 
   final String title;
-  final VoidCallback? onTitleTap;
   final String body;
   final String button;
   final VoidCallback onPressed;
@@ -571,13 +587,6 @@ class PremiumActionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final showsPremium = context.watch<EntitlementService?>()?.showsPremium != false;
-    final heading = Row(
-      children: [
-        if (showsPremium) ...[const PremiumMark(size: 20), CoconutLayout.spacing_200w],
-        Expanded(child: Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText))),
-        if (onTitleTap != null) const SafetyChevron(),
-      ],
-    );
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -588,17 +597,15 @@ class PremiumActionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (onTitleTap == null)
-            heading
-          else
-            Semantics(
-              button: true,
-              hint: t.premium.card.explore,
-              child: InkWell(
-                onTap: onTitleTap,
-                child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: heading),
-              ),
+          PremiumChip.builder(
+            (mark) => Row(
+              children: [
+                if (mark != null) ...[mark, CoconutLayout.spacing_200w],
+                Expanded(child: Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText))),
+              ],
             ),
+            badge: const PremiumMark(size: 20),
+          ),
           CoconutLayout.spacing_200h,
           Text(body, style: CoconutTypography.body3_12.setColor(colors.secondaryTextStrong)),
           CoconutLayout.spacing_400h,

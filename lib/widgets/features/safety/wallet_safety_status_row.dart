@@ -235,20 +235,15 @@ class WalletRescueDestinationRow extends StatelessWidget {
     final entitlement = context.watch<EntitlementService?>();
     final rescue = context.watch<RescueReadyProvider?>();
     if (entitlement == null || rescue == null) return const SizedBox.shrink();
-    return ValueListenableBuilder<PremiumState>(
-      valueListenable: entitlement.state,
-      builder: (context, state, _) {
-        // 무료에게도 자리를 보인다(POLISH §4 D7·C36): 목적지가 없으면 "정하지 않음" + Premium 칩. 화면이 결제를 막는다
-        final destination = rescue.destinationLabel(walletId);
-        return _WalletInfoStatusRow(
-          key: const Key('wallet-rescue-destination-row'),
-          title: t.premium.rescue.destination,
-          value: destination ?? t.premium.rescue.not_set,
-          valueColor: context.coconutColors.secondaryText,
-          chip: destination == null && !state.isActive && state.status != PremiumStatus.verifying,
-          onPressed: () => RescueReadyScreen.open(context, walletId: walletId),
-        );
-      },
+    return PremiumChip.builder(
+      (badge) => _WalletInfoStatusRow(
+        key: const Key('wallet-rescue-destination-row'),
+        title: t.premium.rescue.destination,
+        value: rescue.destinationLabel(walletId) ?? t.premium.rescue.not_set,
+        valueColor: context.coconutColors.secondaryText,
+        chip: badge,
+        onPressed: () => RescueReadyScreen.open(context, walletId: walletId),
+      ),
     );
   }
 }
@@ -260,7 +255,7 @@ class _WalletInfoStatusRow extends StatelessWidget {
     required this.value,
     required this.valueColor,
     required this.onPressed,
-    this.chip = false,
+    this.chip,
   });
 
   final String title, value;
@@ -268,21 +263,21 @@ class _WalletInfoStatusRow extends StatelessWidget {
   final VoidCallback onPressed;
 
   /// 값 뒤 PremiumChip(무료의 비상 목적지 행)
-  final bool chip;
+  final Widget? chip;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     // 큰 글자(1.3배~)에서는 칩을 값 아래 오른쪽 끝에: 나란히면 이름·값이 함께 두 줄로 좁아진다(X14).
     // 칩 줄은 이름+값 폭 전체를 쓴다(2.0배의 칩은 값 칸 하나보다 넓다)
-    final chipBelow = chip && MediaQuery.textScalerOf(context).scale(14) / 14 >= 1.3;
+    final chipBelow = chip != null && MediaQuery.textScalerOf(context).scale(14) / 14 >= 1.3;
     final texts = Row(
       children: [
         Expanded(child: Text(safetyKoText(title), style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText))),
         CoconutLayout.spacing_200w,
         // 값과 화살표는 위 니모닉 백업 행처럼 오른쪽 끝(느슨한 Flexible이면 줄 가운데에 멈춘다)
         Expanded(child: Text(value, textAlign: TextAlign.end, style: CoconutTypography.body2_14.setColor(valueColor))),
-        if (chip && !chipBelow) ...[CoconutLayout.spacing_200w, const PremiumChip()],
+        if (chip != null && !chipBelow) ...[CoconutLayout.spacing_200w, chip!],
       ],
     );
     return ShrinkAnimationButton(
@@ -300,7 +295,7 @@ class _WalletInfoStatusRow extends StatelessWidget {
                   chipBelow
                       ? Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [texts, CoconutLayout.spacing_100h, const PremiumChip()],
+                        children: [texts, CoconutLayout.spacing_100h, chip!],
                       )
                       : texts,
             ),

@@ -9,7 +9,6 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/report/transaction_report.dart';
 import 'package:coconut_wallet/providers/view_model/wallet_detail/transaction_export_view_model.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
-import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_export_bottom_sheet.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -160,10 +159,12 @@ class _TransactionReportPreviewScreenState extends State<TransactionReportPrevie
           appBar: CoconutAppBar.build(
             context: context,
             title: e.pdf_title,
-            actionButtonList: const [
-              Padding(
-                padding: EdgeInsets.only(right: 16),
-                child: PremiumIntroLink(source: PaywallSource.report, child: PremiumChip()),
+            actionButtonList: [
+              PremiumChip.builder(
+                (badge) =>
+                    badge == null
+                        ? const SizedBox.shrink()
+                        : Padding(padding: const EdgeInsets.only(right: 16), child: badge),
               ),
             ],
           ),

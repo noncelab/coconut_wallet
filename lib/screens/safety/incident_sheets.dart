@@ -7,6 +7,7 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/model/safety/safety_incident.dart';
 import 'package:coconut_wallet/model/safety/safety_state.dart';
 import 'package:coconut_wallet/model/wallet/transaction_record.dart';
@@ -15,11 +16,8 @@ import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/rescue_ready_provider.dart';
 import 'package:coconut_wallet/providers/safety_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
-import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
-import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/screens/safety/security_guide_screen.dart';
-import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
@@ -468,7 +466,6 @@ class _WhatToDoSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
-    final showsPremium = context.watch<EntitlementService?>()?.showsPremium != false;
     final strings = t.safety_guide.unknown;
     final steps = [
       (strings.step1_title, strings.step1_body),
@@ -528,19 +525,18 @@ class _WhatToDoSheet extends StatelessWidget {
                   ),
                   CoconutLayout.spacing_600h,
                   if (rescueDestination != null) ...[
-                    Row(
-                      children: [
-                        if (showsPremium) ...[
-                          const PremiumIntroLink(source: PaywallSource.rescue, child: PremiumChip()),
-                          CoconutLayout.spacing_200w,
-                        ],
-                        Expanded(
-                          child: Text(
-                            t.premium.rescue.destination_line(destination: rescueDestination!),
-                            style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                    PremiumChip.builder(
+                      (badge) => Row(
+                        children: [
+                          if (badge != null) ...[badge, CoconutLayout.spacing_200w],
+                          Expanded(
+                            child: Text(
+                              t.premium.rescue.destination_line(destination: rescueDestination!),
+                              style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     CoconutLayout.spacing_300h,
                   ],

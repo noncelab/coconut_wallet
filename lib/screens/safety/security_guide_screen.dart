@@ -13,7 +13,6 @@ import 'package:coconut_wallet/providers/send_info_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/wallet_add_screen.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
-import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/screens/safety/assist/safety_assist_screen.dart';
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/screens/safety/incident_sheets.dart';
@@ -307,7 +306,6 @@ class _PremiumAssistRow extends StatelessWidget {
     final colors = context.coconutColors;
     // 큰 글자(1.3배~)에서는 칩을 글 위에 둔다: 나란히면 칩이 폭을 크게 차지해 글이 여러 줄로 좁아진다(X7)
     final stacked = MediaQuery.textScalerOf(context).scale(14) / 14 >= 1.3;
-    const chip = PremiumIntroLink(source: PaywallSource.guideStep2, child: PremiumChip());
     Widget text(PremiumState premium) => Text(
       safetyKoText(premium.isActive ? t.premium.card.active_incident_body : t.premium.incident_chip.body),
       key: const Key('safety-guide-step2-premium-text'),
@@ -326,15 +324,17 @@ class _PremiumAssistRow extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child:
-                        !service.showsPremium
-                            ? text(premium)
-                            : stacked
-                            ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [chip, CoconutLayout.spacing_100h, text(premium)],
-                            )
-                            : Row(children: [chip, CoconutLayout.spacing_200w, Expanded(child: text(premium))]),
+                    child: PremiumChip.builder(
+                      (chip) =>
+                          chip == null
+                              ? text(premium)
+                              : stacked
+                              ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [chip, CoconutLayout.spacing_100h, text(premium)],
+                              )
+                              : Row(children: [chip, CoconutLayout.spacing_200w, Expanded(child: text(premium))]),
+                    ),
                   ),
                   CoconutLayout.spacing_200w,
                   const SafetyChevron(),

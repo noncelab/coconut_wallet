@@ -196,7 +196,13 @@ void main() {
           entitlement.emit(PremiumState(status));
           await tester.pumpAndSettle();
           expect(row, findsOneWidget);
+          final chip = find.descendant(of: row, matching: find.byType(PremiumChip));
+          expect(chip, status == PremiumStatus.verifying ? findsNothing : findsOneWidget, reason: status.name);
         }
+        await entitlement.setDebugOverride(true);
+        await tester.pumpAndSettle();
+        expect(find.descendant(of: row, matching: find.byType(PremiumChip)), findsNothing);
+        await entitlement.setDebugOverride(false);
         rescue.rename(null);
         await tester.pumpAndSettle();
         expect(row, findsOneWidget); // 목적지를 지운 무료 사용자도 자리는 그대로(칩과 함께)

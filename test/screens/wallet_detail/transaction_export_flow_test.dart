@@ -25,7 +25,6 @@ import 'package:coconut_wallet/repository/shared_preference/safety_store.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
 import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
-import 'package:coconut_wallet/screens/premium/premium_intro.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_export_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/wallet_detail/transaction_report_preview_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
@@ -642,18 +641,7 @@ void main() {
       await _openSheet(tester);
 
       expect(find.descendant(of: _pdfRow, matching: find.byType(PremiumChip)), findsNothing);
-      expect(find.descendant(of: _pdfRow, matching: find.byType(PremiumMark)), findsOneWidget);
-      await tester.tap(find.descendant(of: _pdfRow, matching: find.byType(PremiumMark)));
-      await _settle(tester);
-      expect(tester.widget<PremiumFeatureCard>(find.byKey(const Key('premium-intro-featured'))).features, [
-        PremiumFeature.pdf,
-        PremiumFeature.csv,
-      ]);
-      expect(files.shared, isEmpty);
-      await tester.tap(
-        find.descendant(of: find.byKey(const Key('premium-subscriber-intro')), matching: find.byTooltip('Close')).first,
-      );
-      await _settle(tester);
+      expect(find.descendant(of: _pdfRow, matching: find.byType(PremiumMark)), findsNothing);
       await tester.tap(_pdfRow);
       await _settle(tester);
       expect(find.byType(TransactionReportPreviewScreen), findsNothing);
@@ -665,6 +653,53 @@ void main() {
       expect(files.shared.single, endsWith('.pdf application/pdf'));
       expect(find.byType(PremiumPaywallScreen), findsNothing);
       expect(find.byType(TransactionExportBottomSheet), findsNothing);
+    });
+
+    testWidgets('확인 중에는 내보내기 PDF 행에만 기능 배지가 남고 누르면 미리 보기가 열린다', (tester) async {
+      _useSize(tester, const Size(393, 852));
+      final service = _free();
+      await tester.pumpWidget(_app(entitlement: service, files: _Files()));
+      await _openSheet(tester);
+      for (final preview in [false, true]) {
+        final surface = preview ? find.byType(TransactionReportPreviewScreen) : _pdfRow;
+        if (preview) {
+          service.emit(const PremiumState(PremiumStatus.none));
+          await _settle(tester);
+          await tester.tap(_pdfRow);
+          await _settle(tester);
+        }
+        final chip = find.descendant(of: surface, matching: find.byType(PremiumChip));
+        for (final status in PremiumStatus.values) {
+          service.emit(PremiumState(status));
+          await _settle(tester);
+          expect(surface, findsOneWidget);
+          final hidden = status == PremiumStatus.active || (preview && status == PremiumStatus.verifying);
+          expect(chip, hidden ? findsNothing : findsOneWidget, reason: status.name);
+          if (!preview && (status == PremiumStatus.pending || status == PremiumStatus.verifying)) {
+            final radio = find.descendant(
+              of: _pdfRow,
+              matching: find.byWidgetPredicate(
+                (w) => w is AnimatedContainer && (w.decoration as BoxDecoration?)?.shape == BoxShape.circle,
+              ),
+            );
+            expect(radio, findsNothing);
+            await tester.tap(_pdfRow);
+            await _settle(tester);
+            final screen = find.byType(TransactionReportPreviewScreen);
+            expect(screen, findsOneWidget);
+            expect(
+              find.descendant(of: screen, matching: find.byType(PremiumChip)),
+              status == PremiumStatus.verifying ? findsNothing : findsOneWidget,
+            );
+            Navigator.of(tester.element(screen)).pop();
+            await _settle(tester);
+          }
+        }
+        await service.setDebugOverride(true);
+        await _settle(tester);
+        expect(chip, findsNothing);
+        await service.setDebugOverride(false);
+      }
     });
 
     testWidgets('PDF 공유를 마치면 위에 열린 소개를 유지하고 내보내기 시트만 닫는다', (tester) async {

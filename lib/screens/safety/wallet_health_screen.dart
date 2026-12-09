@@ -586,18 +586,20 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
                 onTap: () => PremiumSubscriberIntroScreen.open(context, source: PaywallSource.whCard),
               ),
             if (rescue != null)
-              _PremiumRow(
-                key: const Key('wallet-health-rescue-ready'),
-                leading: SvgPicture.asset(FeatureWalletHealthIconPath.ambulance, width: 20, height: 20),
-                title: line?.title ?? t.premium.rescue.name,
-                // 구독 확인 중이고 목적지가 있으면 확인 중 안내, 그 밖의 무료는 이 기능이 하는 일(POLISH §4 D1·D6)
-                subtitle:
-                    line?.subtitle ??
-                    (verifying && hasDestination ? t.premium.rescue.verifying : t.premium.rescue.free_body),
-                warning: line?.warning ?? false,
-                highlighted: highlighted,
-                chip: showsPremium && line == null && !verifying,
-                onTap: () => RescueReadyScreen.open(context),
+              PremiumChip.builder(
+                (badge) => _PremiumRow(
+                  key: const Key('wallet-health-rescue-ready'),
+                  leading: highlighted ? const SizedBox(width: 20) : null,
+                  chip: badge,
+                  title: line?.title ?? t.premium.rescue.name,
+                  // 구독 확인 중이고 목적지가 있으면 확인 중 안내, 그 밖의 무료는 이 기능이 하는 일(POLISH §4 D1·D6)
+                  subtitle:
+                      line?.subtitle ??
+                      (verifying && hasDestination ? t.premium.rescue.verifying : t.premium.rescue.free_body),
+                  warning: line?.warning ?? false,
+                  highlighted: highlighted,
+                  onTap: () => RescueReadyScreen.open(context),
+                ),
               ),
           ];
           final group = SafetyListCard(backgroundColor: highlighted ? Colors.transparent : null, rows: rows);
@@ -1148,22 +1150,20 @@ class _InfoIncidentRow extends StatelessWidget {
 class _PremiumRow extends StatelessWidget {
   const _PremiumRow({
     super.key,
-    required this.leading,
+    this.leading,
+    this.chip,
     required this.title,
     this.subtitle,
     this.warning = false,
-    this.chip = false,
     this.highlighted = false,
     required this.onTap,
   });
 
-  /// "Premium 사용 중"은 PremiumMark 20, 비상 이동 줄은 컬러 구급차 아이콘 20
-  final Widget leading;
+  final Widget? leading;
+  final Widget? chip;
   final String title;
   final String? subtitle;
 
-  /// 무료 비상 이동 줄: 제목 옆에 PremiumChip(POLISH §4 D1)
-  final bool chip;
   final bool highlighted;
 
   /// 갱신 실패 등 확인이 필요한 줄(제목 warningText)
@@ -1173,8 +1173,14 @@ class _PremiumRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
-    // 큰 글자(1.3배~)에서는 칩을 부제 아래 왼쪽에: 나란히면 칩이 폭을 크게 차지해 글이 여러 줄로 좁아진다(X13, D의 X7·X8과 같은 기준)
-    final chipBelow = chip && MediaQuery.textScalerOf(context).scale(14) / 14 >= 1.3;
+    final leadingSize = leading == null ? 0.0 : 20.0;
+    final chipBelow = chip != null && MediaQuery.textScalerOf(context).scale(14) / 14 >= 1.3;
+    final titleText = Text(
+      safetyKoText(title),
+      style: (highlighted ? CoconutTypography.body2_14_Bold : CoconutTypography.body2_14).setColor(
+        warning ? colors.warningText : colors.primaryText,
+      ),
+    );
     return SafetyPressRow(
       background: highlighted ? Colors.transparent : colors.homeSurface,
       onTap: onTap,
@@ -1183,26 +1189,20 @@ class _PremiumRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(padding: EdgeInsets.only(top: safetyTitleLineTop(context, 20, tallest: 20)), child: leading),
-            CoconutLayout.spacing_200w,
+            if (leading != null) ...[
+              Padding(padding: EdgeInsets.only(top: safetyTitleLineTop(context, leadingSize)), child: leading),
+              CoconutLayout.spacing_200w,
+            ],
             Expanded(
               child: Padding(
-                padding: EdgeInsets.only(top: safetyTitleLineShift(context, 20)),
+                padding: EdgeInsets.only(top: safetyTitleLineShift(context, leadingSize)),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            safetyKoText(title),
-                            style: (highlighted ? CoconutTypography.body2_14_Bold : CoconutTypography.body2_14)
-                                .setColor(warning ? colors.warningText : colors.primaryText),
-                          ),
-                        ),
-                        if (chip && !chipBelow) ...[CoconutLayout.spacing_150w, const PremiumChip()],
-                      ],
-                    ),
+                    if (chip != null && !chipBelow)
+                      Row(children: [Flexible(child: titleText), CoconutLayout.spacing_150w, chip!])
+                    else
+                      titleText,
                     if (subtitle != null) ...[
                       CoconutLayout.spacing_50h,
                       Text(
@@ -1212,13 +1212,13 @@ class _PremiumRow extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (chipBelow) ...[CoconutLayout.spacing_100h, const PremiumChip()],
+                    if (chipBelow) ...[CoconutLayout.spacing_100h, chip!],
                   ],
                 ),
               ),
             ),
             Padding(
-              padding: EdgeInsets.only(top: safetyTitleLineTop(context, SafetyChevron.height, tallest: 20)),
+              padding: EdgeInsets.only(top: safetyTitleLineTop(context, SafetyChevron.height, tallest: leadingSize)),
               child: const SafetyChevron(),
             ),
           ],

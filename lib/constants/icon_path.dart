@@ -217,7 +217,6 @@ abstract final class FeaturePremiumIconPath {
 }
 
 abstract final class FeatureWalletHealthIconPath {
-  static const String ambulance = 'assets/svg/features/wallet-health/ambulance.svg';
   static const String check = 'assets/svg/features/wallet-health/check.svg';
   static const String checkCircleFilled = 'assets/svg/features/wallet-health/check-circle-filled.svg';
   static const String circleEmpty = 'assets/svg/features/wallet-health/circle-empty.svg';

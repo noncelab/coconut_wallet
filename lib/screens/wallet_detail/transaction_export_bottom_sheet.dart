@@ -5,8 +5,6 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
-import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
-import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.dart';
 import 'package:coconut_wallet/model/report/transaction_report.dart';
 import 'package:coconut_wallet/model/safety/safety_check.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
@@ -352,20 +350,22 @@ class _TransactionExportBottomSheetState extends State<TransactionExportBottomSh
                       onTap: () => vm.selectFormat(TransactionExportFormat.labels),
                     ),
                     if (vm.showsPdf)
-                      _FormatRow(
-                        key: const ValueKey('tx-export-format-pdf'),
-                        title: e.pdf_title,
-                        body:
-                            vm.isPremium
-                                ? (vm.report.years.length > 1
-                                    ? e.pdf_body_premium_yearly(count: vm.pageNumbers.total)
-                                    : e.pdf_body_premium(count: vm.pageNumbers.total))
-                                : e.pdf_body_free(count: vm.pageNumbers.total),
-                        selected: vm.isPremium && vm.format == TransactionExportFormat.pdf,
-                        premium: vm.isPremium,
-                        trailing: vm.isPremium ? null : const PremiumChip(),
-                        // 무료: 고르지 않고 내 숫자로 만든 미리 보기를 연다
-                        onTap: vm.isPremium ? () => vm.selectFormat(TransactionExportFormat.pdf) : _openPreview,
+                      PremiumChip.builder(
+                        (badge) => _FormatRow(
+                          key: const ValueKey('tx-export-format-pdf'),
+                          title: e.pdf_title,
+                          body:
+                              vm.isPremium
+                                  ? (vm.report.years.length > 1
+                                      ? e.pdf_body_premium_yearly(count: vm.pageNumbers.total)
+                                      : e.pdf_body_premium(count: vm.pageNumbers.total))
+                                  : e.pdf_body_free(count: vm.pageNumbers.total),
+                          selected: vm.isPremium && vm.format == TransactionExportFormat.pdf,
+                          trailing: badge,
+                          // 무료: 고르지 않고 내 숫자로 만든 미리 보기를 연다
+                          onTap: vm.isPremium ? () => vm.selectFormat(TransactionExportFormat.pdf) : _openPreview,
+                        ),
+                        showWhileVerifying: true,
                       ),
                     CoconutLayout.spacing_200h,
                   ],
@@ -523,7 +523,6 @@ class _FormatRow extends StatelessWidget {
     required this.body,
     required this.selected,
     required this.onTap,
-    this.premium = false,
     this.trailing,
   });
 
@@ -531,9 +530,6 @@ class _FormatRow extends StatelessWidget {
   final String body;
   final bool selected;
   final VoidCallback onTap;
-
-  /// 제목 옆에 Premium 표시
-  final bool premium;
 
   /// 없으면 선택 동그라미
   final Widget? trailing;
@@ -566,17 +562,7 @@ class _FormatRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText)),
-                          ),
-                          if (premium) ...[
-                            CoconutLayout.spacing_100w,
-                            const PremiumIntroLink(source: PaywallSource.report, child: PremiumMark(size: 12)),
-                          ],
-                        ],
-                      ),
+                      Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText)),
                       CoconutLayout.spacing_50h,
                       Text(body, style: CoconutTypography.body3_12.setColor(colors.secondaryText)),
                       if (trailingBelow) ...[CoconutLayout.spacing_200h, trailing!],

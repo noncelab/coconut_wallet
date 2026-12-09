@@ -1,5 +1,7 @@
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:provider/provider.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:coconut_wallet/widgets/features/safety/wallet_health_cards.dart';
@@ -236,7 +238,12 @@ void main() {
       });
 
       testWidgets('PremiumChip is a 1px-ring pill with mark 12 and the badge in premiumText', (tester) async {
-        await tester.pumpWidget(_app(variant, const PremiumChip()));
+        await tester.pumpWidget(
+          Provider<EntitlementService>.value(
+            value: FakeEntitlementService(),
+            child: _app(variant, PremiumChip.builder((badge) => badge ?? const SizedBox.shrink())),
+          ),
+        );
         expect(tester.widget<PremiumSurface>(find.byType(PremiumSurface)).ringWidth, 1);
         expect(tester.widget<PremiumSurface>(find.byType(PremiumSurface)).radius, 20);
         expect(tester.widget<PremiumMark>(find.byType(PremiumMark)).size, 12);
@@ -256,7 +263,13 @@ void main() {
       testWidgets('PremiumActionCard: no ring, primaryText title, readable body and a visible button', (tester) async {
         var taps = 0;
         await tester.pumpWidget(
-          _app(variant, PremiumActionCard(title: 'Title', body: 'Body', button: 'Go', onPressed: () => taps++)),
+          Provider<EntitlementService>.value(
+            value: FakeEntitlementService(),
+            child: _app(
+              variant,
+              PremiumActionCard(title: 'Title', body: 'Body', button: 'Go', onPressed: () => taps++),
+            ),
+          ),
         );
         final gradient = colors.premiumSurfaceGradient as LinearGradient;
         final card = tester.widget<Container>(

@@ -612,11 +612,7 @@ void main() {
     );
     await _pump(tester, scoredReport(), premium: const PremiumState(PremiumStatus.none), rescue: allReady);
     expect(_premiumCard, findsOneWidget);
-    // 무료에게도 자리를 보인다(POLISH §4 D1): 칩이 붙은 비상 이동 줄
-    expect(
-      find.descendant(of: find.byKey(const Key('wallet-health-rescue-ready')), matching: find.byType(PremiumChip)),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('wallet-health-rescue-ready')), findsOneWidget);
 
     await _pump(tester, scoredReport(), premium: const PremiumState(PremiumStatus.active), rescue: allReady);
     expect(_premiumCard, findsNothing);
@@ -645,7 +641,7 @@ void main() {
     final rescueRow = find.byKey(const Key('wallet-health-rescue-ready'));
     final premiumTitle = _text(t.premium.name);
 
-    testWidgets('free S1: the rescue row (with the Premium chip) comes before the sales card', (tester) async {
+    testWidgets('free S1: the rescue row has a feature badge and comes before the sales card', (tester) async {
       await _pump(tester, scoredReport(), rescue: FakeRescueReady());
       expect(premiumTitle, findsOneWidget);
       expect(find.descendant(of: rescueRow, matching: find.byType(PremiumChip)), findsOneWidget);
@@ -682,7 +678,7 @@ void main() {
       expect(_premiumCard, findsNothing);
     });
 
-    testWidgets('subscriber: "Premium 사용 중" (gem) then the rescue row (feature icon), no sales card', (tester) async {
+    testWidgets('subscriber: active status with its mark, then the rescue row, no sales card', (tester) async {
       await _pump(tester, scoredReport(), premium: const PremiumState(PremiumStatus.active), rescue: FakeRescueReady());
       final active = find.byKey(const Key('wallet-health-premium-active'));
       expect(find.descendant(of: active, matching: _text(t.premium.subscription.active_title)), findsOneWidget);
@@ -756,9 +752,23 @@ void main() {
     // 지갑 · 거래 상태 줄, 잔액을 모르면 금액 대신 "보낸 거래"
     expect(_text('Daily1 · ${t.wallet_health.incident.tx_state.unconfirmed}'), findsOneWidget);
     expect(_text(t.wallet_health.critical.sent_transaction), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.byType(PremiumMark)), findsOneWidget);
+    await _pump(
+      tester,
+      criticalReport(),
+      premium: const PremiumState(PremiumStatus.active),
+      rescue: FakeRescueReady(drafts: {1: readyDraft()}),
+    );
+    expect(find.descendant(of: card, matching: find.byType(PremiumMark)), findsNothing);
+    expect(_text(t.premium.rescue.move_now), findsOneWidget);
 
     await _pump(tester, criticalReport(), premium: const PremiumState(PremiumStatus.active), rescue: FakeRescueReady());
-    expect(find.byKey(const Key('wallet-health-assist-card')), findsOneWidget);
+    final assist = find.byKey(const Key('wallet-health-assist-card'));
+    final title = find.descendant(of: assist, matching: _text(t.premium.subscription.active_title));
+    await tester.ensureVisible(title);
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('premium-subscriber-intro')), findsNothing);
     expect(_text(t.premium.card.prepare_response), findsOneWidget);
   });
 
@@ -1430,37 +1440,51 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // X13: 큰 글자(1.3배~)에서는 칩을 부제 아래 왼쪽에(나란히면 칩이 폭의 35%를 차지해 글이 여섯 줄로 좁아진다)
     for (final locale in [AppLocale.ko, AppLocale.de]) {
-      testWidgets(
-        'X13 ${locale.name}: the free rescue row chip sits beside the title at 1.0× and under the subtitle from 1.3×',
-        (tester) async {
-          for (final scale in [1.0, 1.3, 2.0]) {
-            await _pump(
-              tester,
-              notEnoughDataReport(),
-              locale: locale,
-              width: 320,
-              height: 6000, // de 2.0배에서 Premium 구역이 2400 아래로 내려간다
-              textScale: scale,
-              rescue: FakeRescueReady(),
-            );
-            final row = find.byKey(const Key('wallet-health-rescue-ready'));
-            final chip = tester.getRect(find.descendant(of: row, matching: find.byType(PremiumChip)));
-            final subtitle = tester.getRect(find.descendant(of: row, matching: _text(t.premium.rescue.free_body)));
-            final title = tester.getRect(find.descendant(of: row, matching: _text(t.premium.rescue.name)));
-            if (scale < 1.3) {
-              // 제목 바로 옆
-              expect(chip.left, greaterThanOrEqualTo(title.right), reason: '$scale');
-              expect(chip.bottom, lessThanOrEqualTo(subtitle.top + 0.5), reason: '$scale');
-            } else {
-              expect(chip.top, greaterThanOrEqualTo(subtitle.bottom), reason: '$scale');
-              expect(chip.left, closeTo(subtitle.left, 0.5), reason: '$scale');
-            }
-            expect(tester.takeException(), isNull, reason: '$scale');
+      testWidgets('X13 ${locale.name}: the rescue row text starts at the card inset at every text scale', (
+        tester,
+      ) async {
+        for (final scale in [1.0, 1.3, 2.0]) {
+          await _pump(
+            tester,
+            notEnoughDataReport(),
+            locale: locale,
+            width: 320,
+            height: 6000, // de 2.0배에서 Premium 구역이 2400 아래로 내려간다
+            textScale: scale,
+            rescue: FakeRescueReady(),
+          );
+          final row = find.byKey(const Key('wallet-health-rescue-ready'));
+          final title = tester.getRect(find.descendant(of: row, matching: _text(t.premium.rescue.name)));
+          final subtitle = tester.getRect(find.descendant(of: row, matching: _text(t.premium.rescue.free_body)));
+          final chevron = find.descendant(of: row, matching: find.byType(SafetyChevron));
+          final trailingInset = tester.getRect(row).right - tester.getRect(chevron).right;
+          expect(title.left - tester.getRect(row).left, closeTo(trailingInset, 0.01));
+          expect(subtitle.left, title.left);
+          expect(subtitle.top, greaterThanOrEqualTo(title.bottom));
+          final chip = tester.getRect(find.descendant(of: row, matching: find.byType(PremiumChip)));
+          if (scale >= 1.3) {
+            expect(chip.top, greaterThanOrEqualTo(subtitle.bottom));
+          } else {
+            expect(chip.left, greaterThanOrEqualTo(title.right));
           }
-        },
-      );
+          await _pump(
+            tester,
+            notEnoughDataReport(),
+            locale: locale,
+            width: 320,
+            height: 6000,
+            textScale: scale,
+            rescue: FakeRescueReady(),
+            premium: const PremiumState(PremiumStatus.active),
+          );
+          final statusRow = find.byKey(const Key('wallet-health-premium-active'));
+          final statusTitle = find.descendant(of: statusRow, matching: _text(t.premium.subscription.active_title));
+          final rescueTitle = find.descendant(of: row, matching: _text(t.premium.rescue.name));
+          expect(tester.getTopLeft(rescueTitle).dx, tester.getTopLeft(statusTitle).dx);
+          expect(tester.takeException(), isNull, reason: '$scale');
+        }
+      });
     }
 
     testWidgets('X12: when the report turns critical, Health scrolls back up to the critical hero', (tester) async {

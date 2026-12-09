@@ -23,7 +23,6 @@ import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart' show
 import 'package:coconut_wallet/screens/safety/assist/assist_move_screens.dart';
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/services/fee_service.dart';
-import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/services/safety/conflict_analyzer.dart';
 import 'package:coconut_wallet/services/safety/rescue_fee_resolver.dart';
 import 'package:coconut_wallet/services/safety/safety_assist.dart';
@@ -31,7 +30,6 @@ import 'package:coconut_wallet/services/safety/sweep_builder.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToast, CoconutToastLevel;
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
-import 'package:coconut_wallet/utils/custom_wallet_icons.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart' show formatHomeRelativeTime;
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
@@ -807,11 +805,16 @@ class AssistDestinationScreen extends StatelessWidget {
     );
   }
 
-  Widget _icon(BuildContext context, String path) => SvgPicture.asset(
-    path,
-    width: 24,
-    height: 24,
-    colorFilter: ColorFilter.mode(context.coconutColors.iconPrimary, BlendMode.srcIn),
+  Widget _icon(BuildContext context, String path) => SizedBox(
+    width: 36, // WalletIconSmall과 같은 폭에 맞춰 모든 선택지의 제목을 정렬한다.
+    child: Center(
+      child: SvgPicture.asset(
+        path,
+        width: 24,
+        height: 24,
+        colorFilter: ColorFilter.mode(context.coconutColors.iconPrimary, BlendMode.srcIn),
+      ),
+    ),
   );
 
   Widget _row(BuildContext context, AssistDestination d) {
@@ -844,13 +847,6 @@ class AssistDestinationScreen extends StatelessWidget {
     }
 
     final lifted = d.isRescueDestination && !d.onThisDevice;
-    final showsPremium = context.read<EntitlementService?>()?.showsPremium != false;
-    final rescueIcon = SvgPicture.asset(
-      showsPremium ? CustomWalletIcons.diamond : FeatureWalletHealthIconPath.ambulance,
-      width: 24,
-      height: 24,
-      colorFilter: showsPremium ? ColorFilter.mode(context.coconutColors.premiumText, BlendMode.srcIn) : null,
-    );
     final below =
         notes.isEmpty
             ? null
@@ -866,15 +862,12 @@ class AssistDestinationScreen extends StatelessWidget {
       AssistDestinationKind.watchOnlyWallet || AssistDestinationKind.otherWallet => SafetyChoiceRow(
         key: Key('safety-assist-destination-wallet-${wallet!.id}'),
         // 맨 위로 올린 비상 목적지: "비상 목적지로 옮기기 — 이름"(UI_SPEC §9.4)
-        leading:
-            lifted
-                ? rescueIcon
-                : WalletIconSmall(
-                  walletImportSource: wallet.walletImportSource,
-                  colorIndex: wallet.colorIndex,
-                  iconIndex: wallet.iconIndex,
-                  isHotWallet: wallet.hasLocalKey,
-                ),
+        leading: WalletIconSmall(
+          walletImportSource: wallet.walletImportSource,
+          colorIndex: wallet.colorIndex,
+          iconIndex: wallet.iconIndex,
+          isHotWallet: wallet.hasLocalKey,
+        ),
         title: lifted ? t.safety_guide.step2.move_to_rescue : wallet.name,
         subtitle: lifted ? wallet.name : walletSubtitle(wallet),
         below: below,
@@ -909,7 +902,7 @@ class AssistDestinationScreen extends StatelessWidget {
       ),
       AssistDestinationKind.manualAddress when d.address != null => SafetyChoiceRow(
         key: const Key('safety-assist-destination-rescue-address'),
-        leading: rescueIcon,
+        leading: _icon(context, FeatureWalletIconPath.walletOutlined),
         title: t.safety_guide.step2.move_to_rescue,
         subtitle: shortAddress(d.address!),
         below: _WarningLine(text: strings.external_warning),

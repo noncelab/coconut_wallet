@@ -50,38 +50,3 @@ class PremiumSubscriberIntroScreen extends StatelessWidget {
     );
   }
 }
-
-/// 구독 중인 경우에만 표시를 누를 수 있다. 무료 사용자는 원래 행의 동작을 그대로 쓴다.
-class PremiumIntroLink extends StatelessWidget {
-  const PremiumIntroLink({super.key, required this.source, required this.child});
-
-  final PaywallSource source;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final premium = context.watch<EntitlementService?>();
-    if (premium == null || !premium.showsPremium) return child;
-    return ValueListenableBuilder<PremiumState>(
-      valueListenable: premium.state,
-      child: child,
-      builder: (context, state, child) {
-        if (!state.isActive) return child!;
-        return Semantics(
-          container: true,
-          button: true,
-          label: t.premium.card.explore,
-          value: t.premium.subscription.active,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () => PremiumSubscriberIntroScreen.open(context, source: source),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-              child: Center(widthFactor: 1, heightFactor: 1, child: ExcludeSemantics(child: child)),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}

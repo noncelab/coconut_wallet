@@ -662,13 +662,12 @@ void main() {
       );
       expect(checks.map((c) => c.colorFilter).toSet(), {tint(colors.iconPrimary), tint(colors.premiumText)});
       expect(tester.widgetList<Text>(findText('–')).map((d) => d.style!.color).toSet(), {colors.iconSecondary});
-      // 기능 아이콘은 모두 premiumText로 칠한 단색 그림(위 아이콘 줄 + 카드 제목 옆), 컬러 구급차는 쓰지 않는다
+      // 기능 아이콘은 모두 premiumText로 칠한 단색 그림(위 아이콘 줄 + 카드 제목 옆)
       for (final feature in PremiumFeature.values) {
         final icons = tester.widgetList<SvgPicture>(find.byWidgetPredicate((w) => isAsset(w, feature.iconPath)));
         expect(icons, hasLength(2), reason: feature.name);
         expect(icons.map((icon) => icon.colorFilter).toSet(), {tint(colors.premiumText)});
       }
-      expect(find.byWidgetPredicate((w) => isAsset(w, FeatureWalletHealthIconPath.ambulance)), findsNothing);
       // 고름 표시는 UtxoSelectionCard와 같은 circleCheck(고름 borderStrong, 안 고름 iconSecondary)
       ColorFilter? marker(PremiumPeriod period) =>
           tester
