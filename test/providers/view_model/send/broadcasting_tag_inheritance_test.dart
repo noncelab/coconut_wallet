@@ -75,12 +75,14 @@ class _NodeProvider extends Fake implements NodeProvider {
   final List<AppError?> broadcastErrors = [];
   int lookups = 0;
   bool transactionFound = false;
+  late String submittedRaw;
   Completer<void>? lookingUp;
   Completer<void>? resending;
 
   @override
-  Future<Result<String>> broadcast(Transaction signedTx) async {
+  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) async {
     broadcasts++;
+    submittedRaw = signedTx.serialize();
     duringBroadcast?.call();
     if (broadcasts > 1) await resending?.future;
     if (broadcastErrors.isNotEmpty) {
@@ -94,7 +96,7 @@ class _NodeProvider extends Fake implements NodeProvider {
   Future<Result<String>> getTransaction(String txHash) async {
     lookups++;
     await lookingUp?.future;
-    return transactionFound ? Result.success('raw') : Result.failure(ErrorCodes.nodeUnknown);
+    return transactionFound ? Result.success(submittedRaw) : Result.failure(ErrorCodes.nodeUnknown);
   }
 }
 
@@ -133,6 +135,7 @@ void main() {
     );
     tags = UtxoTagProvider(repository);
     manager.realm.write(() {
+      manager.realm.add(RealmWalletBase(1, 0, 0, vault.descriptor, 'Synthetic QA', 'singleSignature'));
       manager.realm.add(
         UtxoMock.createUnspentRealmUtxo(walletId: 1, address: vault.getAddress(0), transactionHash: _inputHash),
       );
@@ -224,6 +227,78 @@ void main() {
   String targetId() => getUtxoId(viewModel.signedTx!.transactionHash, 0);
   final inputId = getUtxoId(_inputHash, 0);
   final realmInputId = getRealmUtxoId(1, _inputHash, 0);
+
+  test('warning consent follows the rendered generation and resets after an attempt', () async {
+    const key = 'Unresolved:1:older';
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7)));
+    await initialize();
+    final rendered = viewModel.warnings;
+    expect(viewModel.canSend, isFalse);
+    viewModel.setWarningConsent(true, rendered);
+    expect(viewModel.canSend, isTrue);
+    viewModel.setWarningConsent(false, rendered);
+    expect(viewModel.canSend, isFalse);
+    viewModel.setWarningConsent(true, rendered);
+
+    final changed = Completer<void>();
+    viewModel.addListener(() {
+      if (!changed.isCompleted && viewModel.warnings[key] == 8 && !viewModel.canSend) changed.complete();
+    });
+    manager.realm.write(() => manager.realm.find<RealmIntegerId>(key)!.value = 8);
+    await changed.future.timeout(const Duration(seconds: 5));
+    viewModel.setWarningConsent(true, rendered);
+    expect(viewModel.canSend, isFalse);
+    viewModel.setWarningConsent(true, viewModel.warnings);
+    expect(viewModel.canSend, isTrue);
+
+    node.fails = true;
+    expect((await viewModel.broadcast(inheritedTagIds: []))!.isFailure, isTrue);
+    expect(node.broadcasts, 1);
+    expect(viewModel.canSend, isFalse);
+    expect(viewModel.warnings, {key: 8});
+  });
+
+  test('cancelling tag selection resets consent without consuming the warning', () async {
+    const key = 'Unresolved:1:older';
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7)));
+    addTag('savings', inputId);
+    await initialize();
+    viewModel.setWarningConsent(true, viewModel.warnings);
+    await viewModel.onSendPressed(
+      onUnavailable: (reason) => fail('Unexpected block: $reason'),
+      selectTags: (tags) async {
+        expect(tags.single.id, 'savings');
+        return null;
+      },
+      onReady: (_) => fail('Cancelled tag selection must not start a broadcast'),
+    );
+    expect(viewModel.canSend, isFalse);
+    expect(manager.realm.find<RealmIntegerId>(key)?.value, 7);
+    expect(node.broadcasts, 0);
+  });
+
+  test('clearing all warnings after tag selection cannot change the pending broadcast snapshot', () async {
+    const key = 'Unresolved:1:older';
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7)));
+    await initialize();
+    viewModel.setWarningConsent(true, viewModel.warnings);
+    final cleared = Completer<void>();
+    viewModel.addListener(() {
+      if (!cleared.isCompleted && viewModel.warnings.isEmpty) cleared.complete();
+    });
+    await viewModel.onSendPressed(
+      onUnavailable: (reason) => fail('Unexpected block: $reason'),
+      selectTags: (_) => fail('This payment has no tags'),
+      onReady: (send) async {
+        manager.realm.write(() => manager.realm.delete(manager.realm.find<RealmIntegerId>(key)!));
+        await cleared.future.timeout(const Duration(seconds: 5));
+        expect(viewModel.canSend, isTrue);
+        expect(await send(), isNull);
+      },
+    );
+    expect(cleared.isCompleted, isTrue);
+    expect(node.broadcasts, 0);
+  });
 
   test('output details preserve transaction indices with change at any position', () async {
     for (final changeIndex in [0, 1, 2]) {
@@ -505,7 +580,7 @@ void main() {
     expect(node.broadcasts, 2);
     expect(viewModel.isBroadcastResultUnknown, isTrue);
     expect(viewModel.isBroadcastDispatched, isFalse);
-    expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.unspent);
+    expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.outgoing);
   });
 
   test('a node rejection is reported as is without checking or resending', () async {
@@ -520,6 +595,204 @@ void main() {
     expect(node.broadcasts, 1);
   });
 
+  for (final connected in [false, true]) {
+    test('B8 failed retry of the same unresolved tx keeps the unknown verdict, connected=$connected', () async {
+      await initialize();
+      await repository.markUnspentInputsAsOutgoing(1, viewModel.signedTx!, unresolved: true);
+      final txid = viewModel.signedTx!.transactionHash;
+      final key = 'Unresolved:1:$txid';
+      final original = manager.realm.find<RealmIntegerId>(key)!.value;
+      final generation = repository.getReservationNumber(1);
+      node.connected = connected;
+      node.reconnecting = Completer<bool>()..complete(false);
+      node.fails = true;
+      final result = await viewModel.broadcast(inheritedTagIds: []);
+      expect(result!.error.message, t.broadcasting_screen.dialog.result_unknown);
+      expect(viewModel.isBroadcastResultUnknown, isTrue);
+      expect(repository.getUtxoState(1, inputId)!.spentByTransactionHash, txid);
+      expect(manager.realm.find<RealmIntegerId>(key)!.value, original);
+      expect(repository.getReservationNumber(1), generation);
+      expect(node.broadcasts, connected ? 1 : 0);
+    });
+  }
+
+  test('B8 an undispatched repeat with a failed reconnect keeps the previously released input available', () async {
+    await initialize();
+    final key = 'Unresolved:1:${viewModel.signedTx!.transactionHash}';
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7)));
+    node.broadcastErrors.add(ErrorCodes.nodeIsolateError);
+    node.duringBroadcast = () => node.connected = false;
+    node.reconnecting = Completer<bool>()..complete(false);
+    final generation = repository.getReservationNumber(1);
+    final result = await viewModel.broadcast(inheritedTagIds: []);
+    expect(result!.error.message, t.broadcasting_screen.dialog.result_unknown);
+    expect(viewModel.isBroadcastResultUnknown, isTrue);
+    expect(node.broadcasts, 1);
+    expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.unspent);
+    expect(manager.realm.find<RealmIntegerId>(key)!.value, 7);
+    expect(repository.getReservationNumber(1), generation);
+  });
+
+  for (final error in [
+    ErrorCodes.nodeConnectionError,
+    ErrorCodes.broadcastErrorWithMessage('min relay fee not met'),
+    ErrorCodes.broadcastErrorWithMessage('txn-already-known'),
+    ErrorCodes.broadcastErrorWithMessage('bad-txns-inputs-missingorspent'),
+  ]) {
+    test('R5a unknown first reply survives resend ${error.message}', () async {
+      await initialize();
+      node.duringBroadcast = () {
+        manager.realm.write(
+          () => manager.realm.add(
+            RealmIntegerId('Inflight:1:${viewModel.signedTx!.transactionHash}:$inputId', 7),
+            update: true,
+          ),
+        );
+      };
+      node.broadcastErrors.addAll([ErrorCodes.nodeUnknown, error]);
+      final result = await viewModel.broadcast(inheritedTagIds: []);
+      expect(result!.error.message, t.broadcasting_screen.dialog.result_unknown);
+      expect(viewModel.isBroadcastResultUnknown, isTrue);
+      expect(repository.hasUnresolvedSend(1), isTrue);
+      expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.outgoing);
+    });
+  }
+
+  test(
+    'A2 a first port failure without a dispatch note allows the real retry to report a definite rejection',
+    () async {
+      await initialize();
+      final txid = viewModel.signedTx!.transactionHash;
+      node.broadcastErrors.addAll([ErrorCodes.nodeIsolateError, ErrorCodes.broadcastError]);
+      node.duringBroadcast = () {
+        if (node.broadcasts == 2) {
+          manager.realm.write(() => manager.realm.add(RealmIntegerId('Inflight:1:$txid:$inputId', 9)));
+        }
+      };
+      final result = await viewModel.broadcast(inheritedTagIds: []);
+      expect(result!.error.code, ErrorCodes.broadcastError.code);
+      expect(viewModel.isBroadcastResultUnknown, isFalse);
+      expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.unspent);
+      expect(manager.realm.find<RealmIntegerId>('Inflight:1:$txid:$inputId'), isNull);
+    },
+  );
+
+  for (final dispatched in [false, true]) {
+    test('B7 a warning during recheck stops automatic resend, first dispatched=$dispatched', () async {
+      await initialize();
+      final txid = viewModel.signedTx!.transactionHash;
+      node.broadcastErrors.add(
+        dispatched ? UnansweredBroadcast(ErrorCodes.nodeUnknown, fromRpc: true) : ErrorCodes.nodeIsolateError,
+      );
+      node.duringBroadcast =
+          () => manager.realm.write(() {
+            if (dispatched) manager.realm.add(RealmIntegerId('Inflight:1:$txid:$inputId', 8), update: true);
+            manager.realm.add(RealmIntegerId('Unresolved:1:new', 7), update: true);
+          });
+      final result = await viewModel.broadcast(inheritedTagIds: []);
+      expect(node.broadcasts, 1);
+      expect(node.lookups, 1);
+      expect(result == null, !dispatched);
+      expect(viewModel.isBroadcastResultUnknown, dispatched);
+      expect(repository.getUtxoState(1, inputId)!.status, dispatched ? UtxoStatus.outgoing : UtxoStatus.unspent);
+      expect(manager.realm.find<RealmIntegerId>('Unresolved:1:new')!.value, 7);
+    });
+  }
+
+  testWidgets('A7 a late resend failure retires its recreated note without reviving an acknowledged warning', (
+    tester,
+  ) async {
+    await tester.runAsync(() => initialize());
+    final txid = viewModel.signedTx!.transactionHash;
+    final note = 'Inflight:1:$txid:$inputId';
+    node.broadcastErrors.addAll([ErrorCodes.nodeIsolateError, ErrorCodes.broadcastError]);
+    node.resending = Completer<void>();
+    Result<String>? first;
+    viewModel.broadcast(inheritedTagIds: []).then((result) => first = result);
+    await tester.pump(const Duration(seconds: 15));
+    for (var i = 0; first == null && i < 100; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    }
+    expect(first, isNotNull);
+    expect(node.broadcasts, 2);
+    viewModel.dispose();
+    manager.realm.write(() {
+      manager.realm.delete(manager.realm.find<RealmIntegerId>('Unresolved:1:$txid')!);
+      manager.realm.add(RealmIntegerId(note, 8));
+    });
+    node.resending!.complete();
+    for (var i = 0; manager.realm.find<RealmIntegerId>(note) != null && i < 100; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    }
+    expect(manager.realm.find<RealmIntegerId>(note), isNull);
+    expect(repository.hasUnresolvedSend(1), isFalse);
+  });
+
+  for (final outcome in ['success', 'rejected', 'unknown']) {
+    test('R2 leaving a dispatched send retires its note only after $outcome', () async {
+      await initialize();
+      final txid = viewModel.signedTx!.transactionHash;
+      final key = 'Inflight:1:$txid:$inputId';
+      node.duringBroadcast = () {
+        manager.realm.write(() {
+          manager.realm.add(RealmIntegerId('Broadcast:1:$txid', 7));
+          manager.realm.add(RealmIntegerId(key, 6));
+        });
+        viewModel.dispose();
+      };
+      if (outcome != 'success') {
+        node.broadcastErrors.add(outcome == 'rejected' ? ErrorCodes.broadcastError : ErrorCodes.nodeUnknown);
+      }
+      final result = await viewModel.broadcast(inheritedTagIds: []);
+      expect(result!.isSuccess, outcome == 'success');
+      expect(repository.hasUnresolvedSend(1), outcome == 'unknown');
+      expect(
+        repository.getUtxoState(1, inputId)!.status,
+        outcome == 'rejected' ? UtxoStatus.unspent : UtxoStatus.outgoing,
+      );
+      expect(manager.realm.find<RealmIntegerId>(key), isNull);
+    });
+  }
+
+  for (final noted in [true, false]) {
+    testWidgets('B2 late verified lookup consumes consent only for an observed dispatch, noted=$noted', (tester) async {
+      await tester.runAsync(() => initialize());
+      addTag('savings', inputId);
+      const older = 'Unresolved:1:older';
+      const changed = 'Unresolved:1:changed';
+      final note = 'Inflight:1:${viewModel.signedTx!.transactionHash}:$inputId';
+      manager.realm.write(() => manager.realm.addAll([RealmIntegerId(older, 7), RealmIntegerId(changed, 8)]));
+      node.duringBroadcast = () {
+        if (noted) manager.realm.write(() => manager.realm.add(RealmIntegerId(note, 9)));
+      };
+      node.broadcastErrors.add(UnansweredBroadcast(ErrorCodes.nodeIsolateError, fromRpc: false));
+      node.lookingUp = Completer<void>();
+      node.transactionFound = true;
+      Result<String>? first;
+      viewModel.setWarningConsent(true, {older: 7, changed: 8});
+      viewModel.broadcast(inheritedTagIds: ['savings']).then((r) => first = r);
+      await tester.pump(const Duration(seconds: 15));
+      for (var i = 0; first == null && i < 100; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      expect(first?.isFailure, true);
+      expect(manager.realm.find<RealmIntegerId>(note), isNull);
+      expect(manager.realm.find<RealmIntegerId>(older)?.value, 7);
+      manager.realm.write(() => manager.realm.find<RealmIntegerId>(changed)!.value = 10);
+      node.lookingUp!.complete();
+      for (var i = 0; tagIds(targetId()).isEmpty && i < 100; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      expect(tagIds(targetId()), ['savings']);
+      expect(manager.realm.find<RealmIntegerId>(older)?.value, noted ? null : 7);
+      expect(manager.realm.find<RealmIntegerId>(changed)?.value, 10);
+    });
+  }
+
   testWidgets('a confirmation that ran past the limit never resends afterwards', (tester) async {
     node.broadcastErrors.add(ErrorCodes.nodeIsolateError);
     node.lookingUp = Completer<void>();
@@ -531,6 +804,12 @@ void main() {
     expect(viewModel.isBroadcastResultUnknown, isTrue);
     node.lookingUp!.complete();
     await tester.pump(const Duration(seconds: 1));
+    expect(viewModel.isBroadcastResultUnknown, isTrue);
+    for (var attempt = 0; result == null && attempt < 40; attempt++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.outgoing);
 
     expect(result, isNotNull);
     expect(node.lookups, 1);
@@ -555,14 +834,27 @@ void main() {
     );
     sendInfo.setUnsignedDraftId(draft!.value.id);
 
-    viewModel.broadcast(inheritedTagIds: ['savings']).ignore();
+    Result<String>? firstResult;
+    viewModel.broadcast(inheritedTagIds: ['savings']).then((value) => firstResult = value);
     await tester.pump(const Duration(seconds: 15));
     expect(viewModel.isBroadcastResultUnknown, isTrue);
     expect(node.broadcasts, 2);
+    for (var i = 0; firstResult == null && i < 100; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    }
+    expect(firstResult, isNotNull);
     viewModel.dispose();
     sendInfo.clear();
+    // The retry can reach the isolate after the first result has already returned.
+    final lateNote = 'Inflight:1:${viewModel.signedTx!.transactionHash}:$inputId';
+    manager.realm.write(() => manager.realm.add(RealmIntegerId(lateNote, 8)));
     node.resending!.complete();
-    for (var i = 0; i < 40 && drafts.getAllUnsignedDrafts().isNotEmpty; i++) {
+    for (
+      var i = 0;
+      i < 100 && (manager.realm.find<RealmIntegerId>(lateNote) != null || drafts.getAllUnsignedDrafts().isNotEmpty);
+      i++
+    ) {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     }
@@ -570,6 +862,7 @@ void main() {
     expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.outgoing);
     expect(tagIds(targetId()), ['savings']);
     expect(drafts.getAllUnsignedDrafts(), isEmpty);
+    expect(manager.realm.find<RealmIntegerId>(lateNote), isNull);
   });
 
   Future<void> prepareSignedDraftSave() async {
@@ -631,6 +924,13 @@ void main() {
     expect(result, isNull);
     expect(viewModel.isBroadcastDispatched, isTrue);
     await tester.pump(const Duration(seconds: 1));
+    expect(viewModel.isBroadcastResultUnknown, isTrue);
+    for (var attempt = 0; result == null && attempt < 40; attempt++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(result, isNotNull);
+    expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.outgoing);
 
     expect(
       BroadcastingViewModel.broadcastFailureMessage(result!.error.message),

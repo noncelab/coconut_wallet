@@ -1004,14 +1004,18 @@ broadcasting_screen:
   self_sending: "This is a transaction sending to my own wallet."
   error_popup_title: "Broadcasting Failed"
   btn_submit: "Send"
+  unresolved_send_consent: "I understand I could send the funds twice"
+  unresolved_send_acknowledged: "I understand the risk of sending twice"
+  review_warning: "Review"
   toast:
     already_saved_draft: "This transaction has already been saved."
   dialog:
+    unresolved_send: "We couldn't confirm whether an earlier transaction was sent. It may have already been sent, so proceeding now could send the funds twice. Pull down the wallet screen and first check whether the earlier transaction appears in your transaction history."
     send_unavailable: "Unable to Send"
     tag_apply_failed: "The transaction was sent, but tags could not be applied. Check the tags in your UTXO list."
     not_sent_no_connection: "Failed to connect to the node. Please try again in a moment."
     result_unknown_title: "Check Transaction Status"
-    result_unknown: "We couldn't confirm whether the transaction was sent. It's the same transaction, so sending it again won't send it twice."
+    result_unknown: "We couldn't confirm whether the transaction was sent. It may have already been sent, so pull down the wallet screen and first check whether this transaction appears in your transaction history."
 send_address_screen:
   text1: "Scan QR or\npaste the copied address"
   text2: "Please scan the address QR code"

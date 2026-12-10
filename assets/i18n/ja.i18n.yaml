@@ -1001,14 +1001,18 @@ broadcasting_screen:
   self_sending: "これは自分のウォレットへ送信するトランザクションです。"
   error_popup_title: "送信失敗"
   btn_submit: "送信"
+  unresolved_send_consent: "二重に送金する可能性があることを確認しました"
+  unresolved_send_acknowledged: "二重送金のリスクを確認しました"
+  review_warning: "もう一度見る"
   toast:
     already_saved_draft: "すでに追加されたトランザクションです。"
   dialog:
+    unresolved_send: "以前の送信結果を確認できませんでした。すでに送信されている可能性があり、今送信すると二重に送金するおそれがあります。ウォレット画面を下に引いて、まずトランザクション履歴に以前のトランザクションがあるか確認してください。"
     send_unavailable: "送信不可"
     tag_apply_failed: "送信は完了しましたが、タグを適用できませんでした。UTXO一覧でタグを確認してください。"
     not_sent_no_connection: "ノードへの接続に失敗しました。しばらくしてからもう一度お試しください。"
     result_unknown_title: "送信結果の確認が必要"
-    result_unknown: "送信結果を確認できませんでした。同じトランザクションなので、もう一度送信しても二重に送信されません。"
+    result_unknown: "送信結果を確認できませんでした。すでに送信されている可能性があるので、ウォレット画面を下に引いて、まずトランザクション履歴にこのトランザクションがあるか確認してください。"
 send_address_screen:
   text1: "QRをスキャンまたは\nコピーしたアドレスを貼り付け"
   text2: "アドレスQRコードをスキャンしてください"

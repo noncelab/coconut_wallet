@@ -41,6 +41,7 @@ import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/panel/custom_expansion_panel.dart';
 import 'package:coconut_wallet/widgets/common/overlays/coconut_loading_overlay.dart';
 import 'package:coconut_wallet/widgets/common/overlays/error_tooltip.dart';
+import 'package:coconut_wallet/widgets/features/transaction/card/transaction_warning_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:provider/provider.dart';
@@ -179,7 +180,9 @@ class _TransactionFeeBumpingScreenState extends State<TransactionFeeBumpingScree
                                           CoconutLayout.spacing_300h,
                                           _buildUtxoSelectionOptionWidget(viewModel),
                                         ] else if (viewModel.didFetchRecommendedFeesSuccessfully == false)
-                                          _buildFetchFailedWidget(),
+                                          TransactionWarningCard(
+                                            message: t.transaction_fee_bumping_screen.recommended_fees_fetch_error,
+                                          ),
                                         SizedBox(
                                           height:
                                               200 *
@@ -853,33 +856,6 @@ class _TransactionFeeBumpingScreenState extends State<TransactionFeeBumpingScree
                   ],
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFetchFailedWidget() {
-    return Container(
-      width: MediaQuery.sizeOf(context).width,
-      decoration: BoxDecoration(
-        color: context.coconutColors.danger.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(CoconutStyles.radius_200),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: CoconutLayout.defaultPadding, vertical: 14),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.start,
-        children: [
-          SvgPicture.asset(
-            CommonStateIconPath.triangleWarning,
-            colorFilter: ColorFilter.mode(context.coconutColors.dangerText, BlendMode.srcIn),
-          ),
-          CoconutLayout.spacing_200w,
-          Expanded(
-            child: Text(
-              t.transaction_fee_bumping_screen.recommended_fees_fetch_error,
-              style: CoconutTypography.body2_14.setColor(context.coconutColors.dangerText),
             ),
           ),
         ],
