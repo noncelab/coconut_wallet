@@ -37,13 +37,14 @@ import 'package:coconut_wallet/screens/send/broadcasting_complete_screen.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_tween_button.dart';
 import 'package:coconut_wallet/widgets/features/send/tag_inheritance_dialog.dart';
 import 'package:coconut_wallet/widgets/features/transaction/card/transaction_warning_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter/services.dart' show FontLoader, SystemChannels, SystemSoundType, rootBundle;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loader_overlay/loader_overlay.dart';
@@ -641,24 +642,28 @@ void main() {
 
     final bounds = tester.getRect(consent);
     final touch = bounds.topRight + const Offset(-4, 3);
+    final topPadding = Rect.fromLTRB(bounds.left, bounds.top, bounds.right, tester.getTopLeft(label).dy).deflate(1);
+    expect(topPadding.contains(touch), isTrue);
     final gesture = await tester.startGesture(touch);
     await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 16));
     expect(labelStyle().color, foreground.withValues(alpha: 0.5));
     expect(labelStyle().decorationColor, foreground.withValues(alpha: 0.5));
     expect(labelStyle().decoration, TextDecoration.underline);
-    final ink = tester.widget<InkWell>(find.descendant(of: consent, matching: find.byType(InkWell)));
-    expect(ink.splashFactory, NoSplash.splashFactory);
-    expect(ink.overlayColor!.resolve({WidgetState.pressed}), Colors.transparent);
+    expect(find.ancestor(of: label, matching: find.byType(CoconutUnderlinedButton)), findsOneWidget);
     await tester.runAsync(() async {
       final boundary = tester.renderObject<RenderRepaintBoundary>(
         find.ancestor(of: consent, matching: find.byType(RepaintBoundary)).first,
       );
-      final pixel = await (boundary.debugLayer! as OffsetLayer).toImage(
-        boundary.globalToLocal(touch) & const Size(1, 1),
+      final image = await (boundary.debugLayer! as OffsetLayer).toImage(
+        boundary.globalToLocal(topPadding.topLeft) & topPadding.size,
       );
-      addTearDown(pixel.dispose);
-      final rgba = (await pixel.toByteData())!.buffer.asUint8List();
-      expect(Color.fromARGB(rgba[3], rgba[0], rgba[1], rgba[2]), CoconutColors.warningAmber);
+      addTearDown(image.dispose);
+      final rgba = (await image.toByteData())!.buffer.asUint8List();
+      final colors = {
+        for (var i = 0; i < rgba.length; i += 4) Color.fromARGB(rgba[i + 3], rgba[i], rgba[i + 1], rgba[i + 2]),
+      };
+      expect(colors, {CoconutColors.warningAmber});
     });
 
     final body = tester.getSize(getWarning());
@@ -683,6 +688,43 @@ void main() {
     expectWarningState(tester, accepted: false);
     expect(node.broadcasts, 0);
   });
+
+  testWidgets(
+    'each warning action sends one Android click sound and one tap semantics event',
+    (tester) async {
+      await open(
+        tester,
+        count: 0,
+        beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId('Unresolved:1:old', 7))),
+      );
+      final sounds = <String>[];
+      var semanticTaps = 0;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemSound.play') sounds.add(call.arguments as String);
+        return null;
+      });
+      messenger.setMockDecodedMessageHandler<dynamic>(SystemChannels.accessibility, (event) async {
+        if (event is Map && event['type'] == 'tap') semanticTaps++;
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        messenger.setMockDecodedMessageHandler<dynamic>(SystemChannels.accessibility, null);
+      });
+
+      for (final action in [getConsent(), getReview()]) {
+        sounds.clear();
+        semanticTaps = 0;
+        await tester.tap(action);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(sounds, [SystemSoundType.click.toString()]);
+        expect(semanticTaps, 1);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets('reduced motion switches between warning states immediately', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
@@ -1325,10 +1367,10 @@ void main() {
           final initial = tester.getRect(warning);
           final iconLeft = tester.getTopLeft(triangle).dx;
           expectIconOnFirstLine(tester, triangle, getWarning());
-          expect(body.top - initial.top, TransactionWarningCard.verticalPadding);
+          expect(body.top - initial.top, CoconutLayout.defaultPadding);
           expect(initial.right - body.right, greaterThanOrEqualTo(CoconutLayout.defaultPadding));
           expect(tester.getTopRight(labelText).dx, body.right);
-          expect(initial.bottom - tester.getBottomRight(labelText).dy, TransactionWarningCard.verticalPadding);
+          expect(initial.bottom - tester.getBottomRight(labelText).dy, CoconutLayout.defaultPadding);
           final style = tester.renderObject<RenderParagraph>(labelText).text.style!;
           expect(style.fontSize, 14);
           expect(style.fontWeight, FontWeight.bold);
@@ -1407,8 +1449,8 @@ void main() {
           expect(review.hitTestable(), findsOneWidget);
           expectTextFits(find.byKey(const ValueKey('collapsed')));
           final content = tester.getRect(statusText).expandToInclude(tester.getRect(reviewText));
-          expect(content.top - collapsed.top, TransactionWarningCard.verticalPadding);
-          expect(collapsed.bottom - content.bottom, TransactionWarningCard.verticalPadding);
+          expect(content.top - collapsed.top, CoconutLayout.defaultPadding);
+          expect(collapsed.bottom - content.bottom, CoconutLayout.defaultPadding);
 
           final reviewSemantics = tester.getSemantics(review);
           reviewSemantics.owner!.performAction(reviewSemantics.id, SemanticsAction.tap);

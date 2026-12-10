@@ -18,8 +18,8 @@ class TransactionWarningCard extends StatelessWidget {
   final Color? foregroundColor;
 
   /// Lays out actions against the end of the longest visible line of the message.
-  final Widget Function(BuildContext context, Widget message, double textEndInset)? contentBuilder;
-  static const verticalPadding = 14.0;
+  final Widget Function(BuildContext context, Widget message, double textWidth)? contentBuilder;
+  static const verticalPadding = CoconutLayout.defaultPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +81,7 @@ class TransactionWarningCard extends StatelessWidget {
                           return buildContent(
                             context,
                             Text(message, textWidthBasis: TextWidthBasis.longestLine),
-                            constraints.maxWidth - textWidth,
+                            textWidth,
                           );
                         },
                       ),
