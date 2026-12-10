@@ -103,7 +103,12 @@ void main() {
     return wallet;
   }
 
-  Future<void> pump(WidgetTester tester, ArkWalletProvider wallet, {Size size = const Size(430, 932)}) async {
+  Future<void> pump(
+    WidgetTester tester,
+    ArkWalletProvider wallet, {
+    Size size = const Size(430, 932),
+    FakeArkWallets? wallets,
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -113,7 +118,7 @@ void main() {
           ChangeNotifierProvider<PreferenceProvider>.value(value: FakeStorePreferences()),
           ChangeNotifierProvider<ArkWalletProvider>.value(value: wallet),
           InheritedProvider<AuthProvider>.value(value: _Auth()),
-          ...fakeArkPriceProviders(),
+          ...fakeArkPriceProviders(wallets: wallets),
         ],
         child: MaterialApp(
           theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
@@ -216,13 +221,13 @@ void main() {
   testWidgets('a new wallet shows the backup prompt', (tester) async {
     await pump(tester, await walletWith(restored: false));
 
-    expect(find.text(t.ark_wallet.backup_title), findsOneWidget);
+    expect(find.text(arkWrapWords(t.ark_wallet.backup_title)), findsOneWidget);
   });
 
   testWidgets('a restored wallet shows no backup prompt', (tester) async {
     await pump(tester, await walletWith(restored: true));
 
-    expect(find.text(t.ark_wallet.backup_title), findsNothing);
+    expect(find.text(arkWrapWords(t.ark_wallet.backup_title)), findsNothing);
   });
 
   testWidgets('the balance is in sats whatever the app unit and a tap switches it to ₿', (tester) async {
@@ -456,8 +461,8 @@ void main() {
       await pump(tester, await walletWith(restored: false, setup: dueSoon));
 
       expect(find.byKey(const Key('ark-renew-nudge')), findsOneWidget);
-      expect(find.text(t.ark_wallet.backup_title), findsNothing);
-      expect(find.text(t.ark_wallet.renew_line(time: t.ark_wallet.expiry_hours(n: 10))), findsOneWidget);
+      expect(find.text(arkWrapWords(t.ark_wallet.backup_title)), findsNothing);
+      expect(find.text(arkWrapWords(t.ark_wallet.renew_line(time: t.ark_wallet.expiry_hours(n: 10)))), findsOneWidget);
     });
 
     testWidgets('renewing shows the fee and only renews after confirming', (tester) async {
@@ -533,7 +538,7 @@ void main() {
         ),
       );
 
-      expect(find.text(t.ark_wallet.renew_line_expired), findsOneWidget);
+      expect(find.text(arkWrapWords(t.ark_wallet.renew_line_expired)), findsOneWidget);
     });
 
     testWidgets('picking VTXOs starts with the due ones and renews what is picked', (tester) async {
@@ -779,6 +784,33 @@ void main() {
       expect(find.byType(CopyTextContainer), findsNothing);
       expect(find.text('3,000 sats'), findsOneWidget);
       expect(find.byKey(const Key('ark-exit-wait-tooltip')), findsOneWidget);
+      expect(find.byKey(const Key('ark-exit-wait-notice')), findsNothing);
+    });
+
+    testWidgets('while waiting, the exit screen says a notification comes when it can be received', (tester) async {
+      final wallet = await walletWith(restored: true);
+      final tip = wallet.tipHeight ?? 1000;
+      await wallet.beginExit(
+        ArkExitSession(
+          vtxoIds: const ['a'],
+          amountSats: 30000,
+          destination: 'bcrt1qmine',
+          fundingSats: 3000,
+          feeRateSatPerVb: 2,
+          firstExpiryHeight: 5000,
+          startedAt: DateTime(2026, 11, 18),
+          phase: ArkExitPhase.waiting,
+          claimableHeight: tip + 12,
+        ),
+      );
+      await pump(tester, wallet);
+      await tester.tap(find.byKey(const Key('ark-wallet-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ark-settings-exit')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text(arkWrapWords(t.ark_wallet.exit_step_wait_notice)), findsOneWidget);
     });
 
     testWidgets('while sending, the send step shows one cell per transaction and explains why there are several', (
@@ -827,6 +859,63 @@ void main() {
         find.text(TextUtils.preventLineBreakInsideWords(t.ark_wallet.exit_step_send_tooltip), findRichText: true),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a short fee wallet slides in a card to add fee, and it slides away once the fee is enough', (
+      tester,
+    ) async {
+      ArkExitProgress progress({int? short}) => ArkExitProgress(
+        spent: false,
+        onChain: false,
+        allClaimable: false,
+        claimableHeight: null,
+        txDone: 2,
+        txTotal: 4,
+        feeShortSats: short,
+      );
+      late FakeArkBackend fake;
+      final wallet = await walletWith(
+        restored: true,
+        setup: (backend) => (fake = backend).steps.progress = progress(short: 1500),
+      );
+      await wallet.beginExit(
+        ArkExitSession(
+          vtxoIds: const ['a'],
+          amountSats: 30000,
+          destination: 'bcrt1qmine',
+          fundingSats: 3000,
+          feeRateSatPerVb: 2,
+          firstExpiryHeight: 5000,
+          startedAt: DateTime(2026, 11, 18),
+          phase: ArkExitPhase.exiting,
+          txDone: 2,
+          txTotal: 4,
+          feeWalletId: 1,
+        ).copyWith(feeShortSats: 1500),
+      );
+      await pump(tester, wallet, wallets: FakeArkWallets()..wallets = [FakeArkWalletItem(1, '내 지갑')]);
+      await tester.tap(find.byKey(const Key('ark-wallet-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ark-settings-exit')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      final card = find.byKey(const Key('ark-exit-fee-short'));
+      expect(card, findsOneWidget);
+      expect(find.text(arkWrapWords(t.ark_wallet.exit_fee_short_title)), findsOneWidget);
+
+      fake.steps.progress = progress();
+      await wallet.syncNow();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(card, findsOneWidget);
+      final fading = tester.widget<FadeTransition>(
+        find.ancestor(of: card, matching: find.byType(FadeTransition)).first,
+      );
+      expect(fading.opacity.value, inExclusiveRange(0, 1));
+
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(card, findsNothing);
     });
 
     testWidgets('a finished exit shows what arrived like the on-chain send done screen, and OK clears it', (

@@ -11,6 +11,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_backup_nudge.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_exit_vtxo_sheet.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
@@ -45,9 +46,19 @@ class ArkExitScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final wallet = context.watch<ArkWalletProvider>();
     final session = wallet.exit;
-    if (session != null && session.phase == ArkExitPhase.done && session.isSettled) {
-      return _ArkExitDoneView(session: session, onDismiss: wallet.dismissExit);
-    }
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      child:
+          session != null && session.phase == ArkExitPhase.done && session.isSettled
+              ? KeyedSubtree(
+                key: const ValueKey('exit-done'),
+                child: _ArkExitDoneView(session: session, onDismiss: wallet.dismissExit),
+              )
+              : KeyedSubtree(key: const ValueKey('exit-progress'), child: _scaffold(context, session)),
+    );
+  }
+
+  Widget _scaffold(BuildContext context, ArkExitSession? session) {
     return Scaffold(
       backgroundColor: context.coconutColors.background,
       appBar: CoconutAppBar.build(
@@ -494,6 +505,44 @@ class _ArkExitProgressView extends StatelessWidget {
     return t.ark_wallet.exit_step_fund_detail(wallet: wallets.getWalletById(walletId).name, amount: amount);
   }
 
+  /// 모자란 만큼에 여유를 둬 더 옮길 금액. 모자란 금액을 모르면 처음 옮긴 금액의 절반
+  int get _topUpSats {
+    final short = session.feeShortSats ?? 0;
+    return short > 0 ? (short * 3 / 2).ceil() : (session.fundingSats / 2).ceil();
+  }
+
+  bool _canTopUp(BuildContext context) {
+    final walletId = session.feeWalletId;
+    return walletId != null && context.read<WalletProvider>().walletItemList.any((wallet) => wallet.id == walletId);
+  }
+
+  /// 처음과 같은 지갑에서 수수료 지갑으로 더 옮김
+  Future<void> _topUp(BuildContext context) {
+    final wallet = context.read<ArkWalletProvider>();
+    final source = HotWalletFillSource(
+      context.read<WalletProvider>(),
+      context.read<NodeProvider>(),
+      context.read<UtxoRepository>(),
+      session.feeWalletId!,
+    );
+    final sats = _topUpSats;
+    return runArkMove(
+      context,
+      authenticate: authenticateArkMove,
+      run: () async {
+        final signed = await source.sign(await wallet.exitFeeAddress(), sats, session.feeRateSatPerVb.toDouble());
+        if (!await source.broadcast(signed)) await wallet.broadcastTx(signed.signedTxHex);
+        await source.markSpent(signed);
+        await ArkExitFeeTxids().add(signed.txid);
+        await wallet.addExitFunding(sats: sats, feeSats: signed.feeSats);
+      },
+      doneMessage: (_) => t.ark_wallet.exit_fee_topped_up,
+      failedMessage: t.ark_wallet.exit_fee_top_up_failed,
+      returnRoute: AnalyticsScreenNames.ccosArkWalletExit,
+      onRunning: (_) {},
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
@@ -531,7 +580,22 @@ class _ArkExitProgressView extends StatelessWidget {
       ),
       (
         t.ark_wallet.exit_step_wait,
-        waitDetail == null ? null : Text(waitDetail, style: secondary),
+        waitDetail == null
+            ? null
+            : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(waitDetail, style: secondary),
+                if (session.phase == ArkExitPhase.waiting) ...[
+                  CoconutLayout.spacing_100h,
+                  Text(
+                    arkWrapWords(t.ark_wallet.exit_step_wait_notice),
+                    key: const Key('ark-exit-wait-notice'),
+                    style: secondary,
+                  ),
+                ],
+              ],
+            ),
         t.ark_wallet.exit_step_wait_tooltip,
       ),
       (t.ark_wallet.exit_step_claim, null, null),
@@ -556,39 +620,81 @@ class _ArkExitProgressView extends StatelessWidget {
               ),
             ),
             CoconutLayout.spacing_500h,
-            if (failed)
-              Text(
-                wallet.exitKeptBalance
-                    ? t.ark_wallet.exit_phase_kept
-                    : session.failure == ArkExitFailure.spent
-                    ? t.ark_wallet.exit_phase_spent
-                    : t.ark_wallet.exit_phase_expired,
-                key: const Key('ark-exit-failed'),
-                style: CoconutTypography.body2_14_Bold.setColor(
-                  wallet.exitKeptBalance ? colors.primaryText : colors.danger,
-                ),
-              )
-            else
-              for (final (index, (title, detail, tooltip)) in steps.indexed)
-                _ArkExitStep(
-                  key: ValueKey('ark-exit-step-$index'),
-                  title: title,
-                  tooltip: tooltip,
-                  tooltipKey: Key(index == 1 ? 'ark-exit-send-tooltip' : 'ark-exit-wait-tooltip'),
-                  detail:
-                      index == lastStep
-                          ? _ArkExitAddress(session: session)
-                          : index == 0 || index == current
-                          ? detail
-                          : null,
-                  state:
-                      index < current
-                          ? _StepState.done
-                          : index == current
-                          ? _StepState.current
-                          : _StepState.next,
-                  isLast: index == steps.length - 1,
-                ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              transitionBuilder:
+                  (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SizeTransition(sizeFactor: animation, axisAlignment: -1, child: child),
+                  ),
+              child:
+                  !failed && session.feeShortSats != null && _canTopUp(context)
+                      ? Column(
+                        key: const ValueKey('fee-short'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ArkNudgeCard(
+                            key: const Key('ark-exit-fee-short'),
+                            title: t.ark_wallet.exit_fee_short_title,
+                            line: t.ark_wallet.exit_fee_short_line(
+                              wallet: context.read<WalletProvider>().getWalletById(session.feeWalletId!).name,
+                              amount: unit.displayBitcoinAmount(_topUpSats, withUnit: true),
+                            ),
+                            buttonText: t.ark_wallet.exit_fee_short_button,
+                            onPressed: () => _topUp(context),
+                          ),
+                          CoconutLayout.spacing_500h,
+                        ],
+                      )
+                      : const SizedBox(key: ValueKey('fee-enough'), width: double.infinity),
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              child:
+                  failed
+                      ? KeyedSubtree(
+                        key: const ValueKey('exit-failed'),
+                        child: Text(
+                          wallet.exitKeptBalance
+                              ? t.ark_wallet.exit_phase_kept
+                              : session.failure == ArkExitFailure.spent
+                              ? t.ark_wallet.exit_phase_spent
+                              : t.ark_wallet.exit_phase_expired,
+                          key: const Key('ark-exit-failed'),
+                          style: CoconutTypography.body2_14_Bold.setColor(
+                            wallet.exitKeptBalance ? colors.primaryText : colors.danger,
+                          ),
+                        ),
+                      )
+                      : Column(
+                        key: const ValueKey('exit-steps'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final (index, (title, detail, tooltip)) in steps.indexed)
+                            _ArkExitStep(
+                              key: ValueKey('ark-exit-step-$index'),
+                              title: title,
+                              tooltip: tooltip,
+                              tooltipKey: Key(index == 1 ? 'ark-exit-send-tooltip' : 'ark-exit-wait-tooltip'),
+                              detail:
+                                  index == lastStep
+                                      ? _ArkExitAddress(session: session)
+                                      : index == 0 || index == current
+                                      ? detail
+                                      : null,
+                              state:
+                                  index < current
+                                      ? _StepState.done
+                                      : index == current
+                                      ? _StepState.current
+                                      : _StepState.next,
+                              isLast: index == steps.length - 1,
+                            ),
+                        ],
+                      ),
+            ),
           ],
         ),
         if (session.isSettled)
@@ -628,78 +734,101 @@ class _ArkExitStep extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final active = state != _StepState.next;
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Column(
-            children: [
-              SizedBox.square(
-                dimension: 20,
-                child: switch (state) {
-                  _StepState.done => SvgPicture.asset(
-                    CommonFormIconPath.circleCheck,
-                    colorFilter: ColorFilter.mode(colors.primaryText, BlendMode.srcIn),
-                  ),
-                  _StepState.current => Center(
-                    child: ArkGlow(
-                      key: const Key('ark-exit-step-glow'),
-                      builder:
-                          (context, strength) => Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: colors.primaryText,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: colors.primaryText.withValues(alpha: 0.2 + 0.5 * strength),
-                                  blurRadius: 4 + 8 * strength,
-                                  spreadRadius: 1 + 2 * strength,
-                                ),
-                              ],
-                            ),
-                          ),
+    const duration = Duration(milliseconds: 300);
+    return Stack(
+      children: [
+        if (!isLast) Positioned(left: 9.5, top: 24, bottom: 4, child: Container(width: 1, color: colors.divider)),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox.square(
+              dimension: 20,
+              child: AnimatedSwitcher(
+                duration: duration,
+                child: KeyedSubtree(
+                  key: ValueKey(state),
+                  child: switch (state) {
+                    _StepState.done => SvgPicture.asset(
+                      CommonFormIconPath.circleCheck,
+                      colorFilter: ColorFilter.mode(colors.primaryText, BlendMode.srcIn),
                     ),
-                  ),
-                  _StepState.next => SvgPicture.asset(
-                    CommonFormIconPath.circle,
-                    colorFilter: ColorFilter.mode(colors.tertiaryText, BlendMode.srcIn),
-                  ),
-                },
-              ),
-              if (!isLast)
-                Expanded(
-                  child: Container(width: 1, margin: const EdgeInsets.symmetric(vertical: 4), color: colors.divider),
-                ),
-            ],
-          ),
-          CoconutLayout.spacing_300w,
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: isLast ? 0 : 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        title,
-                        style: (state == _StepState.current
-                                ? CoconutTypography.body2_14_Bold
-                                : CoconutTypography.body2_14)
-                            .setColor(active ? colors.primaryText : colors.tertiaryText),
+                    _StepState.current => Center(
+                      child: ArkGlow(
+                        key: const Key('ark-exit-step-glow'),
+                        builder:
+                            (context, strength) => Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: colors.primaryText,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: colors.primaryText.withValues(alpha: 0.2 + 0.5 * strength),
+                                    blurRadius: 4 + 8 * strength,
+                                    spreadRadius: 1 + 2 * strength,
+                                  ),
+                                ],
+                              ),
+                            ),
                       ),
-                      if (tooltip != null) ArkInfoTooltip(message: tooltip!, iconKey: tooltipKey),
-                    ],
-                  ),
-                  if (detail != null) ...[CoconutLayout.spacing_200h, detail!],
-                ],
+                    ),
+                    _StepState.next => SvgPicture.asset(
+                      CommonFormIconPath.circle,
+                      colorFilter: ColorFilter.mode(colors.tertiaryText, BlendMode.srcIn),
+                    ),
+                  },
+                ),
               ),
             ),
-          ),
-        ],
-      ),
+            CoconutLayout.spacing_300w,
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: isLast ? 0 : 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        AnimatedDefaultTextStyle(
+                          duration: duration,
+                          style: (state == _StepState.current
+                                  ? CoconutTypography.body2_14_Bold
+                                  : CoconutTypography.body2_14)
+                              .setColor(active ? colors.primaryText : colors.tertiaryText),
+                          child: Text(title),
+                        ),
+                        if (tooltip != null) ArkInfoTooltip(message: tooltip!, iconKey: tooltipKey),
+                      ],
+                    ),
+                    AnimatedSize(
+                      duration: duration,
+                      curve: Curves.easeInOut,
+                      alignment: Alignment.topLeft,
+                      child: AnimatedSwitcher(
+                        duration: duration,
+                        layoutBuilder:
+                            (current, previous) => Stack(
+                              alignment: Alignment.topLeft,
+                              children: [...previous, if (current != null) current],
+                            ),
+                        child:
+                            detail == null
+                                ? const SizedBox(key: ValueKey('no-detail'), width: double.infinity)
+                                : Padding(
+                                  key: const ValueKey('detail'),
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: detail,
+                                ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -467,6 +467,8 @@ class FakeArkWalletItem extends Fake implements WalletItemBase {
   final String name;
   @override
   WalletType get walletType => WalletType.singleSignature;
+  @override
+  bool get hasLocalKey => false;
 }
 
 /// 아크 지갑 홈에 필요한 코코넛 provider(법정화폐 환산, 지갑 목록)

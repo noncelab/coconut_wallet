@@ -607,15 +607,20 @@ class _BarkExitSteps implements ArkExitSteps {
   ) async {
     await feeWallet.sync_();
     await wallet.syncExits();
-    for (final status in await wallet.progressExits(feeRateSatPerVb: feeRateSatPerVb)) {
+    final feeRate = max(feeRateSatPerVb, await _service._exitFeeRate(_fingerprint));
+    for (final status in await wallet.progressExits(feeRateSatPerVb: feeRate)) {
       if (status.error != null) Logger.error('ArkWalletService: exit of ${status.vtxoId}: ${status.error}');
     }
+    await feeWallet.sync_();
+    final feeBalance = await feeWallet.balance();
     final exits = {for (final exit in await wallet.getExitVtxos()) exit.vtxoId: exit};
     final mine = [for (final id in vtxoIds) exits[id]];
-    final txs = [
-      for (final exit in mine)
-        if (exit?.state case final bark.ProcessingExitState processing) ...processing.transactions,
-    ];
+    final txs =
+        {
+          for (final exit in mine)
+            if (exit?.state case final bark.ProcessingExitState processing)
+              for (final tx in processing.transactions) tx.txid: tx,
+        }.values;
     return ArkExitProgress(
       spent: mine.any((exit) => exit?.state is bark.VtxoAlreadySpentExitState || exit?.state is bark.CanceledExitState),
       onChain: mine.every(
@@ -630,6 +635,13 @@ class _BarkExitSteps implements ArkExitSteps {
       claimableHeight: await wallet.allExitsClaimableAtHeight(),
       txDone: txs.where((tx) => tx.status is bark.ConfirmedExitTxStatus).length,
       txTotal: txs.length,
+      feeShortSats: exitFeeShortSats(
+        awaitingFee: txs.where((tx) => tx.status is bark.AwaitingCpfpBroadcastExitTxStatus).length,
+        remaining: txs.where((tx) => tx.status is! bark.ConfirmedExitTxStatus).length,
+        feeRateSatPerVb: feeRate,
+        confirmedSats: feeBalance.confirmedSats,
+        pendingSats: feeBalance.pendingSats,
+      ),
     );
   });
 

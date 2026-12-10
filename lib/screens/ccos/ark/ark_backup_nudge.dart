@@ -1,6 +1,7 @@
 import 'package:coconut_design_system/coconut_design_system.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
 import 'package:flutter/material.dart';
 
 /// 아크 지갑 홈의 안내 카드 하나. 제목, 한 줄 설명, 오른쪽 버튼
@@ -31,9 +32,9 @@ class ArkNudgeCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText)),
+                  Text(arkWrapWords(title), style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText)),
                   CoconutLayout.spacing_100h,
-                  Text(line, style: CoconutTypography.body3_12.setColor(colors.secondaryText)),
+                  Text(arkWrapWords(line), style: CoconutTypography.body3_12.setColor(colors.secondaryText)),
                 ],
               ),
             ),

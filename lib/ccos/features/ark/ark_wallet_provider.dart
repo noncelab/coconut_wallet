@@ -730,6 +730,15 @@ class ArkWalletProvider extends ChangeNotifier {
     await _updateExitReminder();
   }
 
+  /// 출금 중 모자란 수수료를 수수료 지갑으로 더 옮긴 뒤 부름
+  Future<void> addExitFunding({required int sats, required int feeSats}) async {
+    final session = _exit;
+    if (session == null) return;
+    _exit = session.withExtraFunding(sats: sats, feeSats: feeSats);
+    await _store.saveExit(_exit);
+    notifyListeners();
+  }
+
   /// 끝나고 정리까지 마친 출금 기록을 지움
   Future<void> dismissExit() async {
     if (!(_exit?.isSettled ?? false)) return;

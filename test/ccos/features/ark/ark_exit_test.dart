@@ -321,4 +321,58 @@ void main() {
       expect(calls, 0);
     });
   });
+
+  group('fee shortfall', () {
+    test('the fee wallet is short only while exit transactions wait for a fee it cannot cover', () {
+      int? short({int awaiting = 1, int remaining = 4, int confirmed = 0, int pending = 0}) => exitFeeShortSats(
+        awaitingFee: awaiting,
+        remaining: remaining,
+        feeRateSatPerVb: 2,
+        confirmedSats: confirmed,
+        pendingSats: pending,
+      );
+
+      expect(short(), 4 * 2 * exitPackageVbytes * 2);
+      expect(short(confirmed: 1000), 4 * 2 * exitPackageVbytes * 2 - 1000);
+      expect(short(confirmed: 1000, pending: 5000), isNull);
+      expect(short(confirmed: 0, pending: 0), 4 * 2 * exitPackageVbytes * 2);
+      expect(short(awaiting: 0), isNull);
+    });
+
+    test('a short fee wallet is recorded on the exit and cleared once progress moves on', () async {
+      steps.progress = const ArkExitProgress(
+        spent: false,
+        onChain: false,
+        allClaimable: false,
+        claimableHeight: null,
+        txDone: 1,
+        txTotal: 3,
+        feeShortSats: 1500,
+      );
+      var session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 1000);
+      expect(session.feeShortSats, 1500);
+
+      steps.progress = const ArkExitProgress(
+        spent: false,
+        onChain: false,
+        allClaimable: false,
+        claimableHeight: null,
+        txDone: 2,
+        txTotal: 3,
+      );
+      session = await nextArkExitState(steps, session, tipHeight: 1000);
+      expect(session.feeShortSats, isNull);
+    });
+
+    test('adding fee raises what was moved and clears the shortfall, and survives storage', () {
+      final session = _session(
+        phase: ArkExitPhase.exiting,
+      ).copyWith(feeShortSats: 1500).withExtraFunding(sats: 2250, feeSats: 140);
+
+      expect(session.fundingSats, 3000 + 2250);
+      expect(session.fundingFeeSats, 200 + 140);
+      expect(session.feeShortSats, isNull);
+      expect(ArkExitSession.fromJson(_session().copyWith(feeShortSats: 700).toJson()).feeShortSats, 700);
+    });
+  });
 }

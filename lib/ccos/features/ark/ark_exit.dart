@@ -1,3 +1,22 @@
+/// 출금 거래 하나와 그 수수료 자식 거래를 합친 대략의 크기(vB)
+const exitPackageVbytes = 350;
+
+/// 수수료 지갑이 모자란 금액. bark는 모자라면 오류 없이 자식 거래를 건너뛰어, 자식 거래를 기다리는 출금 거래가 남는지로 판단.
+/// bark처럼 크기 추정의 두 배를 필요 금액으로 봄
+/// 가진 돈(미확정 포함)으로 남은 거래를 감당할 수 있으면 확정을 기다리는 중이라 null
+int? exitFeeShortSats({
+  required int awaitingFee,
+  required int remaining,
+  required int feeRateSatPerVb,
+  required int confirmedSats,
+  required int pendingSats,
+}) {
+  if (awaitingFee == 0) return null;
+  final need = remaining * feeRateSatPerVb * exitPackageVbytes * 2;
+  final short = need - confirmedSats - pendingSats;
+  return short > 0 ? short : null;
+}
+
 /// 넣으면 늘어나는 출금 수수료가 금액 이상인 VTXO를 뺌. 혼자 꺼낼 때 수수료로 후보를 고르고, 함께 꺼낼 때 늘어나는 수수료로 확인.
 /// 출금 경로를 공유하면 함께 꺼낼 때 덜 들기 때문
 Future<({List<String> kept, List<String> dropped})> dropUneconomicVtxos({
@@ -89,7 +108,11 @@ class ArkExitProgress {
     required this.claimableHeight,
     required this.txDone,
     required this.txTotal,
+    this.feeShortSats,
   });
+
+  /// 수수료 지갑 잔액이 모자라 다음 출금 거래를 못 올림. 모자란 금액, 알 수 없으면 0
+  final int? feeShortSats;
 
   /// 이미 다른 데 쓰였거나 취소됨
   final bool spent;
@@ -131,7 +154,11 @@ class ArkExitSession {
     this.destinationPath,
     this.feeWalletId,
     this.feeReturnAddress,
+    this.feeShortSats,
   });
+
+  /// 수수료 지갑 잔액이 모자라 출금이 멈춤. 모자란 금액, 알 수 없으면 0
+  final int? feeShortSats;
 
   final List<String> vtxoIds;
   final int amountSats;
@@ -200,11 +227,14 @@ class ArkExitSession {
     bool? feeReturned,
     DateTime? finishedAt,
     int? returnedSats,
+    Object? feeShortSats = _keep,
+    int? fundingSats,
+    int? fundingFeeSats,
   }) => ArkExitSession(
     vtxoIds: vtxoIds,
     amountSats: amountSats,
     destination: destination,
-    fundingSats: fundingSats,
+    fundingSats: fundingSats ?? this.fundingSats,
     feeRateSatPerVb: feeRateSatPerVb,
     firstExpiryHeight: firstExpiryHeight,
     startedAt: startedAt,
@@ -218,12 +248,19 @@ class ArkExitSession {
     feeReturned: feeReturned ?? this.feeReturned,
     claimFeeSats: claimFeeSats,
     finishedAt: finishedAt ?? this.finishedAt,
-    fundingFeeSats: fundingFeeSats,
+    fundingFeeSats: fundingFeeSats ?? this.fundingFeeSats,
     returnedSats: returnedSats ?? this.returnedSats,
     destinationPath: destinationPath,
     feeWalletId: feeWalletId,
     feeReturnAddress: feeReturnAddress,
+    feeShortSats: identical(feeShortSats, _keep) ? this.feeShortSats : feeShortSats as int?,
   );
+
+  static const _keep = Object();
+
+  /// 수수료를 더 옮김. 모자람 표시는 지움
+  ArkExitSession withExtraFunding({required int sats, required int feeSats}) =>
+      copyWith(fundingSats: fundingSats + sats, fundingFeeSats: fundingFeeSats + feeSats, feeShortSats: null);
 
   Map<String, dynamic> toJson() => {
     'vtxoIds': vtxoIds,
@@ -248,6 +285,7 @@ class ArkExitSession {
     'destinationPath': destinationPath,
     'feeWalletId': feeWalletId,
     'feeReturnAddress': feeReturnAddress,
+    'feeShortSats': feeShortSats,
   };
 
   factory ArkExitSession.fromJson(Map<String, dynamic> json) => ArkExitSession(
@@ -279,6 +317,7 @@ class ArkExitSession {
     destinationPath: json['destinationPath'] as String?,
     feeWalletId: json['feeWalletId'] as int?,
     feeReturnAddress: json['feeReturnAddress'] as String?,
+    feeShortSats: json['feeShortSats'] as int?,
   );
 }
 
@@ -339,7 +378,7 @@ Future<ArkExitSession> _progress(ArkExitSteps steps, ArkExitSession session) asy
   final progress = await steps.progressExit(session.vtxoIds, session.feeRateSatPerVb);
   final txTotal = progress.txTotal > 0 ? progress.txTotal : session.txTotal;
   final txDone = progress.txTotal > 0 ? progress.txDone : (progress.onChain ? txTotal : session.txDone);
-  final counted = session.copyWith(txDone: txDone, txTotal: txTotal);
+  final counted = session.copyWith(txDone: txDone, txTotal: txTotal, feeShortSats: progress.feeShortSats);
   if (progress.spent) {
     return _settle(
       steps,
