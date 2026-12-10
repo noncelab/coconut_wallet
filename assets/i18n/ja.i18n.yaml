@@ -303,6 +303,7 @@ feature_search:
   app_settings_language: "言語"
   app_settings_theme: "ダークモード, ライトモード, 画面モード"
   app_settings_number_format: "数値形式, 桁区切り, 小数点, 区切り文字"
+  app_settings_default_fee_priority: "手数料率, ネットワーク手数料, 優先度, 低速, 標準, 高速"
   app_settings_utxo_selection: "コイン選択, コインコントロール"
   app_settings_electrum: "ノード, サーバー, ポート"
   app_settings_explorer: "メンプール"
@@ -1184,6 +1185,8 @@ pin_setting_screen:
   set_to_6_digit: "6桁パスワードに設定"
   set_to_4_digit: "4桁パスワードに設定"
 settings_screen:
+  default_fee_priority: "手数料の優先度"
+  default_fee_priority_description: "送金時の速度をあらかじめ選択します"
   disable_app_lock_title: "アプリロックを解除しますか？"
   disable_app_lock_description: "残高のあるホットウォレットがあります。アプリロックを解除すると、ホットウォレットからの送金やニーモニックの表示に、アプリのPINや生体認証が要求されなくなります。"
   disable_app_lock_confirm: "ロックを解除"

@@ -224,6 +224,13 @@ List<FeatureItem> builtinFeatures() {
     ),
     _sub(
       FeatureIds.appSettings,
+      'default_fee_priority',
+      launch: (context, _) => AppSettingsScreen.open(context, AppSettingsTarget.defaultFeeLevel),
+      label: () => t.settings_screen.default_fee_priority,
+      search: () => _search.app_settings_default_fee_priority,
+    ),
+    _sub(
+      FeatureIds.appSettings,
       'utxo_selection',
       launch: (context, _) => AppSettingsScreen.open(context, AppSettingsTarget.utxoSelection),
       label: () => _subLabels.app_settings_utxo_selection,

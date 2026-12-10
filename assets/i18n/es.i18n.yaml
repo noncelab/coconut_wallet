@@ -304,6 +304,7 @@ feature_search:
   app_settings_language: "idioma"
   app_settings_theme: "modo oscuro, modo claro"
   app_settings_number_format: "formato numérico, miles, decimales, separador"
+  app_settings_default_fee_priority: "tasa de comisión, comisión de red, prioridad, lento, medio, rápido"
   app_settings_utxo_selection: "selección de monedas, control de monedas"
   app_settings_electrum: "nodo, servidor, puerto"
   app_settings_explorer: "explorador"
@@ -1188,6 +1189,8 @@ pin_setting_screen:
   set_to_6_digit: "Establecer contraseña de 6 dígitos"
   set_to_4_digit: "Establecer contraseña de 4 dígitos"
 settings_screen:
+  default_fee_priority: "Prioridad de comisión"
+  default_fee_priority_description: "Elige la velocidad de envío predeterminada"
   disable_app_lock_title: "¿Desactivar el bloqueo de la aplicación?"
   disable_app_lock_description: "Tienes una billetera caliente con saldo. Si desactivas el bloqueo, no se solicitará el PIN de la aplicación ni la autenticación biométrica para enviar desde billeteras calientes o consultar las frases mnemónicas."
   disable_app_lock_confirm: "Desactivar bloqueo"

@@ -303,6 +303,7 @@ feature_search:
   app_settings_language: "ภาษา"
   app_settings_theme: "โหมดมืด, โหมดสว่าง, โหมดหน้าจอ"
   app_settings_number_format: "รูปแบบตัวเลข, การคั่นตัวเลข, หลักพัน, จุดทศนิยม, ตัวคั่น"
+  app_settings_default_fee_priority: "อัตราค่าธรรมเนียม, ค่าธรรมเนียมเครือข่าย, ส่งช้า, ส่งปกติ, ส่งเร็ว"
   app_settings_utxo_selection: "เลือกเหรียญ, ควบคุมเหรียญ"
   app_settings_electrum: "โหนด, เซิร์ฟเวอร์, พอร์ต"
   app_settings_explorer: "เมมพูล, ตัวสำรวจ"
@@ -1184,6 +1185,8 @@ pin_setting_screen:
   set_to_6_digit: "ตั้งรหัสผ่าน 6 หลัก"
   set_to_4_digit: "ตั้งรหัสผ่าน 4 หลัก"
 settings_screen:
+  default_fee_priority: "ระดับค่าธรรมเนียม"
+  default_fee_priority_description: "เลือกความเร็วเริ่มต้นในการส่ง"
   disable_app_lock_title: "ปิดการล็อกแอปไหม?"
   disable_app_lock_description: "คุณมีกระเป๋าร้อนที่มียอดคงเหลือ หากปิดการล็อกแอป จะไม่มีการขอรหัสผ่านแอปหรือยืนยันตัวตนด้วยชีวมิติเมื่อส่งจากกระเป๋าร้อนหรือดูวลีกู้คืน"
   disable_app_lock_confirm: "ปิดการล็อก"

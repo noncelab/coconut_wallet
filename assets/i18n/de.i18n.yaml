@@ -303,6 +303,7 @@ feature_search:
   app_settings_language: "Sprache"
   app_settings_theme: "Dunkelmodus, Hellmodus"
   app_settings_number_format: "Zahlenformat, Tausendertrennzeichen, Dezimaltrennzeichen, Gruppierung"
+  app_settings_default_fee_priority: "Gebührenrate, Gebührensatz, Netzwerkgebühr, Priorität, langsam, mittel, schnell"
   app_settings_utxo_selection: "Coin-Auswahl, Coin Control"
   app_settings_electrum: "Node, Server, Port"
   app_settings_explorer: "Explorer"
@@ -1120,6 +1121,8 @@ pin_setting_screen:
   set_to_6_digit: "Auf 6-stelliges Passwort setzen"
   set_to_4_digit: "Auf 4-stelliges Passwort setzen"
 settings_screen:
+  default_fee_priority: "Gebührenpriorität"
+  default_fee_priority_description: "Standardtempo zum Senden wählen"
   disable_app_lock_title: "App-Sperre deaktivieren?"
   disable_app_lock_description: "Du hast eine Hot Wallet mit Guthaben. Wenn du die App-Sperre deaktivierst, werden für das Senden aus Hot Wallets und das Anzeigen der Mnemonics weder die App-PIN noch eine biometrische Authentifizierung angefordert."
   disable_app_lock_confirm: "Sperre deaktivieren"
