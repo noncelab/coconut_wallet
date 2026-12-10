@@ -185,51 +185,31 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
                           style: CoconutTypography.body2_14_Bold.setColor(colors.secondaryText),
                         ),
                       ),
-                      SizedBox(
-                        height: 16 + group.vtxos.length * 64 + group.vtxos.length - 1,
-                        child: HomeWidgetCard(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (final (index, vtxo) in group.vtxos.indexed) ...[
-                                if (index > 0)
-                                  Container(
-                                    margin: const EdgeInsets.symmetric(horizontal: 20),
-                                    height: 1,
-                                    color: colors.divider,
-                                  ),
-                                _VtxoRow(
-                                  vtxo: vtxo,
-                                  amount: unit.displayBitcoinAmount(vtxo.amountSats, withUnit: true),
-                                  line:
-                                      wallet.isRenewing(vtxo.id)
-                                          ? t.ark_wallet.vtxo_renewing
-                                          : group.kind == ArkVtxoGroupKind.expired
-                                          ? t.ark_wallet.expiry_expired
-                                          : t.ark_wallet.expires(
-                                            time: arkExpiryText(vtxo.blocksLeft(wallet.tipHeight)),
-                                          ),
-                                  urgent:
-                                      group.kind == ArkVtxoGroupKind.expired || group.kind == ArkVtxoGroupKind.expiring,
-                                  selected: selected == null ? null : selected.contains(vtxo.id),
-                                  onTap: () {
-                                    if (selected == null) {
-                                      ArkVtxoDetailScreen.open(context, vtxo);
-                                    } else if (canPick(vtxo)) {
-                                      setState(
-                                        () =>
-                                            selected.contains(vtxo.id)
-                                                ? selected.remove(vtxo.id)
-                                                : selected.add(vtxo.id),
-                                      );
-                                    }
-                                  },
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                      ArkVtxoCard(
+                        rows: [
+                          for (final vtxo in group.vtxos)
+                            ArkVtxoRow(
+                              vtxo: vtxo,
+                              amount: unit.displayBitcoinAmount(vtxo.amountSats, withUnit: true),
+                              line:
+                                  wallet.isRenewing(vtxo.id)
+                                      ? t.ark_wallet.vtxo_renewing
+                                      : group.kind == ArkVtxoGroupKind.expired
+                                      ? t.ark_wallet.expiry_expired
+                                      : t.ark_wallet.expires(time: arkExpiryText(vtxo.blocksLeft(wallet.tipHeight))),
+                              urgent: group.kind == ArkVtxoGroupKind.expired || group.kind == ArkVtxoGroupKind.expiring,
+                              selected: selected == null ? null : selected.contains(vtxo.id),
+                              onTap: () {
+                                if (selected == null) {
+                                  ArkVtxoDetailScreen.open(context, vtxo);
+                                } else if (canPick(vtxo)) {
+                                  setState(
+                                    () => selected.contains(vtxo.id) ? selected.remove(vtxo.id) : selected.add(vtxo.id),
+                                  );
+                                }
+                              },
+                            ),
+                        ],
                       ),
                     ],
                   ],
@@ -284,15 +264,24 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
   }
 }
 
-class _VtxoRow extends StatelessWidget {
-  const _VtxoRow({
+/// VTXO 한 줄. 금액, 상태 한 줄, 만료 블록과 ID. [selected]가 null이면 고르는 중이 아님
+class ArkVtxoRow extends StatelessWidget {
+  const ArkVtxoRow({
+    super.key,
     required this.vtxo,
     required this.amount,
     required this.line,
     required this.urgent,
     required this.selected,
     required this.onTap,
+    this.note,
   });
+
+  /// 블록 줄 아래 덧붙이는 한 줄, 예: 출금에서 뺀 이유
+  final String? note;
+
+  /// 줄 높이, [ArkVtxoCard]가 카드 높이를 셀 때 씀
+  double get height => note == null ? 64 : 86;
 
   final ArkVtxo vtxo;
   final String amount;
@@ -308,10 +297,10 @@ class _VtxoRow extends StatelessWidget {
     final colors = context.coconutColors;
     final selected = this.selected;
     return HomePressableRow(
-      key: ValueKey('ark-vtxo-${vtxo.id}'),
+      key: key ?? ValueKey('ark-vtxo-${vtxo.id}'),
       onTap: onTap,
       child: Container(
-        height: 64,
+        height: height,
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Row(
           children: [
@@ -351,6 +340,10 @@ class _VtxoRow extends StatelessWidget {
                     ),
                     style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
                   ),
+                  if (note != null) ...[
+                    CoconutLayout.spacing_100h,
+                    Text(note!, style: CoconutTypography.body3_12.setColor(colors.secondaryText)),
+                  ],
                 ],
               ),
             ),
@@ -365,3 +358,31 @@ class _VtxoRow extends StatelessWidget {
 
 /// 골라서 갱신을 켜고 끌 때 체크 칸이 나오고 글자가 옆으로 비키는 시간
 const _selectAnimation = Duration(milliseconds: 250);
+
+/// VTXO 줄들을 담는 카드, 줄 사이 구분선
+class ArkVtxoCard extends StatelessWidget {
+  const ArkVtxoCard({super.key, required this.rows});
+
+  final List<ArkVtxoRow> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.coconutColors;
+    return SizedBox(
+      height: 16 + rows.fold<double>(0, (sum, row) => sum + row.height) + rows.length - 1,
+      child: HomeWidgetCard(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (index, row) in rows.indexed) ...[
+              if (index > 0)
+                Container(margin: const EdgeInsets.symmetric(horizontal: 20), height: 1, color: colors.divider),
+              row,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

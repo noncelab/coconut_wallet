@@ -11,6 +11,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_exit_vtxo_sheet.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_navigation.dart';
@@ -364,18 +365,33 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                       style: CoconutTypography.heading4_18_NumberBold.setColor(colors.primaryText),
                     ),
                     CoconutLayout.spacing_100h,
-                    Text(
-                      'VTXO ${t.ark_wallet.vtxo_count(n: quote.vtxoIds.length)}',
-                      style: CoconutTypography.body3_12.setColor(colors.secondaryText),
-                    ),
-                    if (quote.leftOutSats > 0) ...[
-                      CoconutLayout.spacing_100h,
-                      Text(
-                        t.ark_wallet.exit_left_out(amount: sats(quote.leftOutSats)),
-                        key: const Key('ark-exit-left-out'),
-                        style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                    GestureDetector(
+                      key: const Key('ark-exit-vtxos'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => showArkExitVtxoSheet(context, quote),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Text(
+                            quote.excluded.isEmpty
+                                ? 'VTXO ${t.ark_wallet.vtxo_count(n: quote.vtxoIds.length)}'
+                                : t.ark_wallet.exit_vtxo_summary(
+                                  total: quote.vtxoIds.length + quote.excluded.length,
+                                  excluded: quote.excluded.length,
+                                ),
+                            style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                          ),
+                          CoconutLayout.spacing_100w,
+                          SvgPicture.asset(
+                            CommonNavigationIconPath.arrowRight,
+                            width: 4,
+                            height: 7,
+                            colorFilter: ColorFilter.mode(colors.secondaryText, BlendMode.srcIn),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ],
                 ),
                 fees: [

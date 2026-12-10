@@ -25,6 +25,7 @@ class AnalyticsScreenNames {
   static const String ccosArkWalletExit = 'ccos-ark-wallet-exit';
   static const String ccosArkWalletExitReview = 'ccos-ark-wallet-exit-review';
   static const String ccosArkWalletExitWallet = 'ccos-ark-wallet-exit-wallet';
+  static const String ccosArkWalletExitVtxos = 'ccos-ark-wallet-exit-vtxos';
   static const String ccosArkWalletFill = 'ccos-ark-wallet-fill';
   static const String ccosArkWalletFillWallet = 'ccos-ark-wallet-fill-wallet';
   static const String ccosArkWalletFillAmount = 'ccos-ark-wallet-fill-amount';

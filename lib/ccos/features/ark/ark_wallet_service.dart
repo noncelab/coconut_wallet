@@ -283,30 +283,57 @@ class ArkWalletService implements ArkWalletBackend {
   Future<ArkExitQuote> estimateExit(String fingerprint) => withWallet(fingerprint, (wallet) async {
     final feeWallet = _exitFeeWallet(fingerprint);
     final tip = await feeWallet.tipHeight();
+    final all = await wallet.vtxos();
+    final locked = [
+      for (final vtxo in all)
+        if (vtxo.state is bark.LockedVtxoState) vtxo.id,
+    ];
+    final expired = [
+      for (final vtxo in all)
+        if (vtxo.state is! bark.LockedVtxoState && vtxo.expiryHeight <= tip) vtxo.id,
+    ];
     final vtxos = [
-      for (final vtxo in await wallet.vtxos())
+      for (final vtxo in all)
         if (vtxo.state is! bark.LockedVtxoState && vtxo.expiryHeight > tip) vtxo,
     ];
     final feeRate = await _exitFeeRate(fingerprint);
     // 더스트 한도보다 작은 VTXO처럼 체인에 올릴 수 없는 것은 하나씩 걸러 냄
     final exitable = <bark.Vtxo>[];
+    final aloneFees = <String, int>{};
     for (final vtxo in vtxos) {
       try {
-        await wallet.estimateEmergencyExitFee(
+        final alone = await wallet.estimateEmergencyExitFee(
           vtxoIds: [vtxo.id],
           feeRateSatPerVb: feeRate,
           destination: null,
           feeMargin: null,
         );
         exitable.add(vtxo);
+        aloneFees[vtxo.id] = alone.totalFeeSats;
       } catch (error) {
         Logger.error('ArkWalletService: VTXO ${vtxo.id} cannot exit on its own: $error');
       }
     }
+    final vtxosBeforeExclusion = [...vtxos];
     final leftOut = vtxos.where((vtxo) => !exitable.contains(vtxo)).fold(0, (sum, vtxo) => sum + vtxo.amountSats);
+    final economic = await dropUneconomicVtxos(
+      amounts: {for (final vtxo in exitable) vtxo.id: vtxo.amountSats},
+      aloneFees: aloneFees,
+      totalFee:
+          (ids) async =>
+              (await wallet.estimateEmergencyExitFee(
+                vtxoIds: ids,
+                feeRateSatPerVb: feeRate,
+                destination: null,
+                feeMargin: null,
+              )).totalFeeSats,
+    );
+    final uneconomic = exitable
+        .where((vtxo) => economic.dropped.contains(vtxo.id))
+        .fold(0, (sum, vtxo) => sum + vtxo.amountSats);
     vtxos
       ..clear()
-      ..addAll(exitable);
+      ..addAll(exitable.where((vtxo) => economic.kept.contains(vtxo.id)));
     final ids = [for (final vtxo in vtxos) vtxo.id];
     final estimate =
         ids.isEmpty
@@ -328,6 +355,14 @@ class ArkWalletService implements ArkWalletBackend {
       claimFeeSats: estimate?.claimFeeSats ?? 0,
       exitDelta: (await wallet.arkInfo())?.vtxoExitDelta ?? 0,
       leftOutSats: leftOut,
+      uneconomicSats: uneconomic,
+      excluded: {
+        for (final vtxo in vtxosBeforeExclusion)
+          if (!exitable.contains(vtxo)) vtxo.id: ArkExitExclusion.tooSmall,
+        for (final id in economic.dropped) id: ArkExitExclusion.uneconomic,
+        for (final id in locked) id: ArkExitExclusion.locked,
+        for (final id in expired) id: ArkExitExclusion.expired,
+      },
     );
   });
 

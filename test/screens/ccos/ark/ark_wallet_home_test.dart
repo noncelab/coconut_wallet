@@ -17,6 +17,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/view_model/ccos/ark/ark_wallet_home_view_model.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_exit_vtxo_sheet.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_home_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_settings_screen.dart';
@@ -677,28 +678,74 @@ void main() {
       },
     );
 
-    testWidgets('says what was left out because it is too small to exit', (tester) async {
+    testWidgets('lists the VTXOs it leaves out and why, from the VTXO count', (tester) async {
       await openExit(
         tester,
         await walletWith(
           restored: true,
-          setup:
-              (backend) =>
-                  backend.quote = const ArkExitQuote(
-                    vtxoIds: ['a'],
-                    amountSats: 20000,
-                    feeSats: 400,
-                    txCount: 1,
-                    feeRateSatPerVb: 1,
-                    firstExpiryHeight: 5000,
-                    leftOutSats: 310,
-                  ),
+          setup: (backend) {
+            backend.vtxoList = [
+              fakeVtxo('a', sats: 20000),
+              fakeVtxo('dust', sats: 310),
+              fakeVtxo('deep', sats: 700),
+              fakeVtxo('busy', sats: 5000, locked: true),
+              fakeVtxo('old', sats: 4000, expiry: 900),
+            ];
+            backend.quote = const ArkExitQuote(
+              vtxoIds: ['a'],
+              amountSats: 20000,
+              feeSats: 400,
+              txCount: 1,
+              feeRateSatPerVb: 1,
+              firstExpiryHeight: 5000,
+              leftOutSats: 310,
+              uneconomicSats: 700,
+              excluded: {
+                'dust': ArkExitExclusion.tooSmall,
+                'deep': ArkExitExclusion.uneconomic,
+                'busy': ArkExitExclusion.locked,
+                'old': ArkExitExclusion.expired,
+              },
+            );
+          },
         ),
       );
       await tester.tap(find.byKey(const Key('ark-exit-next')));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('ark-exit-left-out')), findsOneWidget);
+      expect(find.text(t.ark_wallet.exit_vtxo_summary(total: 5, excluded: 4)), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ark-exit-vtxos')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ArkExitVtxoList), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('ark-exit-excluded-dust')),
+          matching: find.text(t.ark_wallet.exit_excluded_too_small),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('ark-exit-excluded-deep')),
+          matching: find.text(t.ark_wallet.exit_excluded_uneconomic),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('ark-exit-excluded-busy')),
+          matching: find.text(t.ark_wallet.exit_excluded_locked),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('ark-exit-excluded-old')),
+          matching: find.text(t.ark_wallet.exit_excluded_expired),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a running exit shows its stage in settings and on the exit screen, and blocks deleting', (

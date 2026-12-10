@@ -282,4 +282,43 @@ void main() {
     expect(restored.feeWalletId, 5);
     expect(restored.destinationPath, "m/84'/1'/0'/0/7");
   });
+
+  group('uneconomic VTXOs', () {
+    test('a VTXO whose own exit costs more than it holds is left out', () async {
+      final result = await dropUneconomicVtxos(
+        amounts: {'big': 50000, 'deep': 1000},
+        aloneFees: {'big': 800, 'deep': 4000},
+        totalFee: (ids) async => (ids.contains('big') ? 800 : 0) + (ids.contains('deep') ? 4000 : 0),
+      );
+
+      expect(result.kept, ['big']);
+      expect(result.dropped, ['deep']);
+    });
+
+    test('a VTXO that shares its exit path stays when adding it costs less than it holds', () async {
+      final result = await dropUneconomicVtxos(
+        amounts: {'big': 50000, 'sibling': 1000},
+        aloneFees: {'big': 3000, 'sibling': 3000},
+        totalFee: (ids) async => ids.length == 2 ? 3400 : 3000,
+      );
+
+      expect(result.kept, ['big', 'sibling']);
+      expect(result.dropped, isEmpty);
+    });
+
+    test('nothing is estimated again when every VTXO pays for itself', () async {
+      var calls = 0;
+      final result = await dropUneconomicVtxos(
+        amounts: {'a': 50000, 'b': 30000},
+        aloneFees: {'a': 800, 'b': 800},
+        totalFee: (ids) async {
+          calls++;
+          return 1000;
+        },
+      );
+
+      expect(result.dropped, isEmpty);
+      expect(calls, 0);
+    });
+  });
 }

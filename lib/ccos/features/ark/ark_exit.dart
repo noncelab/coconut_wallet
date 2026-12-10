@@ -1,3 +1,32 @@
+/// 넣으면 늘어나는 출금 수수료가 금액 이상인 VTXO를 뺌. 혼자 꺼낼 때 수수료로 후보를 고르고, 함께 꺼낼 때 늘어나는 수수료로 확인.
+/// 출금 경로를 공유하면 함께 꺼낼 때 덜 들기 때문
+Future<({List<String> kept, List<String> dropped})> dropUneconomicVtxos({
+  required Map<String, int> amounts,
+  required Map<String, int> aloneFees,
+  required Future<int> Function(List<String> ids) totalFee,
+}) async {
+  final kept = [...amounts.keys];
+  final dropped = <String>[];
+  final candidates = [
+    for (final id in kept)
+      if ((aloneFees[id] ?? 0) >= amounts[id]!) id,
+  ]..sort((a, b) => amounts[a]!.compareTo(amounts[b]!));
+  if (candidates.isEmpty) return (kept: kept, dropped: dropped);
+  var current = await totalFee(kept);
+  for (final id in candidates) {
+    final without = [...kept]..remove(id);
+    final withoutFee = without.isEmpty ? 0 : await totalFee(without);
+    if (current - withoutFee < amounts[id]!) continue;
+    kept.remove(id);
+    dropped.add(id);
+    current = withoutFee;
+  }
+  return (kept: kept, dropped: dropped);
+}
+
+/// 서버 없이 출금에서 VTXO를 뺀 이유
+enum ArkExitExclusion { tooSmall, uneconomic, locked, expired }
+
 /// 서버 없이 출금(단독 출금) 시작 전 예상
 class ArkExitQuote {
   const ArkExitQuote({
@@ -11,10 +40,18 @@ class ArkExitQuote {
     this.claimFeeSats = 0,
     this.exitDelta = 0,
     this.leftOutSats = 0,
+    this.uneconomicSats = 0,
+    this.excluded = const {},
   });
+
+  /// 출금에서 뺀 VTXO와 그 이유
+  final Map<String, ArkExitExclusion> excluded;
 
   /// 너무 작아 혼자 체인에 올릴 수 없어 빠진 금액
   final int leftOutSats;
+
+  /// 꺼내는 수수료가 금액보다 커서 빠진 금액
+  final int uneconomicSats;
 
   final List<String> vtxoIds;
   final int amountSats;
