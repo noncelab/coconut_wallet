@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// 출금 거래 하나와 그 수수료 자식 거래를 합친 대략의 크기(vB)
 const exitPackageVbytes = 350;
 
@@ -355,7 +357,7 @@ Future<ArkExitSession> nextArkExitState(ArkExitSteps steps, ArkExitSession sessi
       }
       if (await steps.exitFeeConfirmedSats() < session.fundingSats) return session;
       await steps.startExit(session.vtxoIds);
-      return _progress(steps, session.copyWith(phase: ArkExitPhase.exiting));
+      return _progress(steps, session.copyWith(phase: ArkExitPhase.exiting), starting: true);
     case ArkExitPhase.exiting:
     case ArkExitPhase.waiting:
       // 회수된 뒤에는 남은 출금 거래에 수수료를 쓰지 않게 멈춤
@@ -374,10 +376,12 @@ Future<ArkExitSession> nextArkExitState(ArkExitSteps steps, ArkExitSession sessi
   }
 }
 
-Future<ArkExitSession> _progress(ArkExitSteps steps, ArkExitSession session) async {
+Future<ArkExitSession> _progress(ArkExitSteps steps, ArkExitSession session, {bool starting = false}) async {
   final progress = await steps.progressExit(session.vtxoIds, session.feeRateSatPerVb);
-  final txTotal = progress.txTotal > 0 ? progress.txTotal : session.txTotal;
-  final txDone = progress.txTotal > 0 ? progress.txDone : (progress.onChain ? txTotal : session.txDone);
+  // 확정이 끝난 VTXO의 거래는 bark 목록에서 빠지므로 총 수는 시작 때 값을 지키고 남은 수로 셈
+  final remaining = progress.txTotal - progress.txDone;
+  final txTotal = progress.txTotal > 0 ? (starting ? remaining : max(session.txTotal, remaining)) : session.txTotal;
+  final txDone = progress.txTotal > 0 ? txTotal - remaining : (progress.onChain ? txTotal : session.txDone);
   final counted = session.copyWith(txDone: txDone, txTotal: txTotal, feeShortSats: progress.feeShortSats);
   if (progress.spent) {
     return _settle(

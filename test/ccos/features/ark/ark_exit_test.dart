@@ -87,7 +87,29 @@ void main() {
     session = await nextArkExitState(steps, session, tipHeight: 1000);
     expect(steps.calls, ['start a,b', 'progress']);
     expect(session.phase, ArkExitPhase.exiting);
-    expect((session.txDone, session.txTotal), (1, 3));
+    expect((session.txDone, session.txTotal), (0, 2), reason: 'one path tx was already on chain before the exit');
+
+    steps.progress = const ArkExitProgress(
+      spent: false,
+      onChain: false,
+      allClaimable: false,
+      claimableHeight: null,
+      txDone: 2,
+      txTotal: 3,
+    );
+    session = await nextArkExitState(steps, session, tipHeight: 1000);
+    expect((session.txDone, session.txTotal), (1, 2));
+
+    steps.progress = const ArkExitProgress(
+      spent: false,
+      onChain: false,
+      allClaimable: false,
+      claimableHeight: null,
+      txDone: 1,
+      txTotal: 1,
+    );
+    session = await nextArkExitState(steps, session, tipHeight: 1000);
+    expect((session.txDone, session.txTotal), (2, 2), reason: 'a finished VTXO drops out of the list bark gives');
   });
 
   test(
