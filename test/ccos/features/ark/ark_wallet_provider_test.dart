@@ -907,6 +907,53 @@ void main() {
       expect(backend.steps.calls, containsAllInOrder(['start', 'progress']));
     });
 
+    test('while an exit waits on the next step it reminds to open the app, again on every sync', () async {
+      var now = DateTime(2026, 12, 10, 9);
+      final provider = create(now: () => now);
+      await provider.createNew();
+
+      await provider.beginExit(session());
+      var (times, claimable) = reminder.exitCalls.last;
+      expect(claimable, isFalse);
+      expect(times, [for (final delay in ArkWalletProvider.exitReminderDelays) now.add(delay)]);
+
+      now = now.add(const Duration(minutes: 5));
+      await provider.syncNow();
+      (times, claimable) = reminder.exitCalls.last;
+      expect(times.first, now.add(ArkWalletProvider.exitReminderDelays.first));
+    });
+
+    test('once only the claim is left it reminds once, when the exit becomes claimable', () async {
+      final now = DateTime(2026, 12, 10, 9);
+      backend.tip = 1000;
+      final provider = create(now: () => now);
+      await provider.createNew();
+      backend.steps.progress = const ArkExitProgress(
+        spent: false,
+        onChain: true,
+        allClaimable: false,
+        claimableHeight: 1144,
+        txDone: 2,
+        txTotal: 2,
+      );
+
+      await provider.beginExit(session().copyWith(phase: ArkExitPhase.exiting));
+      await provider.syncNow();
+
+      final (times, claimable) = reminder.exitCalls.last;
+      expect(provider.exit?.phase, ArkExitPhase.waiting);
+      expect(claimable, isTrue);
+      expect(times, [now.add(const Duration(minutes: 10) * 144)]);
+    });
+
+    test('exit reminders are cleared once the exit is over', () async {
+      final provider = create();
+      await provider.createNew();
+      await provider.beginExit(session().copyWith(phase: ArkExitPhase.done, feeReturned: true));
+
+      expect(reminder.exitCalls.last.$1, isEmpty);
+    });
+
     test('a finished exit can be cleared, an active one cannot, and the wallet cannot be deleted meanwhile', () async {
       final provider = create();
       await provider.createNew();

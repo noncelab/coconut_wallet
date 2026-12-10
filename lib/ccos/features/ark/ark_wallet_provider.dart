@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
@@ -424,6 +425,7 @@ class ArkWalletProvider extends ChangeNotifier {
         }
         await _loadVtxos(info.fingerprint);
         await _advanceExit(info.fingerprint);
+        await _updateExitReminder();
       });
 
   Future<void> _loadVtxos(String fingerprint) async {
@@ -725,6 +727,7 @@ class ArkWalletProvider extends ChangeNotifier {
     _exit = session;
     await _store.saveExit(session);
     notifyListeners();
+    await _updateExitReminder();
   }
 
   /// 끝나고 정리까지 마친 출금 기록을 지움
@@ -734,7 +737,26 @@ class ArkWalletProvider extends ChangeNotifier {
     _exit = null;
     await _store.saveExitHistory(_exitHistory);
     await _store.saveExit(null);
+    await _updateExitReminder();
     notifyListeners();
+  }
+
+  /// 서버 없이 출금이 다음 단계를 기다릴 때 알리는 때. 앱이 열려 있으면 동기화마다 다시 잡아 쓰는 중에는 울리지 않음
+  static const exitReminderDelays = [Duration(minutes: 20), Duration(hours: 1), Duration(hours: 3)];
+
+  Future<void> _updateExitReminder() async {
+    final reminder = _reminder;
+    if (reminder == null) return;
+    final exit = _exit;
+    if (exit == null || !exit.isActive) return reminder.remindExitAt(const [], claimable: false);
+    final now = _now();
+    final claimable = exit.claimableHeight;
+    final tip = _tipHeight;
+    if (exit.phase == ArkExitPhase.waiting && claimable != null && tip != null) {
+      final at = now.add(const Duration(minutes: 10) * max(1, claimable - tip));
+      return reminder.remindExitAt([at], claimable: true);
+    }
+    return reminder.remindExitAt([for (final delay in exitReminderDelays) now.add(delay)], claimable: false);
   }
 
   Future<void> _advanceExit(String fingerprint) async {
@@ -786,6 +808,7 @@ class ArkWalletProvider extends ChangeNotifier {
     _serverFailures = 0;
     _serverCheckedAt = null;
     await _reminder?.remindAt(const []);
+    await _reminder?.remindExitAt(const [], claimable: false);
     await _backend.wipeAll();
     await _store.clear();
     _info = null;

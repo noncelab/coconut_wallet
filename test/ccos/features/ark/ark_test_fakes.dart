@@ -107,6 +107,11 @@ class FakeArkReminder implements ArkExpiryReminder {
   @override
   Future<void> remindAt(List<DateTime> times) async => calls.add(times);
 
+  final List<(List<DateTime>, bool)> exitCalls = [];
+
+  @override
+  Future<void> remindExitAt(List<DateTime> times, {required bool claimable}) async => exitCalls.add((times, claimable));
+
   @override
   Future<bool> isAllowed() async => allowed;
 

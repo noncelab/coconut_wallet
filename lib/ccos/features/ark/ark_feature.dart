@@ -13,6 +13,7 @@ import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_send_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_home_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_entrance.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_exit_screen.dart';
 import 'package:flutter/material.dart';
 
 /// 함께 빌드한 bark_bitcoin의 bark 버전. 아크 서버와 맞아야 함
@@ -81,7 +82,7 @@ class ArkFeature {
   }
 
   /// 아크 지갑 홈이 쌓여 있으면 그 화면으로 돌아가고, 없으면 새로 염. [sendInput]이 있으면 그 값으로 보내기까지
-  static void openWalletFrom(NavigatorState navigator, {String? sendInput}) {
+  static void openWalletFrom(NavigatorState navigator, {String? sendInput, bool showExit = false}) {
     var found = false;
     navigator.popUntil((route) {
       found = route.settings.name == AnalyticsScreenNames.ccosArkWalletHome;
@@ -89,6 +90,7 @@ class ArkFeature {
     });
     if (!found) openWallet(navigator.context);
     if (sendInput != null) ArkSendScreen.open(navigator.context, initialInput: sendInput);
+    if (showExit) ArkExitScreen.open(navigator.context);
   }
 
   static void openWallet(BuildContext context) {
