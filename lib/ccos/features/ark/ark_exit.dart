@@ -253,6 +253,9 @@ abstract interface class ArkExitSteps {
   Future<ArkExitProgress> progressExit(List<String> vtxoIds, int feeRateSatPerVb);
   Future<({String txid, int feeSats})> claimExit(String address, int feeRateSatPerVb);
 
+  /// 서버가 이미 회수했는지. 다음에 올릴 출금 거래가 쓰려는 출력을 다른 거래가 썼으면 true, 조회 실패면 null
+  Future<bool?> exitSwept(List<String> vtxoIds);
+
   /// 남은 수수료를 [address]로 돌려보내고 보낸 금액을 돌려줌
   Future<int> returnExitFee(String address, int feeRateSatPerVb);
 }
@@ -263,16 +266,29 @@ Future<ArkExitSession> nextArkExitState(ArkExitSteps steps, ArkExitSession sessi
   final expired = tipHeight != null && expiry != null && tipHeight >= expiry;
   switch (session.phase) {
     case ArkExitPhase.funding:
-      if (expired)
-        return _settle(
-          steps,
-          session.copyWith(phase: ArkExitPhase.failed, failure: ArkExitFailure.expired, finishedAt: DateTime.now()),
-        );
+      // 만료가 지나도 서버가 회수하기 전이면 출금할 수 있어 회수됐을 때만 끝냄
+      if (expired) {
+        final swept = await steps.exitSwept(session.vtxoIds);
+        if (swept == null) return session;
+        if (swept) {
+          return _settle(
+            steps,
+            session.copyWith(phase: ArkExitPhase.failed, failure: ArkExitFailure.expired, finishedAt: DateTime.now()),
+          );
+        }
+      }
       if (await steps.exitFeeConfirmedSats() < session.fundingSats) return session;
       await steps.startExit(session.vtxoIds);
       return _progress(steps, session.copyWith(phase: ArkExitPhase.exiting));
     case ArkExitPhase.exiting:
     case ArkExitPhase.waiting:
+      // 회수된 뒤에는 남은 출금 거래에 수수료를 쓰지 않게 멈춤
+      if (expired && await steps.exitSwept(session.vtxoIds) == true) {
+        return _settle(
+          steps,
+          session.copyWith(phase: ArkExitPhase.failed, failure: ArkExitFailure.spent, finishedAt: DateTime.now()),
+        );
+      }
       return _progress(steps, session);
     case ArkExitPhase.claiming:
       return _claim(steps, session);

@@ -587,6 +587,33 @@ class _BarkExitSteps implements ArkExitSteps {
   });
 
   @override
+  Future<bool?> exitSwept(List<String> vtxoIds) async {
+    try {
+      final remaining = await _service.withWallet(
+        _fingerprint,
+        (wallet) => wallet.remainingExitTransactions(vtxoIds: vtxoIds),
+      );
+      final ours = {for (final tx in remaining.transactions) tx.txid};
+      final esplora = ArkServerConfig.esploraUrl.replaceFirst(RegExp(r'/+$'), '');
+      for (final tx in remaining.transactions) {
+        for (final input in Transaction.parse(tx.txHex).inputs) {
+          if (ours.contains(input.transactionHash)) continue;
+          final response = await http
+              .get(Uri.parse('$esplora/tx/${input.transactionHash}/outspend/${input.index}'))
+              .timeout(const Duration(seconds: 10));
+          if (response.statusCode != 200) return null;
+          final outspend = jsonDecode(response.body) as Map<String, dynamic>;
+          if (outspend['spent'] == true && !ours.contains(outspend['txid'])) return true;
+        }
+      }
+      return false;
+    } catch (error) {
+      Logger.error('ArkWalletService: sweep check failed: $error');
+      return null;
+    }
+  }
+
+  @override
   Future<({String txid, int feeSats})> claimExit(String address, int feeRateSatPerVb) =>
       _withFeeWallet((wallet, _) async {
         final claim = await wallet.drainExits(

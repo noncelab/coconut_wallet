@@ -206,6 +206,14 @@ class FakeArkExitSteps implements ArkExitSteps {
     calls.add('return');
     return 0;
   }
+
+  bool? swept = false;
+
+  @override
+  Future<bool?> exitSwept(List<String> vtxoIds) async {
+    calls.add('swept?');
+    return swept;
+  }
 }
 
 mixin FakeArkExit implements ArkWalletBackend {

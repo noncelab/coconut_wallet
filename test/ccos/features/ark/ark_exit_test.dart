@@ -36,6 +36,13 @@ class _Steps implements ArkExitSteps {
   }
 
   int returned = 0;
+  bool? swept = false;
+
+  @override
+  Future<bool?> exitSwept(List<String> vtxoIds) async {
+    calls.add('swept?');
+    return swept;
+  }
 
   @override
   Future<int> returnExitFee(String address, int feeRateSatPerVb) async {
@@ -209,11 +216,54 @@ void main() {
 
   test('the leftover fee waits while the fee wallet has unconfirmed funds', () async {
     steps.pending = 500;
+    steps.swept = true;
     final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.funding), tipHeight: 2000);
 
     expect(session.phase, ArkExitPhase.failed);
     expect(session.feeReturned, isFalse);
-    expect(steps.calls, isEmpty);
+    expect(steps.calls, ['swept?']);
+  });
+
+  test('past expiry while funding, the exit still starts if the server has not swept it', () async {
+    steps.confirmed = 3000;
+    final session = await nextArkExitState(steps, _session(), tipHeight: 2000);
+
+    expect(steps.calls, ['swept?', 'start a,b', 'progress']);
+    expect(session.phase, ArkExitPhase.exiting);
+  });
+
+  test('past expiry while funding, a swept exit fails before spending on exit fees and returns the fee', () async {
+    steps.confirmed = 3000;
+    steps.swept = true;
+    final session = await nextArkExitState(steps, _session(), tipHeight: 2000);
+
+    expect(session.phase, ArkExitPhase.failed);
+    expect(session.failure, ArkExitFailure.expired);
+    expect(steps.calls, ['swept?', 'return bcrt1qmine']);
+  });
+
+  test('past expiry while funding, it waits when the sweep check fails', () async {
+    steps.confirmed = 3000;
+    steps.swept = null;
+    final session = await nextArkExitState(steps, _session(), tipHeight: 2000);
+
+    expect(session.phase, ArkExitPhase.funding);
+    expect(steps.calls, ['swept?']);
+  });
+
+  test('past expiry mid-exit, a swept exit stops before paying for more exit transactions', () async {
+    steps.swept = true;
+    final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
+
+    expect(session.phase, ArkExitPhase.failed);
+    expect(session.failure, ArkExitFailure.spent);
+    expect(steps.calls, ['swept?', 'return bcrt1qmine']);
+  });
+
+  test('before expiry nothing is checked', () async {
+    await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 1000);
+
+    expect(steps.calls, ['progress']);
   });
 
   test('a session survives a round trip through storage', () {
