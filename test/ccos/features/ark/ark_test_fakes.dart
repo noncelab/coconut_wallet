@@ -66,14 +66,27 @@ mixin FakeArkVtxos implements ArkWalletBackend {
   @override
   Future<int?> tipHeight() async => tip;
 
+  /// 서버가 응답 없이 멈춤. 서버를 거치는 가짜 호출이 시간 초과로 끝남
+  bool serverTimesOut = false;
+
+  void throwIfServerTimesOut() {
+    if (serverTimesOut) throw const ArkServerTimeoutException();
+  }
+
   @override
-  Future<List<String>> expiringVtxoIds(String fingerprint, int withinBlocks) async => expiring;
+  Future<List<String>> expiringVtxoIds(String fingerprint, int withinBlocks) async {
+    throwIfServerTimesOut();
+    return expiring;
+  }
 
   @override
   Future<Set<String>> renewingVtxoIds(String fingerprint) async => renewing;
 
   @override
-  Future<int?> vtxoLifetime(String fingerprint) async => lifetime;
+  Future<int?> vtxoLifetime(String fingerprint) async {
+    throwIfServerTimesOut();
+    return lifetime;
+  }
 
   @override
   Future<int> estimateRenewFee(String fingerprint, List<String> vtxoIds) async => renewFee;
@@ -115,6 +128,16 @@ mixin FakeArkMoves implements ArkWalletBackend {
 
   /// 오류를 던지면서 bark가 내보내기를 붙잡아 둔 금액
   int exportParkedSats = 0;
+
+  /// 서버 점검 결과
+  bool serverReachable = true;
+  int serverChecks = 0;
+
+  @override
+  Future<bool> canReachServer() async {
+    serverChecks++;
+    return serverReachable;
+  }
 
   void parkExport(int sats) {}
 

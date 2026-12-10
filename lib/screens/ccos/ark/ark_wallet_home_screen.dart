@@ -31,6 +31,8 @@ import 'package:coconut_wallet/widgets/features/home/home_items_view.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_shortcut_tile.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_exit_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -161,6 +163,7 @@ class _ArkWalletBodyState extends State<_ArkWalletBody> {
     final colors = context.coconutColors;
     final navigation = ArkWalletNavigation(context);
     final balance = wallet.balance.total;
+    final serverDown = wallet.serverStatus == ArkServerStatus.down;
     final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
     final recent = wallet.movements;
     final canFill = context.select<WalletProvider, bool>(
@@ -219,28 +222,28 @@ class _ArkWalletBodyState extends State<_ArkWalletBody> {
                                 icon: CommonActionIconPath.plus,
                                 scale: 14 / 24,
                                 label: t.ark_wallet.fill,
-                                onPressed: canFill ? navigation.openFill : null,
+                                onPressed: canFill && !serverDown ? navigation.openFill : null,
                               ),
                               (
                                 id: 'ark-wallet-export',
                                 icon: CommonActionIconPath.removeMinus,
                                 scale: 1.0,
                                 label: t.ark_wallet.export,
-                                onPressed: balance > 0 ? navigation.openExport : null,
+                                onPressed: balance > 0 && !serverDown ? navigation.openExport : null,
                               ),
                               (
                                 id: 'ark-wallet-receive',
                                 icon: FeatureArkIconPath.receive,
                                 scale: 1.0,
                                 label: t.receive,
-                                onPressed: navigation.openReceive,
+                                onPressed: serverDown ? null : navigation.openReceive,
                               ),
                               (
                                 id: 'ark-wallet-send',
                                 icon: FeatureArkIconPath.send,
                                 scale: 1.0,
                                 label: t.send,
-                                onPressed: balance > 0 ? navigation.openSend : null,
+                                onPressed: balance > 0 && !serverDown ? navigation.openSend : null,
                               ),
                             ].indexed) ...[
                           if (index > 0) const SizedBox(width: HomeItemsView.gap),
@@ -278,7 +281,23 @@ class _ArkWalletBodyState extends State<_ArkWalletBody> {
                         ],
                       ],
                     ),
-                    if (wallet.canRenewDue) ...[
+                    if (serverDown) ...[
+                      CoconutLayout.spacing_500h,
+                      ArkNudgeCard(
+                        key: const Key('ark-server-down'),
+                        title: t.ark_wallet.server_down_title,
+                        line:
+                            wallet.suggestsExitWhileDown
+                                ? t.ark_wallet.server_down_exit_line(time: arkExpiryText(wallet.firstExpiryBlocksLeft))
+                                : t.ark_wallet.server_down_line,
+                        buttonText:
+                            wallet.suggestsExitWhileDown
+                                ? t.ark_wallet.server_down_exit_button
+                                : t.ark_wallet.server_down_retry,
+                        onPressed:
+                            wallet.suggestsExitWhileDown ? () => ArkExitScreen.open(context) : wallet.retryServer,
+                      ),
+                    ] else if (wallet.canRenewDue) ...[
                       CoconutLayout.spacing_500h,
                       ArkNudgeCard(
                         key: const Key('ark-renew-nudge'),

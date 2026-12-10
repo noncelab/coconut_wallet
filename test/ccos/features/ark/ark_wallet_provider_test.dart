@@ -49,6 +49,7 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
   String address = 'tark1fakeaddress';
   int sendFee = 0;
   Object? sendError;
+  bool sendTimesOut = false;
   int syncCount = 0;
   Object? syncError;
   final List<(ArkPaymentRail, String, int)> sent = [];
@@ -57,6 +58,7 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
   @override
   Future<void> sync(String fingerprint) async {
     syncCount++;
+    throwIfServerTimesOut();
     if (syncError case final error?) throw error;
   }
 
@@ -68,6 +70,7 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
   @override
   Future<String> newArkAddress(String fingerprint) async {
     addressCalls++;
+    throwIfServerTimesOut();
     return address;
   }
 
@@ -93,6 +96,7 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
     int amountSats, {
     bool invoiceHasAmount = false,
   }) async {
+    if (sendTimesOut) throw const ArkServerTimeoutException();
     if (sendError != null) throw ArkPaymentException(sendError!);
     sent.add((rail, destination, amountSats));
     return 99;
@@ -246,6 +250,122 @@ void main() {
 
     expect(provider.state, ArkWalletState.open);
     expect(backend.openedWith, [created]);
+  });
+
+  group('server status', () {
+    test(
+      'a server that stops answering is down once a call times out and the check fails too, and server work stops',
+      () async {
+        var now = DateTime(2026, 12, 10, 9);
+        final provider = create(now: () => now);
+        await provider.createNew();
+        backend.serverTimesOut = true;
+        backend.serverReachable = false;
+
+        await provider.syncNow();
+        expect(provider.serverStatus, ArkServerStatus.down);
+
+        final syncs = backend.syncCount;
+        now = now.add(const Duration(seconds: 10));
+        await provider.syncNow();
+        expect(backend.syncCount, syncs);
+        await expectLater(provider.estimateFee(ArkPaymentRail.ark, 1000), throwsA(isA<ArkServerDownException>()));
+      },
+    );
+
+    test('a slow call on a server that still answers the check is not an outage', () async {
+      final provider = create();
+      await provider.createNew();
+      backend.serverTimesOut = true;
+
+      await provider.syncNow();
+
+      expect(provider.serverStatus, isNot(ArkServerStatus.down));
+    });
+
+    test('an error on a server that still answers is not an outage', () async {
+      final provider = create();
+      await provider.createNew();
+      backend.syncError = StateError('vtxo amount too small');
+
+      await provider.syncNow();
+      await provider.syncNow();
+
+      expect(provider.serverStatus, isNot(ArkServerStatus.down));
+    });
+
+    test('while down it checks again after the interval and syncs once the server is back', () async {
+      var now = DateTime(2026, 12, 10, 9);
+      final provider = create(now: () => now);
+      await provider.createNew();
+      backend.serverTimesOut = true;
+      backend.serverReachable = false;
+      await provider.syncNow();
+      expect(provider.serverStatus, ArkServerStatus.down);
+
+      backend.serverTimesOut = false;
+      backend.serverReachable = true;
+      final syncs = backend.syncCount;
+      now = now.add(ArkWalletProvider.serverCheckInterval);
+      await provider.syncNow();
+
+      expect(provider.serverStatus, ArkServerStatus.online);
+      expect(backend.syncCount, syncs + 1);
+    });
+
+    test('a server that answers the check but still times out on Ark calls stays down', () async {
+      var now = DateTime(2026, 12, 10, 9);
+      final provider = create(now: () => now);
+      await provider.createNew();
+      backend.serverTimesOut = true;
+      backend.serverReachable = false;
+      await provider.syncNow();
+      expect(provider.serverStatus, ArkServerStatus.down);
+
+      backend.serverReachable = true;
+      now = now.add(ArkWalletProvider.serverCheckInterval);
+      await provider.syncNow();
+
+      expect(provider.serverStatus, ArkServerStatus.down);
+    });
+
+    test('retry checks right away instead of waiting for the interval', () async {
+      final now = DateTime(2026, 12, 10, 9);
+      final provider = create(now: () => now);
+      await provider.createNew();
+      backend.serverTimesOut = true;
+      backend.serverReachable = false;
+      await provider.syncNow();
+      expect(provider.serverStatus, ArkServerStatus.down);
+
+      backend.serverTimesOut = false;
+      backend.serverReachable = true;
+      await provider.retryServer();
+
+      expect(provider.serverStatus, ArkServerStatus.online);
+    });
+
+    test('opening the wallet checks the server and marks it down when it does not answer', () async {
+      await create().createNew();
+      backend.opened.clear();
+      backend.serverReachable = false;
+      final provider = create();
+
+      await provider.openAfterAppEntrance();
+
+      expect(provider.state, ArkWalletState.open);
+      expect(provider.serverStatus, ArkServerStatus.down);
+    });
+
+    test('a send that times out is shown as in progress, not failed', () async {
+      final provider = create();
+      await provider.createNew();
+      backend.sendTimesOut = true;
+
+      final result = await provider.send(ArkPaymentRail.ark, 'tark1someone', 1000);
+
+      expect(result.outcome, ArkSendOutcome.pending);
+    });
   });
 
   test('wiping removes the wallet everywhere', () async {

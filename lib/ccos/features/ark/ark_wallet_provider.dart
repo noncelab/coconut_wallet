@@ -98,6 +98,86 @@ class ArkWalletProvider extends ChangeNotifier {
   void showReceiveScreen() => _receiveScreens++;
   void hideReceiveScreen() => _receiveScreens = _receiveScreens > 0 ? _receiveScreens - 1 : 0;
   bool get isReceiveScreenOpen => _receiveScreens > 0;
+
+  /// 아크 서버 상태. 서버가 필요한 bark 호출의 결과로 판단하고, 장애 중에는 [serverCheckInterval]마다 다시 확인
+  ArkServerStatus get serverStatus => _serverStatus;
+  ArkServerStatus _serverStatus = ArkServerStatus.unknown;
+  int _serverFailures = 0;
+  DateTime? _serverCheckedAt;
+  static const serverDownAfterFailures = 2;
+  static const serverCheckInterval = Duration(seconds: 30);
+
+  /// 서버가 필요한 호출. 장애로 판단했으면 부르지 않음([recovering]은 복구 확인용 동기화). 실패하면 서버에 닿는지 확인해 장애를 판단
+  Future<T> _server<T>(Future<T> Function() call, {bool recovering = false}) async {
+    if (_serverStatus == ArkServerStatus.down && !recovering) throw const ArkServerDownException();
+    try {
+      return await call();
+    } catch (error) {
+      if (error is ArkServerTimeoutException) _serverFailed();
+      await _checkServer();
+      rethrow;
+    }
+  }
+
+  /// 서버에 닿는지만 확인. 정상 판단은 동기화 성공으로만 함
+  Future<bool> _checkServer() async {
+    _serverCheckedAt = _now();
+    final reachable = await _backend.canReachServer();
+    if (reachable) {
+      _serverFailures = 0;
+    } else {
+      _serverFailed();
+    }
+    return reachable;
+  }
+
+  /// 동기화가 성공함. 장애였으면 정상으로
+  void _serverAnswered() {
+    _serverFailures = 0;
+    if (_serverStatus == ArkServerStatus.online) return;
+    _serverStatus = ArkServerStatus.online;
+    notifyListeners();
+  }
+
+  void _serverFailed() {
+    _serverFailures++;
+    if (_serverFailures < serverDownAfterFailures || _serverStatus == ArkServerStatus.down) return;
+    _serverStatus = ArkServerStatus.down;
+    notifyListeners();
+  }
+
+  /// 장애 중 만료가 이만큼 남았으면 서버 없이 출금을 권함(블록)
+  static const suggestExitWithinBlocks = 288;
+
+  /// 장애 중이고 가장 먼저 만료되는 잔액이 [suggestExitWithinBlocks] 안에 있음
+  bool get suggestsExitWhileDown {
+    if (_serverStatus != ArkServerStatus.down) return false;
+    final tip = _tipHeight;
+    if (tip == null) return false;
+    return _vtxos.any((vtxo) => vtxo.expiryHeight - tip <= suggestExitWithinBlocks);
+  }
+
+  /// 가장 먼저 만료되는 잔액까지 남은 블록
+  int? get firstExpiryBlocksLeft {
+    final tip = _tipHeight;
+    if (tip == null || _vtxos.isEmpty) return null;
+    return _vtxos.first.expiryHeight - tip;
+  }
+
+  /// 사용자가 다시 연결을 누름. 기다리지 않고 바로 확인하고 동기화
+  Future<void> retryServer() async {
+    _serverCheckedAt = null;
+    await syncNow();
+  }
+
+  /// 동기화에서 서버 작업을 해도 되는지. 장애 중이면 [serverCheckInterval]이 지났고 서버에 닿을 때만 해 봄
+  Future<bool> _serverUsable() async {
+    if (_serverStatus != ArkServerStatus.down) return true;
+    final checkedAt = _serverCheckedAt;
+    if (checkedAt != null && _now().difference(checkedAt) < serverCheckInterval) return false;
+    return _checkServer();
+  }
+
   Timer? _syncTimer;
   AppLifecycleListener? _lifecycle;
   List<ArkVtxo> _vtxos = const [];
@@ -289,6 +369,7 @@ class ArkWalletProvider extends ChangeNotifier {
       }
     }
     notifyListeners();
+    if (!await _checkServer()) await _checkServer();
     _startSync();
     unawaited(syncNow());
   }
@@ -325,10 +406,14 @@ class ArkWalletProvider extends ChangeNotifier {
         _queuedSync = null;
         final info = _info;
         if (info == null || !_backend.isOpen(info.fingerprint)) return;
-        try {
-          await _backend.sync(info.fingerprint);
-        } catch (error) {
-          Logger.error('ArkWalletProvider: sync failed: $error');
+        final recovering = _serverStatus == ArkServerStatus.down;
+        if (await _serverUsable()) {
+          try {
+            await _server(() => _backend.sync(info.fingerprint), recovering: recovering);
+            _serverAnswered();
+          } catch (error) {
+            Logger.error('ArkWalletProvider: sync failed: $error');
+          }
         }
         try {
           _balance = await _backend.balance(info.fingerprint);
@@ -345,11 +430,15 @@ class ArkWalletProvider extends ChangeNotifier {
     try {
       _vtxos = [...await _backend.vtxos(fingerprint)]..sort((a, b) => a.expiryHeight.compareTo(b.expiryHeight));
       _tipHeight = await _backend.tipHeight();
-      _expiringIds = await _backend.expiringVtxoIds(fingerprint, renewWindowBlocks);
       _renewingIds = await _backend.renewingVtxoIds(fingerprint);
-      _vtxoLifetime ??= await _backend.vtxoLifetime(fingerprint);
     } catch (error) {
       Logger.error('ArkWalletProvider: failed to read VTXOs: $error');
+    }
+    try {
+      _expiringIds = await _server(() => _backend.expiringVtxoIds(fingerprint, renewWindowBlocks));
+      _vtxoLifetime ??= await _server(() => _backend.vtxoLifetime(fingerprint));
+    } catch (error) {
+      Logger.error('ArkWalletProvider: failed to read VTXO renewal from the server: $error');
     }
     notifyListeners();
     await _updateReminder();
@@ -403,11 +492,11 @@ class ArkWalletProvider extends ChangeNotifier {
   }
 
   Future<int> estimateRenewFee(List<String> vtxoIds) =>
-      _serial(() => _backend.estimateRenewFee(_info!.fingerprint, vtxoIds));
+      _serial(() => _server(() => _backend.estimateRenewFee(_info!.fingerprint, vtxoIds)));
 
   Future<void> renew(List<String> vtxoIds) => _serial(() async {
     final fingerprint = _info!.fingerprint;
-    await _backend.renew(fingerprint, vtxoIds);
+    await _server(() => _backend.renew(fingerprint, vtxoIds));
     await _loadVtxos(fingerprint);
   });
 
@@ -421,7 +510,9 @@ class ArkWalletProvider extends ChangeNotifier {
     );
     _announceReceived();
     _pruneAwaitedInvoices(history);
-    if (afterSync) _arkAddress ??= await _backend.newArkAddress(fingerprint);
+    if (afterSync && _arkAddress == null && _serverStatus != ArkServerStatus.down) {
+      _arkAddress = await _server(() => _backend.newArkAddress(fingerprint));
+    }
     notifyListeners();
   }
 
@@ -462,7 +553,9 @@ class ArkWalletProvider extends ChangeNotifier {
   }
 
   Future<ArkLightningInvoice> createInvoice(int amountSats, {String? description}) => _serial(() async {
-    final invoice = await _backend.createLightningInvoice(_info!.fingerprint, amountSats, description: description);
+    final invoice = await _server(
+      () => _backend.createLightningInvoice(_info!.fingerprint, amountSats, description: description),
+    );
     _awaitedInvoices[invoice.paymentHash] = _now().add(_invoiceWait);
     if (_syncTimer != null) _startSync();
     notifyListeners();
@@ -490,7 +583,7 @@ class ArkWalletProvider extends ChangeNotifier {
   );
 
   Future<int> estimateFee(ArkPaymentRail rail, int amountSats) =>
-      _serial(() => _backend.estimateSendFee(_info!.fingerprint, rail, amountSats));
+      _serial(() => _server(() => _backend.estimateSendFee(_info!.fingerprint, rail, amountSats)));
 
   Future<ArkSendResult> send(
     ArkPaymentRail rail,
@@ -502,8 +595,15 @@ class ArkWalletProvider extends ChangeNotifier {
     final fingerprint = _info!.fingerprint;
     int? movementId;
     try {
-      movementId = await _backend.send(fingerprint, rail, destination, amountSats, invoiceHasAmount: invoiceHasAmount);
+      movementId = await _server(
+        () => _backend.send(fingerprint, rail, destination, amountSats, invoiceHasAmount: invoiceHasAmount),
+      );
       if (movementId != null && memo != null) await _setMemo(movementId, memo);
+    } on ArkServerTimeoutException {
+      // 늦은 응답일 뿐 bark는 계속 보낼 수 있음
+      Logger.error('ArkWalletProvider: send timed out, bark may still finish it');
+      await _refreshAfterSend(fingerprint);
+      return const ArkSendResult(ArkSendOutcome.pending);
     } on ArkPaymentException catch (error) {
       Logger.error('ArkWalletProvider: send failed: ${error.cause}');
       await _refreshAfterSend(fingerprint);
@@ -540,24 +640,26 @@ class ArkWalletProvider extends ChangeNotifier {
   }
 
   /// 서버 보딩 한도, 한 번 읽어 둠
-  Future<ArkBoardTerms> boardTerms() async => _boardTerms ??= await _backend.boardTerms(_info!.fingerprint);
+  Future<ArkBoardTerms> boardTerms() async =>
+      _boardTerms ??= await _server<ArkBoardTerms>(() => _backend.boardTerms(_info!.fingerprint));
 
   /// 보딩 주소. 보딩을 등록할 때까지 같은 주소(새로 받을 때마다 아크 키를 하나 씀)
-  Future<ArkBoardFunding> boardFunding() =>
-      _serial(() async => _boardFunding ??= await _backend.boardFunding(_info!.fingerprint));
+  Future<ArkBoardFunding> boardFunding() => _serial(
+    () async => _boardFunding ??= await _server<ArkBoardFunding>(() => _backend.boardFunding(_info!.fingerprint)),
+  );
 
   Future<int> estimateBoardFee(int amountSats) =>
-      _serial(() => _backend.estimateBoardFee(_info!.fingerprint, amountSats));
+      _serial(() => _server(() => _backend.estimateBoardFee(_info!.fingerprint, amountSats)));
 
   Future<void> board({required String unsignedPsbtBase64, required ArkBoardFunding funding}) => _serial(() async {
-    await _backend.board(_info!.fingerprint, unsignedPsbtBase64: unsignedPsbtBase64, funding: funding);
+    await _server(() => _backend.board(_info!.fingerprint, unsignedPsbtBase64: unsignedPsbtBase64, funding: funding));
     _boardFunding = null;
   });
 
   Future<String> broadcastTx(String txHex) => _serial(() => _backend.broadcastTx(_info!.fingerprint, txHex));
 
   Future<int> estimateExportFee(String address, {int? amountSats}) =>
-      _serial(() => _backend.estimateExportFee(_info!.fingerprint, address, amountSats: amountSats));
+      _serial(() => _server(() => _backend.estimateExportFee(_info!.fingerprint, address, amountSats: amountSats)));
 
   /// 아크 잔액을 내 지갑 주소로. [amountSats]가 없으면 전부
   /// 거래 ID. 오류가 나도 bark가 내보내기를 붙잡고 있으면 null, 다음 동기화 때 bark가 이어서 함
@@ -565,7 +667,11 @@ class ArkWalletProvider extends ChangeNotifier {
     final fingerprint = _info!.fingerprint;
     final before = await _exportState(fingerprint);
     try {
-      return await _backend.export(fingerprint, address, amountSats: amountSats);
+      return await _server(() => _backend.export(fingerprint, address, amountSats: amountSats));
+    } on ArkServerTimeoutException {
+      // 늦은 응답일 뿐 bark는 계속 내보낼 수 있음
+      Logger.error('ArkWalletProvider: export timed out, bark may still finish it');
+      return null;
     } catch (error) {
       if (!await _exportStillRunning(fingerprint, before)) rethrow;
       Logger.error('ArkWalletProvider: export parked, bark retries on the next sync: $error');
@@ -676,6 +782,9 @@ class ArkWalletProvider extends ChangeNotifier {
     _exitHistory = const [];
     _settledIncomingIds = null;
     _remindedHeights = null;
+    _serverStatus = ArkServerStatus.unknown;
+    _serverFailures = 0;
+    _serverCheckedAt = null;
     await _reminder?.remindAt(const []);
     await _backend.wipeAll();
     await _store.clear();

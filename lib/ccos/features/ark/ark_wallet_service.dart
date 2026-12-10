@@ -95,6 +95,15 @@ class ArkWalletService implements ArkWalletBackend {
     });
   }
 
+  /// 아크 서버를 거치는 bark 호출. 서버가 응답 없이 멈춰도 [serverTimeout] 뒤에는 잠금을 풀고 [ArkServerTimeoutException]
+  static const serverTimeout = Duration(seconds: 30);
+
+  Future<T> withServer<T>(String fingerprint, Future<T> Function(bark.Wallet wallet) action) =>
+      withWallet(fingerprint, (wallet) => _limited(action(wallet)));
+
+  static Future<T> _limited<T>(Future<T> call) =>
+      call.timeout(serverTimeout, onTimeout: () => throw const ArkServerTimeoutException());
+
   /// 서버 없이 만들 수 있음. [restore]면 서버에 닿을 때 bark 복구를 함께 돌리고, 못 돌렸으면 복구 대기로 표시
   @override
   Future<void> create(String fingerprint, Uint8List mnemonic, {required bool restore}) {
@@ -102,7 +111,7 @@ class ArkWalletService implements ArkWalletBackend {
       final datadir = await _datadir(fingerprint);
       if (await datadir.exists()) await _deleteLocked(fingerprint);
       if (!restore) return _open(fingerprint, mnemonic, create: true, runRecovery: false);
-      await _createRestored(fingerprint, mnemonic, runRecovery: await canReachServer());
+      await _createRestored(fingerprint, mnemonic, runRecovery: await _probeServer());
     });
   }
 
@@ -130,7 +139,7 @@ class ArkWalletService implements ArkWalletBackend {
     final wallet = _openWallets[_key(fingerprint)]!;
     if (wallet.recoveryStatus() is bark.InProgressRecoveryStatus) return;
     if ((await wallet.vtxos()).isNotEmpty || (await wallet.history()).isNotEmpty) return;
-    if (!await canReachServer()) return;
+    if (!await _probeServer()) return;
     Logger.log('ArkWalletService: retrying seed recovery of $fingerprint');
     await _deleteLocked(fingerprint);
     try {
@@ -153,7 +162,7 @@ class ArkWalletService implements ArkWalletBackend {
   @override
   Future<void> sync(String fingerprint) => withWallet(fingerprint, (wallet) async {
     try {
-      await wallet.maintenanceDelegated();
+      await _limited(wallet.maintenanceDelegated());
     } finally {
       await wallet.syncExits();
       await _closeClaimedExits(wallet);
@@ -189,7 +198,7 @@ class ArkWalletService implements ArkWalletBackend {
   }
 
   @override
-  Future<List<String>> expiringVtxoIds(String fingerprint, int withinBlocks) => withWallet(
+  Future<List<String>> expiringVtxoIds(String fingerprint, int withinBlocks) => withServer(
     fingerprint,
     (wallet) async => (await wallet.getExpiringVtxos(thresholdBlocks: withinBlocks)).map((vtxo) => vtxo.id).toList(),
   );
@@ -200,10 +209,10 @@ class ArkWalletService implements ArkWalletBackend {
 
   @override
   Future<int> estimateRenewFee(String fingerprint, List<String> vtxoIds) =>
-      withWallet(fingerprint, (wallet) async => (await wallet.estimateRefreshFee(vtxoIds: vtxoIds)).feeSats);
+      withServer(fingerprint, (wallet) async => (await wallet.estimateRefreshFee(vtxoIds: vtxoIds)).feeSats);
 
   @override
-  Future<ArkBoardTerms> boardTerms(String fingerprint) => withWallet(fingerprint, (wallet) async {
+  Future<ArkBoardTerms> boardTerms(String fingerprint) => withServer(fingerprint, (wallet) async {
     final info = await wallet.arkInfo();
     if (info == null) throw StateError('The Ark server is not reachable');
     return ArkBoardTerms(
@@ -215,18 +224,18 @@ class ArkWalletService implements ArkWalletBackend {
   });
 
   @override
-  Future<ArkBoardFunding> boardFunding(String fingerprint) => withWallet(fingerprint, (wallet) async {
+  Future<ArkBoardFunding> boardFunding(String fingerprint) => withServer(fingerprint, (wallet) async {
     final info = await wallet.boardFundingAddress(expiryHeight: null);
     return ArkBoardFunding(address: info.address, expiryHeight: info.expiryHeight, userPubkey: info.userPubkey);
   });
 
   @override
   Future<int> estimateBoardFee(String fingerprint, int amountSats) =>
-      withWallet(fingerprint, (wallet) async => (await wallet.estimateBoardFee(amountSats: amountSats)).feeSats);
+      withServer(fingerprint, (wallet) async => (await wallet.estimateBoardFee(amountSats: amountSats)).feeSats);
 
   @override
   Future<void> board(String fingerprint, {required String unsignedPsbtBase64, required ArkBoardFunding funding}) =>
-      withWallet(
+      withServer(
         fingerprint,
         (wallet) => wallet.boardPsbt(
           psbtBase64: unsignedPsbtBase64,
@@ -244,7 +253,7 @@ class ArkWalletService implements ArkWalletBackend {
 
   @override
   Future<int> estimateExportFee(String fingerprint, String address, {int? amountSats}) =>
-      withWallet(fingerprint, (wallet) async {
+      withServer(fingerprint, (wallet) async {
         final estimate =
             amountSats == null
                 ? await wallet.estimateOffboardAllFee(address: address)
@@ -253,7 +262,7 @@ class ArkWalletService implements ArkWalletBackend {
       });
 
   @override
-  Future<String> export(String fingerprint, String address, {int? amountSats}) => withWallet(
+  Future<String> export(String fingerprint, String address, {int? amountSats}) => withServer(
     fingerprint,
     (wallet) async =>
         amountSats == null
@@ -331,22 +340,22 @@ class ArkWalletService implements ArkWalletBackend {
 
   @override
   Future<int?> vtxoLifetime(String fingerprint) =>
-      withWallet(fingerprint, (wallet) async => (await wallet.arkInfo())?.vtxoLifetime);
+      withServer(fingerprint, (wallet) async => (await wallet.arkInfo())?.vtxoLifetime);
 
   @override
   Future<void> renew(String fingerprint, List<String> vtxoIds) =>
-      withWallet(fingerprint, (wallet) => wallet.refreshVtxosDelegated(vtxoIds: vtxoIds));
+      withServer(fingerprint, (wallet) => wallet.refreshVtxosDelegated(vtxoIds: vtxoIds));
 
   @override
   Future<List<ArkMovement>> history(String fingerprint) =>
       withWallet(fingerprint, (wallet) async => (await wallet.history()).map(ArkMovement.fromBark).toList());
 
   @override
-  Future<String> newArkAddress(String fingerprint) => withWallet(fingerprint, (wallet) => wallet.newAddress());
+  Future<String> newArkAddress(String fingerprint) => withServer(fingerprint, (wallet) => wallet.newAddress());
 
   @override
   Future<ArkLightningInvoice> createLightningInvoice(String fingerprint, int amountSats, {String? description}) =>
-      withWallet(fingerprint, (wallet) async {
+      withServer(fingerprint, (wallet) async {
         final fee = await wallet.estimateLightningReceiveFee(amountSats: amountSats);
         final invoice = await wallet.bolt11Invoice(
           amountSats: amountSats,
@@ -364,7 +373,7 @@ class ArkWalletService implements ArkWalletBackend {
 
   @override
   Future<int> estimateSendFee(String fingerprint, ArkPaymentRail rail, int amountSats) =>
-      withWallet(fingerprint, (wallet) async {
+      withServer(fingerprint, (wallet) async {
         final estimate = switch (rail) {
           ArkPaymentRail.ark => await wallet.estimateArkoorPaymentFee(amountSats: amountSats),
           ArkPaymentRail.lightningInvoice ||
@@ -381,7 +390,7 @@ class ArkWalletService implements ArkWalletBackend {
     String destination,
     int amountSats, {
     bool invoiceHasAmount = false,
-  }) => withWallet(fingerprint, (wallet) async {
+  }) => withServer(fingerprint, (wallet) async {
     final before = (await wallet.history()).map((movement) => movement.id).toSet();
     Object? error;
     try {
@@ -440,7 +449,10 @@ class ArkWalletService implements ArkWalletBackend {
   }
 
   /// 연결만 받고 멈춘 서버도 걸러 냄
-  static Future<bool> canReachServer() async {
+  @override
+  Future<bool> canReachServer() => _probeServer();
+
+  static Future<bool> _probeServer() async {
     final uri = Uri.tryParse(ArkServerConfig.serverUrl);
     if (uri == null || uri.host.isEmpty) return true;
     Socket? socket;

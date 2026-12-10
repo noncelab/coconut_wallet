@@ -37,6 +37,25 @@ class ArkPaymentException implements Exception {
   String toString() => 'ArkPaymentException($cause, movement $movementId)';
 }
 
+/// 아크 서버 상태. unknown은 아직 확인 전
+enum ArkServerStatus { unknown, online, down }
+
+/// 아크 서버가 [ArkWalletService.serverTimeout] 안에 응답하지 않음
+class ArkServerTimeoutException implements Exception {
+  const ArkServerTimeoutException();
+
+  @override
+  String toString() => 'Ark server did not answer in time';
+}
+
+/// 서버 장애로 판단해 서버가 필요한 작업을 하지 않음
+class ArkServerDownException implements Exception {
+  const ArkServerDownException();
+
+  @override
+  String toString() => 'Ark server is down';
+}
+
 abstract interface class ArkWalletBackend {
   Future<String> fingerprintOf(Uint8List mnemonic);
   Future<void> create(String fingerprint, Uint8List mnemonic, {required bool restore});
@@ -49,6 +68,9 @@ abstract interface class ArkWalletBackend {
 
   /// 우편함·라운드·라이트닝 받기 수령에 더해 만료가 다가온 VTXO 갱신도 서버에 맡김(자동 갱신, 늘 켬)
   Future<void> sync(String fingerprint);
+
+  /// 아크 서버가 연결을 받고 응답까지 하는지. 응답 없이 멈춘 서버도 걸러 냄
+  Future<bool> canReachServer();
   Future<List<ArkMovement>> history(String fingerprint);
   Future<String> newArkAddress(String fingerprint);
   Future<ArkLightningInvoice> createLightningInvoice(String fingerprint, int amountSats, {String? description});

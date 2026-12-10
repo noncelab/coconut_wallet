@@ -52,7 +52,7 @@ void main() {
 
   test('without a server address the server counts as reachable', () async {
     expect(ArkServerConfig.serverUrl, isEmpty);
-    expect(await ArkWalletService.canReachServer(), isTrue);
+    expect(await ArkWalletService().canReachServer(), isTrue);
   });
 
   test('the movement a payment created is the newest id not seen before', () {

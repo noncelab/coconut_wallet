@@ -110,7 +110,7 @@ void main() {
       final context = await _pump(tester, preferences);
 
       final results = FeatureRegistry.builtin().search(
-        '아크 지갑',
+        ArkFeature.listing.title,
         isAvailable: (item) => item.ccosFeatureId == null || (item.isAvailable?.call(context) ?? true),
       );
       final wallet = results.where((result) => result.item.ccosFeatureId == ArkFeature.id);
