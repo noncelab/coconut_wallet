@@ -225,6 +225,49 @@ void main() {
     });
   });
 
+  group('PR808 외부 수신자가 섞인 배치 거래', () {
+    // 지갑 1 입력 1 BTC → 지갑 2 0.1 / 외부 0.2 / 지갑 1 거스름돈 0.699 / 수수료 0.001
+    final mixed = {
+      1: [_tx('batch', TransactionType.sent, amount: -30100000, fee: 100000)],
+      2: [_tx('batch', TransactionType.received, amount: 10000000, fee: 100000)],
+    };
+
+    test('외부 지급이 있으면 보내기 한 번, 금액은 외부 지급 합이다', () {
+      final entries = _entries(mixed);
+      expect(entries.length, 1);
+      final totals = ActivityDetailMath.totals(entries);
+      expect(totals.sentCount, 1);
+      expect(totals.internalCount, 0);
+      expect(totals.sentSats, 20000000);
+      expect(totals.receivedCount, 0);
+      expect(totals.feeSats, 100000);
+    });
+
+    test('순수 내부 이동(외부 지급 없음)은 계속 내 지갑 간 이동이다', () {
+      final entries = _entries({
+        1: [_tx('pure', TransactionType.sent, amount: -10100000, fee: 100000)],
+        2: [_tx('pure', TransactionType.received, amount: 10000000, fee: 100000)],
+      });
+      final totals = ActivityDetailMath.totals(entries);
+      expect(totals.sentCount, 0);
+      expect(totals.internalCount, 1);
+      expect(totals.internalSats, 10100000);
+    });
+
+    test('받은 지갑이 범위 밖이면(필터) 기존처럼 일반 보내기다', () {
+      final entries = ActivityDetailMath.entries(
+        wallets: const [(id: 1, name: '장기 보관')],
+        records: mixed,
+        start: DateTime(2026, 11, 28),
+        end: _now,
+      );
+      final totals = ActivityDetailMath.totals(entries);
+      expect(totals.sentCount, 1);
+      expect(totals.sentSats, 30100000);
+      expect(totals.internalCount, 0);
+    });
+  });
+
   group('QI-010 같은 hash 중복', () {
     final records = {
       1: [_tx('shared', TransactionType.sent, fee: 200, amount: -40000)],
