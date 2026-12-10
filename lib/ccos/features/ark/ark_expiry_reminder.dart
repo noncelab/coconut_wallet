@@ -5,8 +5,8 @@ import 'package:coconut_wallet/utils/logger.dart';
 
 /// 앱이 꺼져 있어 자동 갱신을 못 할 때를 대비한 갱신 알림
 abstract interface class ArkExpiryReminder {
-  /// [at]에 갱신하라고 알림, null이면 지움
-  Future<void> remindAt(DateTime? at);
+  /// [times]마다 갱신하라고 알림. 앞서 잡은 알림은 지움, 비어 있으면 지우기만 함
+  Future<void> remindAt(List<DateTime> times);
 
   /// 기기에서 알림을 띄울 수 있음
   Future<bool> isAllowed();
@@ -19,25 +19,32 @@ abstract interface class ArkExpiryReminder {
 class LocalArkExpiryReminder implements ArkExpiryReminder {
   const LocalArkExpiryReminder();
 
-  static const _id = 7401;
+  static const _firstId = 7401;
+
+  /// 앞서 잡은 알림을 지울 ID 범위
+  static const slots = 8;
   static const payload = 'ark-wallet-expiry';
 
   @override
-  Future<void> remindAt(DateTime? at) async {
+  Future<void> remindAt(List<DateTime> times) async {
     final notifications = LocalNotificationService.instance;
     try {
-      await notifications.cancel(_id);
-      if (at == null) return;
-      await notifications.schedule(
-        id: _id,
-        channelId: 'ark_wallet_expiry',
-        channelName: t.ark_wallet.notification_channel,
-        channelDescription: t.ark_wallet.notification_channel,
-        title: t.ark_wallet.notification_title,
-        body: t.ark_wallet.notification_body,
-        payload: payload,
-        at: at,
-      );
+      assert(times.length <= slots, 'more reminders than slots');
+      for (var i = 0; i < slots; i++) {
+        await notifications.cancel(_firstId + i);
+      }
+      for (final (i, at) in times.take(slots).indexed) {
+        await notifications.schedule(
+          id: _firstId + i,
+          channelId: 'ark_wallet_expiry',
+          channelName: t.ark_wallet.notification_channel,
+          channelDescription: t.ark_wallet.notification_channel,
+          title: t.ark_wallet.notification_title,
+          body: t.ark_wallet.notification_body,
+          payload: payload,
+          at: at,
+        );
+      }
     } catch (error) {
       Logger.error('LocalArkExpiryReminder: failed to schedule: $error');
     }

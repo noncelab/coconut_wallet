@@ -9,6 +9,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_feature.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_expiry_reminder.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_store.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
@@ -604,7 +605,15 @@ void main() {
   });
 
   group('expiry reminder', () {
-    test('is set for when the first VTXO enters the renew window, once per expiry', () async {
+    void expectAt(List<DateTime> times, DateTime from, List<int> blocksFromNow) {
+      expect(times, hasLength(blocksFromNow.length));
+      for (final (i, blocks) in blocksFromNow.indexed) {
+        final expected = from.add(const Duration(minutes: 10) * blocks);
+        expect(times[i].difference(expected).inSeconds.abs(), lessThan(5));
+      }
+    }
+
+    test('reminds several times inside the renew window of the first VTXO, set once per expiry', () async {
       backend.vtxoList = [fakeVtxo('a', expiry: 1300), fakeVtxo('b', expiry: 2000)];
       backend.tip = 1000;
       final provider = create();
@@ -615,8 +624,25 @@ void main() {
       await provider.syncNow();
 
       expect(reminder.calls, hasLength(1));
-      final expected = before.add(const Duration(minutes: 10) * (300 - ArkWalletProvider.renewWindowBlocks));
-      expect(reminder.calls.single!.difference(expected).inSeconds.abs(), lessThan(5));
+      expectAt(reminder.calls.single, before, [
+        for (final blocks in ArkWalletProvider.reminderBlocksBeforeExpiry) 300 - blocks,
+      ]);
+    });
+
+    test('a three-day board VTXO gets the same reminders before it expires', () async {
+      backend.vtxoList = [fakeVtxo('board', expiry: 1432)];
+      backend.tip = 1000;
+      final provider = create();
+      await provider.createNew();
+
+      final before = DateTime.now();
+      await provider.syncNow();
+
+      expectAt(reminder.calls.last, before, [432 - 144, 432 - 72, 432 - 36]);
+    });
+
+    test('every reminder time fits in the slots the local reminder clears', () {
+      expect(ArkWalletProvider.reminderBlocksBeforeExpiry.length, lessThanOrEqualTo(LocalArkExpiryReminder.slots));
     });
 
     test('tells when reminders are off and turning them on asks for permission', () async {
@@ -634,7 +660,7 @@ void main() {
       expect(provider.remindersOff, isFalse);
     });
 
-    test('inside the window it reminds again halfway to expiry, instead of going quiet', () async {
+    test('inside the window it keeps only the reminders still ahead', () async {
       backend.vtxoList = [fakeVtxo('a', expiry: 1100), fakeVtxo('b', expiry: 2000)];
       backend.tip = 1000;
       final provider = create();
@@ -643,8 +669,19 @@ void main() {
       final before = DateTime.now();
       await provider.syncNow();
 
-      final expected = before.add(const Duration(minutes: 10) * 50);
-      expect(reminder.calls.last!.difference(expected).inSeconds.abs(), lessThan(5));
+      expectAt(reminder.calls.last, before, [100 - 72, 100 - 36]);
+    });
+
+    test('past every reminder it still reminds once halfway to expiry, instead of going quiet', () async {
+      backend.vtxoList = [fakeVtxo('a', expiry: 1030)];
+      backend.tip = 1000;
+      final provider = create();
+      await provider.createNew();
+
+      final before = DateTime.now();
+      await provider.syncNow();
+
+      expectAt(reminder.calls.last, before, [15]);
     });
 
     test('expired VTXOs and dust that cannot be renewed alone do not block the reminder', () async {
@@ -660,8 +697,7 @@ void main() {
       final before = DateTime.now();
       await provider.syncNow();
 
-      final expected = before.add(const Duration(minutes: 10) * (300 - ArkWalletProvider.renewWindowBlocks));
-      expect(reminder.calls.last!.difference(expected).inSeconds.abs(), lessThan(5));
+      expectAt(reminder.calls.last, before, [300 - 144, 300 - 72, 300 - 36]);
     });
 
     test('is cleared once nothing waits and on wipe', () async {
@@ -670,14 +706,14 @@ void main() {
       await provider.createNew();
 
       await provider.syncNow();
-      expect(reminder.calls.last, isNull);
+      expect(reminder.calls.last, isEmpty);
 
       backend.vtxoList = [fakeVtxo('a', expiry: 1300)];
       await provider.syncNow();
-      expect(reminder.calls.last, isNotNull);
+      expect(reminder.calls.last, isNotEmpty);
 
       await provider.wipe();
-      expect(reminder.calls.last, isNull);
+      expect(reminder.calls.last, isEmpty);
     });
   });
 

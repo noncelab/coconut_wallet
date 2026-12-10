@@ -68,7 +68,7 @@ class ArkWalletProvider extends ChangeNotifier {
   final ArkExpiryReminder? _reminder;
 
   /// 알림을 맞춘 가장 이른 만료 높이, 지운 뒤면 0
-  int? _remindedHeight = -1;
+  String? _remindedHeights;
 
   ArkWalletInfo? _info;
   BitcoinUnit _unit;
@@ -375,24 +375,31 @@ class ArkWalletProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 아직 갱신이 필요한 VTXO 중 가장 먼저인 것 하나로 알림(블록 하나 10분으로 셈). 갱신 구간에 들어설 때, 이미 구간 안이면 만료까지 절반 남았을 때.
-  /// 만료됐거나 혼자 갱신할 수 없는 더스트는 빼서 알림을 막지 않게 함
+  /// 앱을 열면 갱신되는 구간(만료 [renewWindowBlocks] 전부터) 안에서 알리는 때. 만료까지 남은 블록
+  static const reminderBlocksBeforeExpiry = [renewWindowBlocks, 72, 36];
+
+  /// 아직 갱신이 필요한 VTXO 중 가장 먼저 만료되는 것에 맞춰 알림 여러 번(블록 하나 10분으로 셈). 지난 때는 빼고,
+  /// 모두 지났으면 만료까지 절반 남았을 때 한 번. 만료됐거나 혼자 갱신할 수 없는 더스트는 빼서 알림을 막지 않게 함
   Future<void> _updateReminder() async {
     await _readRemindersAllowed();
     final tip = _tipHeight;
     if (tip == null) return;
-    int? remindHeight;
+    int? expiry;
     for (final vtxo in _vtxos) {
       final left = vtxo.expiryHeight - tip;
       if (isRenewing(vtxo.id) || left < 2 || vtxo.amountSats < ArkVtxo.minRenewSats) continue;
-      final height = left > renewWindowBlocks ? vtxo.expiryHeight - renewWindowBlocks : tip + left ~/ 2;
-      if (remindHeight == null || height < remindHeight) remindHeight = height;
+      if (expiry == null || vtxo.expiryHeight < expiry) expiry = vtxo.expiryHeight;
     }
-    if (remindHeight == _remindedHeight) return;
-    _remindedHeight = remindHeight;
-    await _reminder?.remindAt(
-      remindHeight == null ? null : DateTime.now().add(const Duration(minutes: 10) * (remindHeight - tip)),
-    );
+    final heights = <int>[];
+    if (expiry != null) {
+      heights.addAll(reminderBlocksBeforeExpiry.map((blocks) => expiry! - blocks).where((height) => height > tip));
+      if (heights.isEmpty) heights.add(tip + (expiry - tip) ~/ 2);
+    }
+    final key = heights.join(',');
+    if (key == _remindedHeights) return;
+    _remindedHeights = key;
+    final now = DateTime.now();
+    await _reminder?.remindAt([for (final height in heights) now.add(const Duration(minutes: 10) * (height - tip))]);
   }
 
   Future<int> estimateRenewFee(List<String> vtxoIds) =>
@@ -668,8 +675,8 @@ class ArkWalletProvider extends ChangeNotifier {
     _exit = null;
     _exitHistory = const [];
     _settledIncomingIds = null;
-    _remindedHeight = -1;
-    await _reminder?.remindAt(null);
+    _remindedHeights = null;
+    await _reminder?.remindAt(const []);
     await _backend.wipeAll();
     await _store.clear();
     _info = null;

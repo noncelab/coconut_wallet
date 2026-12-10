@@ -86,13 +86,13 @@ mixin FakeArkVtxos implements ArkWalletBackend {
 }
 
 class FakeArkReminder implements ArkExpiryReminder {
-  final List<DateTime?> calls = [];
+  final List<List<DateTime>> calls = [];
   bool allowed = true;
   bool grantOnAsk = false;
   int asked = 0;
 
   @override
-  Future<void> remindAt(DateTime? at) async => calls.add(at);
+  Future<void> remindAt(List<DateTime> times) async => calls.add(times);
 
   @override
   Future<bool> isAllowed() async => allowed;
