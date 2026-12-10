@@ -67,8 +67,10 @@ class _Connectivity extends Fake with ChangeNotifier implements ConnectivityProv
 }
 
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {
+  String fiatText = '';
+
   @override
-  String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => '';
+  String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => fiatText;
   @override
   int? getBitcoinPriceForFiat(FiatCode fiatCode) => null;
 }
@@ -136,7 +138,7 @@ void main() {
     }
   }
 
-  Future<(_Node, GlobalKey<NavigatorState>)> openDetail(WidgetTester tester) async {
+  Future<(_Node, GlobalKey<NavigatorState>)> openDetail(WidgetTester tester, {_Prices? prices}) async {
     final vault = SingleSignatureVault.fromEntropy(Uint8List(16));
     _wallet = SinglesigWalletItem(id: 1, name: 'QA', colorIndex: 0, iconIndex: 0, descriptor: vault.descriptor);
     _utxo = UtxoState(
@@ -172,7 +174,7 @@ void main() {
           ChangeNotifierProvider<TransactionProvider>(create: (_) => _Transactions()),
           ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences()),
           ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
-          ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
+          ChangeNotifierProvider<PriceProvider>(create: (_) => prices ?? _Prices()),
           ChangeNotifierProvider<BlockExplorerProvider>(create: (_) => _Explorer()),
           ChangeNotifierProvider<NodeProvider>.value(value: node),
           ChangeNotifierProvider<UtxoTagProvider>.value(value: tags),
@@ -218,6 +220,39 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'a pulled-down UTXO detail stays put while the fiat amount updates',
+    (tester) async {
+      final prices = _Prices()..fiatText = '₩ 137,000';
+      await openDetail(tester, prices: prices);
+      final position =
+          tester
+              .state<ScrollableState>(
+                find.descendant(of: find.byType(UtxoDetailScreen), matching: find.byType(Scrollable)).first,
+              )
+              .position;
+
+      final gesture = await tester.startGesture(tester.getCenter(find.byType(UtxoDetailScreen)));
+      await gesture.moveBy(const Offset(0, 40));
+      await gesture.moveBy(const Offset(0, 200));
+      await tester.pump();
+      final pulled = position.pixels;
+      expect(pulled, lessThan(-50));
+
+      // An exchange tick changes the fiat amount while the finger holds the bounce.
+      prices
+        ..fiatText = '₩ 137,100'
+        ..notifyListeners();
+      await tester.pump();
+      expect(position.pixels, pulled);
+
+      await gesture.up();
+      await settle(tester);
+      expect(position.pixels, 0);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   group('UTXO detail action layout', () {
     setUpAll(() async {
