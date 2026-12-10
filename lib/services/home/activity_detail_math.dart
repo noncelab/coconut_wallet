@@ -42,7 +42,16 @@ class ActivityEntry {
   final TransactionRecord tx;
   final ActivityKind kind;
 
-  const ActivityEntry({required this.walletId, required this.walletName, required this.tx, required this.kind});
+  /// 같은 거래를 범위 안 다른 내 지갑이 받은 금액. 외부 지급과 섞인 보내기에서 내 지갑으로 간 몫을 뺀다.
+  final int internalShare;
+
+  const ActivityEntry({
+    required this.walletId,
+    required this.walletName,
+    required this.tx,
+    required this.kind,
+    this.internalShare = 0,
+  });
 
   /// 정리 금액을 복원할 수 없는 과거 거래(출력 정보가 비어 있다). 0으로 확정해 보이지 않고 확인 불가로 둔다.
   bool get isAmountUnknown => kind == ActivityKind.organized && tx.outputAddressList.isEmpty;
@@ -56,10 +65,12 @@ class ActivityEntry {
 
   /// 거래 금액. 정리는 거래 자체의 amount가 -수수료라서 그 값을 쓰지 않고,
   /// 정리한 금액(전부 내 지갑으로 돌아온 출력의 합)을 쓴다. 낸 수수료는 [ActivityEntry.tx]의 fee로 따로 센다.
-  int get sats =>
-      kind == ActivityKind.organized
-          ? tx.outputAddressList.fold(0, (sum, output) => sum + output.amount)
-          : tx.amount.abs();
+  int get sats {
+    if (kind == ActivityKind.organized) return tx.outputAddressList.fold(0, (sum, output) => sum + output.amount);
+    // 외부 지급과 내 지갑 간 이동이 섞인 보내기는 외부로 나간 금액만 센다(수수료는 따로 센다).
+    if (kind == ActivityKind.sent && internalShare > 0) return tx.amount.abs() - internalShare - tx.fee;
+    return tx.amount.abs();
+  }
 
   /// 낸 수수료가 있는 거래인지. 받기는 내가 내지 않았다.
   bool get paysFee => kind != ActivityKind.received;
@@ -120,12 +131,15 @@ class ActivityDetailMath {
     // 보낸 사본은 지갑 순서상 첫 지갑을 대표로 하고, 범위 안 다른 지갑이 받았으면 내 지갑 간 이동이다.
     final sentWallets = <String, List<int>>{};
     final receivedWallets = <String, List<int>>{};
+    // 거래(hash)별로 지갑마다 받은 금액
+    final receivedAmounts = <String, Map<int, int>>{};
     for (final wallet in wallets) {
       for (final tx in records[wallet.id] ?? const <TransactionRecord>[]) {
         if (tx.transactionType == TransactionType.sent) {
           (sentWallets[tx.transactionHash] ??= []).add(wallet.id);
         } else if (tx.transactionType == TransactionType.received) {
           (receivedWallets[tx.transactionHash] ??= []).add(wallet.id);
+          (receivedAmounts[tx.transactionHash] ??= {})[wallet.id] = tx.amount.abs();
         }
       }
     }
@@ -137,6 +151,7 @@ class ActivityDetailMath {
         final pending = tx.blockHeight <= 0;
         if (!pending && (tx.timestamp.isBefore(start) || tx.timestamp.isAfter(end))) continue;
 
+        var internalShare = 0;
         var kind = switch (tx.transactionType) {
           TransactionType.received => ActivityKind.received,
           TransactionType.sent => ActivityKind.sent,
@@ -153,10 +168,22 @@ class ActivityDetailMath {
           if (tx.transactionType == TransactionType.sent) {
             // 같은 거래의 보낸 사본은 하나만 센다. 금액·수수료도 대표 사본에서만 가져온다.
             if (senders.first != wallet.id) continue;
-            if (receivers.any((id) => id != wallet.id)) kind = ActivityKind.internalTransfer;
+            if (receivers.any((id) => id != wallet.id)) {
+              // 보낸 금액에서 내 지갑이 받은 몫과 수수료를 빼고도 남으면 외부 지급이 섞인 보내기다.
+              // 남지 않으면(외부 지급 없음) 순수한 내 지갑 간 이동이다.
+              final received = receivedAmounts[hash]!;
+              final mine = received.entries.where((e) => e.key != wallet.id).fold(0, (sum, e) => sum + e.value);
+              if (tx.amount.abs() - mine - tx.fee > 0) {
+                internalShare = mine;
+              } else {
+                kind = ActivityKind.internalTransfer;
+              }
+            }
           }
         }
-        result.add(ActivityEntry(walletId: wallet.id, walletName: wallet.name, tx: tx, kind: kind));
+        result.add(
+          ActivityEntry(walletId: wallet.id, walletName: wallet.name, tx: tx, kind: kind, internalShare: internalShare),
+        );
       }
     }
     result.sort((a, b) {
