@@ -19,8 +19,7 @@ import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart' 
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_amount_views.dart';
-import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
-import 'package:coconut_wallet/providers/view_model/home/goal_plan_view_model.dart';
+import 'package:coconut_wallet/providers/view_model/home/goal_amount_view_model.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_plan_card.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_reminder_card.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
@@ -133,62 +132,35 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
     if (route != null) GoalAmountScreen._openRoutes.add(route);
   }
 
-  /// 칩을 눌러 합산에서 뺀 지갑. 이 화면에 있는 동안만 유지한다.
-  final Set<int> _excluded = {};
-
-  /// 모으기 계획과 모으기 알림. 알림은 계획의 주기와 이번에 모을 수량을 따른다.
-  late final GoalPlanViewModel _plan = GoalPlanViewModel(today: viewModel.data.now);
-  late final GoalReminderController _reminder = GoalReminderController();
+  /// 목표 합계·모으기 계획·알림 예약 동기화는 모델이 맡고, 화면은 구독해 그린다.
+  late final GoalAmountViewModel _model = GoalAmountViewModel(widget.viewModel);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _reminder.refreshPermission();
+    _model.refreshPermission();
   }
 
   /// 기기 설정에서 알림을 바꾸고 돌아오면 권한을 다시 확인한다.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _reminder.refreshPermission();
+    if (state == AppLifecycleState.resumed) _model.refreshPermission();
   }
 
   @override
   void dispose() {
     if (_route != null) GoalAmountScreen._openRoutes.remove(_route);
     WidgetsBinding.instance.removeObserver(this);
-    _plan.dispose();
-    _reminder.dispose();
+    _model.dispose();
     super.dispose();
-  }
-
-  /// 그린 뒤에 예약을 지금 계획·설정에 맞춘다. 내용이 같으면 다시 예약하지 않는다.
-  void _syncReminder(int? amountSats) {
-    final settings = _reminder.settings;
-    final content = GoalReminderContent.of(
-      _plan.cycle,
-      amount: settings.showAmount && amountSats != null ? _text(amountSats) : null,
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _reminder.sync(_plan.cycle, content);
-    });
   }
 
   HodlInsightsViewModel get viewModel => widget.viewModel;
 
-  /// 칩을 눌러 지갑을 빼거나 다시 넣는다. 마지막 남은 지갑은 뺄 수 없다.
-  void _toggleWallet(int walletId, List<HomeGoalShare> targeted) {
-    setState(() {
-      if (_excluded.remove(walletId)) return;
-      final included = targeted.where((share) => !_excluded.contains(share.walletId)).length;
-      if (included > 1) _excluded.add(walletId);
-    });
-  }
-
   String? _fiat(int sats) {
-    final data = viewModel.data;
-    final value = data.fiatValueOf(sats, data.fiat);
-    return value == null ? null : formatHomeFiat(value, data.fiat);
+    final value = _model.fiatValue(sats);
+    return value == null ? null : formatHomeFiat(value, _model.fiat);
   }
 
   Future<void> _openGoalSettings(BuildContext context) async {
@@ -204,36 +176,16 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
     if (settings != null && context.mounted) viewModel.data.refresh();
   }
 
-  String _number(int sats) => viewModel.data.unit.displayBitcoinAmount(sats);
-  String _text(int sats) => viewModel.data.unit.displayBitcoinAmount(sats, withUnit: true);
-
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     return ListenableBuilder(
-      listenable: Listenable.merge([viewModel, _plan, _reminder]),
+      listenable: _model,
       builder: (context, _) {
-        final shares = viewModel.goalShares;
-        // 목표가 여러 지갑에 걸쳐 있을 때만 그 지갑들을 칩과 지갑별 목표로 나눠 보여 준다.
-        final targeted = GoalAmountSummary.targetedOf(shares);
-        final multiple = targeted.length > 1;
-        final kept = [
-          for (final share in targeted)
-            if (!multiple || !_excluded.contains(share.walletId)) share,
-        ];
-        // 목표를 고치다 남은 지갑이 모두 꺼진 상태가 되면 다시 모두 넣는다.
-        final included = kept.isEmpty ? targeted : kept;
-        final goal =
-            included.isEmpty
-                ? null
-                : HomeSavingsGoal(
-                  balance: included.fold(0, (sum, share) => sum + share.balance),
-                  target: included.fold(0, (sum, share) => sum + share.target!),
-                );
-        // 모으기 계획이 있을 때만(목표가 있고 아직 못 채움) 이번에 모을 수량이 있다. 알림 수량은 칩(이 화면에서만 유지)과 분리해 저장된 범위 전체(목표 있는 모든 지갑) 기준으로 계산한다.
-        final reminderRemaining = targeted.fold(0, (sum, share) => sum + (share.target! - share.balance));
-        final reminderAmountSats = reminderRemaining > 0 ? _plan.perInstallment(reminderRemaining) : null;
-        _syncReminder(reminderAmountSats);
+        final targeted = _model.targeted;
+        final multiple = _model.multiple;
+        final included = _model.included;
+        final goal = _model.goal;
         return Scaffold(
           backgroundColor: colors.homeBackground,
           appBar: CoconutAppBar.build(
@@ -265,8 +217,8 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
                     wrapKey: const Key('goal-amount-wallet-chips'),
                     chipKeyPrefix: 'goal-amount-chip-',
                     shares: [for (final share in targeted) share.asBalanceShare],
-                    excluded: _excluded,
-                    onToggle: (walletId) => _toggleWallet(walletId, targeted),
+                    excluded: _model.excluded,
+                    onToggle: _model.toggleWallet,
                   ),
                   CoconutLayout.spacing_400h,
                 ],
@@ -315,36 +267,36 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
                               : GoalAmountSummary(
                                 goal: goal,
                                 shares: included,
-                                amountNumber: _number,
-                                amountText: _text,
+                                amountNumber: _model.number,
+                                amountText: _model.text,
                               ),
                     ),
                   ),
                 ),
                 if (multiple) ...[
                   CoconutLayout.spacing_400h,
-                  _WalletGoalList(shares: targeted, excluded: _excluded, amountNumber: _number, amountText: _text),
+                  _WalletGoalList(shares: targeted, excluded: _model.excluded, amountNumber: _model.number, amountText: _model.text),
                 ],
                 if (goal != null) ...[
                   CoconutLayout.spacing_400h,
                   GoalPlanCard(
-                    controller: _plan,
+                    controller: _model.plan,
                     remainingSats: goal.target - goal.balance,
-                    today: viewModel.data.now,
-                    amountText: _text,
+                    today: _model.today,
+                    amountText: _model.text,
                     fiatText: _fiat,
                   ),
                 ],
                 CoconutLayout.spacing_400h,
                 GoalReminderCard(
-                  reminder: _reminder,
-                  plan: _plan,
-                  amountSats: reminderAmountSats,
+                  reminder: _model.reminder,
+                  plan: _model.plan,
+                  amountSats: _model.reminderAmountSats,
                   amountUnavailableReason:
                       targeted.isEmpty
                           ? t.hodl_insights.goal_reminder_amount_disabled_no_goal
                           : t.hodl_insights.goal_reminder_amount_disabled_reached,
-                  amountText: _text,
+                  amountText: _model.text,
                 ),
               ],
             ),
