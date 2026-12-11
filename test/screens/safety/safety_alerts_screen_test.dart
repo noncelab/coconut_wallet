@@ -224,10 +224,7 @@ void main() {
         useLocale(AppLocale.de);
         final recognized = testIncident(state: IncidentState.recognized);
         final safety = SafetyProvider.fixed(
-          WalletHealthReport(
-            status: WalletHealthStatus.scored,
-            evaluatedAt: DateTime(2026, 10, 20, 9),
-          ),
+          WalletHealthReport(status: WalletHealthStatus.scored, evaluatedAt: DateTime(2026, 10, 20, 9)),
           state: SafetyState(incidents: [recognized]),
         );
         await tester.pumpWidget(safetyTestApp(origin(), safety: safety));

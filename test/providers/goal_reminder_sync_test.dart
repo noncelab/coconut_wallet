@@ -277,6 +277,34 @@ void main() {
     expect(scheduler.cancels, 1);
   });
 
+  test('F-02: 앱이 이미 예약한 같은 내용은 화면 모델의 생성·권한 확인이 다시 예약하지 않는다', () async {
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
+    // 화면과 같은 단위 표기를 쓴다(본문이 같아야 같은 내용이다)
+    sync = GoalReminderSync(
+      dataChanges: changes,
+      isReady: () => ready,
+      walletIds: () => balances.keys.toList(),
+      balanceOf: (id) => balances[id] ?? 0,
+      targetSatsOf: (id) => targets[id],
+      amountText: (sats) => BitcoinUnit.sats.displayBitcoinAmount(sats, withUnit: true),
+      reminder: GoalReminderController(scheduler: scheduler),
+    );
+    await pumpEventQueue();
+    expect(scheduler.scheduled, hasLength(1));
+
+    final source = _Source([const HomeGoalShare(walletId: 1, name: 'w', balance: 0, target: 1000)]);
+    final screen = GoalAmountViewModel(source, reminder: GoalReminderController(scheduler: scheduler));
+    disposables.add(screen.dispose);
+    screen.refreshPermission();
+    await pumpEventQueue();
+    expect(scheduler.scheduled, hasLength(1), reason: '권한·설정·본문이 같으면 호출이 중복되지 않는다');
+
+    // 본문이 달라지면 예약한다
+    screen.plan.selectCycle(GoalPlanCycle.weekly);
+    await pumpEventQueue();
+    expect(scheduler.scheduled, hasLength(2));
+  });
+
   test('목표 저장소의 변경 알림이 목표 수정 때마다 올라간다', () async {
     await prefs({});
     final repo = SharedPrefsRepository();
