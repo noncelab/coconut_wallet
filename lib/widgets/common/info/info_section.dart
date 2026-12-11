@@ -56,6 +56,7 @@ class InfoMenuRow extends StatelessWidget {
     this.titleStyle,
     this.showArrowRight = true,
     this.indent = false,
+    this.wrapLongTitle = false,
   });
 
   static const double height = 52;
@@ -71,30 +72,74 @@ class InfoMenuRow extends StatelessWidget {
   final bool showArrowRight;
   final bool indent;
 
+  /// 제목이 값의 자리를 다 차지하면 값을 다음 줄에 놓습니다.
+  final bool wrapLongTitle;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
-    final row = SizedBox(
-      height: height,
+    final style = titleStyle ?? CoconutTypography.body2_14.setColor(colors.primaryText);
+    final label = Text(title, style: style);
+    const gap = CoconutLayout.spacing_200w;
+    final value = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        if (subWidget != null)
+          Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: subWidget)),
+        if (rightWidget != null) ...[CoconutLayout.spacing_100w, rightWidget!],
+      ],
+    );
+    Widget layoutLabels(BuildContext context, BoxConstraints constraints) {
+      final header =
+          titleTrailing == null
+              ? label
+              : Wrap(spacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [label, titleTrailing!]);
+      if (subWidget == null && rightWidget == null) {
+        return Align(alignment: AlignmentDirectional.centerStart, child: header);
+      }
+      final inherited = DefaultTextStyle.of(context).style.merge(style);
+      final titleWidth = TextPainter.computeWidth(
+        text: TextSpan(
+          text: title,
+          style: MediaQuery.boldTextOf(context) ? inherited.copyWith(fontWeight: FontWeight.bold) : inherited,
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.maybeLocaleOf(context),
+      );
+      final remaining = constraints.maxWidth - titleWidth - gap.width!;
+      return Wrap(
+        spacing: gap.width!,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          header,
+          ConstrainedBox(
+            constraints:
+                remaining > 0
+                    ? BoxConstraints(maxWidth: remaining)
+                    : BoxConstraints.tightFor(width: constraints.maxWidth),
+            child: value,
+          ),
+        ],
+      );
+    }
+
+    final row = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: height, maxHeight: wrapLongTitle ? double.infinity : height),
       child: Padding(
         padding: EdgeInsets.only(left: indent ? 28 : 12, right: 8),
         child: Row(
           children: [
-            Text(title, style: titleStyle ?? CoconutTypography.body2_14.setColor(colors.primaryText)),
-            if (titleTrailing != null) ...[const SizedBox(width: 2), titleTrailing!],
-            CoconutLayout.spacing_200w,
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (subWidget != null)
-                    Flexible(
-                      child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: subWidget),
-                    ),
-                  if (rightWidget != null) ...[CoconutLayout.spacing_100w, rightWidget!],
-                ],
-              ),
-            ),
+            if (wrapLongTitle)
+              Expanded(child: LayoutBuilder(builder: layoutLabels))
+            else ...[
+              label,
+              if (titleTrailing != null) ...[const SizedBox(width: 2), titleTrailing!],
+              gap,
+              Expanded(child: value),
+            ],
             if (trailing != null || showArrowRight) ...[
               const SizedBox(width: trailingGap),
               trailing ?? const InfoRowArrow(),

@@ -47,6 +47,7 @@ class ArkWalletSettingsScreen extends StatelessWidget {
               children: [
                 InfoMenuRow(
                   title: t.wallet_info_screen.mnemonic_backup,
+                  wrapLongTitle: true,
                   onPressed: () => startArkWalletBackup(context, wallet),
                   subWidget:
                       wallet.needsBackup
