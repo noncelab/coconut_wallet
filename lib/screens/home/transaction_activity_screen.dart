@@ -734,7 +734,7 @@ class _ChartCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // 12pt 칸을 쓰는 칩. 좁은 화면·큰 글씨에서는 글자를 줄이지 않고 가로로 스크롤한다.
-        // 공용 HomeSegmentChips는 고치지 않고 이 화면에서만 감싼다.
+        // 칩 자체는 공용 HomeSegmentChips를 쓰고, 스크롤은 이 화면에서만 감싼다.
         SingleChildScrollView(
           key: const Key('transaction-activity-detail-periods-scroll'),
           scrollDirection: Axis.horizontal,
