@@ -411,17 +411,39 @@ class GoalReminderController extends ChangeNotifier {
     if (!_loadSettings().enabled && !_cancelPending()) return;
     final controller = GoalReminderController(scheduler: scheduler);
     try {
-      await controller._reset();
+      await controller._reset(turnOff: true);
     } finally {
       controller.dispose();
     }
   }
 
+  /// 목표가 없어 예약을 지웠으니 설정도 꺼 둔다(열린 컨트롤러 포함). 그대로 두면 화면을 다시 열 때 목표 없는 알림이 다시 예약된다.
+  /// 새 목표를 정한 뒤 사용자가 알림을 다시 켜야 한다. 시각·요일·수량 표시 같은 다른 설정은 그대로 둔다.
+  static Future<void> _turnOffEverywhere({required bool cancelled}) async {
+    final preferences = _preferences;
+    if (preferences != null) {
+      final off = _loadSettings().copyWith(enabled: false);
+      try {
+        final saved = await preferences.setStringAndConfirm(SharedPrefKeys.kGoalReminder, jsonEncode(off.toJson()));
+        if (!saved) Logger.error('Failed to turn off goal reminder settings');
+      } catch (error) {
+        Logger.error('Failed to turn off goal reminder settings: $error');
+      }
+    }
+    for (final controller in _live.toList()) {
+      controller._settings = controller._settings.copyWith(enabled: false);
+      controller._lastSync = null;
+      if (cancelled) controller._mayHaveScheduled = false;
+      controller._notify();
+    }
+  }
+
   /// 공통 줄에 태워: 진행 중인 예약이 끝나면 기기 예약을 모두 지우고, 지워진 저장값으로 설정을 다시 읽는다
-  Future<void> _reset() {
+  Future<void> _reset({bool turnOff = false}) {
     _resetting = true;
     return _enqueue(() async {
-      await _cancelScheduled();
+      final cancelled = await _cancelScheduled();
+      if (turnOff) await _turnOffEverywhere(cancelled: cancelled);
       _settings = _loadSettings();
       _lastSync = null;
       _permission = null;

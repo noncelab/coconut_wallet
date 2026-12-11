@@ -210,6 +210,18 @@ void main() {
       expect(scheduler.scheduled, hasLength(1));
     });
 
+    test('D-01: 마지막 목표가 사라져 취소한 알림은 화면을 다시 열어도 다시 예약하지 않는다', () async {
+      await prefs({
+        SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}',
+        SharedPrefKeys.kWalletTargetSatsMap: '{"1":1000}',
+      });
+      await GoalReminderController.cancelIfNoGoal([2], scheduler: scheduler);
+      expect(scheduler.cancels, 1);
+      create(_Source([_share(2, 0, null)]));
+      await pumpEventQueue();
+      expect(scheduler.scheduled, isEmpty);
+    });
+
     test('dispose 뒤에는 원본이 바뀌어도 예약하지 않는다', () async {
       await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
       final source = _Source([_share(1, 0, 1000)]);
