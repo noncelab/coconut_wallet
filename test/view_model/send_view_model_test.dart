@@ -3,6 +3,9 @@ import 'dart:ui';
 
 import 'package:coconut_lib/coconut_lib.dart';
 
+import 'package:coconut_wallet/config/number_format_config.dart';
+import 'package:coconut_wallet/constants/consensus_constants.dart';
+import 'package:coconut_wallet/enums/number_format_preset.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/model/node/wallet_update_info.dart';
@@ -18,7 +21,10 @@ import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dar
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/repository/realm/wallet_preferences_repository.dart';
 import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
+import 'package:coconut_wallet/utils/fiat_input_quote.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../fixtures/fiat_quote_providers.dart';
 
 class FakeWalletListItemBase extends Fake implements WalletItemBase {
   @override
@@ -91,14 +97,21 @@ class FakeWalletPreferencesRepository extends Fake implements WalletPreferencesR
 
 class _TestSendViewModel extends SendViewModel {
   final response = Completer<RecommendedFee?>();
+  final int? testBalance;
+
+  @override
+  int get balance => testBalance ?? super.balance;
 
   _TestSendViewModel({
+    this.testBalance,
     required FakeWalletProvider walletProvider,
     BitcoinUnit unit = BitcoinUnit.sats,
     TransactionFeeLevel defaultFeeLevel = TransactionFeeLevel.halfhour,
     void Function(String)? onRate,
     int? walletId,
     int? draftId,
+    QuotePrices? prices,
+    QuoteConnectivity? connectivity,
   }) : super(
          walletProvider,
          FakeSendInfoProvider(),
@@ -114,6 +127,11 @@ class _TestSendViewModel extends SendViewModel {
          SendEntryPoint.home,
          draftId,
          null,
+         FiatInputQuoteNotifier(
+           fiat: FiatCode.KRW,
+           prices: prices ?? QuotePrices(),
+           connectivity: connectivity ?? QuoteConnectivity(),
+         ),
        );
 
   @override
@@ -193,6 +211,7 @@ void main() {
   group('isOwnAddress', () {
     test('지갑이 없으면 false 반환', () {
       final viewModel = createViewModel(walletProvider: FakeWalletProvider());
+      addTearDown(viewModel.dispose);
       expect(viewModel.isOwnAddress('bc1qtest123'), false);
     });
 
@@ -206,6 +225,7 @@ void main() {
           },
         ),
       );
+      addTearDown(viewModel.dispose);
       expect(viewModel.isOwnAddress(address), true);
     });
 
@@ -218,6 +238,7 @@ void main() {
           },
         ),
       );
+      addTearDown(viewModel.dispose);
       expect(viewModel.isOwnAddress('bc1qdifferentaddress'), false);
     });
 
@@ -232,6 +253,7 @@ void main() {
           },
         ),
       );
+      addTearDown(viewModel.dispose);
       expect(viewModel.isOwnAddress(address), true);
     });
 
@@ -244,6 +266,7 @@ void main() {
           },
         ),
       );
+      addTearDown(viewModel.dispose);
       expect(viewModel.isOwnAddress(''), false);
     });
 
@@ -256,6 +279,7 @@ void main() {
           },
         ),
       );
+      addTearDown(viewModel.dispose);
       expect(viewModel.isOwnAddress('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5'), false);
     });
 
@@ -270,6 +294,7 @@ void main() {
           },
         ),
       );
+      addTearDown(viewModel.dispose);
       expect(viewModel.isOwnAddress('addr_not_owned'), false);
     });
 
@@ -284,7 +309,216 @@ void main() {
           },
         ),
       );
+      addTearDown(viewModel.dispose);
       expect(viewModel.isOwnAddress(address), true);
+    });
+  });
+
+  group('fiat input', () {
+    late _TestSendViewModel vm;
+    late QuotePrices prices;
+    late QuoteConnectivity connection;
+    setUp(() {
+      prices = QuotePrices(price: 100000000);
+      connection = QuoteConnectivity();
+      vm = createViewModel(
+        walletProvider: FakeWalletProvider(),
+        unit: BitcoinUnit.btc,
+        testBalance: 100000,
+        prices: prices,
+        connectivity: connection,
+      );
+      addTearDown(vm.dispose);
+    });
+
+    for (final invalid in [-100000, kMaxSupplySats + 1]) {
+      test('external sats $invalid clear only the affected recipient until edited', () {
+        vm.setAmountText(99, 0);
+        vm.addRecipient();
+        vm.setCurrentPage(1);
+        vm.setAmountText(10000, 1);
+        expect(vm.swapAmountUnit(), isTrue);
+        expect(vm.amountInputsValid, isTrue);
+
+        vm.setAmountText(invalid, 1);
+        expect(vm.isFiatMode, isFalse);
+        expect(vm.recipientList.map((r) => r.amount), ['0.00000099', '']);
+        expect(vm.amountInputsValid, isFalse);
+        vm.editAmount('0.0002');
+        expect(vm.recipientList.map((r) => r.amount), ['0.00000099', '0.0002']);
+        expect(vm.amountInputsValid, isTrue);
+      });
+    }
+
+    test('ticks and lossy round trips preserve each canonical bitcoin amount', () {
+      vm.setAmountText(99, 0);
+      vm.addRecipient();
+      vm.setCurrentPage(1);
+      vm.setAmountText(103448, 1);
+      prices.publish(1000000);
+      expect(vm.swapAmountUnit(), isTrue);
+      expect(vm.amountInputText(0), '1');
+      expect(vm.amountInputText(1), '1,034');
+      prices.publish(2000000);
+      expect(vm.amountInputText(1), '1,034');
+      for (var i = 0; i < 3; i++) {
+        vm.swapAmountUnit();
+        expect(vm.recipientList.map((r) => r.amount), ['0.00000099', '0.00103448']);
+        vm.swapAmountUnit();
+      }
+    });
+
+    test('offline edits clear sats, and only surviving pending recipients convert once', () {
+      vm.swapAmountUnit();
+      vm.editAmount('100');
+      vm.addRecipient();
+      vm.setCurrentPage(1);
+      vm.editAmount('200');
+      connection.setOnline(false);
+      vm.editAmount('300');
+      vm.setCurrentPage(0);
+      vm.editAmount('400');
+      expect(vm.recipientList.map((r) => r.amount), ['', '']);
+      vm.addRecipient();
+      vm.setCurrentPage(2);
+      vm.editAmount('500');
+      vm.deleteRecipient();
+      connection.setOnline(true);
+      expect(vm.recipientList.map((r) => r.amount), ['0.000004', '0.000003']);
+      prices.publish(200000000);
+      expect(vm.recipientList.map((r) => r.amount), ['0.000004', '0.000003']);
+      vm.editAmount('600');
+      expect(vm.recipientList.last.amount, '0.000003');
+    });
+
+    for (final pending in [true, false]) {
+      test('leaving ${pending ? "pending" : "zero-sat"} fiat keeps just that card blocked until edited', () {
+        prices.publish(300000000);
+        vm.swapAmountUnit();
+        vm.editAmount('3,000');
+        if (pending) prices.publish(300000000, isStale: true);
+        vm.editAmount('1');
+        vm.swapAmountUnit();
+        expect(vm.amountInputText(0), isEmpty);
+        expect(vm.amountInputsValid, isFalse);
+        prices.publish(300000000);
+        vm.addRecipient();
+        vm.setCurrentPage(1);
+        vm.editAmount('1');
+        vm.swapAmountUnit();
+        vm.swapAmountUnit();
+        expect(vm.amountInputsValid, isFalse);
+        vm.setCurrentPage(0);
+        vm.editAmount('0.001');
+        expect(vm.amountInputsValid, isTrue);
+      });
+    }
+
+    for (final pending in [false, true]) {
+      test('deleting max releases a previously blocked ${pending ? "pending" : "zero"} recipient', () {
+        vm.swapAmountUnit();
+        if (pending) connection.setOnline(false);
+        vm.editAmount(pending ? '500' : '0');
+        vm.swapAmountUnit();
+        expect(vm.amountInputsValid, isFalse);
+        vm.addRecipient();
+        vm.setCurrentPage(1);
+        vm.setMaxMode(true);
+        vm.deleteRecipient();
+        expect(vm.recipientList.single.amount, '0.00100000');
+        expect(vm.amountInputsValid, isTrue);
+        connection.setOnline(true);
+        expect(vm.recipientList.single.amount, '0.00100000');
+      });
+    }
+
+    for (final deleted in [0, 1]) {
+      test('deleting recipient $deleted exits fiat when only max remains', () {
+        vm.setAmountText(1000, 0);
+        vm.addRecipient();
+        vm.setCurrentPage(1);
+        vm.setMaxMode(true);
+        vm.setCurrentPage(0);
+        expect(vm.swapAmountUnit(), isTrue);
+        prices.publish(100000000, isStale: true);
+        vm.setCurrentPage(deleted);
+        vm.deleteRecipient();
+        expect(vm.isFiatMode, isFalse);
+        expect(vm.recipientList.single.amount, '0.00100000');
+        expect(vm.amountInputsValid, isTrue);
+      });
+    }
+
+    test('promoting a pending recipient to max preserves other pending fiat edits', () {
+      vm.addRecipient();
+      vm.addRecipient();
+      vm.setCurrentPage(2);
+      vm.setMaxMode(true);
+      vm.setCurrentPage(0);
+      vm.swapAmountUnit();
+      connection.setOnline(false);
+      vm.editAmount('500');
+      vm.setCurrentPage(1);
+      vm.editAmount('2100000000000001');
+      vm.setCurrentPage(2);
+      vm.deleteRecipient();
+      expect(vm.isFiatMode, isTrue);
+      expect(vm.amountInputText(0), '500');
+      expect(vm.recipientList.last.amount, '0.00100000');
+      connection.setOnline(true);
+      expect(vm.recipientList.first.amount, '0.000005');
+      expect(vm.recipientList.last.amount, '0.00099500');
+      expect(vm.amountInputsValid, isTrue);
+      prices.publish(200000000);
+      expect(vm.recipientList.last.amount, '0.00099500');
+    });
+
+    test('clearing the field immediately removes its contribution to the displayed total', () {
+      vm.setAmountText(100000, 0);
+      vm.editAmount('');
+      expect(vm.amountSumText, '0 BTC');
+    });
+
+    test('a fresh over-cap edit keeps the last accepted fiat text and sats', () {
+      vm.swapAmountUnit();
+      vm.editAmount('20,000');
+      vm.editAmount('2,100,000,000,000,001');
+      expect(vm.amountInputText(0), '20,000');
+      expect(vm.recipientList.single.amount, '0.0002');
+    });
+
+    test('deferred over-cap input clears the field and stays blocked after swapping', () {
+      vm.swapAmountUnit();
+      vm.editAmount('20,000');
+      prices.publish(null);
+      vm.editAmount('2100000000000001');
+      prices.publish(100000000);
+      expect(vm.amountInputText(0), isEmpty);
+      expect(vm.recipientList.single.amount, isEmpty);
+      vm.swapAmountUnit();
+      expect(vm.amountInputsValid, isFalse);
+      vm.editAmount('0.0001');
+      expect(vm.amountInputsValid, isTrue);
+    });
+
+    test('bitcoin zero viewed in fiat becomes empty and blocked on exit', () {
+      vm.editAmount('0');
+      vm.swapAmountUnit();
+      expect(vm.amountInputsValid, isFalse);
+      vm.swapAmountUnit();
+      expect(vm.amountInputText(0), isEmpty);
+      expect(vm.amountInputsValid, isFalse);
+    });
+
+    test('invalid nonempty bitcoin text cannot reuse sats after a swap', () {
+      vm.editAmount('0.001');
+      vm.editAmount('NaN');
+      expect(vm.recipientList.single.amount, isEmpty);
+      vm.swapAmountUnit();
+      vm.swapAmountUnit();
+      expect(vm.amountInputsValid, isFalse);
+      vm.editAmount('0.0001');
+      expect(vm.amountInputsValid, isTrue);
     });
   });
 
@@ -299,6 +533,7 @@ void main() {
 
     test('amount then scanned address updates fee visibility on completion', () {
       final vm = createViewModel(walletProvider: FakeWalletProvider());
+      addTearDown(vm.dispose);
       vm.setAmountText(10000, 0);
       expect(vm.showFeeBoard, isFalse);
       vm.setAddressText(address, 0);
@@ -308,13 +543,12 @@ void main() {
       expect(vm.recipientList.single.addressError, AddressError.none);
     });
 
-    test('address then keypad amount waits for focus out', () {
+    test('address then an amount edit waits for focus out', () {
       final vm = createViewModel(walletProvider: FakeWalletProvider());
+      addTearDown(vm.dispose);
       vm.setAddressText(address, 0);
       expect(vm.showFeeBoard, isFalse);
-      for (final digit in '10000'.split('')) {
-        vm.onKeyTap(digit);
-      }
+      vm.editAmount('10000');
       expect(vm.showFeeBoard, isFalse);
       expect(vm.recipientList.single.minimumAmountError, AmountError.none);
       vm.validateAllFieldsOnFocusLost();
@@ -323,6 +557,7 @@ void main() {
 
     test('invalid address does not reveal fee board', () {
       final vm = createViewModel(walletProvider: FakeWalletProvider());
+      addTearDown(vm.dispose);
       vm.setAmountText(10000, 0);
       vm.setAddressText('invalid', 0);
       expect(vm.recipientList.single.addressError, AddressError.none);
@@ -333,68 +568,34 @@ void main() {
     });
   });
 
-  group('onKeyTap', () {
-    // recipientList[0].amount는 항상 canonical 포맷('.' 소수점, 구분자 없음)으로 유지된다.
-    String amount(SendViewModel vm) => vm.recipientList[0].amount;
-
-    group('sats 단위', () {
-      test('숫자 입력이 이어지고 소수점은 무시된다', () {
-        final viewModel = createViewModel(walletProvider: FakeWalletProvider());
-        viewModel.onKeyTap('1');
-        viewModel.onKeyTap('2');
-        viewModel.onKeyTap('3');
-        expect(amount(viewModel), '123');
-        viewModel.onKeyTap('.');
-        expect(amount(viewModel), '123');
-      });
-
-      test("첫 입력이 '0'이고 그 후 숫자가 오면 0을 대체한다", () {
-        final viewModel = createViewModel(walletProvider: FakeWalletProvider());
-        viewModel.onKeyTap('0');
-        viewModel.onKeyTap('5');
-        expect(amount(viewModel), '5');
-      });
-
-      test("'<' 입력 시 마지막 문자를 삭제한다", () {
-        final viewModel = createViewModel(walletProvider: FakeWalletProvider());
-        viewModel.onKeyTap('1');
-        viewModel.onKeyTap('2');
-        viewModel.onKeyTap('<');
-        expect(amount(viewModel), '1');
-      });
-    });
-
-    group('btc 단위', () {
-      test("빈 상태에서 '.' 입력 시 '0.'이 된다", () {
-        final viewModel = createViewModel(walletProvider: FakeWalletProvider(), unit: BitcoinUnit.btc);
-        viewModel.onKeyTap('.');
-        expect(amount(viewModel), '0.');
-      });
-
-      test("',' 입력은 '.'으로 변환된다 (comma-decimal preset의 소수점)", () {
-        final viewModel = createViewModel(walletProvider: FakeWalletProvider(), unit: BitcoinUnit.btc);
-        viewModel.onKeyTap('1');
-        viewModel.onKeyTap(',');
-        viewModel.onKeyTap('5');
-        expect(amount(viewModel), '1.5');
-      });
-
-      test('소수부는 8자리까지만 허용된다', () {
-        final viewModel = createViewModel(walletProvider: FakeWalletProvider(), unit: BitcoinUnit.btc);
-        for (final c in ['0', '.', '1', '2', '3', '4', '5', '6', '7', '8']) {
-          viewModel.onKeyTap(c);
+  group('editAmount', () {
+    void checkEdits(String name, BitcoinUnit unit, List<(String, String)> edits, {bool commaDecimal = false}) {
+      test(name, () {
+        if (commaDecimal) {
+          NumberFormatConfig.instance.applyPreset(NumberFormatPreset.commaDecimal);
+          addTearDown(() => NumberFormatConfig.instance.applyPreset(NumberFormatPreset.dotDecimal));
         }
-        viewModel.onKeyTap('9');
-        expect(amount(viewModel), '0.12345678');
-      });
-
-      test('소수점은 하나만 입력할 수 있다', () {
-        final viewModel = createViewModel(walletProvider: FakeWalletProvider(), unit: BitcoinUnit.btc);
-        for (final c in ['1', '.', '5', '.', '2']) {
-          viewModel.onKeyTap(c);
+        final vm = createViewModel(walletProvider: FakeWalletProvider(), unit: unit);
+        addTearDown(vm.dispose);
+        for (final (input, expected) in edits) {
+          vm.editAmount(input);
+          expect(vm.recipientList.single.amount, expected, reason: input);
         }
-        expect(amount(viewModel), '1.52');
       });
-    });
+    }
+
+    checkEdits('sats accepts whole-field digit edits', BitcoinUnit.sats, [('1', '1'), ('12', '12'), ('123', '123')]);
+    checkEdits('sats replaces an initial zero', BitcoinUnit.sats, [('0', '0'), ('05', '5')]);
+    checkEdits('sats supports backspace through empty', BitcoinUnit.sats, [('12', '12'), ('1', '1'), ('', '')]);
+    checkEdits('a leading BTC separator supplies a zero', BitcoinUnit.btc, [('.', '0.')]);
+    checkEdits('BTC normalizes the localized separator', BitcoinUnit.btc, [
+      ('1,', '1.'),
+      ('1,5', '1.5'),
+    ], commaDecimal: true);
+    checkEdits('BTC retains at most eight fractional digits', BitcoinUnit.btc, [
+      ('0.12345678', '0.12345678'),
+      ('0.123456789', '0.12345678'),
+    ]);
+    checkEdits('a malformed second decimal clears the BTC amount', BitcoinUnit.btc, [('1.5', '1.5'), ('1.5.2', '')]);
   });
 }

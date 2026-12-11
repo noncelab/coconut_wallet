@@ -45,15 +45,17 @@ void main() {
     sink.calls.clear();
   }
 
-  for (final (toFiat, mode) in [(true, 'fiat'), (false, 'bitcoin')]) {
-    test(
-      'receive amount_input_unit_swapped input_mode=$mode',
-      () => check(
-        () => service.logAmountInputUnitSwapped(screen: AmountInputScreen.receive, toFiat: toFiat),
-        'amount_input_unit_swapped',
-        {'source': 'receive', 'input_mode': mode},
-      ),
-    );
+  for (final source in ['receive', 'send']) {
+    for (final (toFiat, mode) in [(true, 'fiat'), (false, 'bitcoin')]) {
+      test(
+        '$source amount_input_unit_swapped input_mode=$mode',
+        () => check(
+          () => service.logAmountInputUnitSwapped(screen: AmountInputScreen.values.byName(source), toFiat: toFiat),
+          'amount_input_unit_swapped',
+          {'source': source, 'input_mode': mode},
+        ),
+      );
+    }
   }
 
   for (final source in WalletAddEntrySource.values) {

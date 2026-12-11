@@ -1,43 +1,28 @@
-import 'package:coconut_wallet/enums/network_enums.dart';
-import 'package:coconut_wallet/model/node/wallet_update_info.dart';
-import 'package:coconut_wallet/model/node/node_provider_state.dart';
-import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
-import 'package:coconut_wallet/utils/text_utils.dart';
-import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToolTip;
 import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
-import 'package:coconut_wallet/app/router/app_route_names.dart';
-import 'package:coconut_wallet/app/router/app_routes.dart';
-import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
-import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
+import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
-import 'package:coconut_wallet/enums/transaction_enums.dart';
-import 'package:coconut_wallet/enums/utxo_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
 import 'package:coconut_wallet/model/wallet/transaction_draft.dart';
-import 'package:coconut_wallet/model/wallet/wallet_address.dart';
-import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
-import 'package:coconut_wallet/providers/connectivity_provider.dart';
-import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
-import 'package:coconut_wallet/providers/price_provider.dart';
 import 'package:coconut_wallet/providers/send_info_provider.dart';
-import 'package:coconut_wallet/providers/utxo_tag_provider.dart';
-import 'package:coconut_wallet/providers/wallet_provider.dart';
-import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
-import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
-import 'package:coconut_wallet/screens/send/send_screen.dart';
-import 'package:coconut_wallet/widgets/features/send/vault_receiving_address_field.dart';
 import 'package:coconut_wallet/providers/view_model/send/send_view_model.dart';
+import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
+import 'package:coconut_wallet/screens/send/send_screen.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToolTip;
 import 'package:coconut_wallet/utils/address_util.dart';
+import 'package:coconut_wallet/utils/text_utils.dart';
+import 'package:coconut_wallet/widgets/features/send/vault_receiving_address_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:provider/provider.dart';
 
+import '../../../fixtures/fiat_quote_providers.dart';
+import '../../../fixtures/send_fiat_amount_app.dart';
 import '../../../mock/utxo_mock.dart';
 import '../../../repository/realm/test_realm_manager.dart';
 
@@ -58,94 +43,6 @@ class _CountingWallet extends SingleSignatureWallet {
     changeAddressDerivations++;
     return super.getAddressWithDerivationPath(derivationPath);
   }
-}
-
-class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
-  _Wallets(this.wallet, this.vault);
-  final WalletItemBase wallet;
-  final SingleSignatureVault vault;
-
-  WalletAddress _address(int index, bool change) => WalletAddress(
-    vault.getAddress(index, isChange: change),
-    '${vault.derivationPath}/${change ? 1 : 0}/$index',
-    index,
-    change,
-    false,
-    0,
-    0,
-    0,
-  );
-
-  @override
-  List<WalletItemBase> get walletItemList => [wallet];
-  @override
-  WalletItemBase getWalletById(int id) => wallet;
-  @override
-  bool containsAddress(int walletId, String address, {bool? isChange}) => false;
-  @override
-  Map<int, WalletAddress> getReceiveAddressMap() => {wallet.id: _address(0, false)};
-  @override
-  WalletAddress getReceiveAddress(int walletId) => _address(0, false);
-  @override
-  WalletAddress getChangeAddress(int walletId) => _address(1, true);
-  @override
-  Future<List<WalletAddress>> getWalletAddressList(
-    WalletItemBase wallet,
-    int cursor,
-    int count,
-    bool isChange,
-    bool showOnlyUnusedAddresses,
-  ) async => List.generate(3, (index) => _address(index, false));
-  @override
-  List<UtxoState> getUtxoList(int walletId) => const [];
-  @override
-  List<UtxoState> getUtxoListByStatus(int walletId, UtxoStatus utxoStatus) => const [];
-}
-
-class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
-  _Preferences(this.manual);
-  final bool manual;
-  @override
-  TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.halfhour;
-  @override
-  BitcoinUnit get currentUnit => BitcoinUnit.sats;
-  @override
-  String get language => 'ko';
-  @override
-  List<int> get walletOrder => const [1];
-  @override
-  bool get isManualUtxoSelectionMode => manual;
-  @override
-  bool get hasSeenAddRecipientCard => true;
-  @override
-  UtxoOrder get utxoSortOrder => UtxoOrder.byAmountDesc;
-}
-
-class _Node extends Fake with ChangeNotifier implements NodeProvider {
-  @override
-  NodeProviderState get state => const NodeProviderState(nodeSyncState: NodeSyncState.completed, registeredWallets: {});
-  @override
-  Stream<NodeSyncState> get syncStateStream => const Stream.empty();
-  @override
-  Stream<WalletUpdateInfo> getWalletStateStream(int walletId) => const Stream.empty();
-}
-
-class _Connectivity extends Fake with ChangeNotifier implements ConnectivityProvider {
-  @override
-  bool get isInternetOn => true;
-}
-
-class _Prices extends Fake with ChangeNotifier implements PriceProvider {
-  @override
-  int? getBitcoinPriceForFiat(FiatCode fiatCode) => null;
-  @override
-  String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => '';
-}
-
-class _Pushes extends NavigatorObserver {
-  final names = <String?>[];
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => names.add(route.settings.name);
 }
 
 void main() {
@@ -186,51 +83,24 @@ void main() {
               ),
             ]
             : null;
-    final repository = UtxoRepository(manager);
-    final tags = UtxoTagProvider(repository);
-    addTearDown(tags.dispose);
-    final pushes = _Pushes();
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider<SendInfoProvider>.value(value: SendInfoProvider()),
-          ChangeNotifierProvider<WalletProvider>(create: (_) => _Wallets(wallet, vault)),
-          ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences(manualMode)),
-          ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
-          ChangeNotifierProvider<NodeProvider>(create: (_) => _Node()),
-          ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
-          ChangeNotifierProvider<UtxoTagProvider>.value(value: tags),
-          Provider<UtxoRepository>.value(value: repository),
-          Provider<TransactionDraftRepository>.value(value: TransactionDraftRepository(manager)),
-        ],
-        child: MaterialApp(
-          theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
-          navigatorObservers: [pushes],
-          routes: buildAppRoutes(),
-          initialRoute: AppRouteNames.send,
-          onGenerateInitialRoutes:
-              (_) => [
-                MaterialPageRoute<void>(
-                  settings: RouteSettings(
-                    name: AppRouteNames.send,
-                    arguments: SendRouteArgs(
-                      id: 1,
-                      isMoveToVault: vaultEntry,
-                      receivingVaultWalletId: vaultEntry ? 1 : null,
-                      sendEntryPoint: SendEntryPoint.walletDetail,
-                      selectedUtxoList: selectedUtxos,
-                      transactionDraftId: transactionDraftId,
-                    ),
-                  ),
-                  builder: buildAppRoutes()[AppRouteNames.send]!,
-                ),
-              ],
-        ),
+    final pushes = SendRouteObserver();
+    await openSendTestApp(
+      tester,
+      wallet: wallet,
+      vault: vault,
+      manager: manager,
+      observer: pushes,
+      manualMode: manualMode,
+      prices: QuotePrices(price: null),
+      args: SendRouteArgs(
+        id: 1,
+        isMoveToVault: vaultEntry,
+        receivingVaultWalletId: vaultEntry ? 1 : null,
+        sendEntryPoint: SendEntryPoint.walletDetail,
+        selectedUtxoList: selectedUtxos,
+        transactionDraftId: transactionDraftId,
       ),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 800)); // the sheet opens 500 ms after entry
-    await tester.pump(const Duration(milliseconds: 500));
     final opened = pushes.names.contains(AnalyticsScreenNames.sendSelectUtxoSheet);
     if (verifyLoadingOverlay) {
       final sendContext = tester.element(find.byType(SendScreen));
@@ -330,8 +200,8 @@ void main() {
       vm.validateAllFieldsOnFocusLost();
       expect(vm.isReadyToSend, isTrue);
       vm.setMaxMode(false);
-      for (final digit in '10000'.split('')) {
-        vm.onKeyTap(digit);
+      for (final edit in ['1', '10', '100', '1000', '10000']) {
+        vm.editAmount(edit);
         expect(vm.isReadyToSend, isFalse);
       }
       vm.validateAllFieldsOnFocusLost();

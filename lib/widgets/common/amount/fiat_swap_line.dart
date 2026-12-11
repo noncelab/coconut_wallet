@@ -41,7 +41,8 @@ class FiatSwapLine extends StatelessWidget {
 
   final bool fiatMode;
   final String? text;
-  final VoidCallback onSwap;
+  static const height = 44.0;
+  final VoidCallback? onSwap;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +54,12 @@ class FiatSwapLine extends StatelessWidget {
             ? CoconutTypography.body3_12.setColor(fiatMode ? colors.danger : colors.secondaryText)
             : CoconutTypography.body2_14_Number.setColor(colors.secondaryText);
 
+    final label = FittedBox(fit: BoxFit.scaleDown, child: Text(shown, maxLines: 1, style: labelStyle));
+    final swap = onSwap;
+    if (swap == null) {
+      return SizedBox(width: double.infinity, height: height, child: Center(child: label));
+    }
+
     return Semantics(
       container: true,
       button: true,
@@ -60,25 +67,25 @@ class FiatSwapLine extends StatelessWidget {
       label: t.swap_input_unit,
       value: shown,
       excludeSemantics: true,
-      onTap: enabled ? onSwap : null,
+      onTap: enabled ? swap : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: enabled ? onSwap : () {},
+        onTap: enabled ? swap : () {},
         child: SizedBox(
           width: double.infinity,
-          height: 44,
+          height: height,
           child: FiatSwapTransition(
             fiatMode: fiatMode,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(shown, maxLines: 1, style: labelStyle))),
+                Flexible(child: label),
                 const SizedBox(width: 8),
                 Opacity(
                   opacity: enabled ? 1 : 0.4,
                   child: ShrinkAnimationButton(
                     isActive: enabled,
-                    onPressed: onSwap,
+                    onPressed: swap,
                     defaultColor: colors.surfaceButton,
                     disabledColor: colors.surfaceButton,
                     pressedOverlayColor: colors.surfacePressOverlay,
