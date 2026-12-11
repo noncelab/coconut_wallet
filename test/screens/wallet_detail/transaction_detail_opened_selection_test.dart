@@ -221,7 +221,7 @@ class _Node extends Fake with ChangeNotifier implements NodeProvider {
   @override
   Future<Result<String>> getTransaction(String txHash) async => Result.failure(ErrorCodes.nodeUnknown);
   @override
-  Future<Result<String>> broadcast(Transaction transaction) {
+  Future<Result<String>> broadcast(Transaction transaction, {int? walletId}) {
     broadcasts++;
     return sent.future;
   }

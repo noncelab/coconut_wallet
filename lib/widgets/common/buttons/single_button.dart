@@ -115,14 +115,17 @@ class SingleButton extends StatelessWidget {
     return customPadding ?? buttonPosition.padding;
   }
 
-  TextStyle _resolvedSubtitleStyle(BuildContext context) {
-    final baseStyle = subtitleStyle != null
-        ? subtitle != null && subtitle!.containsCJK
-              ? subtitleStyle!.copyWith(height: 1.3)
-              : subtitleStyle!
-        : subtitle != null && subtitle!.containsCJK
-        ? CoconutTypography.body3_12.copyWith(height: 1.3)
-        : CoconutTypography.body3_12_Number;
+  /// [description]도 부제목과 같은 규칙을 쓴다. [text]를 주지 않으면 [subtitle] 기준이다.
+  TextStyle _resolvedSubtitleStyle(BuildContext context, [String? text]) {
+    final isCJK = (text ?? subtitle)?.containsCJK ?? false;
+    final baseStyle =
+        subtitleStyle != null
+            ? isCJK
+                ? subtitleStyle!.copyWith(height: 1.3)
+                : subtitleStyle!
+            : isCJK
+            ? CoconutTypography.body3_12.copyWith(height: 1.3)
+            : CoconutTypography.body3_12_Number;
     return baseStyle.setColor(subtitleStyle?.color ?? context.coconutColors.tertiaryText);
   }
 
@@ -202,6 +205,11 @@ class SingleButton extends StatelessWidget {
                 else
                   FittedBox(fit: BoxFit.scaleDown, child: Text(subtitle!, style: _resolvedSubtitleStyle(context))),
               },
+              if (description != null)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(description!, style: _resolvedSubtitleStyle(context, description)),
+                ),
             ],
           ),
         ),

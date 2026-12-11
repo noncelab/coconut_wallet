@@ -63,7 +63,7 @@ class _Wallets extends SafetyWalletsFake {
 /// 전송이 불리면 테스트가 실패한다
 class _Node extends SafetyNodeFake {
   @override
-  Future<Result<String>> broadcast(Transaction signedTx) => throw StateError('never broadcast');
+  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) => throw StateError('never broadcast');
 }
 
 class _NoConflicts extends Fake implements ConflictAnalyzer {

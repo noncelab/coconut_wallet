@@ -335,7 +335,7 @@ class _FeeEstimateNode extends SafetyNodeFake {
 /// 서명·전송을 부르면 테스트가 실패한다
 class _ThrowingNode extends Fake implements NodeProvider {
   @override
-  Future<Result<String>> broadcast(Transaction signedTx) => throw StateError('never broadcast');
+  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) => throw StateError('never broadcast');
 }
 
 /// 실제 전송 화면(BroadcastingScreen)이 쓰는 노드: 연결돼 있고, 전송은 [sent]가 끝날 때 끝난다
@@ -349,7 +349,7 @@ class _BroadcastNode extends Fake implements NodeProvider {
   @override
   Future<bool> reconnectWithoutWaitingForSync() async => true;
   @override
-  Future<Result<String>> broadcast(Transaction signedTx) {
+  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) {
     broadcasts++;
     return sent.future;
   }

@@ -57,7 +57,7 @@ class AppBootstrap {
       applyPersistedLocale();
       _applyPersistedTheme();
       final completed = Completer<void>();
-      // The wallet app creates Realm when mounted. Keep startup waiting until cleanup succeeds.
+      // main opens Realm only after initialize() returns. Keep startup waiting until cleanup succeeds.
       runApp(
         _MigratedInstallRetryApp(
           onRetry: () async {

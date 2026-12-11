@@ -128,7 +128,7 @@ class _TxRepo extends Fake implements TransactionRepository {
 /// 서명·전송을 부르면 테스트가 실패한다
 class _ThrowingNode extends Fake implements NodeProvider {
   @override
-  Future<Result<String>> broadcast(Transaction signedTx) => throw StateError('Safety Assist must never broadcast');
+  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) => throw StateError('Safety Assist must never broadcast');
 }
 
 class _Analytics extends AnalyticsService {

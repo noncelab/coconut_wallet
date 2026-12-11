@@ -145,7 +145,7 @@ class _Node extends SafetyNodeFake {
   }
 
   @override
-  Future<Result<String>> broadcast(Transaction signedTx) {
+  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) {
     broadcasts++;
     throw StateError('Rescue-ready must never broadcast');
   }

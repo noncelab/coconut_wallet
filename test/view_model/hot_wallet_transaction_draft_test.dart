@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:coconut_wallet/enums/network_enums.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/model/node/wallet_update_info.dart';
 import 'package:coconut_wallet/model/node/node_provider_state.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
@@ -42,6 +43,8 @@ class _WalletProvider extends Fake implements WalletProvider {
 }
 
 class _Preferences extends Fake implements PreferenceProvider {
+  @override
+  TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.halfhour;
   @override
   BitcoinUnit get currentUnit => BitcoinUnit.sats;
   @override

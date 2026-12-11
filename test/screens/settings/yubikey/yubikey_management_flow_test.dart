@@ -16,6 +16,7 @@ import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/security/yubikey_lock_state.dart';
@@ -280,6 +281,8 @@ class _ChecklistSecrets extends Fake implements HotWalletSecretRepository {
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
   @override
   BitcoinUnit get currentUnit => BitcoinUnit.btc;
+  @override
+  TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.halfhour;
   @override
   FiatCode get selectedFiat => FiatCode.USD;
   @override

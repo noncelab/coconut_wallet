@@ -6,6 +6,7 @@ import 'package:coconut_wallet/app.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
@@ -65,6 +66,8 @@ class _Auth extends Fake with ChangeNotifier implements AuthProvider {
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
   @override
   BitcoinUnit get currentUnit => BitcoinUnit.btc;
+  @override
+  TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.halfhour;
   @override
   FiatCode get selectedFiat => FiatCode.USD;
   @override

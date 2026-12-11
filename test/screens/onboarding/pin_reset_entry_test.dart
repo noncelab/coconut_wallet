@@ -136,7 +136,7 @@ void main() {
       YubikeyGate.service = (await testLock(lockStorage, enabled: false)).service;
       addTearDown(() => YubikeyGate.service = original);
     }
-    await tester.pumpWidget(const CoconutWalletApp());
+    await tester.pumpWidget(CoconutWalletApp(realmManager: RealmManager()));
     tester
         .widget<StartScreen>(find.byType(StartScreen))
         .onComplete(retryUnreadableLock ? AppEntryFlow.yubikey : AppEntryFlow.pinCheck);

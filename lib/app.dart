@@ -39,7 +39,9 @@ class CoconutWalletApp extends StatefulWidget {
   /// iOS 지역 설정. 기본 통화를 정할 때 쓴다. AppBootstrap에서 읽으며, iOS가 아니거나 읽지 못하면 null이다.
   static String? kIosRegionCode;
 
-  const CoconutWalletApp({super.key});
+  final RealmManager realmManager;
+
+  const CoconutWalletApp({super.key, required this.realmManager});
 
   @override
   State<CoconutWalletApp> createState() => _CoconutWalletAppState();
@@ -51,7 +53,6 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
   Key? _startupRetryKey;
   int _homePage = 0;
 
-  final RealmManager _realmManager = RealmManager();
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final AnalyticsScreenObserver _analyticsScreenObserver = AnalyticsScreenObserver(
     logScreenView: _logScreenView,
@@ -61,7 +62,7 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
   @override
   void initState() {
     super.initState();
-    _saveMigratedWalletIds();
+    _saveMigratedWalletIds(widget.realmManager.migratedWalletIds);
     BitBox02ConnectivityService.startMonitoring();
     TrezorConnectivityService.startMonitoring();
   }
@@ -91,10 +92,7 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
     return analyticsRouteScreenName(settings);
   }
 
-  Future<void> _saveMigratedWalletIds() async {
-    // RealmManager는 State 필드 초기화 시 Realm을 동기적으로 open하며,
-    // Realm이 반환되는 시점에는 migration callback도 완료된 상태입니다.
-    final walletIds = _realmManager.migratedWalletIds;
+  Future<void> _saveMigratedWalletIds(Set<int> walletIds) async {
     if (walletIds.isEmpty) return;
     await SharedPrefsRepository().addWalletIdsWithUnacknowledgedOlderToAfterBackupUpdate(walletIds);
   }
@@ -108,7 +106,7 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
   void _completeEntry(AppEntryFlow appEntryFlow) {
     bool pending;
     try {
-      pending = _realmManager.hasPendingWalletReset;
+      pending = widget.realmManager.hasPendingWalletReset;
     } catch (_) {
       pending = true;
     }
@@ -132,7 +130,7 @@ class _CoconutWalletAppState extends State<CoconutWalletApp> {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: buildAppProviders(
-        realmManager: _realmManager,
+        realmManager: widget.realmManager,
         isMainFlow: _appEntryFlow == AppEntryFlow.main,
         isFirebaseAnalyticsUsed: CoconutWalletApp.kIsFirebaseAnalyticsUsed,
         networkType: CoconutWalletApp.kNetworkType,

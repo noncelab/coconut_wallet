@@ -151,73 +151,80 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
     return Scaffold(
       backgroundColor: context.coconutColors.background,
       appBar: _buildAppBar(context),
-      body: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
-          child: Selector<
-            UtxoDetailViewModel,
-            Tuple7<TransactionRecord?, List<String>, List<UtxoTag>, List<UtxoTag>, UtxoStatus, bool, bool>
-          >(
-            selector:
-                (_, viewModel) => Tuple7(
-                  viewModel.transaction,
-                  viewModel.dateString,
-                  viewModel.utxoTagList,
-                  viewModel.selectedUtxoTagList,
-                  viewModel.utxoStatus,
-                  viewModel.isFetchingFromMempool,
-                  viewModel.isSuspiciousDustUtxo,
-                ),
-            builder: (_, data, __) {
-              final tx = data.item1;
-              final dateString = data.item2;
-              final tags = data.item3;
-              final selectedTags = data.item4;
-              final utxoStatus = data.item5;
-              final isFetchingFromMempool = data.item6;
-              final isSuspiciousDustUtxo = data.item7;
-
-              return Column(
-                children: [
-                  _buildSuspiciousDustUtxoWarning(isSuspiciousDustUtxo, utxoStatus == UtxoStatus.locked),
-                  if (tx == null)
-                    const Center(child: InlineLoadingIndicator(padding: EdgeInsets.zero))
-                  else ...{
-                    _buildDateTime(dateString),
-                    _buildAmount(),
-                    if (utxoStatus == UtxoStatus.unspent || utxoStatus == UtxoStatus.locked)
-                      _buildPrice()
-                    else ...{
-                      _buildPendingStatus(utxoStatus),
-                    },
-                    _buildAddress(),
-                    _buildLockStatus(utxoStatus == UtxoStatus.locked, isSuspiciousDustUtxo),
-                    _buildTagSection(context, tags, selectedTags),
-                    _buildTxId(
-                      context,
-                      child:
-                          isFetchingFromMempool && tx.inputAddressList.isEmpty
-                              ? _buildTransactionInputOutputSkeleton()
-                              : TransactionInputOutputCard(
-                                transaction: tx,
-                                isSameAddress: (address, index) {
-                                  return address == widget.utxo.to && index == widget.utxo.index;
-                                },
-                                isForTransaction: false,
-                                currentUnit: _currentUnit,
-                              ),
+      // 상자 스크롤(SingleChildScrollView)은 내용을 다시 배치할 때 당겨진 위치를 끝으로 붙인다.
+      // 법정화폐 금액이 시세마다 바뀌므로 슬리버 스크롤로 당김을 유지한다.
+      body: CustomScrollView(
+        // 키보드 등으로 스크롤 범위가 줄면 상자 스크롤처럼 끝에 붙인다(앱 기본 physics에는 없다).
+        physics: const AlwaysScrollableScrollPhysics(parent: RangeMaintainingScrollPhysics()),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+              child: Selector<
+                UtxoDetailViewModel,
+                Tuple7<TransactionRecord?, List<String>, List<UtxoTag>, List<UtxoTag>, UtxoStatus, bool, bool>
+              >(
+                selector:
+                    (_, viewModel) => Tuple7(
+                      viewModel.transaction,
+                      viewModel.dateString,
+                      viewModel.utxoTagList,
+                      viewModel.selectedUtxoTagList,
+                      viewModel.utxoStatus,
+                      viewModel.isFetchingFromMempool,
+                      viewModel.isSuspiciousDustUtxo,
                     ),
-                    _buildTxMemo(tx.memo),
-                    _buildBlockHeight(),
-                    CoconutLayout.spacing_1000h,
-                    _buildBalanceWidthCheck(),
-                  },
-                ],
-              );
-            },
+                builder: (_, data, __) {
+                  final tx = data.item1;
+                  final dateString = data.item2;
+                  final tags = data.item3;
+                  final selectedTags = data.item4;
+                  final utxoStatus = data.item5;
+                  final isFetchingFromMempool = data.item6;
+                  final isSuspiciousDustUtxo = data.item7;
+
+                  return Column(
+                    children: [
+                      _buildSuspiciousDustUtxoWarning(isSuspiciousDustUtxo, utxoStatus == UtxoStatus.locked),
+                      if (tx == null)
+                        const Center(child: InlineLoadingIndicator(padding: EdgeInsets.zero))
+                      else ...{
+                        _buildDateTime(dateString),
+                        _buildAmount(),
+                        if (utxoStatus == UtxoStatus.unspent || utxoStatus == UtxoStatus.locked)
+                          _buildPrice()
+                        else ...{
+                          _buildPendingStatus(utxoStatus),
+                        },
+                        _buildAddress(),
+                        _buildLockStatus(utxoStatus == UtxoStatus.locked, isSuspiciousDustUtxo),
+                        _buildTagSection(context, tags, selectedTags),
+                        _buildTxId(
+                          context,
+                          child:
+                              isFetchingFromMempool && tx.inputAddressList.isEmpty
+                                  ? _buildTransactionInputOutputSkeleton()
+                                  : TransactionInputOutputCard(
+                                    transaction: tx,
+                                    isSameAddress: (address, index) {
+                                      return address == widget.utxo.to && index == widget.utxo.index;
+                                    },
+                                    isForTransaction: false,
+                                    currentUnit: _currentUnit,
+                                  ),
+                        ),
+                        _buildTxMemo(tx.memo),
+                        _buildBlockHeight(),
+                        CoconutLayout.spacing_1000h,
+                        _buildBalanceWidthCheck(),
+                      },
+                    ],
+                  );
+                },
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

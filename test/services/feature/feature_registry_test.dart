@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:coconut_wallet/constants/icon_path.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/feature/feature_item.dart';
 import 'package:coconut_wallet/services/feature/feature_registry.dart';
@@ -167,6 +168,21 @@ void main() {
         expect(result.matchedPath, [t.feature_registry.app_settings, t.settings_screen.number_format]);
         expect(result.matchedItem.context, FeatureContext.none);
         expect(result.matchedItem.launch, isNotNull);
+      }
+    }
+  });
+
+  test('fee rate and speed labels find the fee priority setting in every locale', () {
+    addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+    for (final locale in AppLocale.values) {
+      LocaleSettings.setLocaleSync(locale);
+      for (final query in [t.fee_rate, ...TransactionFeeLevel.values.map((level) => level.text)]) {
+        final results = registry.search(query);
+        expect(
+          results.map((result) => result.matchedItem.id),
+          contains('app_settings.default_fee_priority'),
+          reason: '${locale.languageCode}: $query',
+        );
       }
     }
   });

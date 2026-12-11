@@ -17,6 +17,7 @@ import 'package:coconut_wallet/constants/lottie_path.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/enums/utxo_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
@@ -139,6 +140,8 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
   _Preferences(this.manual, {this.unit = BitcoinUnit.sats});
   final bool manual;
   final BitcoinUnit unit;
+  @override
+  TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.halfhour;
   @override
   BitcoinUnit get currentUnit => unit;
   @override

@@ -877,6 +877,52 @@ void main() {
       expect(realmManager.realm.query<RealmTransactionMemo>('walletId == 1').length, 1);
     });
 
+    test('full reset removes inflight notes from every wallet', () {
+      final realm = realmManager.realm;
+      realm.write(
+        () => realm.addAll([RealmIntegerId('Inflight:1:tx:coin', 1), RealmIntegerId('Inflight:10:tx:coin', 2)]),
+      );
+      RealmManager.withRealm(realm).reset();
+      expect(realm.all<RealmIntegerId>(), isEmpty);
+    });
+
+    for (final deleting in [false, true]) {
+      test('wallet removal preserves other wallets and their ID counters, delete=$deleting', () async {
+        seedWalletData(1);
+        seedWalletData(10);
+        final realm = realmManager.realm;
+        realm.write(() {
+          realm.add(RealmIntegerId('Reservation:1', 7));
+          realm.add(RealmIntegerId('Reservation:10', 8));
+          realm.add(RealmIntegerId('Broadcast:1:tx', 3));
+          realm.add(RealmIntegerId('Broadcast:10:tx', 4));
+          realm.add(RealmIntegerId('Unresolved:1:tx', 5));
+          realm.add(RealmIntegerId('Unresolved:10:tx', 6));
+          realm.add(RealmIntegerId('Attempt:1:coin:tx', 0));
+          realm.add(RealmIntegerId('Attempt:10:coin:tx', 0));
+          realm.add(RealmIntegerId('Inflight:1:tx:coin', 1));
+          realm.add(RealmIntegerId('Inflight:10:tx:coin', 2));
+          realm.add(RealmIntegerId('UnrelatedCounter', 9));
+        });
+        if (deleting) {
+          await walletRepository.deleteWallet(1);
+        } else {
+          await walletRepository.resetWalletForResync(1);
+        }
+        expect(realm.find<RealmIntegerId>('Reservation:1'), isNull);
+        expect(realm.find<RealmIntegerId>('Reservation:10')!.value, 8);
+        expect(realm.find<RealmIntegerId>('Broadcast:1:tx'), isNull);
+        expect(realm.find<RealmIntegerId>('Broadcast:10:tx')!.value, 4);
+        expect(realm.find<RealmIntegerId>('Unresolved:1:tx')?.value, deleting ? isNull : 5);
+        expect(realm.find<RealmIntegerId>('Unresolved:10:tx')!.value, 6);
+        expect(realm.find<RealmIntegerId>('Attempt:1:coin:tx'), isNull);
+        expect(realm.find<RealmIntegerId>('Attempt:10:coin:tx'), isNotNull);
+        expect(realm.find<RealmIntegerId>('Inflight:1:tx:coin'), isNull);
+        expect(realm.find<RealmIntegerId>('Inflight:10:tx:coin')?.value, 2);
+        expect(realm.find<RealmIntegerId>('UnrelatedCounter')!.value, 9);
+      });
+    }
+
     test('다른 지갑의 데이터는 영향받지 않음', () async {
       seedWalletData(1);
       seedWalletData(2, usedReceiveIndex: 7, usedChangeIndex: 4);

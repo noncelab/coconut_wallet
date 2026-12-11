@@ -381,6 +381,7 @@ feature_search:
   app_settings_language: "언어"
   app_settings_theme: "다크 모드, 라이트 모드, 화면 모드"
   app_settings_number_format: "숫자 형식, 숫자 구분, 천 단위, 소수점, 구분자"
+  app_settings_default_fee_priority: "수수료율, 수수료 설정, 느린 전송, 보통 전송, 빠른 전송"
   app_settings_utxo_selection: "코인 선택, 코인 컨트롤"
   app_settings_electrum: "노드, 서버, 포트"
   app_settings_explorer: "멤풀, 익스플로러"
@@ -1080,14 +1081,18 @@ broadcasting_screen:
   self_sending: "내 지갑으로 보내는 트랜잭션입니다."
   error_popup_title: "브로드캐스팅 실패"
   btn_submit: "보내기"
+  unresolved_send_consent: "두 번 전송될 수 있음을 확인했어요"
+  unresolved_send_acknowledged: "중복 전송 위험을 확인했어요"
+  review_warning: "다시 보기"
   toast:
     already_saved_draft: "이미 추가한 트랜잭션이에요."
   dialog:
+    unresolved_send: "이전 전송 결과를 확인하지 못했어요. 이미 보내졌다면 지금 보내는 거래까지 두 번 전송될 수 있어요. 지갑 화면을 아래로 당겨 거래 내역에 이전 거래가 있는지 먼저 확인해 주세요."
     send_unavailable: "전송 불가"
     tag_apply_failed: "전송은 완료되었지만 태그를 적용하지 못했어요. UTXO 목록에서 태그를 확인해 주세요."
     not_sent_no_connection: "노드 연결에 실패했어요. 잠시 후 다시 시도해 주세요."
     result_unknown_title: "전송 결과 확인 필요"
-    result_unknown: "전송 결과를 확인하지 못했어요. 같은 거래라 다시 보내도 두 번 나가지 않아요."
+    result_unknown: "전송 결과를 확인하지 못했어요. 이미 보내졌을 수도 있으니, 지갑 화면을 아래로 당겨 거래 내역에 이 거래가 있는지 먼저 확인해 주세요."
 send_address_screen:
   text1: "QR을 스캔하거나\n복사한 주소를 붙여넣어 주세요"
   text2: "주소 QR 코드를 스캔해 주세요"
@@ -1259,6 +1264,8 @@ pin_setting_screen:
   set_to_6_digit: "6자리 비밀번호로 설정하기"
   set_to_4_digit: "4자리 비밀번호로 설정하기"
 settings_screen:
+  default_fee_priority: "수수료 우선순위"
+  default_fee_priority_description: "기본 전송 속도를 선택합니다"
   disable_app_lock_title: "앱 잠금을 해제할까요?"
   disable_app_lock_description: "잔액이 있는 핫월렛을 보유하고 있어요. 앱 잠금을 해제하면 핫월렛 송금과 니모닉 조회 시 앱 비밀번호나 생체인증을 요청하지 않아요."
   disable_app_lock_confirm: "잠금 해제"

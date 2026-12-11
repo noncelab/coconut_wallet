@@ -783,6 +783,36 @@ void main() {
     });
   }
 
+  testWidgets('a pulled-down preset preview stays put while widget data refreshes', (tester) async {
+    await _openWidgetsTab(
+      tester,
+      fake: false,
+      size: const Size(400, 800),
+      platform: TargetPlatform.iOS,
+      screen: (_) => HomePresetPreviewScreen(preset: builtinHomePresets().first),
+    );
+    final scroll = find.byKey(const Key('home-preset-preview-scroll'));
+    final position =
+        tester.state<ScrollableState>(find.descendant(of: scroll, matching: find.byType(Scrollable)).first).position;
+
+    final gesture = await tester.startGesture(tester.getCenter(scroll));
+    await gesture.moveBy(const Offset(0, 40));
+    await gesture.moveBy(const Offset(0, 200));
+    await tester.pump();
+    final pulled = position.pixels;
+    expect(pulled, lessThan(-50));
+
+    // Price ticks refresh the widgets several times a second while the finger holds the bounce.
+    _widgetsViewModel!.refresh();
+    await tester.pump();
+    expect(position.pixels, pulled);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(position.pixels, 0);
+    await _close(tester);
+  });
+
   testWidgets('default preset cards align and transaction rows own their horizontal padding', (tester) async {
     final preset = builtinHomePresets().first;
     await _openWidgetsTab(tester, fake: false, screen: (_) => HomePresetPreviewScreen(preset: preset));

@@ -64,7 +64,7 @@ class _Node extends SafetyNodeFake {
   @override
   Future<Result<BlockTimestamp>> getLatestBlock() async => Result.success(BlockTimestamp(100, DateTime(2026)));
   @override
-  Future<Result<String>> broadcast(Transaction signedTx) async {
+  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) async {
     broadcasts++;
     broadcastHashes.add(signedTx.transactionHash);
     recordedBeforeBroadcast = SafetyStore(SharedPrefsRepository()).load().isAppCreated(signedTx.transactionHash);
@@ -88,7 +88,13 @@ class _ImmediateTagUtxos extends UtxoRepository {
   _ImmediateTagUtxos(super.realm);
 
   @override
-  Future<void> markUnspentInputsAsOutgoing(int walletId, Transaction transaction) async {}
+  Future<bool> markUnspentInputsAsOutgoing(
+    int walletId,
+    Transaction transaction, {
+    bool unresolved = false,
+    Map<String, int> approvedWarnings = const {},
+    bool dispatchNoteConsumed = false,
+  }) async => false;
 
   @override
   Future<Result<void>> applyInheritedTags(

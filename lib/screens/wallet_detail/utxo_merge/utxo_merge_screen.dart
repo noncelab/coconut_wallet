@@ -108,6 +108,7 @@ class _UtxoMergeScreenState extends State<UtxoMergeScreen> with SingleTickerProv
       context.read<SendInfoProvider>(),
       context.read<WalletProvider>(),
       context.read<NodeProvider>(),
+      context.read<PreferenceProvider>().defaultFeeLevel,
       _onWalletSynced,
     )..initialize();
     _lastObservedSummaryMergeState = _viewModel.mergeState;

@@ -620,8 +620,8 @@ class NodeProvider extends ChangeNotifier {
     return _isolateManager.syncViewedAddresses(walletItem, addresses);
   }
 
-  Future<Result<String>> broadcast(Transaction signedTx) async {
-    final result = await _isolateManager.broadcast(signedTx);
+  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) async {
+    final result = await _isolateManager.broadcast(signedTx, walletId: walletId);
     if (result.isFailure) {
       Logger.error('NodeProvider.broadcast: failed code=${result.error.code} message=${result.error.message}');
     }

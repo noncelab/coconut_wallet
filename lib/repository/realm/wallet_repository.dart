@@ -15,6 +15,7 @@ import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/model/wallet/watch_only_wallet.dart';
 import 'package:coconut_wallet/repository/realm/base_repository.dart';
 import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
+import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/repository/realm/converter/multisig_wallet.dart';
 import 'package:coconut_wallet/repository/realm/converter/hot_wallet_metadata.dart';
 import 'package:coconut_wallet/repository/realm/converter/singlesig_wallet.dart';
@@ -28,7 +29,10 @@ class WalletRepository extends BaseRepository {
   final SharedPrefsRepository _sharedPrefs;
   final TransactionDraftRepository _transactionDraftRepository;
 
-  WalletRepository(super._realmManager, this._transactionDraftRepository) : _sharedPrefs = SharedPrefsRepository();
+  final UtxoRepository _utxos;
+  WalletRepository(super.manager, this._transactionDraftRepository)
+    : _utxos = UtxoRepository(manager),
+      _sharedPrefs = SharedPrefsRepository();
 
   /// 지갑 목록을 DB에서 로드
   Future<List<WalletItemBase>> getWalletItemList() async {
@@ -615,6 +619,7 @@ class WalletRepository extends BaseRepository {
       if (utxos.isNotEmpty) {
         realm.deleteMany(utxos);
       }
+      UtxoRepository.clearSendStateInWrite(realm, walletId, unresolved: true);
       if (pendingUtxoLocks.isNotEmpty) {
         realm.deleteMany(pendingUtxoLocks);
       }
@@ -644,6 +649,7 @@ class WalletRepository extends BaseRepository {
     final scriptStatuses = realm.query<RealmScriptStatus>('walletId == $walletId');
 
     await realm.writeAsync(() {
+      _utxos.recoverWalletBroadcastsInWrite(walletId);
       if (transactions.isNotEmpty) {
         realm.deleteMany(transactions);
       }
@@ -656,6 +662,7 @@ class WalletRepository extends BaseRepository {
       if (utxos.isNotEmpty) {
         realm.deleteMany(utxos);
       }
+      UtxoRepository.clearSendStateInWrite(realm, walletId);
       if (scriptStatuses.isNotEmpty) {
         realm.deleteMany(scriptStatuses);
       }

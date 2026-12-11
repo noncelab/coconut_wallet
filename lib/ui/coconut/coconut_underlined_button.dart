@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 class CoconutUnderlinedButton extends StatefulWidget {
   final String text;
   final TextStyle textStyle;
+
+  /// Height of the single-line underline bar, in logical pixels.
   final double lineWidth;
   final VoidCallback onTap;
   final EdgeInsetsGeometry? padding;
@@ -12,6 +14,12 @@ class CoconutUnderlinedButton extends StatefulWidget {
   final Color? pressingColor;
   final bool isActive;
   final bool ellipsize;
+
+  /// Wrapping labels keep their full text size and underline each line.
+  final int? maxLines;
+  final TextAlign textAlign;
+  final String? semanticsLabel;
+  final bool ensureMinTouchTarget;
 
   /// Keep the requested text size where a footer can make room for more lines.
   final bool wrapLabel;
@@ -27,6 +35,10 @@ class CoconutUnderlinedButton extends StatefulWidget {
     this.pressingColor,
     this.isActive = true,
     this.ellipsize = false,
+    this.maxLines = 1,
+    this.textAlign = TextAlign.center,
+    this.semanticsLabel,
+    this.ensureMinTouchTarget = false,
     this.wrapLabel = false,
   }) : assert(!ellipsize || !wrapLabel),
        textStyle = textStyle ?? CoconutTypography.body2_14_Bold;
@@ -40,20 +52,47 @@ class _CoconutUnderlinedButtonState extends State<CoconutUnderlinedButton> {
 
   @override
   Widget build(BuildContext context) {
+    final singleLine = widget.maxLines == 1;
     final color = _resolvedColor(context);
+    final style = widget.textStyle.setColor(color);
 
     final label = Text(
       widget.text,
-      textAlign: TextAlign.center,
-      maxLines: widget.wrapLabel ? null : 1,
-      softWrap: widget.wrapLabel,
+      semanticsLabel: widget.semanticsLabel,
+      textAlign: widget.textAlign,
+      maxLines: widget.wrapLabel ? null : widget.maxLines,
+      softWrap: widget.wrapLabel || !singleLine,
       overflow: widget.ellipsize ? TextOverflow.ellipsis : null,
-      style: widget.textStyle.setColor(color),
+      style: singleLine ? style : style.copyWith(decoration: TextDecoration.underline, decorationColor: color),
     );
-    return Semantics(
-      button: true,
-      enabled: widget.isActive,
-      child: GestureDetector(
+    final paddedLabel = Padding(
+      padding: widget.padding ?? const EdgeInsets.all(4),
+      child:
+          singleLine
+              ? IntrinsicWidth(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.ellipsize || widget.wrapLabel) label else FittedBox(fit: BoxFit.scaleDown, child: label),
+                    Container(width: _getTextWidth(context) + 4, height: widget.lineWidth, color: color),
+                  ],
+                ),
+              )
+              : label,
+    );
+    final target =
+        widget.ensureMinTouchTarget
+            ? ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: kMinInteractiveDimension,
+                minHeight: kMinInteractiveDimension,
+              ),
+              child: paddedLabel,
+            )
+            : paddedLabel;
+    final Widget button;
+    if (singleLine) {
+      button = GestureDetector(
         excludeFromSemantics: !widget.isActive,
         behavior: HitTestBehavior.translucent,
         onTap: () {
@@ -69,20 +108,22 @@ class _CoconutUnderlinedButtonState extends State<CoconutUnderlinedButton> {
           if (!widget.isActive) return;
           setState(() => _isPressing = false);
         },
-        child: Padding(
-          padding: widget.padding ?? const EdgeInsets.all(4),
-          child: IntrinsicWidth(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.ellipsize || widget.wrapLabel) label else FittedBox(fit: BoxFit.scaleDown, child: label),
-                Container(width: _getTextWidth(context) + 4, height: widget.lineWidth, color: color),
-              ],
-            ),
-          ),
+        child: target,
+      );
+    } else {
+      button = Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: widget.isActive ? widget.onTap : null,
+          onHighlightChanged: widget.isActive ? (pressed) => setState(() => _isPressing = pressed) : null,
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+          highlightColor: Colors.transparent,
+          splashFactory: NoSplash.splashFactory,
+          child: target,
         ),
-      ),
-    );
+      );
+    }
+    return Semantics(button: true, enabled: widget.isActive, child: button);
   }
 
   Color _resolvedColor(BuildContext context) {

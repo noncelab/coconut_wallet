@@ -39,6 +39,12 @@ const _descriptor =
 /// 작은 일렉트럼 서버. 상태 알림은 바로 보내고, [held] 거래는 잔액·내역 조회에 아직 반영하지 않는다.
 /// 구독 콜백은 SocketManager처럼 스크립트 해시 → 지갑 id 맵으로 둔다.
 class _FakeElectrum extends Fake implements ElectrumService {
+  @override
+  int observationEpoch = 0;
+  @override
+  int broadcastsInFlight = 0;
+  @override
+  final broadcastsByTxid = <String, int>{};
   final txs = <String, Transaction>{};
   final heights = <String, int>{};
   final held = <String>{};

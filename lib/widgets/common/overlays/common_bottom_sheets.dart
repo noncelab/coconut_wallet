@@ -152,7 +152,8 @@ class CommonBottomSheets {
     required String screenName,
     Widget? child,
     Widget Function(ScrollController scrollController)? childBuilder,
-    required double heightRatio,
+    // 생략하면 child의 콘텐츠 높이를 사용한다.
+    double? heightRatio,
     Color? backgroundColor,
     // false로 주면 DraggableScrollableSheet 없이 고정 높이로 렌더링한다.
     // 내부 콘텐츠가 시트 높이보다 짧아 스크롤할 여백이 없는 경우, 그 드래그가
@@ -161,13 +162,14 @@ class CommonBottomSheets {
     // 기본값 true는 기존 호출부 동작을 그대로 유지한다.
     bool enableDragToResize = true,
   }) async {
-    assert(heightRatio >= 0.4 && heightRatio <= 1.0);
+    assert(heightRatio == null || (heightRatio >= 0.4 && heightRatio <= 1.0));
     assert(child != null || childBuilder != null);
+    assert(childBuilder == null || heightRatio != null);
     final isResizable = childBuilder != null && enableDragToResize;
     final resolvedBackgroundColor = backgroundColor ?? context.coconutColors.surfaceBottomSheet;
     final draggableController = DraggableScrollableController();
     bool isAnimating = false;
-    final sheetHeight = MediaQuery.of(context).size.height * heightRatio;
+    final sheetHeight = heightRatio == null ? null : MediaQuery.sizeOf(context).height * heightRatio;
     return showModalBottomSheet<T>(
       context: context,
       routeSettings: RouteSettings(name: screenName),

@@ -162,6 +162,16 @@ class SubscriptionService {
 
     List<ScriptStatus> fetchedScriptStatuses = [...receiveResult.scriptStatuses, ...changeResult.scriptStatuses];
 
+    // 묶인 입력의 주소는 이력이 그대로여도 다시 확인한다. 60초 규칙으로 해제를 미룬 코인에는 서버 알림이 오지 않는다.
+    final reservedAddresses = _scriptSyncService.getReservedAddresses(walletItem.id);
+    final fetchedAddresses = fetchedScriptStatuses.map((s) => s.address).toSet();
+    for (final address in reservedAddresses.difference(fetchedAddresses)) {
+      final info = _addressRepository.getIndexAndIsChange(walletItem.id, address);
+      if (info == null) continue;
+      final result = await _subscribeAddress(walletItem, info.index, address, info.isChange, _scriptStatusController);
+      fetchedScriptStatuses.add(result.scriptStatus);
+    }
+
     // 지갑 최신화
     await _addressRepository.syncWalletWithSubscriptionData(
       walletItem,
@@ -185,10 +195,13 @@ class SubscriptionService {
       fetchedScriptStatuses,
       walletItem.id,
     );
-    final failedAddresses = _scriptSyncService.getFailedScripts(walletItem.id).map((s) => s.address).toSet();
+    final retryAddresses = {
+      ..._scriptSyncService.getFailedScripts(walletItem.id).map((s) => s.address),
+      ...reservedAddresses,
+    };
     final updatedKeys = updatedScriptStatuses.map((s) => s.scriptPubKey).toSet();
     for (final script in fetchedScriptStatuses) {
-      if (failedAddresses.contains(script.address) && updatedKeys.add(script.scriptPubKey)) {
+      if (retryAddresses.contains(script.address) && updatedKeys.add(script.scriptPubKey)) {
         updatedScriptStatuses.add(script);
       }
     }

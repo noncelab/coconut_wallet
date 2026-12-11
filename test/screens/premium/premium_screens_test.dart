@@ -11,6 +11,7 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
@@ -45,6 +46,8 @@ import 'package:visibility_detector/visibility_detector.dart';
 class _Preferences extends ChangeNotifier implements PreferenceProvider {
   @override
   BitcoinUnit get currentUnit => BitcoinUnit.btc;
+  @override
+  TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.halfhour;
   @override
   FiatCode get selectedFiat => FiatCode.USD;
   @override

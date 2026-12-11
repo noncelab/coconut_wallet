@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/utxo/utxo_tag.dart';
@@ -17,6 +18,7 @@ import 'package:coconut_wallet/repository/realm/address_repository.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
 import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
+import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -25,6 +27,8 @@ import '../../../repository/realm/test_realm_manager.dart';
 import '../../../mock/wallet_sync_node_provider_mock.dart';
 
 class _PreferenceProvider extends Fake implements PreferenceProvider {
+  @override
+  TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.hour;
   @override
   BitcoinUnit get currentUnit => BitcoinUnit.sats;
 }
@@ -52,6 +56,26 @@ class _UtxoRepository extends UtxoRepository {
 
   @override
   List<UtxoState> getUtxoStateList(int walletId) => utxos;
+}
+
+class _SplitWithFeeQuote extends UtxoSplitViewModel {
+  _SplitWithFeeQuote(_WalletProvider wallets, AddressRepository addresses, UtxoRepository utxos, UtxoTagProvider tags)
+    : super(
+        wallets.wallet.id,
+        _PreferenceProvider(),
+        wallets,
+        addresses,
+        utxos,
+        SendInfoProvider(),
+        tags,
+        () async => false,
+        WalletSyncNodeProviderMock(),
+        (_) {},
+        () {},
+      );
+
+  @override
+  Future<RecommendedFee?> loadRecommendedFees() async => RecommendedFee(9, 5, 2, 1, 1);
 }
 
 /// 주소 생성 단계에서 빌드를 멈춰 "빌드 진행 중" 상태를 재현한다.
@@ -208,6 +232,13 @@ void main() {
     }
     createdViewModels.clear();
     realmManager.dispose();
+  });
+
+  test('나누기는 저장된 느린 전송의 hourFee를 기본 수수료율로 입력한다', () async {
+    final vm = _SplitWithFeeQuote(_WalletProvider(wallet), addressRepository, utxoRepository, tagProvider);
+    createdViewModels.add(vm);
+    await Future<void>.delayed(Duration.zero);
+    expect(vm.feeRateController.text, '2.0');
   });
 
   group('빌드 중 선택 변경', () {

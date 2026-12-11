@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
 import 'package:coconut_wallet/repository/realm/realm_manager.dart';
@@ -26,6 +27,19 @@ class TestRealmManager extends RealmManager {
           ),
         ),
       );
+
+  Future<void> holdWriteLock() async {
+    final ready = ReceivePort();
+    try {
+      await Isolate.spawn(_slowWrite, (
+        realm.config.path,
+        ready.sendPort,
+      ), onError: ready.sendPort).timeout(const Duration(seconds: 4));
+      expect(await ready.first.timeout(const Duration(seconds: 4)), true);
+    } finally {
+      ready.close();
+    }
+  }
 
   Future<void> encrypt(String hashedPin) async {
     // 테스트에서는 실제 암호화를 수행하지 않음
@@ -60,4 +74,17 @@ class TestRealmManager extends RealmManager {
 Future<TestRealmManager> setupTestRealmManager() async {
   final realmManager = TestRealmManager();
   return realmManager;
+}
+
+void _slowWrite((String, SendPort) args) {
+  final realm = Realm(Configuration.inMemory(realmAllSchemas, path: args.$1));
+  try {
+    realm.write(() {
+      args.$2.send(true);
+      sleep(const Duration(milliseconds: 600));
+    });
+  } finally {
+    realm.close();
+  }
+  Isolate.exit();
 }
