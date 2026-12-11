@@ -153,6 +153,14 @@ abstract final class GoalReminderSchedule {
 }
 
 /// 기기 알림 예약. 테스트에서는 [instance]를 바꿔 끼운다.
+/// 예약기가 OS에 이 모으기 알림 예약이 실제로 남아 있는지 물을 수 있을 때 구현한다.
+/// 같은 내용이라 다시 예약하지 않으려는 컨트롤러가 앱 안의 기록이 아니라 OS의 실제 상태를 확인하는 데 쓴다.
+/// 구현하지 않았거나 확인이 실패하면(null) 모호하므로 건너뛰지 않고 예약한다.
+abstract interface class GoalReminderScheduleQuery {
+  /// OS에 예약이 있으면 true, 없으면 false, 알 수 없으면 null
+  Future<bool?> hasScheduled();
+}
+
 abstract class GoalReminderScheduler {
   static GoalReminderScheduler instance = LocalGoalReminderScheduler();
 
@@ -179,7 +187,7 @@ abstract class GoalReminderScheduler {
 
 /// flutter_local_notifications로 반복 알림을 예약한다.
 /// Android는 정확한 알람 권한 없이 쓰도록 inexact 모드라 몇 분 늦게 올 수 있다.
-class LocalGoalReminderScheduler implements GoalReminderScheduler {
+class LocalGoalReminderScheduler implements GoalReminderScheduler, GoalReminderScheduleQuery {
   static const _notificationId = 7101;
   static const _channelId = 'goal_reminder';
 
@@ -288,6 +296,18 @@ class LocalGoalReminderScheduler implements GoalReminderScheduler {
         GoalPlanCycle.monthly => DateTimeComponents.dayOfMonthAndTime,
       },
     );
+  }
+
+  @override
+  Future<bool?> hasScheduled() async {
+    try {
+      await _init();
+      final pending = await _plugin.pendingNotificationRequests();
+      return pending.any((request) => request.id == _notificationId);
+    } catch (error) {
+      Logger.error('Failed to read pending goal reminder: $error');
+      return null;
+    }
   }
 
   @override
@@ -457,6 +477,18 @@ class GoalReminderController extends ChangeNotifier {
     });
   }
 
+  /// OS에 예약이 실제로 있는지. 예약기가 물을 수 없거나 확인이 실패하면 null(모호)
+  Future<bool?> _osHasReservation() async {
+    final scheduler = _scheduler;
+    if (scheduler is! GoalReminderScheduleQuery) return null;
+    try {
+      return await (scheduler as GoalReminderScheduleQuery).hasScheduled();
+    } catch (error) {
+      Logger.error('Failed to check the goal reminder reservation: $error');
+      return null;
+    }
+  }
+
   /// 기기 예약을 모두 지운다. 지우는 동안과 실패한 뒤에는 '다음 실행에 다시 지움' 표시를 남긴다.
   Future<bool> _cancelScheduled() async {
     _appliedKey = null;
@@ -574,7 +606,8 @@ class GoalReminderController extends ChangeNotifier {
       try {
         if (settings.enabled) {
           _mayHaveScheduled = true;
-          if (_appliedKey == key) return;
+          // 같은 내용을 이미 예약했어도 OS에 실제로 남아 있을 때만 건너뛴다. 확인이 안 되면(모호) 복구를 위해 예약한다.
+          if (_appliedKey == key && await _osHasReservation() == true) return;
           _appliedKey = null;
           await _scheduler.schedule(settings, cycle, content);
           _appliedKey = key;
