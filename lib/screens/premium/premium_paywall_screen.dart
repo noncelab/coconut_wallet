@@ -21,7 +21,6 @@ import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.da
 import 'package:coconut_wallet/widgets/common/overlays/custom_loading_overlay.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_guide_scaffold.dart';
-import 'package:coconut_wallet/widgets/features/safety/safety_state_icon.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -605,7 +604,12 @@ class _ValueRow extends StatelessWidget {
             SizedBox.square(
               dimension: 28,
               child: Center(
-                child: safetyIcon(iconPath, 24, color: tint ? colors.premiumText : null),
+                child: SvgPicture.asset(
+                  iconPath,
+                  width: 24,
+                  height: 24,
+                  colorFilter: tint ? ColorFilter.mode(colors.premiumText, BlendMode.srcIn) : null,
+                ),
               ),
             ),
             CoconutLayout.spacing_400w,

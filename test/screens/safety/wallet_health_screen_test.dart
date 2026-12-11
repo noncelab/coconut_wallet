@@ -761,12 +761,8 @@ void main() {
       final name = _text(safetyCategoryName(category));
       final row = find.ancestor(of: name, matching: find.byType(SafetyPressRow)).first;
       final rowRect = tester.getRect(row);
-      // 24 캔버스 아이콘은 그림이 상자 밖으로 투명 여백만큼 나오므로, 아이콘 상자(OverflowBox의 부모)의 왼쪽을 잰다
-      final iconBox = find.ancestor(
-        of: find.descendant(of: row, matching: find.byType(SvgPicture)).first,
-        matching: find.byType(SizedBox),
-      );
-      final left = tester.getRect(iconBox.first).left - rowRect.left;
+      final left =
+          tester.getRect(find.descendant(of: row, matching: find.byType(SvgPicture)).first).left - rowRect.left;
       final valueRight = [
         for (final element in find.descendant(of: row, matching: find.byType(Text)).evaluate())
           if (element.widget != tester.widget(name)) tester.getRect(find.byElementPredicate((e) => e == element)).right,

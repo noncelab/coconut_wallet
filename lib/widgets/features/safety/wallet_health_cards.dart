@@ -21,7 +21,6 @@ import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.d
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_score_gauge.dart';
 import 'package:coconut_wallet/widgets/features/wallet/icon/wallet_icon_small.dart';
-import 'package:coconut_wallet/widgets/features/safety/safety_state_icon.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -733,7 +732,12 @@ class _CategoryCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              safetyIcon(safetyCategoryIconPath(category), 20, color: colors.secondaryText),
+              SvgPicture.asset(
+                safetyCategoryIconPath(category),
+                width: 20,
+                height: 20,
+                colorFilter: ColorFilter.mode(colors.secondaryText, BlendMode.srcIn),
+              ),
               CoconutLayout.spacing_200w,
               Flexible(
                 child: SizedBox(
@@ -884,7 +888,11 @@ class SafetyReviewRow extends StatelessWidget {
               child: SizedBox(
                 width: iconBox ?? 20,
                 child: Center(
-                  child: safetyIcon(FeatureWalletHealthIconPath.triangleWarningFilled, 20, color: context.walletHealthColors.warning),
+                  child: SvgPicture.asset(
+                    FeatureWalletHealthIconPath.triangleWarningFilled,
+                    width: 20,
+                    colorFilter: ColorFilter.mode(context.walletHealthColors.warning, BlendMode.srcIn),
+                  ),
                 ),
               ),
             ),
@@ -936,7 +944,16 @@ class SafetyPassedRow extends StatelessWidget {
         children: [
           Padding(
             padding: EdgeInsets.only(top: safetyTitleLineTop(context, 20)),
-            child: safetyIcon(FeatureWalletHealthIconPath.checkCircleFilled, 20, color: result.byUser ? colors.iconSecondary : context.walletHealthColors.good, semanticsLabel: safetyEvidenceA11y(byUser: result.byUser)),
+            child: SvgPicture.asset(
+              FeatureWalletHealthIconPath.checkCircleFilled,
+              width: 20,
+              height: 20,
+              semanticsLabel: safetyEvidenceA11y(byUser: result.byUser),
+              colorFilter: ColorFilter.mode(
+                result.byUser ? colors.iconSecondary : context.walletHealthColors.good,
+                BlendMode.srcIn,
+              ),
+            ),
           ),
           CoconutLayout.spacing_200w,
           Expanded(
@@ -1025,7 +1042,12 @@ class WalletHealthNotIncludedCard extends StatelessWidget {
                 // 아이콘은 이름 첫 줄 가운데(R3)
                 Padding(
                   padding: EdgeInsets.only(top: safetyFirstLineTop(context, CoconutTypography.body2_14, 18)),
-                  child: safetyIcon(FeatureWalletHealthIconPath.clockFilled, 18, color: colors.iconSecondary),
+                  child: SvgPicture.asset(
+                    FeatureWalletHealthIconPath.clockFilled,
+                    width: 18,
+                    height: 18,
+                    colorFilter: ColorFilter.mode(colors.iconSecondary, BlendMode.srcIn),
+                  ),
                 ),
                 CoconutLayout.spacing_300w,
                 Expanded(
@@ -1079,7 +1101,12 @@ class WalletHealthUnlockCard extends StatelessWidget {
             children: [
               Padding(
                 padding: EdgeInsets.only(top: safetyTitleLineTop(context, 20)),
-                child: safetyIcon(FeatureWalletHealthIconPath.watering, 20, color: colors.iconPrimary),
+                child: SvgPicture.asset(
+                  FeatureWalletHealthIconPath.watering,
+                  width: 20,
+                  height: 20,
+                  colorFilter: ColorFilter.mode(colors.iconPrimary, BlendMode.srcIn),
+                ),
               ),
               CoconutLayout.spacing_200w,
               Expanded(
@@ -1101,7 +1128,12 @@ class WalletHealthUnlockCard extends StatelessWidget {
                   child: Padding(
                     padding: EdgeInsets.only(top: safetyFirstLineTop(context, CoconutTypography.body2_14, 10)),
                     child: Center(
-                      child: safetyIcon(FeatureWalletHealthIconPath.check, 10, color: context.walletHealthColors.good),
+                      child: SvgPicture.asset(
+                        FeatureWalletHealthIconPath.check,
+                        width: 10,
+                        height: 10,
+                        colorFilter: ColorFilter.mode(context.walletHealthColors.good, BlendMode.srcIn),
+                      ),
                     ),
                   ),
                 ),
@@ -1176,7 +1208,12 @@ class WalletHealthPremiumCard extends StatelessWidget {
                     child: Padding(
                       padding: EdgeInsets.only(top: safetyFirstLineTop(context, CoconutTypography.body3_12, 10)),
                       child: Center(
-                        child: safetyIcon(FeatureWalletHealthIconPath.check, 10, color: health.premiumCheck),
+                        child: SvgPicture.asset(
+                          FeatureWalletHealthIconPath.check,
+                          width: 10,
+                          height: 10,
+                          colorFilter: ColorFilter.mode(health.premiumCheck, BlendMode.srcIn),
+                        ),
                       ),
                     ),
                   ),

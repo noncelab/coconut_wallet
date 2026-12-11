@@ -41,7 +41,6 @@ import 'package:provider/provider.dart';
 import 'package:coconut_wallet/analytics/analytics_parameter_names.dart';
 import 'package:coconut_wallet/analytics/analytics_screen_observer.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
-import 'package:coconut_wallet/widgets/features/safety/safety_state_icon.dart';
 
 /// Wallet Health로 들어온 곳(화면 기록 source, T5-03). 어느 입구가 효과가 있는지 본다.
 /// 위젯·홈 바로가기·모든 기능을 나누는 것은 결정 #9의 예외로 리드가 정했다(Wallet Health 진입만)
@@ -559,7 +558,7 @@ class _WalletHealthScreenState extends State<WalletHealthScreen>
             if (rescue != null)
               _PremiumRow(
                 key: const Key('wallet-health-rescue-ready'),
-                leading: safetyIcon(FeatureWalletHealthIconPath.ambulance, 20),
+                leading: SvgPicture.asset(FeatureWalletHealthIconPath.ambulance, width: 20, height: 20),
                 title: line?.title ?? t.premium.rescue.name,
                 // 구독 확인 중이고 목적지가 있으면 확인 중 안내, 그 밖의 무료는 이 기능이 하는 일(POLISH §4 D1·D6)
                 subtitle:
@@ -1217,7 +1216,12 @@ class _OtherCheckRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Row(
           children: [
-            safetyIcon(safetyCategoryIconPath(category), 16, color: colors.iconPrimary),
+            SvgPicture.asset(
+              safetyCategoryIconPath(category),
+              width: 16,
+              height: 16,
+              colorFilter: ColorFilter.mode(colors.iconPrimary, BlendMode.srcIn),
+            ),
             CoconutLayout.spacing_300w,
             Expanded(
               child: Text(
@@ -1286,7 +1290,13 @@ class _RecommendedRow extends StatelessWidget {
               padding: EdgeInsets.only(
                 top: safetyTitleLineTop(context, 20, above: CoconutTypography.body3_12, tallest: 20),
               ),
-              child: safetyIcon(item.done ? FeatureWalletHealthIconPath.checkCircleFilled : FeatureWalletHealthIconPath.circleEmpty, 20, color: colors.iconSecondary, semanticsLabel: item.done ? safetyEvidenceA11y(byUser: true) : null),
+              child: SvgPicture.asset(
+                item.done ? FeatureWalletHealthIconPath.checkCircleFilled : FeatureWalletHealthIconPath.circleEmpty,
+                width: 20,
+                height: 20,
+                semanticsLabel: item.done ? safetyEvidenceA11y(byUser: true) : null,
+                colorFilter: ColorFilter.mode(colors.iconSecondary, BlendMode.srcIn),
+              ),
             ),
             CoconutLayout.spacing_200w,
             Expanded(

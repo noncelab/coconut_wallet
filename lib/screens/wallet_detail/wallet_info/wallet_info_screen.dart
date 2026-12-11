@@ -77,7 +77,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
-import 'package:coconut_wallet/widgets/features/safety/safety_state_icon.dart';
 import 'package:provider/provider.dart';
 
 class WalletInfoScreen extends StatefulWidget {
@@ -183,7 +182,12 @@ class _MnemonicBackupButtonState extends State<_MnemonicBackupButton> with Singl
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (widget.showWarning) ...[
-                          safetyIcon(FeatureWalletHealthIconPath.triangleWarningFilled, 16, color: context.walletHealthColors.warning),
+                          SvgPicture.asset(
+                            FeatureWalletHealthIconPath.triangleWarningFilled,
+                            width: 16,
+                            height: 16,
+                            colorFilter: ColorFilter.mode(context.walletHealthColors.warning, BlendMode.srcIn),
+                          ),
                           CoconutLayout.spacing_100w,
                           Text(
                             t.wallet_info_screen.backup_required,
