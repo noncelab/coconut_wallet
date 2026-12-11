@@ -325,15 +325,114 @@ class GoalReminderController extends ChangeNotifier {
   Object? _lastSync;
 
   /// 기기에 예약된 알림이 있을 수 있는지. 한 번도 켜지 않았으면 지울 것이 없으니 플러그인을 부르지 않는다.
+  /// 앞 실행에서 지우지 못한 표시가 남았으면 꺼져 있어도 지운다.
   bool _mayHaveScheduled;
 
-  /// 예약은 한 번에 하나씩 맞춘다(늦게 끝난 옛 예약이 최신 끄기 상태를 덮지 않게).
+  /// 예약은 한 번에 하나씩 맞춘다(늦게 끝난 옛 예약이 초기화의 지우기를 덮지 않게).
   Future<void> _syncing = Future.value();
+
+  /// 앱 초기화 중이면 새 맞춤을 받지 않는다
+  bool _resetting = false;
+
+  /// 살아 있는 컨트롤러. 앱 초기화가 같은 줄에 태워 정리한다([resetForAppReset])
+  static final Set<GoalReminderController> _live = {};
 
   GoalReminderController({GoalReminderScheduler? scheduler})
     : this._(scheduler ?? GoalReminderScheduler.instance, _loadSettings());
 
-  GoalReminderController._(this._scheduler, this._settings) : _mayHaveScheduled = _settings.enabled;
+  GoalReminderController._(this._scheduler, this._settings)
+    : _mayHaveScheduled = _settings.enabled || _cancelPending() {
+    _live.add(this);
+  }
+
+  /// 테스트에서 앞 테스트가 정리하지 않은 컨트롤러가 초기화에 섞이지 않게 비운다.
+  @visibleForTesting
+  static void forgetLiveControllers() => _live.clear();
+
+  static bool _cancelPending() => _preferences?.getBool(SharedPrefKeys.kGoalReminderCancelPending) ?? false;
+
+  /// '다음 실행에 다시 지움' 표시를 쓰거나 지운다. 저장소가 쓰기를 받아들였는지 돌려준다.
+  static Future<bool> _setCancelPending(bool pending) async {
+    final preferences = _preferences;
+    if (preferences == null) return false;
+    try {
+      if (pending) return await preferences.setBoolAndConfirm(SharedPrefKeys.kGoalReminderCancelPending, true);
+      await preferences.deleteSharedPrefsWithKey(SharedPrefKeys.kGoalReminderCancelPending);
+      return true;
+    } catch (error) {
+      Logger.error('Failed to save the goal reminder cleanup mark: $error');
+      return false;
+    }
+  }
+
+  /// 앱 초기화(비밀번호 분실·이주 설치 정리)가 설정 키를 지우기 **전에** 부른다. 살아 있는 컨트롤러의 새 맞춤을 막고
+  /// '다음 실행에 다시 지움' 표시를 먼저 남겨, 지우는 도중 앱이 꺼져도 다음 실행이 예약을 지운다.
+  static Future<bool> beginAppReset() async {
+    for (final controller in _live) {
+      controller._resetting = true;
+    }
+    final saved = await _setCancelPending(true);
+    if (!saved) Logger.error('The goal reminder cleanup mark was not saved before the app reset');
+    return saved;
+  }
+
+  /// 앱 초기화에서 부른다. 진행 중인 예약이 끝난 뒤 마지막으로 기기 예약(알림)을 지우고, 지워진 저장값으로 설정을 다시 읽는다.
+  /// 컨트롤러가 없으면 잠깐 하나 만들어 지운다. 지우지 못하면 표시가 남아 다음 실행에서 다시 지운다.
+  static Future<void> resetForAppReset({GoalReminderScheduler? scheduler}) async {
+    final live = _live.toList();
+    if (live.isEmpty) {
+      final controller = GoalReminderController(scheduler: scheduler);
+      try {
+        await controller._reset();
+      } finally {
+        controller.dispose();
+      }
+      return;
+    }
+    await Future.wait([for (final controller in live) controller._reset()]);
+  }
+
+  /// 목표가 없어졌을 때(지갑 삭제·목표 해제) 예약된 알림을 지운다. 남은 지갑 중 목표가 있는 지갑이 하나라도 있으면 두고,
+  /// 없으면 계획이 없는 알림이 계속 오지 않게 지운다. 예약을 한 번도 켜지 않았으면 플러그인을 부르지 않는다.
+  static Future<void> cancelIfNoGoal(Iterable<int> remainingWalletIds, {GoalReminderScheduler? scheduler}) async {
+    final preferences = _preferences;
+    if (preferences == null) return;
+    if (remainingWalletIds.any((id) => (preferences.getWalletTargetSats(id) ?? 0) > 0)) return;
+    if (!_loadSettings().enabled && !_cancelPending()) return;
+    final controller = GoalReminderController(scheduler: scheduler);
+    try {
+      await controller._reset();
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  /// 같은 줄에 태워: 진행 중인 예약이 끝나면 기기 예약을 모두 지우고, 지워진 저장값으로 설정을 다시 읽는다
+  Future<void> _reset() {
+    _resetting = true;
+    return _syncing = _syncing.then((_) async {
+      await _cancelScheduled();
+      _settings = _loadSettings();
+      _lastSync = null;
+      _permission = null;
+      _resetting = false;
+      _notify();
+    });
+  }
+
+  /// 기기 예약을 모두 지운다. 지우는 동안과 실패한 뒤에는 '다음 실행에 다시 지움' 표시를 남긴다.
+  Future<bool> _cancelScheduled() async {
+    await _setCancelPending(true);
+    try {
+      await _scheduler.cancel();
+    } catch (error) {
+      Logger.error('Failed to cancel goal reminder: $error');
+      return false;
+    }
+    _mayHaveScheduled = false;
+    await _setCancelPending(false);
+    return true;
+  }
 
   static GoalReminderSettings _loadSettings() =>
       GoalReminderSettings.fromJsonString(_preferences?.getString(SharedPrefKeys.kGoalReminder));
@@ -405,21 +504,22 @@ class GoalReminderController extends ChangeNotifier {
 
   /// 지금 설정과 계획으로 예약을 맞춘다. 꺼져 있으면 지운다.
   Future<void> sync(GoalPlanCycle cycle, GoalReminderContent content) async {
+    if (_resetting) return;
     final key = (_settings, cycle, content);
     if (key == _lastSync) return;
     _lastSync = key;
     if (!_settings.enabled && !_mayHaveScheduled) return;
     final settings = _settings;
+    // 초기화 중이면 기다리던 것도 건너뛴다.
     await (_syncing = _syncing.then((_) async {
-      // 더 새 요청이 뒤에 있으면 건너뛴다(마지막 요청만 적용).
-      if (_lastSync != key) return;
+      // 초기화 중이거나 더 새 요청이 뒤에 있으면 건너뛴다(늦게 끝난 옛 예약이 최신 상태를 덮지 않게 마지막 요청만 적용).
+      if (_resetting || _lastSync != key) return;
       try {
         if (settings.enabled) {
           _mayHaveScheduled = true;
           await _scheduler.schedule(settings, cycle, content);
         } else {
-          await _scheduler.cancel();
-          _mayHaveScheduled = false;
+          await _cancelScheduled();
         }
       } catch (error) {
         Logger.error('Failed to schedule goal reminder: $error');
@@ -436,6 +536,7 @@ class GoalReminderController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _live.remove(this);
     super.dispose();
   }
 }

@@ -40,6 +40,10 @@ class SharedPrefKeys {
   /// 모으기 알림 설정(JSON): 켜짐, 시각, 요일·날짜, 수량 표시
   static const String kGoalReminder = 'GOAL_REMINDER';
 
+  /// 모으기 알림 예약을 지우는 중이거나 지우지 못함: 다음 실행에서 설정이 꺼져 있어도 다시 지운다.
+  /// 초기화 목록에 넣지 않는다(초기화가 지우기 전에 남기고, 예약을 지운 뒤에만 스스로 지운다).
+  static const String kGoalReminderCancelPending = 'GOAL_REMINDER_CANCEL_PENDING';
+
   /// Home Features
   static const String kWalletOrder = "WALLET_ORDER"; // 지갑 순서
   static const String kFavoriteWalletIds = "FAVORITE_WALLET_IDS"; // 즐겨찾기된 지갑 목록
