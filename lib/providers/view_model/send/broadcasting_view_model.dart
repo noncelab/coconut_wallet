@@ -383,9 +383,16 @@ class BroadcastingViewModel extends ChangeNotifier {
       final gate = await unlessCancelled(_authorizeDispatch(cancel.future));
       if (gate == null || cancel.isCompleted || gate.outcome == YubikeyGateOutcome.cancelled) return null;
       // 노드에 넘기지 않았으므로 결과 불명확 코드가 아닌 전송 실패로, 사유만 그대로 알린다.
-      Result<String> notSent(String reason) {
+      // 같은 거래의 앞선 시도 결과를 아직 모르면 확인 안내를 함께 남긴다(원거래 확정 안내는 그대로).
+      // 막힌 입력은 그 앞선 거래가 썼을 수 있어, 다시 만들라는 사유 없이 확인 안내만 남긴다.
+      Result<String> notSent(String reason, {bool noticeOnly = false}) {
         _isStoppedAtAuthorization = true;
-        return Result.failure(AppError(ErrorCodes.broadcastError.code, reason));
+        if (!prior.needsConfirmation || _isOriginalConfirmed) {
+          return Result.failure(AppError(ErrorCodes.broadcastError.code, reason));
+        }
+        _isBroadcastResultUnknown = true;
+        final message = noticeOnly ? unknown.message : '$reason\n\n${unknown.message}';
+        return Result.failure(AppError(ErrorCodes.broadcastError.code, message));
       }
 
       if (!gate.isPassed) return notSent(gate.message ?? t.send_confirm_screen.authentication_failed_description);
@@ -396,7 +403,7 @@ class BroadcastingViewModel extends ChangeNotifier {
           return notSent(t.transaction_fee_bumping_screen.dialog.confirmed_alert_description);
         }
         final blocked = recheckInputs ? _blockedInput(signedTx) : null;
-        if (blocked != null) return notSent(blocked);
+        if (blocked != null) return notSent(blocked, noticeOnly: true);
       }
     }
 

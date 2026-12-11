@@ -1494,6 +1494,37 @@ void main() {
     }
   });
 
+  testWidgets('a key failure on a resend of a transaction whose result is unknown keeps the check-history notice', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      final hardware = FakeYubikeyNative()..install();
+      final lock = await testLock(FakeLockStorage());
+      // 거래 ID는 open()이 서명하면서 정하므로, 표식은 그 뒤에 부르는 beforeOpen에서 만든다.
+      String key() => 'Unresolved:1:$transactionHash';
+      await open(
+        tester,
+        count: 0,
+        beforeOpen: () => manager.realm.write(() => manager.realm.add(RealmIntegerId(key(), 7))),
+      );
+      YubikeyGate.service = lock.service;
+      hardware.error = PlatformException(code: 'TIMEOUT');
+      await tapSend(tester);
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      final popup = tester.widget<CoconutPopup>(find.byType(CoconutPopup));
+      expect(popup.title, t.broadcasting_screen.dialog.result_unknown_title);
+      expect(popup.description, '${t.yubikey_lock.errors.timeout}\n\n${t.broadcasting_screen.dialog.result_unknown}');
+      expect(node.broadcasts, 0);
+      expect(manager.realm.find<RealmIntegerId>(key())!.value, 7);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('M12 a watch-only send begun during resume waits for the write and requires the key', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {

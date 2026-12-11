@@ -1367,6 +1367,62 @@ void main() {
       });
     }
 
+    test('a failed authorization on a resend of an unresolved transaction keeps the result-unknown notice', () async {
+      await initialize();
+      await repository.markUnspentInputsAsOutgoing(1, viewModel.signedTx!, unresolved: true);
+      final txid = viewModel.signedTx!.transactionHash;
+      final key = 'Unresolved:1:$txid';
+      final original = manager.realm.find<RealmIntegerId>(key)!.value;
+      final generation = repository.getReservationNumber(1);
+      authorize = (_) async => YubikeyGateResult.failed(message: t.yubikey_lock.errors.wrong_key, lockOn: true);
+
+      final result = await viewModel.broadcast(inheritedTagIds: const []);
+
+      expect(
+        result!.error.message,
+        '${t.yubikey_lock.errors.wrong_key}\n\n${t.broadcasting_screen.dialog.result_unknown}',
+      );
+      expect(viewModel.isBroadcastResultUnknown, isTrue);
+      expect(viewModel.isStoppedAtAuthorization, isTrue);
+      expect(viewModel.isBroadcastDispatched, isFalse);
+      expect(node.broadcasts, 0);
+      expect(node.lookups, 0);
+      expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.outgoing);
+      expect(repository.getUtxoState(1, inputId)!.spentByTransactionHash, txid);
+      expect(manager.realm.find<RealmIntegerId>(key)!.value, original);
+      expect(repository.getReservationNumber(1), generation);
+
+      // 다음 시도는 새로 판단한다.
+      authorize = (_) async => passedWithLock;
+      expect((await viewModel.broadcast(inheritedTagIds: const []))!.isSuccess, isTrue);
+      expect(viewModel.isBroadcastResultUnknown, isFalse);
+    });
+
+    for (final (name, block) in <(String, Future<void> Function())>[
+      ('was spent by a synchronized transaction', () => repository.deleteUtxosByTransaction(1, viewModel.signedTx!)),
+      ('became locked', () async => setInputStatus('locked')),
+    ]) {
+      test('an input that $name while the key was asked on a resend of an unresolved transaction only asks to '
+          'check the history', () async {
+        await initialize();
+        await repository.markUnspentInputsAsOutgoing(1, viewModel.signedTx!, unresolved: true);
+        authorize = (_) async {
+          await block();
+          return passedWithLock;
+        };
+
+        final result = await viewModel.broadcast(inheritedTagIds: const []);
+
+        expect(result!.error.message, t.broadcasting_screen.dialog.result_unknown);
+        expect(result.error.code, ErrorCodes.broadcastError.code);
+        expect(viewModel.isBroadcastResultUnknown, isTrue);
+        expect(viewModel.isStoppedAtAuthorization, isTrue);
+        expect(viewModel.isBroadcastDispatched, isFalse);
+        expect(node.broadcasts, 0);
+        expect(node.lookups, 0);
+      });
+    }
+
     test('a lock-on pass resends an unresolved transaction over the inputs it reserved itself', () async {
       await initialize();
       await repository.markUnspentInputsAsOutgoing(1, viewModel.signedTx!, unresolved: true);
@@ -1421,6 +1477,31 @@ void main() {
       expect((await viewModel.broadcast(inheritedTagIds: const []))!.isSuccess, isTrue);
       expect(viewModel.isOriginalConfirmed, isFalse);
       expect(node.broadcasts, 1);
+    });
+
+    test('a confirmed fee-bump original keeps its own notice when the bump result is unknown', () async {
+      manager.realm.write(() {
+        final input = manager.realm.find<RealmUtxo>(realmInputId)!;
+        input.status = 'outgoing';
+        input.spentByTransactionHash = _previousHash;
+      });
+      transactions.previous = TransactionMock.createUnconfirmedTransactionRecord(transactionHash: _previousHash);
+      await initialize(feeBumpingType: FeeBumpingType.rbf);
+      final key = 'Unresolved:1:${viewModel.signedTx!.transactionHash}';
+      manager.realm.write(() => manager.realm.add(RealmIntegerId(key, 7)));
+      authorize = (_) async {
+        transactions.previous = null;
+        transactions.confirmed.add(_previousHash);
+        return passedWithLock;
+      };
+
+      final result = await viewModel.broadcast(inheritedTagIds: const []);
+
+      expect(result!.error.message, t.transaction_fee_bumping_screen.dialog.confirmed_alert_description);
+      expect(viewModel.isOriginalConfirmed, isTrue);
+      expect(viewModel.isBroadcastResultUnknown, isFalse);
+      expect(node.broadcasts, 0);
+      expect(manager.realm.find<RealmIntegerId>(key)!.value, 7);
     });
   });
 }
