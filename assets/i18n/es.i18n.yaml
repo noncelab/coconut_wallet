@@ -2558,6 +2558,7 @@ ark_wallet:
   exit_step_wait: "Espera del retiro"
   exit_step_wait_tooltip: "Aunque se confirmen todas las transacciones, no lo recibes enseguida. Esperas un tiempo fijo para que el servidor compruebe que el VTXO no se gastó ya"
   exit_step_wait_detail(time): "Se podrá recibir $time."
+  exit_step_wait_soon: "Pronto podrás recibirlo."
   exit_step_wait_notice: "Te avisaremos cuando esté listo. Abre la app entonces."
   exit_arrival_detail(time, fee): "Llega ${time} · se descuentan ${fee} de comisión"
   exit_step_claim: "Pasar a la wallet receptora"

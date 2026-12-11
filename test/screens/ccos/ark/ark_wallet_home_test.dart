@@ -946,31 +946,38 @@ void main() {
       expect(find.byKey(const Key('ark-exit-wait-notice')), findsNothing);
     });
 
-    testWidgets('while waiting, the exit screen says a notification comes when it can be received', (tester) async {
-      final wallet = await walletWith(restored: true);
-      final tip = wallet.tipHeight ?? 1000;
-      await wallet.beginExit(
-        ArkExitSession(
-          vtxoIds: const ['a'],
-          amountSats: 30000,
-          destination: 'bcrt1qmine',
-          fundingSats: 3000,
-          feeRateSatPerVb: 2,
-          firstExpiryHeight: 5000,
-          startedAt: DateTime(2026, 11, 18),
-          phase: ArkExitPhase.waiting,
-          claimableHeight: tip + 12,
-        ),
-      );
-      await pump(tester, wallet);
-      await tester.tap(find.byKey(const Key('ark-wallet-settings')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('ark-settings-exit')));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
+    for (final left in [12, 0, -3, null]) {
+      testWidgets('the wait step describes a claimable height $left blocks away', (tester) async {
+        final wallet = await walletWith(restored: true);
+        final tip = wallet.tipHeight ?? 1000;
+        await wallet.beginExit(
+          ArkExitSession(
+            vtxoIds: const ['a'],
+            amountSats: 30000,
+            destination: 'bcrt1qmine',
+            fundingSats: 3000,
+            feeRateSatPerVb: 2,
+            firstExpiryHeight: 5000,
+            startedAt: DateTime(2026, 11, 18),
+            phase: ArkExitPhase.waiting,
+            claimableHeight: left == null ? null : tip + left,
+          ),
+        );
+        await pump(tester, wallet);
+        await tester.tap(find.byKey(const Key('ark-wallet-settings')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('ark-settings-exit')));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
 
-      expect(find.text(arkWrapWords(t.ark_wallet.exit_step_wait_notice)), findsOneWidget);
-    });
+        expect(find.textContaining(t.ark_wallet.expiry_expired), findsNothing);
+        expect(find.text('곧 받을 수 있어요.'), left != null && left <= 0 ? findsOneWidget : findsNothing);
+        expect(
+          find.text(arkWrapWords(t.ark_wallet.exit_step_wait_notice)),
+          left != null && left > 0 ? findsOneWidget : findsNothing,
+        );
+      });
+    }
 
     testWidgets('while sending, the send step shows one cell per transaction and explains why there are several', (
       tester,

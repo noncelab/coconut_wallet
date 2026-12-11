@@ -547,12 +547,12 @@ class _ArkExitProgressView extends StatelessWidget {
       ArkExitPhase.claiming => 3,
       ArkExitPhase.done || ArkExitPhase.failed => 4,
     };
-    final waitDetail =
-        claimable == null || tip == null
-            ? null
-            : t.ark_wallet.exit_step_wait_detail(
-              time: claimable - tip > 0 ? arkBlocksLaterText(claimable - tip) : arkExpiryText(claimable - tip),
-            );
+    final waitBlocks = claimable == null || tip == null ? null : claimable - tip;
+    final waitDetail = switch (waitBlocks) {
+      null => null,
+      <= 0 => t.ark_wallet.exit_step_wait_soon,
+      _ => t.ark_wallet.exit_step_wait_detail(time: arkBlocksLaterText(waitBlocks)),
+    };
     final secondary = CoconutTypography.body3_12.setColor(colors.secondaryText);
     final steps = <(String, Widget?, String?)>[
       (t.ark_wallet.exit_step_fund, Text(_fundLine(context, unit), style: secondary), null),
@@ -575,7 +575,7 @@ class _ArkExitProgressView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(waitDetail, style: secondary),
-                if (session.phase == ArkExitPhase.waiting) ...[
+                if (session.phase == ArkExitPhase.waiting && waitBlocks! > 0) ...[
                   CoconutLayout.spacing_100h,
                   Text(
                     arkWrapWords(t.ark_wallet.exit_step_wait_notice),

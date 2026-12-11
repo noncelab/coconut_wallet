@@ -2557,6 +2557,7 @@ ark_wallet:
   exit_step_wait: "Exit waiting period"
   exit_step_wait_tooltip: "Even after every exit transaction confirms, you can't receive right away. You wait a set time so the server can check the VTXO wasn't already spent"
   exit_step_wait_detail(time): "Can receive $time."
+  exit_step_wait_soon: "You can receive it soon."
   exit_step_wait_notice: "We'll notify you when it's ready. Open the app then."
   exit_arrival_detail(time, fee): "Arrives ${time} · ${fee} fee taken out"
   exit_step_claim: "Move to the receiving wallet"

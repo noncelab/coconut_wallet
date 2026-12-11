@@ -2556,6 +2556,7 @@ ark_wallet:
   exit_step_wait: "Auszahlungs-Wartezeit"
   exit_step_wait_tooltip: "Auch wenn alle Auszahlungstransaktionen bestätigt sind, kommt das Geld nicht sofort. Du wartest eine feste Zeit, damit der Server prüfen kann, dass der VTXO nicht schon ausgegeben wurde"
   exit_step_wait_detail(time): "Abholbar $time."
+  exit_step_wait_soon: "Du kannst das Guthaben bald empfangen."
   exit_step_wait_notice: "Wir melden uns, sobald es bereit ist. Öffne dann die App."
   exit_arrival_detail(time, fee): "Ankunft ${time} · abzüglich ${fee} Gebühr"
   exit_step_claim: "An die Empfangs-Wallet übertragen"
