@@ -35,6 +35,7 @@ import 'package:coconut_wallet/widgets/features/safety/safety_caution_widgets.da
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_score_gauge.dart';
 import 'package:coconut_wallet/widgets/features/safety/wallet_health_cards.dart';
+import 'package:coconut_wallet/widgets/features/safety/safety_state_icon.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -375,12 +376,7 @@ class _IncludedBox extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SvgPicture.asset(
-                safetyCategoryIconPath(category),
-                width: 20,
-                height: 20,
-                colorFilter: ColorFilter.mode(colors.secondaryText, BlendMode.srcIn),
-              ),
+              safetyIcon(safetyCategoryIconPath(category), 20, color: colors.secondaryText),
               CoconutLayout.spacing_200w,
               Expanded(
                 child: Text(
@@ -411,18 +407,9 @@ class _IncludedBox extends StatelessWidget {
                 const SizedBox(width: 28),
                 Padding(
                   padding: EdgeInsets.only(top: safetyFirstLineTop(context, CoconutTypography.body3_12, 10)),
-                  child: SvgPicture.asset(
-                    failed.contains(name)
+                  child: safetyIcon(failed.contains(name)
                         ? FeatureWalletHealthIconPath.triangleWarningFilled
-                        : FeatureWalletHealthIconPath.check,
-                    width: 10,
-                    height: 10,
-                    semanticsLabel: failed.contains(name) ? t.wallet_health.summary.items_need_attention(n: 1) : null,
-                    colorFilter: ColorFilter.mode(
-                      failed.contains(name) ? context.walletHealthColors.warning : context.walletHealthColors.good,
-                      BlendMode.srcIn,
-                    ),
-                  ),
+                        : FeatureWalletHealthIconPath.check, 10, color: failed.contains(name) ? context.walletHealthColors.warning : context.walletHealthColors.good, semanticsLabel: failed.contains(name) ? t.wallet_health.summary.items_need_attention(n: 1) : null),
                 ),
                 CoconutLayout.spacing_150w,
                 Expanded(
@@ -642,13 +629,7 @@ class _CheckRow extends StatelessWidget {
         children: [
           Padding(
             padding: EdgeInsets.only(top: safetyTitleLineTop(context, 20, tallest: tallest)),
-            child: SvgPicture.asset(
-              icon,
-              width: 20,
-              height: 20,
-              semanticsLabel: passed == null ? null : safetyEvidenceA11y(byUser: passed.byUser),
-              colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
-            ),
+            child: safetyIcon(icon, 20, color: iconColor, semanticsLabel: passed == null ? null : safetyEvidenceA11y(byUser: passed.byUser)),
           ),
           CoconutLayout.spacing_200w,
           Expanded(
@@ -772,12 +753,7 @@ class _WalletSheet extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                       child: Row(
                         children: [
-                          SvgPicture.asset(
-                            FeatureWalletHealthIconPath.lightEmergencyOn,
-                            width: 20,
-                            height: 20,
-                            colorFilter: ColorFilter.mode(context.walletHealthColors.critical, BlendMode.srcIn),
-                          ),
+                          safetyIcon(FeatureWalletHealthIconPath.lightEmergencyOn, 20, color: context.walletHealthColors.critical),
                           CoconutLayout.spacing_200w,
                           Expanded(
                             child: Text(
