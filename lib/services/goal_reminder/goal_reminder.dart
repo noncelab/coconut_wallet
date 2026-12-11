@@ -327,6 +327,9 @@ class GoalReminderController extends ChangeNotifier {
   /// 기기에 예약된 알림이 있을 수 있는지. 한 번도 켜지 않았으면 지울 것이 없으니 플러그인을 부르지 않는다.
   bool _mayHaveScheduled;
 
+  /// 예약은 한 번에 하나씩 맞춘다(늦게 끝난 옛 예약이 최신 끄기 상태를 덮지 않게).
+  Future<void> _syncing = Future.value();
+
   GoalReminderController({GoalReminderScheduler? scheduler})
     : this._(scheduler ?? GoalReminderScheduler.instance, _loadSettings());
 
@@ -406,17 +409,22 @@ class GoalReminderController extends ChangeNotifier {
     if (key == _lastSync) return;
     _lastSync = key;
     if (!_settings.enabled && !_mayHaveScheduled) return;
-    try {
-      if (_settings.enabled) {
-        _mayHaveScheduled = true;
-        await _scheduler.schedule(_settings, cycle, content);
-      } else {
-        await _scheduler.cancel();
-        _mayHaveScheduled = false;
+    final settings = _settings;
+    await (_syncing = _syncing.then((_) async {
+      // 더 새 요청이 뒤에 있으면 건너뛴다(마지막 요청만 적용).
+      if (_lastSync != key) return;
+      try {
+        if (settings.enabled) {
+          _mayHaveScheduled = true;
+          await _scheduler.schedule(settings, cycle, content);
+        } else {
+          await _scheduler.cancel();
+          _mayHaveScheduled = false;
+        }
+      } catch (error) {
+        Logger.error('Failed to schedule goal reminder: $error');
       }
-    } catch (error) {
-      Logger.error('Failed to schedule goal reminder: $error');
-    }
+    }));
   }
 
   void openSettings() => unawaited(
