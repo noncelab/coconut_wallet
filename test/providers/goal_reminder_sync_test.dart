@@ -259,6 +259,24 @@ void main() {
     expect(scheduler.scheduled.last.body, contains('3000'));
   });
 
+  test('F-03: 목표가 없어 새 예약을 만들지 않아도 남은 취소 표식이 있으면 시작 때 취소한다', () async {
+    await prefs({
+      SharedPrefKeys.kGoalReminder: '{"enabled":false}',
+      SharedPrefKeys.kGoalReminderCancelPending: true,
+    });
+    targets = {1: null};
+    create();
+    await pumpEventQueue();
+    expect(scheduler.scheduled, isEmpty);
+    expect(scheduler.cancels, 1);
+    expect(SharedPrefsRepository().getBool(SharedPrefKeys.kGoalReminderCancelPending), isFalse);
+
+    // 표식이 없으면 플러그인을 건드리지 않는다
+    notify();
+    await pumpEventQueue();
+    expect(scheduler.cancels, 1);
+  });
+
   test('목표 저장소의 변경 알림이 목표 수정 때마다 올라간다', () async {
     await prefs({});
     final repo = SharedPrefsRepository();
