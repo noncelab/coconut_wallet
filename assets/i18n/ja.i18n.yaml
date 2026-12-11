@@ -2560,6 +2560,7 @@ ark_wallet:
   exit_step_wait_soon: "まもなく受け取れます。"
   exit_step_wait_notice: "受け取れるようになったら通知します。そのときアプリを開いてください。"
   exit_arrival_detail(time, fee): "${time} 受け取れます・手数料${fee}を差し引き"
+  exit_arrival_fee_only(fee): "手数料${fee}を差し引き"
   exit_step_claim: "受取ウォレットへ移す"
   exit_amount_done: "出金を依頼した金額"
   exit_received: "受け取った金額"

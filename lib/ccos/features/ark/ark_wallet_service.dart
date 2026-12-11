@@ -353,7 +353,7 @@ class ArkWalletService implements ArkWalletBackend {
       firstExpiryHeight: vtxos.isEmpty ? null : vtxos.map((vtxo) => vtxo.expiryHeight).reduce(min),
       broadcastFeeSats: estimate?.exitBroadcastFeeSats ?? 0,
       claimFeeSats: estimate?.claimFeeSats ?? 0,
-      exitDelta: (await wallet.arkInfo())?.vtxoExitDelta ?? 0,
+      exitDelta: (await wallet.arkInfo())?.vtxoExitDelta,
       leftOutSats: leftOut,
       uneconomicSats: uneconomic,
       excluded: {

@@ -2561,6 +2561,7 @@ ark_wallet:
   exit_step_wait_soon: "Du kannst das Guthaben bald empfangen."
   exit_step_wait_notice: "Wir melden uns, sobald es bereit ist. Öffne dann die App."
   exit_arrival_detail(time, fee): "Ankunft ${time} · abzüglich ${fee} Gebühr"
+  exit_arrival_fee_only(fee): "Abzüglich ${fee} Gebühr"
   exit_step_claim: "An die Empfangs-Wallet übertragen"
   exit_amount_done: "Angefordert"
   exit_received: "Erhalten"

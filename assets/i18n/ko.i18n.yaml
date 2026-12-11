@@ -2562,6 +2562,7 @@ ark_wallet:
   exit_step_wait_soon: "곧 받을 수 있어요."
   exit_step_wait_notice: "받을 수 있게 되면 알림을 보내드려요. 그때 앱을 열어 주세요."
   exit_arrival_detail(time, fee): "${time} 받아요 · 수수료 ${fee} 제외"
+  exit_arrival_fee_only(fee): "수수료 ${fee} 제외"
   exit_step_claim: "받는 지갑으로 옮기기"
   exit_amount_done: "출금 요청 금액"
   exit_received: "받은 금액"

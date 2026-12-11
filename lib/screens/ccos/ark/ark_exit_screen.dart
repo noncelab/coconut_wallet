@@ -82,12 +82,14 @@ class _ArkExitIntro extends StatefulWidget {
 class _ArkExitIntroState extends State<_ArkExitIntro> {
   ArkExitQuote? _quote;
   bool _failed = false;
+  late final bool _reserveTimeLine;
 
   @override
   void initState() {
     super.initState();
-    context
-        .read<ArkWalletProvider>()
+    final wallet = context.read<ArkWalletProvider>();
+    _reserveTimeLine = !wallet.isServerInfoMissing;
+    wallet
         .estimateExit()
         .then((quote) {
           if (mounted) setState(() => _quote = quote);
@@ -103,6 +105,7 @@ class _ArkExitIntroState extends State<_ArkExitIntro> {
     final colors = context.coconutColors;
     final wallet = context.watch<ArkWalletProvider>();
     final quote = _quote;
+    final delay = quote?.exitDelta;
     final firstExpiry = quote?.firstExpiryHeight;
     final blocksToExpiry = firstExpiry == null || wallet.tipHeight == null ? null : firstExpiry - wallet.tipHeight!;
     final problem =
@@ -124,22 +127,26 @@ class _ArkExitIntroState extends State<_ArkExitIntro> {
             _ArkExitFact(
               iconPath: CommonStateIconPath.clock,
               title: t.ark_wallet.exit_fact_time,
-              line: t.ark_wallet.exit_fact_time_line(time: arkBlocksText(quote?.exitDelta ?? 144)),
+              line:
+                  delay != null || (_reserveTimeLine && quote == null && !_failed)
+                      ? _ArkExitTimeLine(delay: delay)
+                      : null,
+              animateLine: true,
             ),
             _ArkExitFact(
               iconPath: FeatureTransactionIconPath.receipt,
               title: t.ark_wallet.exit_fact_fee,
-              line: t.ark_wallet.exit_fact_fee_line,
+              line: Text(t.ark_wallet.exit_fact_fee_line),
             ),
             _ArkExitFact(
               iconPath: CommonStateIconPath.stopSign,
               title: t.ark_wallet.exit_fact_final,
-              line: t.ark_wallet.exit_fact_final_line,
+              line: Text(t.ark_wallet.exit_fact_final_line),
             ),
             _ArkExitFact(
               iconPath: FeatureArkIconPath.boat,
               title: t.ark_wallet.exit_fact_ark,
-              line: t.ark_wallet.exit_fact_ark_line,
+              line: Text(t.ark_wallet.exit_fact_ark_line),
             ),
             if (blocksToExpiry != null && blocksToExpiry > 0) ...[
               CoconutLayout.spacing_400h,
@@ -163,16 +170,51 @@ class _ArkExitIntroState extends State<_ArkExitIntro> {
   }
 }
 
+class _ArkExitTimeLine extends StatelessWidget {
+  const _ArkExitTimeLine({required this.delay});
+
+  final int? delay;
+
+  @override
+  Widget build(BuildContext context) {
+    final strut = StrutStyle.fromTextStyle(DefaultTextStyle.of(context).style, forceStrutHeight: true);
+    Text timeLine(int blocks) => Text(t.ark_wallet.exit_fact_time_line(time: arkBlocksText(blocks)), strutStyle: strut);
+
+    return Stack(
+      children: [
+        // 실제 시간이 더 짧게 줄바꿈되어도 아래 사실 행의 위치를 유지한다.
+        Opacity(opacity: 0, child: timeLine(144)),
+        AnimatedOpacity(
+          opacity: delay == null ? 0 : 1,
+          duration: const Duration(milliseconds: 160),
+          child: delay == null ? const SizedBox.shrink() : timeLine(delay!),
+        ),
+      ],
+    );
+  }
+}
+
 class _ArkExitFact extends StatelessWidget {
-  const _ArkExitFact({required this.iconPath, required this.title, required this.line});
+  const _ArkExitFact({required this.iconPath, required this.title, required this.line, this.animateLine = false});
 
   final String iconPath;
   final String title;
-  final String line;
+  final Widget? line;
+  final bool animateLine;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
+    final label = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
+        if (line case final detail?) ...[
+          CoconutLayout.spacing_100h,
+          DefaultTextStyle.merge(style: CoconutTypography.body3_12.setColor(colors.secondaryText), child: detail),
+        ],
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
@@ -192,14 +234,16 @@ class _ArkExitFact extends StatelessWidget {
           ),
           CoconutLayout.spacing_300w,
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
-                CoconutLayout.spacing_100h,
-                Text(line, style: CoconutTypography.body3_12.setColor(colors.secondaryText)),
-              ],
-            ),
+            child:
+                animateLine
+                    ? AnimatedSize(
+                      alignment: Alignment.topLeft,
+                      duration: const Duration(milliseconds: 250),
+                      // 큰 글자로 여러 줄이 접혀도 첫 프레임에 이동이 몰리지 않게 한다.
+                      curve: const Cubic(0.4, 0.5, 0.82, 1),
+                      child: label,
+                    )
+                    : label,
           ),
         ],
       ),
@@ -459,10 +503,13 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                 toBalance: destinationId == null ? '-' : sats(wallets.getWalletBalance(destinationId).total),
                 onToTap: wallets.walletItemList.length > 1 ? () => _pick(destination: true) : null,
                 arrival: sats(quote.receiveSats),
-                arrivalDetail: t.ark_wallet.exit_arrival_detail(
-                  time: arkBlocksLaterText(quote.waitBlocks),
-                  fee: sats(quote.claimFeeSats),
-                ),
+                arrivalDetail: switch (quote.waitBlocks) {
+                  final blocks? => t.ark_wallet.exit_arrival_detail(
+                    time: arkBlocksLaterText(blocks),
+                    fee: sats(quote.claimFeeSats),
+                  ),
+                  null => t.ark_wallet.exit_arrival_fee_only(fee: sats(quote.claimFeeSats)),
+                },
               ),
             ],
           ),

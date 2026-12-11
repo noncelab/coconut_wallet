@@ -57,6 +57,7 @@ mixin FakeArkVtxos implements ArkWalletBackend {
   Set<String> renewing = {};
   int renewFee = 0;
   int? lifetime;
+  bool failServerInfoRead = false;
   final List<List<String>> renewed = [];
 
   @override
@@ -83,7 +84,7 @@ mixin FakeArkVtxos implements ArkWalletBackend {
 
   @override
   Future<int?> vtxoLifetime(String fingerprint) async {
-    throwIfServerTimesOut();
+    if (failServerInfoRead) throw StateError('cached server info unavailable');
     return lifetime;
   }
 
@@ -251,6 +252,7 @@ mixin FakeArkExit implements ArkWalletBackend {
   Future<bool> hasUnconfirmedExitFeeTransactions(String fingerprint, {required bool syncFirst}) async =>
       unconfirmedFeeTransactions ?? (throw StateError('fee wallet history unavailable'));
 
+  Completer<ArkExitQuote>? quoteGate;
   ArkExitQuote quote = const ArkExitQuote(
     vtxoIds: ['a'],
     amountSats: 30000,
@@ -258,10 +260,11 @@ mixin FakeArkExit implements ArkWalletBackend {
     txCount: 2,
     feeRateSatPerVb: 2,
     firstExpiryHeight: 5000,
+    exitDelta: 144,
   );
 
   @override
-  Future<ArkExitQuote> estimateExit(String fingerprint) async => quote;
+  Future<ArkExitQuote> estimateExit(String fingerprint) => quoteGate?.future ?? Future.value(quote);
 
   @override
   Future<String> exitFeeAddress(String fingerprint) async => 'bcrt1q7kcrvjzszlxme7fgs2euvv6lkgf99jdu8zjnus';

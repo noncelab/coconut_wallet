@@ -2562,6 +2562,7 @@ ark_wallet:
   exit_step_wait_soon: "You can receive it soon."
   exit_step_wait_notice: "We'll notify you when it's ready. Open the app then."
   exit_arrival_detail(time, fee): "Arrives ${time} · ${fee} fee taken out"
+  exit_arrival_fee_only(fee): "${fee} fee taken out"
   exit_step_claim: "Move to the receiving wallet"
   exit_amount_done: "Requested"
   exit_received: "Received"

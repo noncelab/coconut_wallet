@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -18,6 +19,7 @@ import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/view_model/ccos/ark/ark_wallet_home_view_model.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_exit_vtxo_sheet.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_home_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_settings_screen.dart';
@@ -874,6 +876,147 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    ArkExitQuote exitQuote({int? delay}) => ArkExitQuote(
+      vtxoIds: ['a'],
+      amountSats: 30000,
+      feeSats: 2000,
+      txCount: 2,
+      feeRateSatPerVb: 2,
+      claimFeeSats: 350,
+      firstExpiryHeight: 5000,
+      exitDelta: delay,
+    );
+
+    List<double> followingFactPositions(WidgetTester tester) => [
+      for (final title in [t.ark_wallet.exit_fact_fee, t.ark_wallet.exit_fact_final, t.ark_wallet.exit_fact_ark])
+        tester.getTopLeft(find.text(title)).dy,
+    ];
+
+    Future<void> openAwaitingQuote(WidgetTester tester, Completer<ArkExitQuote> gate) async {
+      final wallet = await walletWith(
+        restored: true,
+        setup:
+            (backend) =>
+                backend
+                  ..lifetime = 4320
+                  ..quoteGate = gate,
+      );
+      await openExit(tester, wallet);
+    }
+
+    testWidgets('the exit intro keeps the following facts in place when the actual delay arrives', (tester) async {
+      final gate = Completer<ArkExitQuote>();
+      await openAwaitingQuote(tester, gate);
+      final initialPositions = followingFactPositions(tester);
+      final timeRow = find.ancestor(of: find.text(t.ark_wallet.exit_fact_time), matching: find.byType(Row)).first;
+      expect(tester.renderObject(timeRow), paintsExactlyCountTimes(#drawParagraph, 1));
+      expect(find.bySemanticsLabel(RegExp('0블록|144')), findsNothing);
+
+      gate.complete(exitQuote(delay: 72));
+      await tester.pumpAndSettle();
+      expect(followingFactPositions(tester), initialPositions);
+      expect(tester.renderObject(timeRow), paintsExactlyCountTimes(#drawParagraph, 2));
+      final actualTime = t.ark_wallet.exit_fact_time_line(time: arkBlocksText(72));
+      expect(find.text(actualTime), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(RegExp.escape(actualTime))), findsWidgets);
+    });
+
+    testWidgets('without server info the exit intro opens at its final height', (tester) async {
+      final gate = Completer<ArkExitQuote>();
+      final wallet = await walletWith(
+        restored: true,
+        setup:
+            (backend) =>
+                backend
+                  ..serverTimesOut = true
+                  ..serverReachable = false
+                  ..quoteGate = gate,
+      );
+      await openExit(tester, wallet);
+      final initial = followingFactPositions(tester);
+      final sample = t.ark_wallet.exit_fact_time_line(time: arkBlocksText(144));
+      expect(find.text(sample), findsNothing);
+      expect(find.text(t.ark_wallet.exit_fact_time), findsOneWidget);
+      gate.complete(exitQuote());
+      await tester.pump();
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(followingFactPositions(tester), initial);
+        expect(find.bySemanticsLabel(RegExp(RegExp.escape(sample))), findsNothing);
+      }
+    });
+
+    testWidgets('an inconclusive server info lookup reserves space until the quote answers', (tester) async {
+      final gate = Completer<ArkExitQuote>();
+      final wallet = await walletWith(
+        restored: true,
+        setup:
+            (backend) =>
+                backend
+                  ..failServerInfoRead = true
+                  ..quoteGate = gate,
+      );
+      await openExit(tester, wallet);
+      final initial = followingFactPositions(tester);
+      gate.complete(exitQuote(delay: 72));
+      await tester.pumpAndSettle();
+      expect(followingFactPositions(tester), initial);
+      expect(find.text(t.ark_wallet.exit_fact_time_line(time: arkBlocksText(72))), findsOneWidget);
+    });
+
+    for (final fails in [false, true]) {
+      testWidgets('the exit intro folds the reserved time gradually on ${fails ? 'quote failure' : 'unknown delay'}', (
+        tester,
+      ) async {
+        final gate = Completer<ArkExitQuote>();
+        await openAwaitingQuote(tester, gate);
+        final initial = followingFactPositions(tester);
+        var previous = initial;
+        final sample = t.ark_wallet.exit_fact_time_line(time: arkBlocksText(144));
+        expect(find.text(sample), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp(RegExp.escape(sample))), findsNothing);
+        if (fails) {
+          gate.completeError(StateError('quote failed'));
+        } else {
+          gate.complete(exitQuote());
+        }
+        await tester.pump();
+        for (var frame = 0; frame < 20; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final current = followingFactPositions(tester);
+          for (var i = 0; i < current.length; i++) {
+            expect(previous[i] - current[i], inInclusiveRange(0, 6), reason: 'frame $frame');
+          }
+          expect(find.bySemanticsLabel(RegExp(RegExp.escape(sample))), findsNothing);
+          previous = current;
+        }
+        expect(previous.first, lessThan(initial.first));
+        await tester.pumpAndSettle();
+        expect(followingFactPositions(tester), previous);
+      });
+    }
+
+    testWidgets('the exit intro keeps the time heading and drops the detail when the delay is unknown', (tester) async {
+      final gate = Completer<ArkExitQuote>();
+      await openAwaitingQuote(tester, gate);
+      final heading = find.text(t.ark_wallet.exit_fact_time);
+      expect(heading, findsOneWidget);
+      gate.complete(exitQuote());
+      await tester.pumpAndSettle();
+      expect(heading, findsOneWidget);
+      final timeRow = find.ancestor(of: heading, matching: find.byType(Row)).first;
+      expect(find.descendant(of: timeRow, matching: find.byType(Text)), findsOneWidget);
+    });
+
+    testWidgets('the exit review keeps the claim fee without an arrival time when the delay is unknown', (
+      tester,
+    ) async {
+      await openExit(tester, await walletWith(restored: true, setup: (backend) => backend.quote = exitQuote()));
+      await tester.tap(find.byKey(const Key('ark-exit-next')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ArkMoveRoute>(find.byType(ArkMoveRoute)).arrivalDetail, '수수료 350 sats 제외');
+    });
+
     testWidgets(
       'starts with what it is and the four facts, then reads from the Ark wallet down to the receiving one, asking for a hot wallet to pay fees',
       (tester) async {
@@ -889,6 +1032,10 @@ void main() {
         expect(find.byKey(const Key('ark-exit-route')), findsOneWidget);
         expect(from, lessThan(arrival));
         expect(find.byKey(const Key('ark-exit-fee-wallet')), findsNothing);
+        expect(
+          tester.widget<ArkMoveRoute>(find.byType(ArkMoveRoute)).arrivalDetail,
+          t.ark_wallet.exit_arrival_detail(time: arkBlocksLaterText(146), fee: '0 sats'),
+        );
         final arrivalSuffix = t.ark_wallet.exit_arrival_detail(time: 'T', fee: 'F').split('F').last;
         expect(
           find.byWidgetPredicate(

@@ -183,6 +183,7 @@ class ArkWalletProvider extends ChangeNotifier {
   List<ArkVtxo> _vtxos = const [];
   int? _tipHeight;
   int? _vtxoLifetime;
+  bool _serverInfoMissing = false;
   List<String> _expiringIds = const [];
   Set<String> _renewingIds = const {};
   Map<int, String>? _memos;
@@ -271,6 +272,10 @@ class ArkWalletProvider extends ChangeNotifier {
 
   /// 서버가 새 VTXO에 주는 수명(블록), 수명 막대에 씀
   int? get vtxoLifetime => _vtxoLifetime;
+
+  /// bark의 로컬 조회에서 서버 정보가 없다고 확인했는지
+  bool get isServerInfoMissing => _serverInfoMissing;
+
   int get renewAmount => vtxosToRenew.fold(0, (sum, vtxo) => sum + vtxo.amountSats);
 
   /// 갱신이 필요한 VTXO만으로 갱신할 수 있음
@@ -310,6 +315,7 @@ class ArkWalletProvider extends ChangeNotifier {
       _balance = await _backend.balance(fingerprint);
       _isRecoveryPending = await _backend.isRecoveryPending(fingerprint);
       _info = await _store.save(mnemonic: mnemonic, fingerprint: fingerprint, source: source);
+      await _readServerInfo(fingerprint);
       _state = ArkWalletState.open;
       _setStep(ArkCreateStep.ready);
       await _loadActivity(fingerprint);
@@ -339,6 +345,7 @@ class ArkWalletProvider extends ChangeNotifier {
     }
     if (_backend.isOpen(info.fingerprint)) {
       try {
+        await _readServerInfo(info.fingerprint);
         await refreshBalance();
       } catch (error) {
         Logger.error('ArkWalletProvider: failed to refresh the Ark balance: $error');
@@ -360,6 +367,7 @@ class ArkWalletProvider extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    await _readServerInfo(info.fingerprint);
     _state = ArkWalletState.open;
     for (final read in [refreshBalance, () => _loadActivity(info.fingerprint), _readRemindersAllowed]) {
       try {
@@ -437,12 +445,24 @@ class ArkWalletProvider extends ChangeNotifier {
     }
     try {
       _expiringIds = await _server(() => _backend.expiringVtxoIds(fingerprint, renewWindowBlocks));
-      _vtxoLifetime ??= await _server(() => _backend.vtxoLifetime(fingerprint));
     } catch (error) {
       Logger.error('ArkWalletProvider: failed to read VTXO renewal from the server: $error');
     }
+    if (_vtxoLifetime == null) await _readServerInfo(fingerprint);
     notifyListeners();
     await _updateReminder();
+  }
+
+  Future<void> _readServerInfo(String fingerprint) async {
+    try {
+      // bark는 연결할 때 받은 ArkInfo를 로컬에서 읽으므로 서버 장애 중에도 확인할 수 있다.
+      _vtxoLifetime = await _backend.vtxoLifetime(fingerprint);
+      _serverInfoMissing = _vtxoLifetime == null;
+    } catch (error) {
+      _vtxoLifetime = null;
+      _serverInfoMissing = false;
+      Logger.error('ArkWalletProvider: failed to read cached server info: $error');
+    }
   }
 
   /// 갱신 알림을 띄울 수 없음. 앱이 꺼져 있으면 만료 전에 알려 줄 수 없어 홈에서 안내
@@ -821,6 +841,7 @@ class ArkWalletProvider extends ChangeNotifier {
     _vtxos = const [];
     _tipHeight = null;
     _vtxoLifetime = null;
+    _serverInfoMissing = false;
     _expiringIds = const [];
     _renewingIds = const {};
     _memos = null;

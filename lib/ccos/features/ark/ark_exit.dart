@@ -59,7 +59,7 @@ class ArkExitQuote {
     required this.firstExpiryHeight,
     this.broadcastFeeSats = 0,
     this.claimFeeSats = 0,
-    this.exitDelta = 0,
+    this.exitDelta,
     this.leftOutSats = 0,
     this.uneconomicSats = 0,
     this.excluded = const {},
@@ -90,12 +90,12 @@ class ArkExitQuote {
   final int claimFeeSats;
 
   /// 출금 거래가 확정된 뒤 받기까지 기다리는 블록
-  final int exitDelta;
+  final int? exitDelta;
 
   int get receiveSats => amountSats - claimFeeSats;
 
   /// 받을 수 있을 때까지 대략의 블록(출금 거래 하나에 블록 하나 + 기다림)
-  int get waitBlocks => txCount + exitDelta;
+  int? get waitBlocks => exitDelta == null ? null : txCount + exitDelta!;
 
   /// 수수료 지갑으로 옮길 금액, 수수료가 오를 때를 대비해 여유를 둠
   int get fundingSats => (feeSats * 3 / 2).ceil();

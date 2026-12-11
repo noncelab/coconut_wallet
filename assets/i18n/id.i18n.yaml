@@ -2577,6 +2577,7 @@ ark_wallet:
   exit_step_wait_soon: "Anda dapat segera menerima dana ini."
   exit_step_wait_notice: "Anda akan mendapat notifikasi saat bitcoin sudah bisa diterima. Buka aplikasi saat itu."
   exit_arrival_detail(time, fee): "Tiba ${time} · dikurangi biaya ${fee}"
+  exit_arrival_fee_only(fee): "Dikurangi biaya ${fee}"
   exit_step_claim: "Pindahkan ke dompet penerima"
   exit_amount_done: "Jumlah yang diminta"
   exit_received: "Diterima"

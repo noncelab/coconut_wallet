@@ -2562,6 +2562,7 @@ ark_wallet:
   exit_step_wait_soon: "คุณจะรับเงินได้ในไม่ช้า"
   exit_step_wait_notice: "แอปจะแจ้งเตือนเมื่อรับเงินได้ กรุณาเปิดแอปตอนนั้น"
   exit_arrival_detail(time, fee): "ได้รับเงิน${time} · หักค่าธรรมเนียม ${fee}"
+  exit_arrival_fee_only(fee): "หักค่าธรรมเนียม ${fee}"
   exit_step_claim: "โอนไปยังกระเป๋าผู้รับ"
   exit_amount_done: "จำนวนที่ขอถอน"
   exit_received: "ยอดที่ได้รับ"
