@@ -8,8 +8,8 @@ import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/utxo_summary_fee_view_model.dart';
+import 'package:coconut_wallet/providers/view_model/home/utxo_summary_view_model.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart' show walletBalanceHistoryFlight;
-import 'package:coconut_wallet/services/home/utxo_spend_estimator.dart';
 import 'package:coconut_wallet/services/home/utxo_summary_detail_math.dart';
 import 'package:coconut_wallet/services/home/wallet_balance_detail_math.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -60,32 +60,22 @@ class UtxoSummaryScreen extends StatefulWidget {
   State<UtxoSummaryScreen> createState() => _UtxoSummaryScreenState();
 }
 
-class _WalletUtxos {
-  final WalletItemBase wallet;
-  final UtxoSpendEstimator estimator;
-  final List<UtxoInput> utxos;
-
-  const _WalletUtxos(this.wallet, this.estimator, this.utxos);
-}
-
 class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
-  UtxoFeeLevel _level = UtxoFeeLevel.normal;
-  late final UtxoSummaryFeeViewModel _fees = widget.feeViewModel ?? UtxoSummaryFeeViewModel();
-  final Map<int, (WalletItemBase, UtxoSpendEstimator)> _estimators = {};
-  NodeProvider? _node;
-
-  HodlInsightsViewModel get vm => widget.viewModel;
+  late final UtxoSummaryViewModel _model = UtxoSummaryViewModel(
+    insights: widget.viewModel,
+    fees: widget.feeViewModel,
+  );
 
   @override
   void initState() {
     super.initState();
-    _fees.load();
+    _model.loadFees();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _node = _maybeRead<NodeProvider>();
+    _model.attachNode(_maybeRead<NodeProvider>());
   }
 
   T? _maybeRead<T>() {
@@ -98,60 +88,23 @@ class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
 
   @override
   void dispose() {
-    if (widget.feeViewModel == null) _fees.dispose();
+    _model.dispose();
     super.dispose();
   }
-
-  UtxoSpendEstimator _estimatorOf(WalletItemBase wallet) {
-    final cached = _estimators[wallet.id];
-    if (cached != null && identical(cached.$1, wallet)) return cached.$2;
-    final estimator = UtxoSpendEstimator(wallet);
-    _estimators[wallet.id] = (wallet, estimator);
-    return estimator;
-  }
-
-  /// 인사이트 범위 안에서 지금 있는 지갑들의 UTXO. 삭제된 지갑은 들어오지 않는다.
-  List<_WalletUtxos> _collect() {
-    final data = vm.data;
-    final wallets = {for (final wallet in data.wallets) wallet.id: wallet};
-    final ids = UtxoSummaryDetailMath.walletsInScope(data.wallets.map((wallet) => wallet.id), vm.walletIds);
-    return [
-      for (final id in ids)
-        () {
-          final wallet = wallets[id]!;
-          final estimator = _estimatorOf(wallet);
-          final inputVBytes = estimator.inputVBytes;
-          final tagNames = data.utxoTagNamesOf(id);
-          return _WalletUtxos(wallet, estimator, [
-            for (final utxo in data.utxosOf(id))
-              UtxoInput(
-                walletId: id,
-                id: utxo.utxoId,
-                amount: utxo.amount,
-                blockHeight: utxo.blockHeight,
-                status: utxo.status,
-                tags: tagNames[utxo.utxoId] ?? const [],
-                inputVBytes: inputVBytes,
-              ),
-          ]);
-        }(),
-    ];
-  }
-
-  String _text(int sats) => vm.data.unit.displayBitcoinAmount(sats, withUnit: true);
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     return ListenableBuilder(
-      listenable: Listenable.merge([vm, _fees, if (_node != null) _node!.currentBlockNotifier]),
+      listenable: _model,
       builder: (context, _) {
         final appBar = CoconutAppBar.build(
           context: context,
           backgroundColor: colors.homeBackground,
           title: t.hodl_insights.utxo_summary,
         );
-        final groups = _collect();
+        final summary = _model.compute();
+        final groups = summary.groups;
         if (groups.isEmpty) {
           return Scaffold(
             backgroundColor: colors.homeBackground,
@@ -162,10 +115,11 @@ class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
             ),
           );
         }
-        final all = [for (final group in groups) ...group.utxos];
-        final rate = _fees.rateOf(_level);
-        final blockHeight = _node?.currentBlockHeight ?? 0;
-        final cost = UtxoSummaryDetailMath.costSummary(all, rate);
+        final all = summary.all;
+        final rate = summary.rate;
+        final blockHeight = summary.blockHeight;
+        final cost = summary.cost;
+        final textOf = _model.amountText;
         return Scaffold(
           backgroundColor: colors.homeBackground,
           appBar: appBar,
@@ -186,7 +140,7 @@ class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
                     clipBehavior: Clip.antiAlias,
                     child: Padding(
                       padding: const EdgeInsets.all(20),
-                      child: _SummaryCard(groups: groups, all: all, textOf: _text, colors: vm.data.utxoBucketColors),
+                      child: _SummaryCard(groups: groups, all: all, textOf: textOf, colors: _model.bucketColors),
                     ),
                   ),
                 ),
@@ -204,23 +158,23 @@ class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
                   CoconutLayout.spacing_400h,
                   _CostCard(
                     cost: cost,
-                    level: _level,
-                    onLevel: (level) => setState(() => _level = level),
-                    isLoading: _fees.isLoading,
-                    hasFailed: _fees.hasFailed,
-                    onRetry: _fees.load,
-                    textOf: _text,
+                    level: _model.level,
+                    onLevel: _model.selectLevel,
+                    isLoading: _model.fees.isLoading,
+                    hasFailed: _model.fees.hasFailed,
+                    onRetry: _model.loadFees,
+                    textOf: textOf,
                   ),
                   CoconutLayout.spacing_400h,
                   _HoldingCard(
                     summary: UtxoSummaryDetailMath.holdingSummary(all, blockHeight),
                     blockHeightKnown: blockHeight > 0,
-                    textOf: _text,
+                    textOf: textOf,
                   ),
                   CoconutLayout.spacing_400h,
-                  _TagCard(rows: UtxoSummaryDetailMath.tagRows(all), textOf: _text),
+                  _TagCard(rows: UtxoSummaryDetailMath.tagRows(all), textOf: textOf),
                   CoconutLayout.spacing_400h,
-                  _MergeSection(groups: groups, rate: rate, textOf: _text),
+                  _MergeSection(groups: groups, rate: rate, textOf: textOf),
                 ],
               ],
             ),
@@ -414,7 +368,7 @@ class _CardHeader extends StatelessWidget {
 }
 
 class _SummaryCard extends StatelessWidget {
-  final List<_WalletUtxos> groups;
+  final List<UtxoWalletGroup> groups;
   final List<UtxoInput> all;
   final String Function(int sats) textOf;
   final List<Color> colors;
@@ -896,7 +850,7 @@ class _TagCard extends StatelessWidget {
 
 /// 작은 UTXO 합치기. 지갑이 하나면 카드 하나, 여러 개면 지갑마다 카드를 반복한다(같은 지갑 안에서만 합친다).
 class _MergeSection extends StatelessWidget {
-  final List<_WalletUtxos> groups;
+  final List<UtxoWalletGroup> groups;
   final double? rate;
   final String Function(int sats) textOf;
 
@@ -978,7 +932,7 @@ class _Privacy extends StatelessWidget {
 }
 
 class _MergeCard extends StatelessWidget {
-  final _WalletUtxos group;
+  final UtxoWalletGroup group;
   final double? rate;
   final bool multi;
   final Widget? privacy;
