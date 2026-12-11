@@ -2479,9 +2479,18 @@ ark_wallet:
   exit_fee_short_button: "Gebühr nachlegen"
   exit_fee_topped_up: "Gebühr übertragen. Nach Bestätigung geht es weiter."
   exit_fee_top_up_failed: "Gebühr konnte nicht übertragen werden"
-  exit_vtxo_summary(total, excluded): "VTXO $total · $excluded ausgelassen"
-  exit_vtxo_included: "Auszuzahlende VTXOs"
-  exit_vtxo_excluded: "Ausgelassen"
+  exit_vtxo_total(cardinal):
+    one: "1 VTXO"
+    other: "${n} VTXOs"
+  exit_vtxo_summary(cardinal):
+    one: "1 VTXO · ${excluded} ausgelassen"
+    other: "${n} VTXOs · ${excluded} ausgelassen"
+  exit_vtxo_included(cardinal):
+    one: "1 VTXO zum Auszahlen"
+    other: "${n} VTXOs zum Auszahlen"
+  exit_vtxo_excluded(cardinal):
+    one: "1 ausgelassen"
+    other: "${n} ausgelassen"
   exit_excluded_too_small: "Betrag zu klein zum Auszahlen"
   exit_excluded_uneconomic: "Auszahlungsgebühr höher als der Betrag"
   exit_excluded_locked: "Von einer anderen Transaktion belegt"

@@ -56,7 +56,7 @@ class ArkExitVtxoList extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
-          child: Text('$title · ${rows.length}', style: CoconutTypography.body2_14_Bold.setColor(colors.secondaryText)),
+          child: Text(title, style: CoconutTypography.body2_14_Bold.setColor(colors.secondaryText)),
         ),
         ArkVtxoCard(rows: rows),
       ],
@@ -69,7 +69,7 @@ class ArkExitVtxoList extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (included.isNotEmpty)
-              section(t.ark_wallet.exit_vtxo_included, [
+              section(t.ark_wallet.exit_vtxo_included(n: included.length), [
                 for (final vtxo in included)
                   ArkVtxoRow(
                     vtxo: vtxo,
@@ -82,7 +82,7 @@ class ArkExitVtxoList extends StatelessWidget {
               ]),
             if (included.isNotEmpty && excluded.isNotEmpty) CoconutLayout.spacing_600h,
             if (excluded.isNotEmpty)
-              section(t.ark_wallet.exit_vtxo_excluded, [
+              section(t.ark_wallet.exit_vtxo_excluded(n: excluded.length), [
                 for (final vtxo in excluded)
                   ArkVtxoRow(
                     key: ValueKey('ark-exit-excluded-${vtxo.id}'),

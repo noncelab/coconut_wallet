@@ -718,7 +718,7 @@ void main() {
       await tester.tap(find.byKey(const Key('ark-exit-next')));
       await tester.pumpAndSettle();
 
-      expect(find.text(t.ark_wallet.exit_vtxo_summary(total: 5, excluded: 4)), findsOneWidget);
+      expect(find.text(t.ark_wallet.exit_vtxo_summary(n: 5, excluded: 4)), findsOneWidget);
       await tester.tap(find.byKey(const Key('ark-exit-vtxos')));
       await tester.pumpAndSettle();
 

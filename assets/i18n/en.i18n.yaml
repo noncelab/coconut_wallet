@@ -2474,9 +2474,18 @@ ark_wallet:
   exit_fee_short_button: "Add fee"
   exit_fee_topped_up: "Fee added. The exit continues once it confirms."
   exit_fee_top_up_failed: "Could not add the fee"
-  exit_vtxo_summary(total, excluded): "VTXO $total · $excluded left out"
-  exit_vtxo_included: "VTXOs to exit"
-  exit_vtxo_excluded: "Left out"
+  exit_vtxo_total(cardinal):
+    one: "1 VTXO"
+    other: "${n} VTXOs"
+  exit_vtxo_summary(cardinal):
+    one: "1 VTXO · ${excluded} left out"
+    other: "${n} VTXOs · ${excluded} left out"
+  exit_vtxo_included(cardinal):
+    one: "1 VTXO to exit"
+    other: "${n} VTXOs to exit"
+  exit_vtxo_excluded(cardinal):
+    one: "1 left out"
+    other: "${n} left out"
   exit_excluded_too_small: "Too small to exit"
   exit_excluded_uneconomic: "Exit fee is higher than the amount"
   exit_excluded_locked: "In use by another transaction"

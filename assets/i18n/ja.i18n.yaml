@@ -2471,9 +2471,18 @@ ark_wallet:
   exit_fee_short_button: "手数料を追加"
   exit_fee_topped_up: "手数料を追加しました。承認後に出金を続けます。"
   exit_fee_top_up_failed: "手数料を追加できませんでした"
-  exit_vtxo_summary(total, excluded): "VTXO 計$total個 · $excluded個除外"
-  exit_vtxo_included: "出金するVTXO"
-  exit_vtxo_excluded: "除外したVTXO"
+  exit_vtxo_total(cardinal):
+    one: "VTXO 計1個"
+    other: "VTXO 計${n}個"
+  exit_vtxo_summary(cardinal):
+    one: "VTXO 計1個 · ${excluded}個除外"
+    other: "VTXO 計${n}個 · ${excluded}個除外"
+  exit_vtxo_included(cardinal):
+    one: "出金するVTXO · 1"
+    other: "出金するVTXO · ${n}"
+  exit_vtxo_excluded(cardinal):
+    one: "除外したVTXO · 1"
+    other: "除外したVTXO · ${n}"
   exit_excluded_too_small: "金額が小さすぎて出金できません"
   exit_excluded_uneconomic: "出金手数料が金額より高いです"
   exit_excluded_locked: "他の取引で使用中のため出金できません"

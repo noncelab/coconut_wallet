@@ -386,9 +386,9 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                         children: [
                           Text(
                             quote.excluded.isEmpty
-                                ? 'VTXO ${t.ark_wallet.vtxo_count(n: quote.vtxoIds.length)}'
+                                ? t.ark_wallet.exit_vtxo_total(n: quote.vtxoIds.length)
                                 : t.ark_wallet.exit_vtxo_summary(
-                                  total: quote.vtxoIds.length + quote.excluded.length,
+                                  n: quote.vtxoIds.length + quote.excluded.length,
                                   excluded: quote.excluded.length,
                                 ),
                             style: CoconutTypography.body3_12.setColor(colors.secondaryText),

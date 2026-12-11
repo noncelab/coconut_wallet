@@ -2480,9 +2480,18 @@ ark_wallet:
   exit_fee_short_button: "수수료 더 옮기기"
   exit_fee_topped_up: "수수료를 더 옮겼어요. 확정되면 출금을 이어 가요."
   exit_fee_top_up_failed: "수수료를 옮기지 못했어요"
-  exit_vtxo_summary(total, excluded): "VTXO 총 $total개 · $excluded개 제외"
-  exit_vtxo_included: "출금할 VTXO"
-  exit_vtxo_excluded: "제외한 VTXO"
+  exit_vtxo_total(cardinal):
+    one: "VTXO 총 1개"
+    other: "VTXO 총 ${n}개"
+  exit_vtxo_summary(cardinal):
+    one: "VTXO 총 1개 · ${excluded}개 제외"
+    other: "VTXO 총 ${n}개 · ${excluded}개 제외"
+  exit_vtxo_included(cardinal):
+    one: "출금할 VTXO · 1"
+    other: "출금할 VTXO · ${n}"
+  exit_vtxo_excluded(cardinal):
+    one: "제외한 VTXO · 1"
+    other: "제외한 VTXO · ${n}"
   exit_excluded_too_small: "금액이 너무 작아 출금할 수 없어요"
   exit_excluded_uneconomic: "출금 수수료가 금액보다 커요"
   exit_excluded_locked: "다른 거래에 쓰이고 있어 출금할 수 없어요"
