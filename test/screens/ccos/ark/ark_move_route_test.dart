@@ -3,7 +3,10 @@ import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../fixtures/wallet_layout.dart';
 
 /// 숫자 글꼴로 나눠 그린 줄을 보이는 글자 그대로 찾음
 Finder _line(String text) => find.byWidgetPredicate(
@@ -12,6 +15,40 @@ Finder _line(String text) => find.byWidgetPredicate(
 );
 
 void main() {
+  group('total including fees', () {
+    setUpAll(loadWalletLayoutFonts);
+    tearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+    for (final locale in [AppLocale.de, AppLocale.id]) {
+      testWidgets('fill and export keep the total together below a long label (${locale.name})', (tester) async {
+        LocaleSettings.setLocaleSync(locale);
+        setWalletLayoutViewport(tester);
+        final x = t.ark_wallet;
+        for (final fill in [true, false]) {
+          await tester.pumpWidget(
+            walletLayoutApp(
+              locale,
+              ArkMoveRoute(
+                fromName: fill ? 'Coconut' : x.wallet_name,
+                fromBalance: '1,234,567 sats',
+                amount: const Text('123,456 sats'),
+                fees: ['${x.fee_network} 300 sats'],
+                total: '123,756 sats',
+                toName: fill ? x.wallet_name : 'Coconut',
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          final label = tester.getRect(find.text(x.move_total));
+          final amount = find.text('123,756 sats');
+          expect(tester.getTopLeft(amount).dy, greaterThanOrEqualTo(label.bottom));
+          expect(tester.getTopLeft(amount).dx, closeTo(label.left, .01));
+          final p = tester.renderObject<RenderParagraph>(amount);
+          expect(p.size.width, greaterThanOrEqualTo(p.getMaxIntrinsicWidth(double.infinity) - .01));
+        }
+      });
+    }
+  });
+
   setUp(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
   Future<void> pump(WidgetTester tester, ArkMoveRoute route) => tester.pumpWidget(

@@ -328,17 +328,22 @@ class ArkMoveRoute extends StatelessWidget {
                                   for (final fee in fees) Text.rich(arkNumberSpan(fee, secondary)),
                                   if (total != null) ...[
                                     CoconutLayout.spacing_100h,
-                                    Row(
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
                                       children: [
                                         Text(
                                           t.ark_wallet.move_total,
                                           style: CoconutTypography.body2_14.setColor(colors.secondaryText),
                                         ),
-                                        CoconutLayout.spacing_200w,
-                                        Text(
-                                          total!,
-                                          key: const Key('ark-move-total'),
-                                          style: CoconutTypography.body2_14_Number.setColor(colors.primaryText),
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            total!,
+                                            key: const Key('ark-move-total'),
+                                            style: CoconutTypography.body2_14_Number.setColor(colors.primaryText),
+                                          ),
                                         ),
                                       ],
                                     ),
