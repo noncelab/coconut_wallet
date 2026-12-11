@@ -3,7 +3,15 @@ import 'dart:io';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 거래 활동 상세 화면 문구가 6개 언어에 같은 구조로 있는지 확인한다.
+/// slang.yaml에 선언된 지원 언어 전체(기준 언어 제외)를 읽는다. 언어를 하드코딩하지 않는다.
+List<String> _supportedLocales() {
+  final text = File('slang.yaml').readAsStringSync();
+  final match = RegExp(r'locales:\s*\[(.*?)\]').firstMatch(text)!;
+  final base = RegExp(r'base_locale:\s*(\w+)').firstMatch(text)!.group(1)!;
+  return match.group(1)!.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty && e != base).toList();
+}
+
+/// 거래 활동 상세 화면 문구가 지원 언어 전체에 같은 구조로 있는지 확인한다.
 Map<String, String> _section(String locale) {
   final lines = File('assets/i18n/$locale.i18n.yaml').readAsLinesSync();
   final start = lines.indexOf('transaction_activity_screen:');
@@ -18,12 +26,26 @@ Map<String, String> _section(String locale) {
   return result;
 }
 
+/// hodl_insights 안의 goal_* 문자열 키(배열 값 포함)를 읽는다.
+Map<String, String> _goalKeys(String locale) {
+  final lines = File('assets/i18n/$locale.i18n.yaml').readAsLinesSync();
+  final start = lines.indexOf('hodl_insights:');
+  if (start < 0) throw StateError('$locale: hodl_insights 섹션이 없다');
+  final result = <String, String>{};
+  for (final line in lines.skip(start + 1)) {
+    if (!line.startsWith('  ')) break;
+    final match = RegExp(r'^  (goal_\w+): (.*)$').firstMatch(line);
+    if (match != null) result[match.group(1)!] = match.group(2)!;
+  }
+  return result;
+}
+
 Set<String> _params(String text) => RegExp(r'\$\{(\w+)\}').allMatches(text).map((m) => m.group(1)!).toSet();
 
 void main() {
   final ko = _section('ko');
 
-  for (final locale in ['en', 'de', 'es', 'ja', 'th']) {
+  for (final locale in _supportedLocales()) {
     group(locale, () {
       final other = _section(locale);
 
@@ -53,6 +75,23 @@ void main() {
       });
     });
   }
+
+  test('지원 언어가 slang.yaml 선언과 생성 코드에서 일치한다', () {
+    expect(AppLocale.values.map((l) => l.languageTag).toSet(), {'ko', ..._supportedLocales()});
+  });
+
+  group('hodl_insights goal_* 키', () {
+    final ko = _goalKeys('ko');
+    for (final locale in _supportedLocales()) {
+      test('$locale: ko와 같은 키 집합이고 매개변수 구조가 같다', () {
+        final other = _goalKeys(locale);
+        expect(other.keys.toSet(), ko.keys.toSet());
+        for (final key in ko.keys) {
+          expect(_params(other[key]!), _params(ko[key]!), reason: '$locale.$key 매개변수');
+        }
+      });
+    }
+  });
 
   test('생성된 번역이 언어별로 한국어로 대체되지 않고 표시된다', () {
     final koText = AppLocale.ko.buildSync().transaction_activity_screen;
