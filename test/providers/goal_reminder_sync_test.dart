@@ -12,16 +12,31 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class _Scheduler implements GoalReminderScheduler {
+class _Scheduler implements GoalReminderScheduler, GoalReminderScheduleQuery {
   final scheduled = <GoalReminderContent>[];
   int cancels = 0;
 
-  @override
-  Future<void> schedule(GoalReminderSettings settings, GoalPlanCycle cycle, GoalReminderContent content) async =>
-      scheduled.add(content);
+  /// OS에 예약이 남아 있는지. 테스트가 OS가 예약을 잃은 상황을 만들려고 직접 바꾼다.
+  bool pending = false;
+
+  /// null이면 존재 확인이 모호하다(실패)
+  bool? queryResult;
+  bool useQueryResult = false;
 
   @override
-  Future<void> cancel() async => cancels++;
+  Future<bool?> hasScheduled() async => useQueryResult ? queryResult : pending;
+
+  @override
+  Future<void> schedule(GoalReminderSettings settings, GoalPlanCycle cycle, GoalReminderContent content) async {
+    scheduled.add(content);
+    pending = true;
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancels++;
+    pending = false;
+  }
 
   @override
   Future<bool?> hasPermission() async => true;
@@ -303,6 +318,67 @@ void main() {
     screen.plan.selectCycle(GoalPlanCycle.weekly);
     await pumpEventQueue();
     expect(scheduler.scheduled, hasLength(2));
+  });
+
+  test('G-01: OS가 예약을 잃었으면 같은 내용이어도 새 컨트롤러가 복구한다', () async {
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
+    const content = GoalReminderContent('t', 'unchanged');
+    final first = GoalReminderController(scheduler: scheduler);
+    disposables.add(first.dispose);
+    await first.sync(GoalPlanCycle.monthly, content);
+    expect(scheduler.pending, isTrue);
+
+    scheduler.pending = false; // 프로세스는 적용 기록을 갖고 있는데 OS가 예약을 지웠다
+    final second = GoalReminderController(scheduler: scheduler);
+    disposables.add(second.dispose);
+    await second.sync(GoalPlanCycle.monthly, content);
+    expect(scheduler.pending, isTrue, reason: '앱 안의 적용 기록은 OS에 예약이 남아 있다는 증거가 아니다');
+    expect(scheduler.scheduled, hasLength(2));
+
+    // 예약이 남아 있으면 같은 내용은 다시 예약하지 않는다
+    final third = GoalReminderController(scheduler: scheduler);
+    disposables.add(third.dispose);
+    await third.sync(GoalPlanCycle.monthly, content);
+    expect(scheduler.scheduled, hasLength(2));
+  });
+
+  test('G-01: OS 예약 확인이 실패하거나 지원하지 않으면 건너뛰지 않고 예약한다', () async {
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
+    const content = GoalReminderContent('t', 'unchanged');
+    final first = GoalReminderController(scheduler: scheduler);
+    disposables.add(first.dispose);
+    await first.sync(GoalPlanCycle.monthly, content);
+
+    scheduler
+      ..useQueryResult = true
+      ..queryResult = null; // 모호함
+    final second = GoalReminderController(scheduler: scheduler);
+    disposables.add(second.dispose);
+    await second.sync(GoalPlanCycle.monthly, content);
+    expect(scheduler.scheduled, hasLength(2));
+  });
+
+  test('G-01: 끄기→켜기와 시각·수량 변경은 key가 달라 계속 다시 예약한다', () async {
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
+    final controller = GoalReminderController(scheduler: scheduler);
+    disposables.add(controller.dispose);
+    await controller.sync(GoalPlanCycle.monthly, const GoalReminderContent('t', 'a'));
+    expect(scheduler.scheduled, hasLength(1));
+
+    await controller.sync(GoalPlanCycle.monthly, const GoalReminderContent('t', 'b')); // 수량(본문) 변경
+    expect(scheduler.scheduled, hasLength(2));
+
+    controller.update(controller.settings.copyWith(hour: 7)); // 시각 변경
+    await controller.sync(GoalPlanCycle.monthly, const GoalReminderContent('t', 'b'));
+    expect(scheduler.scheduled, hasLength(3));
+
+    await controller.setEnabled(false); // 끄기
+    await controller.sync(GoalPlanCycle.monthly, const GoalReminderContent('t', 'b'));
+    expect(scheduler.cancels, 1);
+    await controller.setEnabled(true); // 켜기
+    await controller.sync(GoalPlanCycle.monthly, const GoalReminderContent('t', 'b'));
+    expect(scheduler.scheduled, hasLength(4));
+    expect(scheduler.pending, isTrue);
   });
 
   test('목표 저장소의 변경 알림이 목표 수정 때마다 올라간다', () async {
