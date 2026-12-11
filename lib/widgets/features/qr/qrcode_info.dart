@@ -9,6 +9,7 @@ class QrCodeInfo extends StatefulWidget {
   final String qrData;
   final String? displayText;
   final Widget? qrcodeTopWidget;
+  final Widget? amountInfo;
   final bool isAddress;
   final Widget? embedWidget;
   final GlobalKey? qrCaptureKey;
@@ -22,6 +23,7 @@ class QrCodeInfo extends StatefulWidget {
     required this.qrData,
     this.displayText,
     this.qrcodeTopWidget,
+    this.amountInfo,
     this.isAddress = false,
     this.embedWidget,
     this.qrCaptureKey,
@@ -53,7 +55,12 @@ class _QrCodeInfoState extends State<QrCodeInfo> {
             qrPadding: widget.qrPadding,
           ),
         ),
-        const SizedBox(height: 32),
+        if (widget.amountInfo != null) ...[
+          const SizedBox(height: 16),
+          widget.amountInfo!,
+          const SizedBox(height: 16),
+        ] else
+          const SizedBox(height: 32),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: CopyTextContainer(

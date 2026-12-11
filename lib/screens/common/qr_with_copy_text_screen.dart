@@ -24,6 +24,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:coconut_wallet/widgets/features/qr/qrcode_info.dart';
+import 'package:coconut_wallet/widgets/features/qr/receive_amount_info.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/view_data_handler/bc_ur_qr_view_handler.dart';
 
 class QrWithCopyTextScreen extends StatefulWidget {
@@ -336,6 +337,8 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
                 child: QrCodeInfo(
                   qrCaptureKey: _qrCaptureKey,
                   qrcodeTopWidget: widget.qrcodeTopWidget,
+                  amountInfo:
+                      widget.isAddress && _amountInSats != null ? ReceiveAmountInfo(amountSats: _amountInSats!) : null,
                   qrData: displayQrData,
                   displayText: displayTextData,
                   embedWidget: widget.showQrEmbedImage ? const CoconutLogoIcon(size: 16) : null,

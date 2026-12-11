@@ -1,4 +1,5 @@
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/analytics/amount_input_analytics.dart';
 import 'package:coconut_wallet/analytics/analytics_parameter_values.dart';
 import 'package:coconut_wallet/analytics/analytics_wallet_type.dart';
 import 'package:coconut_wallet/analytics/wallet_add_analytics.dart';
@@ -11,18 +12,10 @@ import 'package:coconut_wallet/analytics/analytics_value_formatter.dart';
 import 'package:coconut_wallet/analytics/user_cohort_analytics.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
-import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
-class Sink extends Fake implements FirebaseAnalytics {
-  final calls = <Invocation>[];
-  @override
-  dynamic noSuchMethod(Invocation invocation) {
-    calls.add(invocation);
-    return Future<void>.value();
-  }
-}
+import '../fixtures/analytics_sink.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -50,6 +43,17 @@ void main() {
     expect(calls.single.namedArguments[#name], event);
     expect(calls.single.namedArguments[#parameters], expected);
     sink.calls.clear();
+  }
+
+  for (final (toFiat, mode) in [(true, 'fiat'), (false, 'bitcoin')]) {
+    test(
+      'receive amount_input_unit_swapped input_mode=$mode',
+      () => check(
+        () => service.logAmountInputUnitSwapped(screen: AmountInputScreen.receive, toFiat: toFiat),
+        'amount_input_unit_swapped',
+        {'source': 'receive', 'input_mode': mode},
+      ),
+    );
   }
 
   for (final source in WalletAddEntrySource.values) {
