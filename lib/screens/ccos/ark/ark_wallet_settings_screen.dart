@@ -187,16 +187,10 @@ class ArkWalletSettingsScreen extends StatelessWidget {
 
   Future<void> _delete(BuildContext context, ArkWalletProvider wallet) async {
     final language = context.read<PreferenceProvider>().language;
-    if (!wallet.isBalanceKnown) {
-      await showInfoDialog(context, language, t.ark_wallet.delete_not_ready, t.ark_wallet.delete_not_ready_body);
-      return;
-    }
-    if (wallet.hasActiveExit) {
-      await showInfoDialog(context, language, t.ark_wallet.delete_blocked_title, t.ark_wallet.delete_exit_running);
-      return;
-    }
-    if (wallet.balance.total > 0) {
-      await showInfoDialog(context, language, t.ark_wallet.delete_blocked_title, t.ark_wallet.delete_blocked_body);
+    final block = await wallet.requestDeletion(confirmed: false);
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (block != null) {
+      await _showDeletionBlock(context, language, block);
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -215,7 +209,24 @@ class ArkWalletSettingsScreen extends StatelessWidget {
     );
     if (confirmed != true || !context.mounted) return;
     if (!await AppGuard.runWithoutPrivacyScreen(() => FlutterHotWalletAuthenticator(context).authenticate())) return;
-    await wallet.wipe();
-    if (context.mounted) Navigator.of(context).pop();
+    if (!context.mounted) return;
+    final finalBlock = await wallet.requestDeletion(confirmed: true);
+    if (!context.mounted) return;
+    if (finalBlock != null) {
+      await _showDeletionBlock(context, language, finalBlock);
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _showDeletionBlock(BuildContext context, String language, ArkDeletionBlock block) {
+    final copy = t.ark_wallet;
+    final (title, body) = switch (block) {
+      ArkDeletionBlock.notReady => (copy.delete_not_ready, copy.delete_not_ready_body),
+      ArkDeletionBlock.activeExit => (copy.delete_blocked_title, copy.delete_exit_running),
+      ArkDeletionBlock.balance => (copy.delete_blocked_title, copy.delete_blocked_body),
+      ArkDeletionBlock.feeReturn => (copy.delete_wait_title, copy.delete_fee_returning),
+    };
+    return showInfoDialog(context, language, title, body);
   }
 }

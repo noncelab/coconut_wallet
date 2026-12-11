@@ -371,6 +371,12 @@ class ArkWalletService implements ArkWalletBackend {
       withWallet(fingerprint, (_) => _exitFeeWallet(fingerprint).newAddress());
 
   @override
+  Future<bool> hasUnconfirmedExitFeeTransactions(String fingerprint, {required bool syncFirst}) => withWallet(
+    fingerprint,
+    (_) => feeWalletHasUnconfirmedTransactions(_exitFeeWallet(fingerprint), syncFirst: syncFirst),
+  );
+
+  @override
   ArkExitSteps exitSteps(String fingerprint) => _BarkExitSteps(this, fingerprint);
 
   @override
@@ -615,6 +621,21 @@ Future<ArkExitProgress> readArkExitProgress(
       pendingSats: pendingSats,
     ),
   );
+}
+
+/// 전파가 거절돼도 bark는 서명한 반환 거래를 보관한다. 동기화가 실패해도 로컬 기록을 확인한다.
+Future<bool> feeWalletHasUnconfirmedTransactions(
+  bark.OnchainWalletInterface feeWallet, {
+  required bool syncFirst,
+}) async {
+  if (syncFirst) {
+    try {
+      await feeWallet.sync_();
+    } catch (error) {
+      Logger.error('ArkWalletService: exit fee wallet sync failed before deletion: $error');
+    }
+  }
+  return (await feeWallet.transactions()).any((tx) => tx.confirmation == null);
 }
 
 /// bark로 출금 단계를 넘김

@@ -2535,6 +2535,8 @@ ark_wallet:
   exit_phase_kept: "출금하지 않았어요. 잔액은 Bark Wallet에 그대로 있어요."
   exit_running: "진행 중"
   delete_exit_running: "서버 없이 출금이 끝난 뒤에 지울 수 있어요."
+  delete_wait_title: "아직 지울 수 없어요"
+  delete_fee_returning: "출금 수수료를 돌려받은 뒤에 지울 수 있어요."
   wallet_balance(amount): "잔액 $amount"
   exit_intro: "서버가 응답하지 않을 때만 쓰세요. 미리 서명해 둔 거래를 차례로 블록에 올려 직접 꺼내요."
   exit_fact_time: "시간이 오래 걸려요"

@@ -2536,6 +2536,8 @@ ark_wallet:
   exit_phase_kept: "No se retiró. Tu saldo sigue en Bark Wallet."
   exit_running: "En curso"
   delete_exit_running: "Podrás borrarla cuando termine el retiro."
+  delete_wait_title: "Aún no se puede borrar"
+  delete_fee_returning: "Podrás borrarla cuando te devuelvan la comisión sobrante del retiro."
   wallet_balance(amount): "Saldo $amount"
   exit_intro: "Úsalo solo cuando el servidor de Ark no responda. Las transacciones prefirmadas se publican en bloques una tras otra para que retires tú mismo."
   exit_fact_time: "Tarda bastante"

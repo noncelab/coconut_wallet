@@ -2535,6 +2535,8 @@ ark_wallet:
   exit_phase_kept: "Not withdrawn. Your balance stays in Bark Wallet."
   exit_running: "In progress"
   delete_exit_running: "You can delete it after the exit finishes."
+  delete_wait_title: "Can't delete yet"
+  delete_fee_returning: "You can delete the wallet once the unused exit fee is returned."
   wallet_balance(amount): "Balance $amount"
   exit_intro: "Only use this when the Ark server isn't responding. Pre-signed transactions are published to blocks one by one to withdraw it yourself."
   exit_fact_time: "It takes a long time"

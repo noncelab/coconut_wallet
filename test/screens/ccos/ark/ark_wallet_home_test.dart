@@ -24,6 +24,7 @@ import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_settings_screen.dart'
 import 'package:coconut_wallet/screens/ccos/ark/ark_vtxo_list_screen.dart';
 import 'package:coconut_wallet/screens/ccos/store/widgets/ccos_store_creator_story.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_authenticator.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutPopup;
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
 import 'package:coconut_wallet/widgets/common/buttons/copy_text_container.dart';
@@ -256,7 +257,7 @@ void main() {
     expect(find.text(t.wallet_info_screen.backup_required), findsOneWidget);
   });
 
-  Future<void> openSettings(WidgetTester tester) async {
+  Future<void> requestDeletion(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('ark-wallet-settings')));
     await tester.pumpAndSettle();
     await tester.tap(find.text(t.wallet_info_screen.delete_wallet));
@@ -266,7 +267,7 @@ void main() {
   testWidgets('deleting an empty wallet asks first, then returns to the start view', (tester) async {
     final wallet = await walletWith(restored: true);
     await pump(tester, wallet);
-    await openSettings(tester);
+    await requestDeletion(tester);
 
     expect(find.text(TextUtils.preventLineBreakInsideWords(t.ark_wallet.delete_description)), findsOneWidget);
     await tester.tap(find.text(t.delete));
@@ -276,6 +277,106 @@ void main() {
     expect(find.byType(ArkWalletSettingsScreen), findsNothing);
     expect(find.text(t.ark_wallet.create_new), findsOneWidget);
   });
+
+  Future<CoconutPopup> deletionDialogForExit(
+    WidgetTester tester,
+    ArkExitPhase phase, {
+    bool feeReturned = false,
+    int sats = 0,
+    bool? unconfirmedFeeTransactions = false,
+  }) async {
+    final wallet = await walletWith(
+      restored: true,
+      sats: sats,
+      setup: (backend) {
+        backend.steps.pending = feeReturned ? 0 : 3000;
+        backend.unconfirmedFeeTransactions = unconfirmedFeeTransactions;
+      },
+    );
+    await wallet.beginExit(
+      ArkExitSession(
+        vtxoIds: const ['a'],
+        amountSats: 30000,
+        destination: 'bcrt1qmine',
+        fundingSats: 3000,
+        feeRateSatPerVb: 2,
+        firstExpiryHeight: 5000,
+        startedAt: DateTime(2026, 11, 18),
+        phase: phase,
+        feeReturned: feeReturned,
+      ),
+    );
+    await pump(tester, wallet);
+    await requestDeletion(tester);
+    expect(wallet.balance.total, sats);
+    expect(wallet.exit!.phase, phase);
+    expect(wallet.exit!.isSettled, feeReturned);
+    return tester.widget<CoconutPopup>(find.byType(CoconutPopup));
+  }
+
+  testWidgets('deletion during an active exit keeps the running-exit notice', (tester) async {
+    final dialog = await deletionDialogForExit(tester, ArkExitPhase.funding);
+    expect(dialog.title, t.ark_wallet.delete_blocked_title);
+    expect(dialog.description, t.ark_wallet.delete_exit_running);
+  });
+
+  testWidgets('deletion waits for an unconfirmed return even when the exit records its fees as returned', (
+    tester,
+  ) async {
+    final dialog = await deletionDialogForExit(
+      tester,
+      ArkExitPhase.done,
+      feeReturned: true,
+      unconfirmedFeeTransactions: true,
+    );
+    expect(dialog.title, t.ark_wallet.delete_wait_title);
+    expect(dialog.description, t.ark_wallet.delete_fee_returning);
+  });
+
+  testWidgets('deletion stays blocked when the fee wallet transaction history cannot be read', (tester) async {
+    final dialog = await deletionDialogForExit(
+      tester,
+      ArkExitPhase.done,
+      feeReturned: true,
+      unconfirmedFeeTransactions: null,
+    );
+    expect(dialog.title, t.ark_wallet.delete_not_ready);
+    expect(dialog.description, t.ark_wallet.delete_not_ready_body);
+  });
+
+  testWidgets('deletion explains a remaining Ark balance before an outstanding fee refund', (tester) async {
+    final dialog = await deletionDialogForExit(tester, ArkExitPhase.done, sats: 200);
+    expect(dialog.title, t.ark_wallet.delete_blocked_title);
+    expect(dialog.description, t.ark_wallet.delete_blocked_body);
+  });
+
+  testWidgets('deletion rechecks the local fee wallet before wiping after confirmation', (tester) async {
+    late FakeArkBackend backend;
+    final wallet = await walletWith(restored: true, setup: (fake) => backend = fake);
+    await pump(tester, wallet);
+    await requestDeletion(tester);
+    expect(tester.widget<CoconutPopup>(find.byType(CoconutPopup)).title, t.alert.wallet_delete.confirm_delete);
+    backend.unconfirmedFeeTransactions = true;
+    await tester.tap(find.text(t.delete));
+    await tester.pumpAndSettle();
+    expect(wallet.hasWallet, isTrue);
+    expect(tester.widget<CoconutPopup>(find.byType(CoconutPopup)).description, t.ark_wallet.delete_fee_returning);
+  });
+
+  for (final phase in [ArkExitPhase.done, ArkExitPhase.failed]) {
+    testWidgets('deletion after $phase explains the outstanding exit fee refund', (tester) async {
+      final dialog = await deletionDialogForExit(tester, phase);
+      expect(dialog.title, '아직 지울 수 없어요');
+      expect(dialog.description, '출금 수수료를 돌려받은 뒤에 지울 수 있어요.');
+      expect(find.text(TextUtils.preventLineBreakInsideWords(t.ark_wallet.delete_blocked_title)), findsNothing);
+    });
+
+    testWidgets('deletion after $phase asks for confirmation once fees are returned', (tester) async {
+      final dialog = await deletionDialogForExit(tester, phase, feeReturned: true);
+      expect(dialog.title, t.alert.wallet_delete.confirm_delete);
+      expect(dialog.description, t.ark_wallet.delete_description);
+    });
+  }
 
   testWidgets('settings show notifications and the Ark server under the Ark wallet section, without the chain server', (
     tester,
@@ -377,7 +478,7 @@ void main() {
   testWidgets('a wallet with balance cannot be deleted', (tester) async {
     final wallet = await walletWith(restored: true, sats: 1000);
     await pump(tester, wallet);
-    await openSettings(tester);
+    await requestDeletion(tester);
 
     expect(find.text(TextUtils.preventLineBreakInsideWords(t.ark_wallet.delete_blocked_title)), findsOneWidget);
     expect(find.text(TextUtils.preventLineBreakInsideWords(t.ark_wallet.delete_description)), findsNothing);
@@ -393,7 +494,7 @@ void main() {
     final wallet = await fakeArkWalletProvider(backend: backend, secrets: secrets, keepPrefs: true);
     await wallet.openAfterAppEntrance();
     await pump(tester, wallet);
-    await openSettings(tester);
+    await requestDeletion(tester);
 
     expect(find.text(TextUtils.preventLineBreakInsideWords(t.ark_wallet.delete_not_ready)), findsOneWidget);
     expect(wallet.hasWallet, isTrue);

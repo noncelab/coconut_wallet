@@ -2550,6 +2550,8 @@ ark_wallet:
   exit_phase_kept: "Tidak ditarik. Saldo tetap ada di Bark Wallet."
   exit_running: "Dalam proses"
   delete_exit_running: "Dompet bisa dihapus setelah penarikan tanpa server selesai."
+  delete_wait_title: "Belum bisa dihapus"
+  delete_fee_returning: "Dompet bisa dihapus setelah sisa biaya penarikan dikembalikan."
   wallet_balance(amount): "Saldo $amount"
   exit_intro: "Gunakan hanya jika server tidak merespons. Anda bisa menarik bitcoin sendiri dengan menyiarkan transaksi yang sudah ditandatangani agar dicatat dalam blok secara berurutan."
   exit_fact_time: "Prosesnya lama"

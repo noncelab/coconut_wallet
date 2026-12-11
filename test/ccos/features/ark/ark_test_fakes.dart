@@ -245,6 +245,12 @@ class FakeArkExitSteps implements ArkExitSteps {
 
 mixin FakeArkExit implements ArkWalletBackend {
   final FakeArkExitSteps steps = FakeArkExitSteps();
+  bool? unconfirmedFeeTransactions = false;
+
+  @override
+  Future<bool> hasUnconfirmedExitFeeTransactions(String fingerprint, {required bool syncFirst}) async =>
+      unconfirmedFeeTransactions ?? (throw StateError('fee wallet history unavailable'));
+
   ArkExitQuote quote = const ArkExitQuote(
     vtxoIds: ['a'],
     amountSats: 30000,

@@ -2533,6 +2533,8 @@ ark_wallet:
   exit_phase_kept: "出金していません。残高はBark Walletにそのままあります。"
   exit_running: "進行中"
   delete_exit_running: "出金が終わった後に削除できます。"
+  delete_wait_title: "まだ削除できません"
+  delete_fee_returning: "出金手数料の残りが戻ったら削除できます。"
   wallet_balance(amount): "残高 $amount"
   exit_intro: "サーバーが応答しないときだけ使ってください。事前に署名した取引を順にブロックに載せて、自分で引き出します。"
   exit_fact_time: "時間がかかります"

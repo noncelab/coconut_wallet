@@ -23,6 +23,8 @@ enum ArkCreateStep { keys, connecting, restoring, findingFunds, ready }
 
 enum ArkSendOutcome { sent, pending, failed }
 
+enum ArkDeletionBlock { notReady, activeExit, balance, feeReturn }
+
 class ArkSendResult {
   const ArkSendResult(this.outcome, {this.movementId, this.error});
 
@@ -791,6 +793,24 @@ class ArkWalletProvider extends ChangeNotifier {
   }
 
   Future<void> wipe() => _serial(_wipe);
+
+  /// 확인창을 열기 전에 동기화하고, 인증 후에는 현재 로컬 상태를 다시 확인한 뒤 같은 작업 안에서 지운다.
+  Future<ArkDeletionBlock?> requestDeletion({required bool confirmed}) => _serial(() async {
+    if (!isBalanceKnown) return ArkDeletionBlock.notReady;
+    if (hasActiveExit) return ArkDeletionBlock.activeExit;
+    if (_balance.total > 0) return ArkDeletionBlock.balance;
+    if (_exit?.isSettled == false) return ArkDeletionBlock.feeReturn;
+    try {
+      if (await _backend.hasUnconfirmedExitFeeTransactions(_info!.fingerprint, syncFirst: !confirmed)) {
+        return ArkDeletionBlock.feeReturn;
+      }
+    } catch (error) {
+      Logger.error('ArkWalletProvider: could not read exit fee wallet history: $error');
+      return ArkDeletionBlock.notReady;
+    }
+    if (confirmed) await _wipe();
+    return null;
+  });
 
   Future<void> _wipe() async {
     _stopSync();

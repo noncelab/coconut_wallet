@@ -2534,6 +2534,8 @@ ark_wallet:
   exit_phase_kept: "Nicht ausgezahlt. Dein Guthaben bleibt in Bark Wallet."
   exit_running: "Läuft"
   delete_exit_running: "Löschen geht nach der Auszahlung."
+  delete_wait_title: "Noch nicht löschbar"
+  delete_fee_returning: "Du kannst das Wallet löschen, sobald die restliche Gebühr für die Auszahlung erstattet ist."
   wallet_balance(amount): "Guthaben $amount"
   exit_intro: "Nur verwenden, wenn der Ark-Server nicht antwortet. Vorab signierte Transaktionen werden nacheinander in Blöcke gebracht, damit du selbst abhebst."
   exit_fact_time: "Es dauert lange"
