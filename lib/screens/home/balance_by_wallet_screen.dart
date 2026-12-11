@@ -4,10 +4,10 @@ import 'package:coconut_design_system/coconut_design_system.dart' show CoconutLa
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
-import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
+import 'package:coconut_wallet/providers/view_model/home/balance_by_wallet_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_appearance_provider.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart' show walletBalanceHistoryFlight;
@@ -66,81 +66,31 @@ class BalanceByWalletScreen extends StatefulWidget {
 }
 
 class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
-  HomeWidgetPeriod _period = HomeWidgetPeriod.month;
-  WalletBalanceSort _sort = WalletBalanceSort.balance;
+  late final BalanceByWalletViewModel _model = BalanceByWalletViewModel(insights: widget.viewModel);
 
-  /// 칩을 눌러 뺀 지갑. 이 화면에 있는 동안만 유지한다.
-  Set<int> _excluded = {};
-
-  /// 차트를 길게 누른 날(기간 안 몇 번째 날). 누르고 있는 동안만 있다.
-  int? _focused;
-
-  HodlInsightsViewModel get vm => widget.viewModel;
-
-  int get _days =>
-      _period == HomeWidgetPeriod.all
-          ? math.max(2, vm.data.daysSinceFirstTransaction(walletIds: vm.walletIds))
-          : _period.days;
-
-  List<WalletBalanceInput> _inputs(int days) {
-    final data = vm.data;
-    final scope = vm.walletIds;
-    return [
-      for (final wallet in data.wallets)
-        if (scope == null || scope.contains(wallet.id))
-          () {
-            final isVault = wallet.walletImportSource == WalletImportSource.coconutVault;
-            DateTime? first;
-            for (final tx in data.transactionRecordsOf(wallet.id)) {
-              if (first == null || tx.timestamp.isBefore(first)) first = tx.timestamp;
-            }
-            return WalletBalanceInput(
-              walletId: wallet.id,
-              name: wallet.name,
-              balances: data.dailyBalances(walletIds: [wallet.id], days: days),
-              firstTransactionAt: first,
-              tags: WalletBalanceDetailMath.tagsOf(
-                hasLocalKey: wallet.hasLocalKey,
-                isVault: isVault,
-                isMultisig: wallet.walletType == WalletType.multiSignature,
-              ),
-              colorIndex: isVault ? wallet.colorIndex : null,
-            );
-          }(),
-    ];
+  @override
+  void dispose() {
+    _model.dispose();
+    super.dispose();
   }
-
-  void _toggle(int walletId, List<WalletBalanceInput> wallets) => setState(() {
-    _excluded = WalletBalanceDetailMath.toggleExcluded(_excluded, walletId, [for (final w in wallets) w.walletId]);
-    _focused = null;
-  });
 
   void _openWallet(int walletId) =>
       Navigator.of(context).pushNamed(AppRouteNames.walletDetail, arguments: WalletDetailRouteArgs(id: walletId));
 
-  String _number(int sats) => vm.data.unit.displayBitcoinAmount(sats);
-  String _text(int sats) => vm.data.unit.displayBitcoinAmount(sats, withUnit: true);
   HomeAmount _amount(int sats) =>
-      HomeAmount(_number(sats), vm.data.unit.symbol, unitFirst: vm.data.unit.isPrefixSymbol);
+      HomeAmount(_model.number(sats), _model.unit.symbol, unitFirst: _model.unit.isPrefixSymbol);
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     return ListenableBuilder(
-      listenable: vm,
+      listenable: _model,
       builder: (context, _) {
-        final days = _days;
-        final dates = HomeWidgetMath.lastDays(vm.data.now, days);
-        final wallets = _inputs(days);
-        final existing = {for (final wallet in wallets) wallet.walletId};
-        // 삭제된 지갑·전부 제외된 상태를 바로잡아 칩·안내·집계가 같은 지갑을 가리키게 한다.
-        final excluded = WalletBalanceDetailMath.normalizeExcluded(_excluded, existing);
-        final breakdown = WalletBalanceDetailMath.compose(
-          wallets: wallets,
-          excluded: excluded,
-          days: dates,
-          sort: _sort,
-        );
+        final state = _model.compute();
+        final dates = state.dates;
+        final wallets = state.wallets;
+        final excluded = state.excluded;
+        final breakdown = state.breakdown;
         if (wallets.isEmpty) {
           return Scaffold(
             backgroundColor: colors.homeBackground,
@@ -162,7 +112,7 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
             ),
           );
         }
-        final focused = _focused != null && _focused! < dates.length ? _focused : null;
+        final focused = state.focused;
         return Scaffold(
           backgroundColor: colors.homeBackground,
           appBar: CoconutAppBar.build(
@@ -183,7 +133,7 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
                     chipKeyPrefix: 'balance-by-wallet-chip-',
                     shares: [for (final wallet in wallets) _shareOf(wallet)],
                     excluded: excluded,
-                    onToggle: (id) => _toggle(id, wallets),
+                    onToggle: _model.toggleWallet,
                   ),
                   CoconutLayout.spacing_400h,
                 ] else if (showAddWalletGuide && wallets.length == 1) ...[
@@ -204,14 +154,10 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
                         breakdown: breakdown,
                         totalWallets: wallets.length,
                         excludedCount: excluded.length,
-                        period: _period,
+                        period: _model.period,
                         amount: _amount,
-                        text: _text,
-                        onPeriod:
-                            (period) => setState(() {
-                              _period = period;
-                              _focused = null;
-                            }),
+                        text: _model.text,
+                        onPeriod: _model.selectPeriod,
                       ),
                     ),
                   ),
@@ -221,10 +167,10 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
                   breakdown: breakdown,
                   dates: dates,
                   focused: focused,
-                  number: _number,
-                  text: _text,
-                  unitLabel: vm.data.unit.symbol,
-                  onFocus: (index) => setState(() => _focused = index),
+                  number: _model.number,
+                  text: _model.text,
+                  unitLabel: _model.unit.symbol,
+                  onFocus: _model.focus,
                 ),
                 if (excluded.isNotEmpty) ...[
                   CoconutLayout.spacing_300h,
@@ -245,10 +191,10 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
                 CoconutLayout.spacing_400h,
                 _WalletListCard(
                   breakdown: breakdown,
-                  sort: _sort,
-                  onSort: (sort) => setState(() => _sort = sort),
+                  sort: _model.sort,
+                  onSort: _model.selectSort,
                   amount: _amount,
-                  text: _text,
+                  text: _model.text,
                   onOpen: _openWallet,
                 ),
               ],
