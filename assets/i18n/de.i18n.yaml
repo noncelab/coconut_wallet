@@ -2305,7 +2305,7 @@ ark_wallet:
   invoice_failed: "Rechnung konnte nicht erstellt werden"
   received(amount): "$amount empfangen"
   filled(amount): "$amount eingezahlt"
-  onchain_hint: "On-Chain-Bitcoin über Guthaben importieren hinzufügen"
+  onchain_hint: "Mit „Einzahlen“ kannst du On-Chain-Bitcoin hinzufügen"
   send_to: "An"
   send_to_hint: "Ark-Adresse oder Lightning-Rechnung"
   scan: "Scannen"

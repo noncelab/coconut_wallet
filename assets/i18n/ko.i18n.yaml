@@ -2306,7 +2306,7 @@ ark_wallet:
   invoice_failed: "인보이스를 만들지 못했어요"
   received(amount): "$amount 받았어요"
   filled(amount): "$amount 채웠어요"
-  onchain_hint: "온체인 비트코인은 잔액 가져오기로 넣을 수 있어요"
+  onchain_hint: "온체인 비트코인은 채우기로 넣을 수 있어요"
   send_to: "받는 주소"
   send_to_hint: "아크 주소나 라이트닝 인보이스"
   scan: "스캔"

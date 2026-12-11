@@ -21,6 +21,13 @@ import '../../../ccos/features/ark/ark_test_fakes.dart';
 void main() {
   setUp(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
+  for (final locale in AppLocale.values) {
+    test('the on-chain hint names the home action in ${locale.name}', () {
+      LocaleSettings.setLocaleSync(locale);
+      expect(t.ark_wallet.onchain_hint, contains(t.ark_wallet.fill));
+    });
+  }
+
   Future<ArkWalletProvider> pump(
     WidgetTester tester, {
     FakeArkBackend? backend,

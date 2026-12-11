@@ -2304,7 +2304,7 @@ ark_wallet:
   invoice_failed: "インボイスを作成できませんでした"
   received(amount): "$amount を受け取りました"
   filled(amount): "$amount を入金しました"
-  onchain_hint: "オンチェーンのビットコインは残高の取り込みで入れられます"
+  onchain_hint: "オンチェーンのビットコインは「入金」で入れられます"
   send_to: "送り先"
   send_to_hint: "ArkアドレスまたはLightningインボイス"
   scan: "スキャン"

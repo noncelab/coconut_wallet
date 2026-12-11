@@ -2306,7 +2306,7 @@ ark_wallet:
   invoice_failed: "Couldn't create the invoice"
   received(amount): "Received $amount"
   filled(amount): "Added $amount"
-  onchain_hint: "Bring in on-chain bitcoin with Import balance"
+  onchain_hint: "Use Add funds to bring in on-chain bitcoin"
   send_to: "To"
   send_to_hint: "Ark address or Lightning invoice"
   scan: "Scan"

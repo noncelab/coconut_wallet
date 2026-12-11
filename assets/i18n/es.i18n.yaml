@@ -2307,7 +2307,7 @@ ark_wallet:
   invoice_failed: "No se pudo crear la factura"
   received(amount): "Recibido $amount"
   filled(amount): "Añadido $amount"
-  onchain_hint: "Trae bitcoin on-chain con Importar saldo"
+  onchain_hint: "Usa Añadir para ingresar bitcoin on-chain"
   send_to: "Para"
   send_to_hint: "Dirección Ark o factura Lightning"
   scan: "Escanear"
