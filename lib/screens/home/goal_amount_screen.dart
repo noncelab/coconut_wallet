@@ -20,6 +20,7 @@ import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_amount_views.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
+import 'package:coconut_wallet/providers/view_model/home/goal_plan_view_model.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_plan_card.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_reminder_card.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
@@ -136,7 +137,7 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
   final Set<int> _excluded = {};
 
   /// 모으기 계획과 모으기 알림. 알림은 계획의 주기와 이번에 모을 수량을 따른다.
-  late final GoalPlanController _plan = GoalPlanController(today: viewModel.data.now);
+  late final GoalPlanViewModel _plan = GoalPlanViewModel(today: viewModel.data.now);
   late final GoalReminderController _reminder = GoalReminderController();
 
   @override

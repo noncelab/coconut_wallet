@@ -5,7 +5,8 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
-import 'package:coconut_wallet/widgets/features/home/widgets/goal_plan_card.dart';
+import 'package:coconut_wallet/providers/view_model/home/goal_plan_view_model.dart';
+import 'package:coconut_wallet/services/home/goal_plan_math.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -13,7 +14,7 @@ import 'package:flutter/material.dart';
 /// 주기는 모으기 계획을 따르고, 시각·요일(매주)·날짜(매월)와 알림에 수량을 보여 줄지 고른다.
 class GoalReminderCard extends StatelessWidget {
   final GoalReminderController reminder;
-  final GoalPlanController plan;
+  final GoalPlanViewModel plan;
 
   /// 이번에 모을 수량(sats). 모으기 계획이 없으면(목표 없음·이미 달성) null
   final int? amountSats;
