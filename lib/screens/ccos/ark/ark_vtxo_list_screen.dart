@@ -196,9 +196,7 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
                               line:
                                   wallet.isRenewing(vtxo.id)
                                       ? t.ark_wallet.vtxo_renewing
-                                      : group.kind == ArkVtxoGroupKind.expired
-                                      ? t.ark_wallet.expiry_expired
-                                      : t.ark_wallet.expires(time: arkExpiryText(vtxo.blocksLeft(wallet.tipHeight))),
+                                      : arkVtxoExpiryLine(vtxo.blocksLeft(tip)),
                               urgent: group.kind == ArkVtxoGroupKind.expired || group.kind == ArkVtxoGroupKind.expiring,
                               selected: selected?.contains(vtxo.id),
                               onTap: () {

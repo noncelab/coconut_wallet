@@ -95,15 +95,17 @@ class ArkVtxoDetailScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-                CoconutLayout.spacing_200h,
-                Text(
-                  t.ark_wallet.vtxo_lifetime_line(
-                    total: arkDurationText(wallet.vtxoLifetime!),
-                    left: arkDurationText(blocksLeft == null || blocksLeft < 0 ? 0 : blocksLeft),
+                if (blocksLeft != null && blocksLeft > 0) ...[
+                  CoconutLayout.spacing_200h,
+                  Text(
+                    t.ark_wallet.vtxo_lifetime_line(
+                      total: arkDurationText(wallet.vtxoLifetime!),
+                      left: arkDurationText(blocksLeft),
+                    ),
+                    key: const Key('ark-vtxo-lifetime-line'),
+                    style: CoconutTypography.body3_12.setColor(colors.secondaryText),
                   ),
-                  key: const Key('ark-vtxo-lifetime-line'),
-                  style: CoconutTypography.body3_12.setColor(colors.secondaryText),
-                ),
+                ],
               ],
               CoconutLayout.spacing_500h,
               ArkInfoBox(

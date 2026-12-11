@@ -595,6 +595,63 @@ void main() {
       );
     });
 
+    testWidgets('a locked VTXO shows its expiry, an unknown tip, or a renewal without changing groups', (tester) async {
+      late FakeArkBackend fake;
+      final wallet = await walletWith(
+        restored: true,
+        setup: (backend) {
+          fake = backend;
+          backend.vtxoList = [fakeVtxo('busy', expiry: 999, locked: true)];
+        },
+      );
+      await pump(tester, wallet);
+      await openList(tester);
+      final row = find.byKey(const ValueKey('ark-vtxo-busy'));
+      expect(find.text('${t.ark_wallet.group_locked} · 1'), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text(t.ark_wallet.expiry_expired)), findsOneWidget);
+
+      fake.tip = null;
+      await wallet.syncNow();
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: row, matching: find.text('-')), findsOneWidget);
+
+      fake.renewing = {'busy'};
+      await wallet.syncNow();
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: row, matching: find.text(t.ark_wallet.vtxo_renewing)), findsOneWidget);
+    });
+
+    testWidgets('VTXO detail shows the last block of its lifetime and drops the line at expiry', (tester) async {
+      late FakeArkBackend fake;
+      final wallet = await walletWith(
+        restored: true,
+        setup: (backend) {
+          fake = backend;
+          backend
+            ..vtxoList = [fakeVtxo('last', expiry: 1001)]
+            ..lifetime = 144;
+        },
+      );
+      await pump(tester, wallet);
+      await openList(tester);
+      await tester.tap(find.byKey(const ValueKey('ark-vtxo-last')));
+      await tester.pumpAndSettle();
+      final line = find.byKey(const Key('ark-vtxo-lifetime-line'));
+      expect(
+        tester.widget<Text>(line).data,
+        t.ark_wallet.vtxo_lifetime_line(total: t.ark_wallet.duration_one_day, left: t.ark_wallet.duration_under_hour),
+      );
+
+      for (final tip in [1001, 1002]) {
+        fake.tip = tip;
+        await wallet.syncNow();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('ark-vtxo-lifetime')), findsOneWidget);
+        expect(find.text(t.ark_wallet.expiry_expired), findsWidgets);
+        expect(line, findsNothing);
+      }
+    });
+
     testWidgets('an expired VTXO still gets the renew nudge, saying it already expired', (tester) async {
       await pump(
         tester,
@@ -813,6 +870,45 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('exit intro shows the quoted expiry only while it is in the future', (tester) async {
+      late FakeArkBackend fake;
+      final wallet = await walletWith(restored: true, setup: (backend) => fake = backend..tip = 4999);
+      await openExit(tester, wallet);
+      final line = find.byKey(const Key('ark-exit-expiry'));
+      expect(tester.widget<Text>(line).data, t.ark_wallet.exit_expiry(time: t.ark_wallet.expiry_within_hour));
+
+      for (final tip in [null, 5000, 5001]) {
+        fake.tip = tip;
+        await wallet.syncNow();
+        await tester.pumpAndSettle();
+        expect(line, findsNothing, reason: 'tip $tip');
+      }
+    });
+
+    testWidgets('the exit VTXO sheet shows a dash when the tip becomes unknown', (tester) async {
+      late FakeArkBackend fake;
+      final wallet = await walletWith(
+        restored: true,
+        setup: (backend) {
+          fake = backend;
+          backend.vtxoList = [fakeVtxo('a', expiry: 1012)];
+        },
+      );
+      await openExit(tester, wallet);
+      await tester.tap(find.byKey(const Key('ark-exit-next')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ark-exit-vtxos')));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('ark-vtxo-a'));
+      final future = t.ark_wallet.expires(time: t.ark_wallet.expiry_hours(n: 2));
+      expect(find.descendant(of: row, matching: find.text(future)), findsOneWidget);
+
+      fake.tip = null;
+      await wallet.syncNow();
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: row, matching: find.text('-')), findsOneWidget);
     });
 
     testWidgets('a running exit shows its stage in settings and on the exit screen, and blocks deleting', (

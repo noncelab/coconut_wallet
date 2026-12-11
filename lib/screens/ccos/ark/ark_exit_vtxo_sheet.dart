@@ -44,12 +44,8 @@ class ArkExitVtxoList extends StatelessWidget {
       for (final id in quote.excluded.keys)
         if (byId[id] case final vtxo?) vtxo,
     ];
-    String line(ArkVtxo vtxo) {
-      if (wallet.isRenewing(vtxo.id)) return t.ark_wallet.vtxo_renewing;
-      final left = vtxo.blocksLeft(wallet.tipHeight);
-      if (left != null && left <= 0) return t.ark_wallet.expiry_expired;
-      return t.ark_wallet.expires(time: arkExpiryText(left));
-    }
+    String line(ArkVtxo vtxo) =>
+        wallet.isRenewing(vtxo.id) ? t.ark_wallet.vtxo_renewing : arkVtxoExpiryLine(vtxo.blocksLeft(wallet.tipHeight));
 
     Widget section(String title, List<ArkVtxoRow> rows) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

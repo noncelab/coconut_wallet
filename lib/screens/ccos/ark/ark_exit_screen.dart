@@ -141,7 +141,7 @@ class _ArkExitIntroState extends State<_ArkExitIntro> {
               title: t.ark_wallet.exit_fact_ark,
               line: t.ark_wallet.exit_fact_ark_line,
             ),
-            if (blocksToExpiry != null) ...[
+            if (blocksToExpiry != null && blocksToExpiry > 0) ...[
               CoconutLayout.spacing_400h,
               Text(
                 t.ark_wallet.exit_expiry(time: arkExpiryText(blocksToExpiry)),

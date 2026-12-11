@@ -10,6 +10,12 @@ String arkExpiryText(int? blocksLeft) {
   return days == 1 ? t.ark_wallet.expiry_one_day : t.ark_wallet.expiry_days(n: days);
 }
 
+/// 목록과 출금 시트에 표시하는 VTXO의 만료 상태
+String arkVtxoExpiryLine(int? blocksLeft) {
+  final time = arkExpiryText(blocksLeft);
+  return blocksLeft != null && blocksLeft > 0 ? t.ark_wallet.expires(time: time) : time;
+}
+
 /// 블록 수를 대략의 기간으로, 블록 하나 10분
 String arkDurationText(int blocks) {
   if (blocks < 6) return t.ark_wallet.duration_under_hour;
