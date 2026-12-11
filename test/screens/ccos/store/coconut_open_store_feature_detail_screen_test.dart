@@ -9,6 +9,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/ccos/ccos_feature_status.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_server_config.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
+import 'package:coconut_wallet/providers/view_model/ccos/ccos_store_view_model.dart';
 import 'package:coconut_wallet/screens/ccos/store/coconut_open_store_feature_detail_screen.dart';
 import 'package:coconut_wallet/screens/settings/theme_bottom_sheet.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
@@ -475,5 +476,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(opacity(), 0);
     });
+  });
+  group('collapsed store bar with real fonts', () {
+    setUpAll(loadWalletLayoutFonts);
+    for (final locale in [AppLocale.en, AppLocale.de, AppLocale.id]) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('one action stays right of the icon in all four states (${locale.name}, $scale)', (tester) async {
+          LocaleSettings.setLocaleSync(locale);
+          final x = t.ccos.store;
+          for (final (state, label) in [
+            (CcosStoreItemState.added, x.open),
+            (CcosStoreItemState.applied, x.open),
+            (CcosStoreItemState.notAdded, x.add),
+            (CcosStoreItemState.unavailable, x.mainnet_only),
+          ]) {
+            await tester.pumpWidget(const SizedBox.shrink());
+            ArkServerConfig.isRegtestOverride = true;
+            ArkServerConfig.isConfiguredOverride = state != CcosStoreItemState.unavailable;
+            await _pump(
+              tester,
+              ArkFeature.id,
+              activated: {if (state == CcosStoreItemState.added || state == CcosStoreItemState.applied) ArkFeature.id},
+              arkInUse: state == CcosStoreItemState.applied,
+              size: const Size(320, 568),
+              scale: scale,
+            );
+            final ctrl = tester.widget<ListView>(find.byType(ListView).first).controller!;
+            ctrl.jumpTo(ctrl.position.maxScrollExtent);
+            await tester.pumpAndSettle();
+            final icon = find.byKey(const ValueKey('ccos-detail-appbar-content'));
+            expect(tester.widget<AnimatedOpacity>(icon).opacity, 1);
+            final action = find.byKey(const ValueKey('ccos-detail-appbar-action'));
+            final bounds = tester.getRect(action);
+            expect(bounds.left, greaterThanOrEqualTo(tester.getTopRight(icon).dx), reason: state.name);
+            expect(bounds.right, lessThanOrEqualTo(304.01));
+            final text = find.descendant(of: action, matching: find.byType(Text));
+            expect(text, findsOneWidget);
+            expect(tester.widget<Text>(text).data, label);
+            expect(tester.takeException(), isNull);
+          }
+        });
+      }
+    }
   });
 }

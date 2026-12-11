@@ -52,6 +52,7 @@ class _CoconutOpenStoreFeatureDetailView extends StatefulWidget {
 class _CoconutOpenStoreFeatureDetailViewState extends State<_CoconutOpenStoreFeatureDetailView> {
   static const double _iconSize = 120;
   static const double _barHeight = 60;
+  static const double _barIconSize = 32;
 
   final ScrollController _scrollController = ScrollController();
   double _headerExtent = double.infinity;
@@ -240,18 +241,28 @@ class _CoconutOpenStoreFeatureDetailViewState extends State<_CoconutOpenStoreFea
               key: const ValueKey('ccos-detail-appbar-content'),
               opacity: collapsedOpacity,
               duration: const Duration(milliseconds: 200),
-              child: CcosStoreFeatureIcon(iconPath: listing.iconPath, size: 32),
+              child: CcosStoreFeatureIcon(iconPath: listing.iconPath, size: _barIconSize),
             ),
-            Positioned(
-              right: 16,
-              child: AnimatedOpacity(
-                opacity: collapsedOpacity,
-                duration: const Duration(milliseconds: 200),
-                child: IgnorePointer(
-                  ignoring: !_isHeaderHidden,
-                  child: KeyedSubtree(
-                    key: const ValueKey('ccos-detail-appbar-action'),
-                    child: _buildActions(context, viewModel, listing, state),
+            Positioned.fill(
+              child: FractionallySizedBox(
+                widthFactor: .5,
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: _barIconSize / 2 + 8, right: 16),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: AnimatedOpacity(
+                      opacity: collapsedOpacity,
+                      duration: const Duration(milliseconds: 200),
+                      child: IgnorePointer(
+                        ignoring: !_isHeaderHidden,
+                        child: FittedBox(
+                          key: const ValueKey('ccos-detail-appbar-action'),
+                          fit: BoxFit.scaleDown,
+                          child: _buildActions(context, viewModel, listing, state, compact: true),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -314,7 +325,7 @@ class _CoconutOpenStoreFeatureDetailViewState extends State<_CoconutOpenStoreFea
                     style: CoconutTypography.body3_12.setColor(colors.secondaryText),
                   ),
                   CoconutLayout.spacing_100h,
-                  _buildActions(context, viewModel, listing, state, actionKey: const ValueKey('ccos-detail-action')),
+                  _buildActions(context, viewModel, listing, state),
                 ],
               ),
             ),
@@ -329,37 +340,33 @@ class _CoconutOpenStoreFeatureDetailViewState extends State<_CoconutOpenStoreFea
     CcosStoreViewModel viewModel,
     CcosFeatureListing listing,
     CcosStoreItemState state, {
-    Key? actionKey,
+    bool compact = false,
   }) {
     final colors = context.coconutColors;
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        CcosStoreActionButton(key: actionKey, state: state, onAdd: () => _add(context, viewModel)),
-        if (viewModel.canOpen(featureId))
-          ShrinkAnimationButton(
-            key: actionKey == null ? null : const ValueKey('ccos-detail-open'),
-            onPressed:
-                () =>
-                    listing.isSelectableTheme
-                        ? AppSettingsScreen.open(
-                          context,
-                          AppSettingsTarget.theme,
-                          highlightTheme: listing.linkedVariant,
-                        )
-                        : listing.homeShortcut!.launch(context),
-            defaultColor: colors.surfaceButton,
-            pressedOverlayColor: colors.surfacePressOverlay,
-            borderRadius: 16,
-            borderWidth: 0,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Text(t.ccos.store.open, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
-            ),
-          ),
-      ],
+    final statusButton = CcosStoreActionButton(
+      key: compact ? null : const ValueKey('ccos-detail-action'),
+      state: state,
+      onAdd: () => _add(context, viewModel),
     );
+    if (!viewModel.canOpen(featureId)) return statusButton;
+    final openButton = ShrinkAnimationButton(
+      key: compact ? null : const ValueKey('ccos-detail-open'),
+      onPressed:
+          () =>
+              listing.isSelectableTheme
+                  ? AppSettingsScreen.open(context, AppSettingsTarget.theme, highlightTheme: listing.linkedVariant)
+                  : listing.homeShortcut!.launch(context),
+      defaultColor: colors.surfaceButton,
+      pressedOverlayColor: colors.surfacePressOverlay,
+      borderRadius: 16,
+      borderWidth: 0,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Text(t.ccos.store.open, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
+      ),
+    );
+    if (compact) return openButton;
+    return Wrap(spacing: 8, runSpacing: 8, children: [statusButton, openButton]);
   }
 
   Widget _buildRemove(BuildContext context, CcosStoreViewModel viewModel) {
