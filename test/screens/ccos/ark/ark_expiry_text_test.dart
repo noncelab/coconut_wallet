@@ -6,6 +6,26 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   setUp(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
+  for (final (locale, expiry, duration, block) in [
+    (AppLocale.en, 'in about an hour', 'about an hour', '1 block (about 10 min)'),
+    (AppLocale.de, 'in etwa einer Stunde', 'etwa eine Stunde', '1 Block (etwa 10 Min.)'),
+    (AppLocale.es, 'en cerca de una hora', 'cerca de una hora', '1 bloque (unos 10 min)'),
+  ]) {
+    test('${locale.name} uses singular forms for one block and one hour', () {
+      LocaleSettings.setLocaleSync(locale);
+      for (final blocks in [6, 11]) {
+        expect(arkExpiryText(blocks), expiry);
+        expect(arkDurationText(blocks), duration);
+      }
+      expect(arkBlocksText(1), block);
+    });
+  }
+
+  test('a Spanish exit summary can exclude one VTXO from a larger total', () {
+    LocaleSettings.setLocaleSync(AppLocale.es);
+    expect(t.ark_wallet.exit_vtxo_summary(n: 2, excluded: 1), '2 VTXO · 1 sin incluir');
+  });
+
   test('blocks left read as days, hours, under an hour or expired at ten minutes a block', () {
     expect(arkExpiryText(null), '-');
     expect(arkExpiryText(0), '만료됨');

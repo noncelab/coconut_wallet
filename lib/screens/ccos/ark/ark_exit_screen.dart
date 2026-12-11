@@ -833,8 +833,9 @@ class _ArkExitDoneView extends StatelessWidget {
     final finished = session.finishedAt;
     if (finished == null) return '-';
     final minutes = finished.difference(session.startedAt).inMinutes;
-    if (minutes < 60) return t.ark_wallet.duration_minutes(n: minutes < 1 ? 1 : minutes);
-    if (minutes < 60 * 24) return t.ark_wallet.duration_hours(n: minutes ~/ 60);
+    if (minutes <= 1) return t.ark_wallet.duration_one_minute;
+    if (minutes < 60) return t.ark_wallet.duration_minutes(n: minutes);
+    if (minutes < 60 * 24) return arkHoursText(minutes ~/ 60);
     final days = minutes ~/ (60 * 24);
     return days == 1 ? t.ark_wallet.duration_one_day : t.ark_wallet.duration_days(n: days);
   }
