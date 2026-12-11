@@ -15,10 +15,12 @@ import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import '../../../ccos/ccos_store_test_fakes.dart';
+import '../../../fixtures/wallet_layout.dart';
 
 Future<FakeStorePreferences> _pump(
   WidgetTester tester,
@@ -26,11 +28,10 @@ Future<FakeStorePreferences> _pump(
   Set<String> activated = const {},
   bool arkInUse = false,
   CoconutThemeVariant variant = CoconutThemeVariant.dark,
+  Size size = const Size(414, 2400),
+  double scale = 1,
 }) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(414, 2400);
-  addTearDown(tester.view.resetDevicePixelRatio);
-  addTearDown(tester.view.resetPhysicalSize);
+  setWalletLayoutViewport(tester, size: size, scale: scale);
   final preferences =
       FakeStorePreferences()
         ..activated.addAll(activated)
@@ -427,5 +428,52 @@ void main() {
 
     expect(find.byType(CoconutOpenStoreFeatureDetailScreen), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+  group('narrow store header with real fonts', () {
+    setUpAll(loadWalletLayoutFonts);
+
+    testWidgets('both actions fit inside the right column when stacked', (tester) async {
+      LocaleSettings.setLocaleSync(AppLocale.de);
+      await _pump(tester, ArkFeature.id, activated: {ArkFeature.id}, size: const Size(320, 568));
+      expect(tester.takeException(), isNull);
+      final state = tester.getRect(find.byKey(const ValueKey('ccos-detail-action')));
+      final open = tester.getRect(find.byKey(const ValueKey('ccos-detail-open')));
+      expect(open.left, closeTo(state.left, .01));
+      expect(open.top, greaterThanOrEqualTo(state.bottom + 8));
+      expect(open.right, lessThanOrEqualTo(304));
+    });
+
+    testWidgets('the full subtitle fits on two lines', (tester) async {
+      LocaleSettings.setLocaleSync(AppLocale.en);
+      await _pump(tester, ArkFeature.id, size: const Size(320, 568));
+      final subtitle = tester.renderObject<RenderParagraph>(find.text(ArkFeature.listing.subtitle));
+      expect(subtitle.didExceedMaxLines, isFalse);
+      final boxes = subtitle.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: ArkFeature.listing.subtitle.length),
+      );
+      expect(boxes.last.top, greaterThan(boxes.first.top));
+    });
+
+    testWidgets('the bar action appears as the expanded header leaves the bar', (tester) async {
+      LocaleSettings.setLocaleSync(AppLocale.de);
+      await _pump(tester, ArkFeature.id, size: const Size(320, 568), scale: 1.3);
+      final scroll = tester.widget<ListView>(find.byType(ListView).first).controller!;
+      final compactIcon = find.byKey(const ValueKey('ccos-detail-appbar-content'));
+      final action = find.byKey(const ValueKey('ccos-detail-action'));
+      // The icon is centered vertically inside the pinned bar.
+      final barBottom = tester.getCenter(compactIcon).dy * 2;
+      final threshold = tester.getBottomLeft(action).dy - barBottom;
+      double opacity() => tester.widget<AnimatedOpacity>(compactIcon).opacity;
+      scroll.jumpTo(threshold - 1);
+      await tester.pumpAndSettle();
+      expect(opacity(), 0);
+      scroll.jumpTo(threshold + 1);
+      await tester.pumpAndSettle();
+      expect(opacity(), 1);
+      // Rotation / font size changes must also update a stationary scroll position.
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      await tester.pumpAndSettle();
+      expect(opacity(), 0);
+    });
   });
 }

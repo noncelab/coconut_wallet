@@ -15,6 +15,7 @@ import 'package:coconut_wallet/screens/settings/app_settings/app_settings_screen
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' show CoconutToast;
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
+import 'package:coconut_wallet/widgets/size_reporting_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:coconut_wallet/screens/ccos/store/widgets/ccos_store_scope.dart';
@@ -53,6 +54,7 @@ class _CoconutOpenStoreFeatureDetailViewState extends State<_CoconutOpenStoreFea
   static const double _barHeight = 60;
 
   final ScrollController _scrollController = ScrollController();
+  double _headerExtent = double.infinity;
   bool _isHeaderHidden = false;
   bool _isScrolled = false;
 
@@ -75,9 +77,15 @@ class _CoconutOpenStoreFeatureDetailViewState extends State<_CoconutOpenStoreFea
     super.dispose();
   }
 
+  void _onHeaderSize(Size size) {
+    if (!mounted) return;
+    _headerExtent = size.height;
+    if (_scrollController.hasClients) _onScroll();
+  }
+
   void _onScroll() {
     final offset = _scrollController.offset;
-    final hidden = offset > _iconSize;
+    final hidden = offset >= _headerExtent;
     final scrolled = offset > 0;
     if (hidden != _isHeaderHidden || scrolled != _isScrolled) {
       setState(() {
@@ -121,9 +129,15 @@ class _CoconutOpenStoreFeatureDetailViewState extends State<_CoconutOpenStoreFea
           children: [
             ListView(
               controller: _scrollController,
-              padding: EdgeInsets.only(top: topInset + _barHeight + 8, bottom: 40),
+              padding: EdgeInsets.only(top: topInset + _barHeight, bottom: 40),
               children: [
-                _inset(_buildHeader(context, viewModel, listing, state)),
+                SizeReportingWidget(
+                  onSizeChanged: _onHeaderSize,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: _buildHeader(context, viewModel, listing, state),
+                  ),
+                ),
                 if (viewModel.unavailableNoticeOf(featureId) case final notice?) ...[
                   CoconutLayout.spacing_400h,
                   _inset(
@@ -287,7 +301,7 @@ class _CoconutOpenStoreFeatureDetailViewState extends State<_CoconutOpenStoreFea
                       CoconutLayout.spacing_100h,
                       Text(
                         listing.subtitle,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: CoconutTypography.body2_14.setColor(colors.secondaryText),
                       ),
@@ -318,12 +332,12 @@ class _CoconutOpenStoreFeatureDetailViewState extends State<_CoconutOpenStoreFea
     Key? actionKey,
   }) {
     final colors = context.coconutColors;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
       children: [
         CcosStoreActionButton(key: actionKey, state: state, onAdd: () => _add(context, viewModel)),
-        if (viewModel.canOpen(featureId)) ...[
-          CoconutLayout.spacing_200w,
+        if (viewModel.canOpen(featureId))
           ShrinkAnimationButton(
             key: actionKey == null ? null : const ValueKey('ccos-detail-open'),
             onPressed:
@@ -344,7 +358,6 @@ class _CoconutOpenStoreFeatureDetailViewState extends State<_CoconutOpenStoreFea
               child: Text(t.ccos.store.open, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
             ),
           ),
-        ],
       ],
     );
   }
