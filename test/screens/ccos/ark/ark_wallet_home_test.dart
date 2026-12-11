@@ -786,7 +786,7 @@ void main() {
         final arrival = tester.getTopLeft(find.byKey(const Key('ark-move-arrival'))).dy;
         expect(find.byKey(const Key('ark-exit-route')), findsOneWidget);
         expect(from, lessThan(arrival));
-        expect(find.byKey(const Key('ark-exit-fee-wallet')), findsOneWidget);
+        expect(find.byKey(const Key('ark-exit-fee-wallet')), findsNothing);
         final arrivalSuffix = t.ark_wallet.exit_arrival_detail(time: 'T', fee: 'F').split('F').last;
         expect(
           find.byWidgetPredicate(

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
@@ -259,7 +258,7 @@ mixin FakeArkExit implements ArkWalletBackend {
   Future<ArkExitQuote> estimateExit(String fingerprint) async => quote;
 
   @override
-  Future<String> exitFeeAddress(String fingerprint) async => 'bcrt1qexitfee';
+  Future<String> exitFeeAddress(String fingerprint) async => 'bcrt1q7kcrvjzszlxme7fgs2euvv6lkgf99jdu8zjnus';
 
   @override
   ArkExitSteps exitSteps(String fingerprint) => steps;

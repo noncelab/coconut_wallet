@@ -408,65 +408,54 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                 fees: [
                   '${t.ark_wallet.fee_network} ${sats(quote.broadcastFeeSats)} · ${arkFeeRateText(quote.feeRateSatPerVb)}',
                 ],
-                feeExtra: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    GestureDetector(
-                      key: const Key('ark-exit-fee-wallet'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: canPickFeeWallet ? () => _pick(destination: false) : null,
-                      child:
-                          feeWalletId == null
-                              ? Text(
-                                arkWrapWords('${t.ark_wallet.exit_fee_from} ${t.ark_wallet.exit_choose}'),
-                                style: CoconutTypography.body3_12.setColor(colors.secondaryText),
-                              )
-                              : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text.rich(
-                                    TextSpan(
-                                      children: [
-                                        arkNumberSpan(
-                                          t.ark_wallet.exit_fee_out(
-                                            wallet: wallets.getWalletById(feeWalletId).name,
-                                            amount: sats(_outgoingSats),
-                                          ),
-                                          CoconutTypography.body3_12.setColor(colors.secondaryText),
-                                        ),
-                                        WidgetSpan(
-                                          alignment: PlaceholderAlignment.middle,
-                                          child: ArkInfoTooltip(
-                                            message: t.ark_wallet.exit_funding_detail(
-                                              funding: sats(quote.fundingSats),
-                                              fee: sats(_transferFeeSats ?? 0),
-                                            ),
-                                            iconSize: 14,
-                                          ),
-                                        ),
-                                        if (canPickFeeWallet)
-                                          const WidgetSpan(
-                                            alignment: PlaceholderAlignment.middle,
-                                            child: InfoRowArrow(),
-                                          ),
-                                      ],
-                                    ),
-                                    style: CoconutTypography.body3_12.setColor(colors.secondaryText),
-                                  ),
-                                  Text.rich(
+                feeExtra:
+                    feeWalletId == null
+                        ? null
+                        : GestureDetector(
+                          key: const Key('ark-exit-fee-wallet'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: canPickFeeWallet ? () => _pick(destination: false) : null,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text.rich(
+                                TextSpan(
+                                  children: [
                                     arkNumberSpan(
-                                      t.ark_wallet.wallet_balance(
-                                        amount: sats(wallets.getWalletBalance(feeWalletId).confirmed),
+                                      t.ark_wallet.exit_fee_out(
+                                        wallet: wallets.getWalletById(feeWalletId).name,
+                                        amount: sats(_outgoingSats),
                                       ),
                                       CoconutTypography.body3_12.setColor(colors.secondaryText),
                                     ),
-                                  ),
-                                ],
+                                    WidgetSpan(
+                                      alignment: PlaceholderAlignment.middle,
+                                      child: ArkInfoTooltip(
+                                        message: t.ark_wallet.exit_funding_detail(
+                                          funding: sats(quote.fundingSats),
+                                          fee: sats(_transferFeeSats ?? 0),
+                                        ),
+                                        iconSize: 14,
+                                      ),
+                                    ),
+                                    if (canPickFeeWallet)
+                                      const WidgetSpan(alignment: PlaceholderAlignment.middle, child: InfoRowArrow()),
+                                  ],
+                                ),
+                                style: CoconutTypography.body3_12.setColor(colors.secondaryText),
                               ),
-                    ),
-                  ],
-                ),
-                toName: destinationId == null ? t.ark_wallet.exit_choose : wallets.getWalletById(destinationId).name,
+                              Text.rich(
+                                arkNumberSpan(
+                                  t.ark_wallet.wallet_balance(
+                                    amount: sats(wallets.getWalletBalance(feeWalletId).confirmed),
+                                  ),
+                                  CoconutTypography.body3_12.setColor(colors.secondaryText),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                toName: destinationId == null ? '-' : wallets.getWalletById(destinationId).name,
                 toBalance: destinationId == null ? '-' : sats(wallets.getWalletBalance(destinationId).total),
                 onToTap: wallets.walletItemList.length > 1 ? () => _pick(destination: true) : null,
                 arrival: sats(quote.receiveSats),
