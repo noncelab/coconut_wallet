@@ -83,7 +83,11 @@ class GoalReminderSync with WidgetsBindingObserver {
         if ((_targetSatsOf(id) ?? 0) > 0) id,
     ];
     // 유효한 목표가 없으면 예약하지 않는다(목표가 사라져 취소한 알림을 다시 만들지 않는다)
-    if (targeted.isEmpty) return;
+    if (targeted.isEmpty) {
+      // 다만 앞서 지우지 못한 예약이 있으면(취소 표식) 지운다
+      unawaited(_reminder.retryPendingCancel());
+      return;
+    }
     final remaining = targeted.fold(0, (sum, id) => sum + (_targetSatsOf(id)! - _balanceOf(id)));
     final plan = GoalPlanViewModel(today: _now());
     try {
