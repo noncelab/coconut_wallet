@@ -332,6 +332,10 @@ class GoalReminderController extends ChangeNotifier {
   /// 앞서 시작한 예약이 끝난 뒤에 나중 요청(특히 취소)이 적용되어, 늦게 끝난 옛 예약이 취소를 덮지 않는다.
   static Future<void> _osQueue = Future.value();
 
+  /// OS에 마지막으로 예약한 (설정, 주기, 본문). 컨트롤러가 여러 개여도(앱 수준 갱신자·화면) 같은 내용을 다시 예약하지 않는다.
+  /// 지우거나 예약이 실패하면 비운다.
+  static Object? _appliedKey;
+
   static Future<void> _enqueue(Future<void> Function() job) {
     final run = _osQueue.then((_) => job());
     _osQueue = run.then<void>((_) {}, onError: (Object _) {});
@@ -357,6 +361,7 @@ class GoalReminderController extends ChangeNotifier {
   static void forgetLiveControllers() {
     _live.clear();
     _osQueue = Future.value();
+    _appliedKey = null;
   }
 
   static bool _cancelPending() => _preferences?.getBool(SharedPrefKeys.kGoalReminderCancelPending) ?? false;
@@ -454,6 +459,7 @@ class GoalReminderController extends ChangeNotifier {
 
   /// 기기 예약을 모두 지운다. 지우는 동안과 실패한 뒤에는 '다음 실행에 다시 지움' 표시를 남긴다.
   Future<bool> _cancelScheduled() async {
+    _appliedKey = null;
     await _setCancelPending(true);
     try {
       await _scheduler.cancel();
@@ -568,7 +574,10 @@ class GoalReminderController extends ChangeNotifier {
       try {
         if (settings.enabled) {
           _mayHaveScheduled = true;
+          if (_appliedKey == key) return;
+          _appliedKey = null;
           await _scheduler.schedule(settings, cycle, content);
+          _appliedKey = key;
         } else {
           await _cancelScheduled();
         }
