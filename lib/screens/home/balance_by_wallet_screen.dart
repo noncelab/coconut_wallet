@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:coconut_design_system/coconut_design_system.dart' show CoconutChip, CoconutLayout, CoconutTypography;
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutLayout, CoconutTypography;
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
@@ -18,6 +18,7 @@ import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_per
 import 'package:coconut_wallet/widgets/features/home/widgets/home_segment_chips.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/wallet_widget_views.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/wallet_select_chips.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -177,7 +178,13 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
               children: [
                 if (wallets.length > 1) ...[
-                  _WalletChips(wallets: wallets, excluded: excluded, onToggle: (id) => _toggle(id, wallets)),
+                  WalletSelectChips(
+                    wrapKey: const Key('balance-by-wallet-chips'),
+                    chipKeyPrefix: 'balance-by-wallet-chip-',
+                    shares: [for (final wallet in wallets) _shareOf(wallet)],
+                    excluded: excluded,
+                    onToggle: (id) => _toggle(id, wallets),
+                  ),
                   CoconutLayout.spacing_400h,
                 ] else if (showAddWalletGuide && wallets.length == 1) ...[
                   const _AddWalletGuide(),
@@ -269,46 +276,6 @@ class _AddWalletGuide extends StatelessWidget {
         textAlign: TextAlign.center,
         style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
       ),
-    );
-  }
-}
-
-/// 지갑 칩. 눌러서 잠시 빼거나 다시 넣는다.
-class _WalletChips extends StatelessWidget {
-  final List<WalletBalanceInput> wallets;
-  final Set<int> excluded;
-  final ValueChanged<int> onToggle;
-
-  const _WalletChips({required this.wallets, required this.excluded, required this.onToggle});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.coconutColors;
-    final appearances = context.watchWalletAppearance();
-    return Wrap(
-      key: const Key('balance-by-wallet-chips'),
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final wallet in wallets)
-          Builder(
-            builder: (context) {
-              final active = !excluded.contains(wallet.walletId);
-              final walletColor = BalanceByWalletView.colorOf(context, _shareOf(wallet), appearances: appearances);
-              return CoconutChip(
-                key: ValueKey('balance-by-wallet-chip-${wallet.walletId}'),
-                color: colors.homeSurface,
-                borderColor: active ? walletColor : colors.border,
-                labelColor: active ? colors.primaryText : colors.tertiaryText,
-                label: wallet.name,
-                labelSize: 13,
-                isSelected: active,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                onTap: () => onToggle(wallet.walletId),
-              );
-            },
-          ),
-      ],
     );
   }
 }

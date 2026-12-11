@@ -1,4 +1,4 @@
-import 'package:coconut_design_system/coconut_design_system.dart' show CoconutChip, CoconutLayout, CoconutTypography;
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutLayout, CoconutTypography;
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
@@ -24,6 +24,7 @@ import 'package:coconut_wallet/widgets/features/home/widgets/goal_plan_card.dart
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_reminder_card.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/wallet_widget_views.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/wallet_select_chips.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoPageRoute;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -259,8 +260,10 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
               children: [
                 if (multiple) ...[
-                  _WalletChips(
-                    shares: targeted,
+                  WalletSelectChips(
+                    wrapKey: const Key('goal-amount-wallet-chips'),
+                    chipKeyPrefix: 'goal-amount-chip-',
+                    shares: [for (final share in targeted) share.asBalanceShare],
                     excluded: _excluded,
                     onToggle: (walletId) => _toggleWallet(walletId, targeted),
                   ),
@@ -347,46 +350,6 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
           ),
         );
       },
-    );
-  }
-}
-
-/// 목표를 정한 지갑만 칩으로 보여 준다. 누르면 합산에서 빼거나 다시 넣는다.
-class _WalletChips extends StatelessWidget {
-  final List<HomeGoalShare> shares;
-  final Set<int> excluded;
-  final ValueChanged<int> onToggle;
-
-  const _WalletChips({required this.shares, required this.excluded, required this.onToggle});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.coconutColors;
-    final appearances = context.watchWalletAppearance();
-    return Wrap(
-      key: const Key('goal-amount-wallet-chips'),
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final share in shares)
-          Builder(
-            builder: (context) {
-              final active = !excluded.contains(share.walletId);
-              final walletColor = BalanceByWalletView.colorOf(context, share.asBalanceShare, appearances: appearances);
-              return CoconutChip(
-                key: ValueKey('goal-amount-chip-${share.walletId}'),
-                color: colors.homeSurface,
-                borderColor: active ? walletColor : colors.border,
-                labelColor: active ? colors.primaryText : colors.tertiaryText,
-                label: share.name,
-                labelSize: 13,
-                isSelected: active,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                onTap: () => onToggle(share.walletId),
-              );
-            },
-          ),
-      ],
     );
   }
 }
