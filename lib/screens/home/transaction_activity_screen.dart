@@ -9,9 +9,9 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
+import 'package:coconut_wallet/providers/view_model/home/transaction_activity_view_model.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart' show walletBalanceHistoryFlight;
 import 'package:coconut_wallet/services/home/activity_detail_math.dart';
-import 'package:coconut_wallet/services/home/utxo_summary_detail_math.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/utils/transaction_util.dart';
 import 'package:coconut_wallet/widgets/common/icon/transaction_status_gradient_mask.dart';
@@ -26,8 +26,6 @@ import 'package:intl/intl.dart';
 /// 상세 화면의 차트 카드와 인사이트 '거래 활동' 카드를 잇는 Hero 태그.
 /// 인사이트를 홈 위젯에서 열었으면 그 카드의 태그를 그대로 쓴다.
 const transactionActivityHeroTag = 'hodl-transaction-activity';
-
-enum _ActivityFilter { all, received, sent, organized }
 
 /// 거래 활동 상세: 기간 차트, 기간 요약(낸 수수료 포함), 유형 필터가 있는 거래 목록.
 /// 집계·정책은 [ActivityDetailMath]·[ActivityDetailPolicy]에 있고 이 화면은 모아 보여 주기만 한다.
@@ -75,8 +73,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   /// 지금 만들어져 있는(화면 안과 그 근처) 목록 항목들
   final Set<_ItemMarkerState> _markers = {};
   int _itemCount = 0;
-  _ActivityFilter _filter = _ActivityFilter.all;
-  int? _selectedBar;
+  late final TransactionActivityViewModel _model = TransactionActivityViewModel(insights: widget.viewModel);
 
   /// 기간 변경처럼 목록 내용이 바뀌는 것이 당연한 갱신에서는 읽던 위치를 붙잡지 않는다.
   bool _suppressAnchor = false;
@@ -102,13 +99,13 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   void dispose() {
     vm.removeListener(_rememberAnchor);
     _scrollController.dispose();
+    _model.dispose();
     super.dispose();
   }
 
   void _selectPeriod(HomeWidgetPeriod period) {
-    setState(() => _selectedBar = null);
     _suppressAnchor = true;
-    vm.selectActivityPeriod(period);
+    _model.selectPeriod(period);
     _suppressAnchor = false;
   }
 
@@ -123,22 +120,13 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     );
   }
 
-  bool _matches(ActivityEntry entry) => switch (_filter) {
-    _ActivityFilter.all => true,
-    _ActivityFilter.received => entry.kind == ActivityKind.received,
-    _ActivityFilter.sent => entry.kind == ActivityKind.sent,
-    _ActivityFilter.organized => entry.kind == ActivityKind.organized,
-  };
-
   /// 막대를 누르면 그 칸의 첫 거래 날짜로 목록을 스크롤하고 막대를 강조한다.
   void _onBarTap(int index, List<HomeDailyActivity> structure, List<ActivityEntry> visible) {
-    final next = _selectedBar == index ? null : index;
     final token = ++_moveToken;
-    setState(() => _selectedBar = next);
+    final next = _model.toggleBar(index);
     if (next == null) return;
-    final target = visible.where((entry) => ActivityDetailMath.barIndexOf(structure, entry.time) == index);
-    if (target.isEmpty) return;
-    final day = ActivityDetailMath.dayOf(target.first.time);
+    final day = _model.firstDayOfBar(index, structure, visible);
+    if (day == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToDay(day, token));
   }
 
@@ -263,17 +251,16 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     _pendingAnchor = null;
   }
 
-  String _text(int sats) => vm.data.unit.displayBitcoinAmount(sats, withUnit: true);
+  String _text(int sats) => _model.amountText(sats);
 
   String _dateLabel(DateTime day) {
-    final now = vm.data.now;
+    final now = _model.now;
     return day.year == now.year
         ? t.transaction_activity_screen.date_header(month: day.month, day: day.day)
         : t.transaction_activity_screen.date_header_year(year: day.year, month: day.month, day: day.day);
   }
 
-  String _scopeLabel(List<({int id, String name})> wallets) {
-    final allCount = vm.data.wallets.length;
+  String _scopeLabel(List<({int id, String name})> wallets, int allCount) {
     if (wallets.length == 1) return wallets.first.name;
     if (wallets.length == allCount) return t.transaction_activity_screen.all_wallets;
     return t.transaction_activity_screen.wallet_count(count: wallets.length);
@@ -283,38 +270,26 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     return ListenableBuilder(
-      listenable: vm,
+      listenable: _model,
       builder: (context, _) {
         final appBar = CoconutAppBar.build(
           context: context,
           backgroundColor: colors.homeBackground,
           title: t.hodl_insights.transaction_activity,
         );
-        final data = vm.data;
-        final period = vm.activityPeriod;
-        final structure = vm.activityBars;
-        final ids = UtxoSummaryDetailMath.walletsInScope(data.wallets.map((wallet) => wallet.id), vm.walletIds);
-        final names = {for (final wallet in data.wallets) wallet.id: wallet.name};
-        final wallets = [for (final id in ids) (id: id, name: names[id] ?? '')];
-        final now = data.now;
-        final start = structure.bars.isEmpty ? now : structure.bars.first.day;
+        final state = _model.compute();
+        final period = state.period;
+        final structure = state.structure;
+        final wallets = state.wallets;
+        final now = state.now;
+        final start = state.start;
+        final all = state.all;
+        final inPeriod = state.inPeriod;
+        final bars = state.bars;
+        final totals = state.totals;
+        final visible = state.visible;
 
-        // 범위 안 모든 거래(기간 무관)에서 기간 안 거래를 가른다. 빈 상태 문구가 마지막 거래일을 알아야 해서다.
-        final all = ActivityDetailMath.entries(
-          wallets: wallets,
-          records: {for (final id in ids) id: data.transactionRecordsOf(id)},
-          start: DateTime.fromMillisecondsSinceEpoch(0),
-          end: DateTime(now.year + 100),
-        );
-        final inPeriod = [
-          for (final entry in all)
-            if (entry.isPending || (!entry.time.isBefore(start) && !entry.time.isAfter(now))) entry,
-        ];
-        final bars = ActivityDetailMath.bars(structure.bars, inPeriod);
-        final totals = ActivityDetailMath.totals(inPeriod);
-        final visible = inPeriod.where(_matches).toList();
-
-        final scope = '${_scopeLabel(wallets)} · ${formatHomeShortDate(start)} ~ ${formatHomeShortDate(now)}';
+        final scope = '${_scopeLabel(wallets, state.totalWalletCount)} · ${formatHomeShortDate(start)} ~ ${formatHomeShortDate(now)}';
         // 화면 밖 행은 만들지 않도록 항목을 빌더 목록으로 둔다. 거래 목록 카드는 항목마다 카드 조각을 그려 이어 붙인다.
         _headerItemIndex.clear();
         _rowItemIndex.clear();
@@ -343,7 +318,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
                   bars: bars,
                   monthly: structure.monthly,
                   rangeEnd: now,
-                  selected: _selectedBar,
+                  selected: _model.selectedBar,
                   onBarTap: (index) => _onBarTap(index, structure.bars, visible),
                 ),
               ),
@@ -351,7 +326,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
           ),
           (context) => CoconutLayout.spacing_400h,
           ..._body(
-            loading: vm.isLoading,
+            loading: state.isLoading,
             period: period,
             all: all,
             inPeriod: inPeriod,
@@ -468,14 +443,14 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
           children: [
             Text(copy.list_title, style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText)),
             CoconutLayout.spacing_300h,
-            _FilterRow(selected: _filter, onSelected: (filter) => setState(() => _filter = filter)),
+            _FilterRow(selected: _model.filter, onSelected: _model.selectFilter),
             CoconutLayout.spacing_200h,
             if (groups.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 24),
                 child: Center(
                   child: Text(
-                    copy.empty_filter(type: _filterLabel(_filter)),
+                    copy.empty_filter(type: _filterLabel(_model.filter)),
                     key: const Key('transaction-activity-detail-empty-filter'),
                     style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText),
                   ),
@@ -551,11 +526,11 @@ class _ItemMarkerState extends State<_ItemMarker> {
   Widget build(BuildContext context) => widget.child;
 }
 
-String _filterLabel(_ActivityFilter filter) => switch (filter) {
-  _ActivityFilter.all => t.transaction_activity_screen.filter_all,
-  _ActivityFilter.received => t.transaction_activity_screen.filter_received,
-  _ActivityFilter.sent => t.transaction_activity_screen.filter_sent,
-  _ActivityFilter.organized => t.transaction_activity_screen.filter_organized,
+String _filterLabel(ActivityFilter filter) => switch (filter) {
+  ActivityFilter.all => t.transaction_activity_screen.filter_all,
+  ActivityFilter.received => t.transaction_activity_screen.filter_received,
+  ActivityFilter.sent => t.transaction_activity_screen.filter_sent,
+  ActivityFilter.organized => t.transaction_activity_screen.filter_organized,
 };
 
 String _kindLabel(ActivityKind kind) => switch (kind) {
@@ -1044,8 +1019,8 @@ class _LargestRow extends StatelessWidget {
 }
 
 class _FilterRow extends StatelessWidget {
-  final _ActivityFilter selected;
-  final ValueChanged<_ActivityFilter> onSelected;
+  final ActivityFilter selected;
+  final ValueChanged<ActivityFilter> onSelected;
 
   const _FilterRow({required this.selected, required this.onSelected});
 
@@ -1056,7 +1031,7 @@ class _FilterRow extends StatelessWidget {
       spacing: 6,
       runSpacing: 6,
       children: [
-        for (final filter in _ActivityFilter.values)
+        for (final filter in ActivityFilter.values)
           ShrinkAnimationButton(
             key: Key('transaction-activity-filter-${filter.name}'),
             onPressed: () => onSelected(filter),
