@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_plan_card.dart' show GoalPlanCycle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('GoalReminderSchedule.next', () {
@@ -128,6 +131,87 @@ void main() {
       expect(scheduler.log, ['schedule started', 'schedule done', 'cancel']);
     });
   });
+  _resetTests();
+}
+
+/// 초기화·목표 해제로 예약을 지우는 경로(PR #808 리뷰 2: 초기화 뒤에도 알림이 계속 울림)
+void _resetTests() {
+  group('GoalReminderController reset and cleanup', () {
+    const content = GoalReminderContent('t', 'b');
+
+    setUp(GoalReminderController.forgetLiveControllers);
+
+    Future<void> prefs(Map<String, Object> values) async {
+      SharedPreferences.setMockInitialValues(values);
+      await SharedPrefsRepository().init();
+    }
+
+    test('an app reset cancels the scheduled reminder even without a live controller', () async {
+      await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true}'});
+      final scheduler = _CountingScheduler();
+      await GoalReminderController.beginAppReset();
+      await SharedPrefsRepository().deleteMultipleKeys(SharedPrefKeys.keysToReset);
+      await GoalReminderController.resetForAppReset(scheduler: scheduler);
+      expect(scheduler.cancels, 1);
+      expect(SharedPrefsRepository().getBool(SharedPrefKeys.kGoalReminderCancelPending), isFalse);
+    });
+
+    test('a reset waits for the schedule in progress, ignores new requests and cancels last', () async {
+      await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true}'});
+      final scheduler = _GatedScheduler();
+      final controller = GoalReminderController(scheduler: scheduler);
+      addTearDown(controller.dispose);
+      final inFlight = controller.sync(GoalPlanCycle.weekly, content);
+      await pumpEventQueue();
+      expect(scheduler.log, ['schedule started']);
+      await GoalReminderController.beginAppReset();
+      await SharedPrefsRepository().deleteMultipleKeys(SharedPrefKeys.keysToReset);
+      final reset = GoalReminderController.resetForAppReset();
+      await controller.sync(GoalPlanCycle.daily, content); // 초기화 중이라 무시
+      scheduler.gate.complete();
+      await inFlight;
+      await reset;
+      expect(scheduler.log, ['schedule started', 'schedule done', 'cancel']);
+      expect(controller.settings.enabled, isFalse);
+    });
+
+    test('a cancel that fails is done again on the next run even though the reminder is now off', () async {
+      await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true}'});
+      final failing = _CountingScheduler()..failCancel = true;
+      await GoalReminderController.beginAppReset();
+      await SharedPrefsRepository().deleteMultipleKeys(SharedPrefKeys.keysToReset);
+      await GoalReminderController.resetForAppReset(scheduler: failing);
+      expect(SharedPrefsRepository().getBool(SharedPrefKeys.kGoalReminderCancelPending), isTrue);
+
+      final next = _CountingScheduler();
+      final after = GoalReminderController(scheduler: next);
+      addTearDown(after.dispose);
+      expect(after.settings.enabled, isFalse);
+      await after.sync(GoalPlanCycle.weekly, content);
+      expect(next.cancels, 1);
+      expect(SharedPrefsRepository().getBool(SharedPrefKeys.kGoalReminderCancelPending), isFalse);
+    });
+
+    test('cancelIfNoGoal cancels only when no remaining wallet has a goal', () async {
+      await prefs({
+        SharedPrefKeys.kGoalReminder: '{"enabled":true}',
+        SharedPrefKeys.kWalletTargetSatsMap: '{"1":1000000}',
+      });
+      final scheduler = _CountingScheduler();
+      await GoalReminderController.cancelIfNoGoal([1, 2], scheduler: scheduler);
+      expect(scheduler.cancels, 0, reason: '목표가 있는 지갑이 남아 있다');
+
+      await GoalReminderController.cancelIfNoGoal([2], scheduler: scheduler);
+      expect(scheduler.cancels, 1, reason: '목표가 있던 지갑이 사라졌다');
+    });
+
+    test('cancelIfNoGoal does not touch the plugin when the reminder was never turned on', () async {
+      await prefs({});
+      final scheduler = _CountingScheduler();
+      await GoalReminderController.cancelIfNoGoal([], scheduler: scheduler);
+      expect(scheduler.calls, 0);
+    });
+  });
 }
 
 /// 예약을 붙잡아 두는 예약기(초기화와 진행 중인 예약의 순서를 본다)
@@ -165,6 +249,7 @@ class _CountingScheduler implements GoalReminderScheduler {
   final bool fail;
   int calls = 0;
   int cancels = 0;
+  bool failCancel = false;
 
   _CountingScheduler({this.fail = false});
 
@@ -178,6 +263,7 @@ class _CountingScheduler implements GoalReminderScheduler {
   Future<void> cancel() async {
     calls++;
     cancels++;
+    if (failCancel) throw StateError('cancel failed');
   }
 
   @override

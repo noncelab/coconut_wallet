@@ -25,6 +25,7 @@ import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/repository/realm/wallet_repository.dart';
 import 'package:coconut_wallet/repository/secure_storage/hot_wallet_secret_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
+import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
 import 'package:coconut_wallet/services/hardware_wallet/trezor_device.dart';
 import 'package:coconut_wallet/utils/migration/taproot_legacy_inheritance_migration.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
@@ -1012,6 +1013,12 @@ class WalletProvider extends ChangeNotifier {
     _setWalletItemList(await _fetchWalletListFromDB());
     await _saveWalletCount(_walletItemList.length);
     await _removeWalletPreferencesIgnoringFailure(walletId);
+    // 마지막 목표 지갑이 사라졌으면 계획이 없어진 모으기 알림 예약도 지운다.
+    try {
+      await GoalReminderController.cancelIfNoGoal(_walletItemList.map((wallet) => wallet.id));
+    } catch (error) {
+      Logger.error('Failed to cancel goal reminder after deleting wallet $walletId: $error');
+    }
     await removeWalletIdWithUnacknowledgedOlderToAfterBackupUpdate(walletId);
     if (_walletItemList.isEmpty) {
       await _preferenceProvider.changeIsBalanceHidden(false); // 잔액 숨기기 비활성화, fakeBalance 초기화

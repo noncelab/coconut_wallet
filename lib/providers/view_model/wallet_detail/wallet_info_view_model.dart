@@ -16,6 +16,8 @@ import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/view_model/settings/label_export_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
+import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
+import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/hardware_wallet/bitbox02_device.dart';
@@ -299,6 +301,12 @@ class WalletInfoViewModel extends ChangeNotifier {
 
   Future<void> removeTargetSats() async {
     await _updateTargetSats(null);
+    // 마지막 목표를 해제했으면 계획이 없어진 모으기 알림 예약도 지운다(실패해도 목표 해제는 유지).
+    try {
+      await GoalReminderController.cancelIfNoGoal(_walletProvider.walletItemList.map((wallet) => wallet.id));
+    } catch (error) {
+      Logger.error('Failed to cancel goal reminder after removing the target: $error');
+    }
   }
 
   Future<bool> _updateTargetSats(int? targetSats) async {
