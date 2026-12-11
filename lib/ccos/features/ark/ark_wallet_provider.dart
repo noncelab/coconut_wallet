@@ -637,22 +637,29 @@ class ArkWalletProvider extends ChangeNotifier {
   }) => _serial(() async {
     final fingerprint = _info!.fingerprint;
     int? movementId;
+    ArkSendResult? exceptionResult;
     try {
       movementId = await _server(
         () => _backend.send(fingerprint, rail, destination, amountSats, invoiceHasAmount: invoiceHasAmount),
       );
-      if (movementId != null && memo != null) await _setMemo(movementId, memo);
     } on ArkServerTimeoutException {
       // 늦은 응답일 뿐 bark는 계속 보낼 수 있음
       Logger.error('ArkWalletProvider: send timed out, bark may still finish it');
-      await _refreshAfterSend(fingerprint);
-      return const ArkSendResult(ArkSendOutcome.pending);
+      exceptionResult = const ArkSendResult(ArkSendOutcome.pending);
     } on ArkPaymentException catch (error) {
       Logger.error('ArkWalletProvider: send failed: ${error.cause}');
-      await _refreshAfterSend(fingerprint);
-      return ArkSendResult(ArkSendOutcome.failed, movementId: error.movementId, error: error.cause);
+      movementId = error.movementId;
+      exceptionResult = ArkSendResult(ArkSendOutcome.failed, movementId: movementId, error: error.cause);
+    }
+    if (movementId != null && memo != null) {
+      try {
+        await _setMemo(movementId, memo);
+      } catch (error) {
+        Logger.error('ArkWalletProvider: could not save send memo (${error.runtimeType})');
+      }
     }
     await _refreshAfterSend(fingerprint);
+    if (exceptionResult != null) return exceptionResult;
     final outcome = switch (statusOf(movementId)) {
       ArkMovementStatus.pending => ArkSendOutcome.pending,
       ArkMovementStatus.failed || ArkMovementStatus.canceled => ArkSendOutcome.failed,

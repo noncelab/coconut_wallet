@@ -44,11 +44,23 @@ class _Secrets extends Fake implements HotWalletSecretRepository {
   Future<List<String>> getSecretStorageKeys() async => stored.keys.toList();
 }
 
+class _UnavailableMemoStore extends ArkWalletStore {
+  _UnavailableMemoStore(super.prefs, super.secrets);
+
+  int? attemptedMovementId;
+
+  @override
+  Future<void> setMemo(int movementId, String memo) async {
+    attemptedMovementId = movementId;
+    throw StateError('memo storage unavailable');
+  }
+}
+
 class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWalletBackend {
   List<ArkMovement> movements = [];
   String address = 'tark1fakeaddress';
   int sendFee = 0;
-  Object? sendError;
+  ArkPaymentException? sendError;
   bool sendTimesOut = false;
   int syncCount = 0;
   Object? syncError;
@@ -97,7 +109,7 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
     bool invoiceHasAmount = false,
   }) async {
     if (sendTimesOut) throw const ArkServerTimeoutException();
-    if (sendError != null) throw ArkPaymentException(sendError!);
+    if (sendError case final error?) throw error;
     sent.add((rail, destination, amountSats));
     return 99;
   }
@@ -169,9 +181,9 @@ void main() {
     reminder = FakeArkReminder();
   });
 
-  ArkWalletProvider create({DateTime Function()? now}) {
+  ArkWalletProvider create({DateTime Function()? now, ArkWalletStore? store}) {
     final provider = ArkWalletProvider(
-      store: ArkWalletStore(prefs, secrets),
+      store: store ?? ArkWalletStore(prefs, secrets),
       backend: backend,
       reminder: reminder,
       generateMnemonic: () async => Uint8List.fromList(utf8.encode(created)),
@@ -585,7 +597,7 @@ void main() {
       backend.movements = [movement(99, subsystem: 'bark.lightning_send', kind: 'send', status: 'pending', sats: -500)];
       expect((await provider.send(ArkPaymentRail.lightningInvoice, 'lnbcrt1', 500)).outcome, ArkSendOutcome.pending);
 
-      backend.sendError = StateError('refused');
+      backend.sendError = ArkPaymentException(StateError('refused'));
       expect((await provider.send(ArkPaymentRail.ark, 'tark1to', 500)).outcome, ArkSendOutcome.failed);
     });
 
@@ -720,6 +732,37 @@ void main() {
 
       expect(provider.memoOf(99), 'Coffee');
     });
+
+    test('a payment error without a movement or a memo does not write to storage', () async {
+      final store = _UnavailableMemoStore(prefs, secrets);
+      final provider = create(store: store);
+      await provider.createNew();
+      final cause = StateError('interrupted');
+      backend.sendError = ArkPaymentException(cause);
+      final result = await provider.send(ArkPaymentRail.ark, 'tark1to', 500, memo: 'Coffee');
+      expect(result.movementId, isNull);
+      expect(result.outcome, ArkSendOutcome.failed);
+      expect(store.attemptedMovementId, isNull);
+
+      backend.sendError = ArkPaymentException(cause, movementId: 5);
+      await provider.send(ArkPaymentRail.ark, 'tark1to', 500);
+      expect(store.attemptedMovementId, isNull);
+    });
+
+    for (final paymentFailed in [false, true]) {
+      test('a memo write failure preserves the send result when paymentFailed is $paymentFailed', () async {
+        final store = _UnavailableMemoStore(prefs, secrets);
+        final provider = create(store: store);
+        await provider.createNew();
+        final cause = paymentFailed ? StateError('interrupted') : null;
+        if (cause != null) backend.sendError = ArkPaymentException(cause, movementId: 99);
+        final result = await provider.send(ArkPaymentRail.ark, 'tark1to', 500, memo: 'Coffee');
+        expect(store.attemptedMovementId, 99);
+        expect(result.movementId, 99);
+        expect(result.outcome, paymentFailed ? ArkSendOutcome.failed : ArkSendOutcome.sent);
+        expect(result.error, cause);
+      });
+    }
 
     test('a memo can be edited, cleared and survives a restart', () async {
       final provider = create();

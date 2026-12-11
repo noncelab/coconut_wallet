@@ -53,13 +53,13 @@ class _ArkSendConfirmScreenState extends State<ArkSendConfirmScreen> {
     });
   }
 
-  /// 보낸 직후 아직 보내는 중이었으면 이후 내역 상태를 따라감
+  /// 보류되거나 오류가 난 보내기도 bark가 거래를 남겼으면 그 상태를 따라감
   static ArkSendOutcome? _settled(ArkSendOutcome? outcome, ArkMovementStatus? status) {
-    if (outcome != ArkSendOutcome.pending || status == null) return outcome;
+    if (outcome == null || outcome == ArkSendOutcome.sent || status == null) return outcome;
     return switch (status) {
       ArkMovementStatus.pending => ArkSendOutcome.pending,
       ArkMovementStatus.failed || ArkMovementStatus.canceled => ArkSendOutcome.failed,
-      _ => ArkSendOutcome.sent,
+      ArkMovementStatus.successful => ArkSendOutcome.sent,
     };
   }
 

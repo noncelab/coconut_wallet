@@ -47,10 +47,102 @@ String deriveExitFeeMnemonic(Uint8List mnemonic) {
   }
 }
 
-/// 결제 호출 전후 내역을 비교해 그 호출이 만든 거래 id. bark 결제 호출은 거래 id를 돌려주지 않음
-int? newestCreatedMovementId(Set<int> before, Iterable<int> after) {
-  final created = after.where((id) => !before.contains(id));
-  return created.isEmpty ? null : created.reduce((a, b) => a > b ? a : b);
+/// bark가 알려 준 거래 ID를 쓰고, ID가 없으면 호출 중 새로 생긴 송신 내역을 결제와 대조한다.
+Future<int?> sendArkPayment(
+  bark.WalletInterface wallet,
+  ArkPaymentRail rail,
+  String destination,
+  int amountSats, {
+  bool invoiceHasAmount = false,
+}) async {
+  final before = (await wallet.history()).map((movement) => movement.id).toSet();
+  String? paymentHash =
+      rail == ArkPaymentRail.lightningInvoice ? ArkPaymentRequest.bolt11PaymentHash(destination) : null;
+  Object? error;
+  try {
+    final bark.LightningSendStatus status;
+    switch (rail) {
+      case ArkPaymentRail.ark:
+        final id = await wallet.sendArkoorPayment(arkAddress: destination, amountSats: amountSats);
+        return before.contains(id) ? null : id;
+      case ArkPaymentRail.lightningInvoice:
+        status = await wallet.payLightningInvoice(
+          invoice: destination,
+          amountSats: invoiceHasAmount ? null : amountSats,
+          wait: false,
+          retryForSecs: null,
+        );
+      case ArkPaymentRail.lightningAddress:
+        status = await wallet.payLightningAddress(
+          lightningAddress: destination,
+          amountSats: amountSats,
+          comment: null,
+          wait: false,
+          retryForSecs: null,
+        );
+      case ArkPaymentRail.onchain:
+        throw UnsupportedError('on-chain sends come in step 4');
+    }
+    if (status is bark.InProgressLightningSendStatus) {
+      final id = status.send.movementId;
+      if (id != null) return before.contains(id) ? null : id;
+      paymentHash = status.send.paymentHash;
+    } else if (status is bark.PaidLightningSendStatus) {
+      paymentHash = status.paymentHash;
+    }
+  } catch (e) {
+    error = e;
+  }
+  int? movementId;
+  try {
+    final history = await wallet.history();
+    movementId =
+        history
+            .where((m) => !before.contains(m.id) && _matchesPayment(m, rail, destination, amountSats, paymentHash))
+            .singleOrNull
+            ?.id;
+  } catch (historyError) {
+    Logger.error('ArkWalletService: could not read movements after sending: $historyError');
+  }
+  if (error != null) throw ArkPaymentException(error, movementId: movementId);
+  return movementId;
+}
+
+bool _matchesPayment(
+  bark.Movement movement,
+  ArkPaymentRail rail,
+  String destination,
+  int amountSats,
+  String? paymentHash,
+) {
+  if (rail == ArkPaymentRail.onchain || movement.subsystemKind != 'send') return false;
+  final subsystem = rail == ArkPaymentRail.ark ? 'bark.arkoor' : 'bark.lightning_send';
+  if (movement.subsystemName != subsystem) return false;
+
+  // 진행 중이거나 실패한 결제의 실제 잔액 변화는 0일 수 있다.
+  if (movement.intendedBalanceSats != 0) {
+    if (movement.intendedBalanceSats != -amountSats) return false;
+  } else if (movement.effectiveBalanceSats != 0 &&
+      movement.effectiveBalanceSats + movement.offchainFeeSats != -amountSats) {
+    return false;
+  }
+  final invoice = movement.lightningInvoice;
+  final hash = movement.paymentHash ?? (invoice == null ? null : ArkPaymentRequest.bolt11PaymentHash(invoice));
+  if (paymentHash != null && hash != null && hash.toLowerCase() != paymentHash.toLowerCase()) return false;
+  if (rail == ArkPaymentRail.lightningInvoice &&
+      invoice != null &&
+      invoice.toLowerCase() != destination.toLowerCase()) {
+    return false;
+  }
+  return movement.sentToAddresses.isEmpty ||
+      movement.sentToAddresses.map(ArkPaymentDestination.parse).any((sent) {
+        if (sent.type == 'invoice' && rail == ArkPaymentRail.lightningAddress && paymentHash != null) {
+          return ArkPaymentRequest.bolt11PaymentHash(sent.value) == paymentHash.toLowerCase();
+        }
+        return rail == ArkPaymentRail.lightningAddress
+            ? sent.value == destination
+            : sent.value.toLowerCase() == destination.toLowerCase();
+      });
 }
 
 class ArkWalletLockedException implements Exception {
@@ -437,38 +529,10 @@ class ArkWalletService implements ArkWalletBackend {
     String destination,
     int amountSats, {
     bool invoiceHasAmount = false,
-  }) => withServer(fingerprint, (wallet) async {
-    final before = (await wallet.history()).map((movement) => movement.id).toSet();
-    Object? error;
-    try {
-      switch (rail) {
-        case ArkPaymentRail.ark:
-          await wallet.sendArkoorPayment(arkAddress: destination, amountSats: amountSats);
-        case ArkPaymentRail.lightningInvoice:
-          await wallet.payLightningInvoice(
-            invoice: destination,
-            amountSats: invoiceHasAmount ? null : amountSats,
-            wait: false,
-            retryForSecs: null,
-          );
-        case ArkPaymentRail.lightningAddress:
-          await wallet.payLightningAddress(
-            lightningAddress: destination,
-            amountSats: amountSats,
-            comment: null,
-            wait: false,
-            retryForSecs: null,
-          );
-        case ArkPaymentRail.onchain:
-          throw UnsupportedError('on-chain sends come in step 4');
-      }
-    } catch (e) {
-      error = e;
-    }
-    final movementId = newestCreatedMovementId(before, (await wallet.history()).map((movement) => movement.id));
-    if (error != null) throw ArkPaymentException(error, movementId: movementId);
-    return movementId;
-  });
+  }) => withServer(
+    fingerprint,
+    (wallet) => sendArkPayment(wallet, rail, destination, amountSats, invoiceHasAmount: invoiceHasAmount),
+  );
 
   @override
   Future<List<String>> listFingerprints() async {

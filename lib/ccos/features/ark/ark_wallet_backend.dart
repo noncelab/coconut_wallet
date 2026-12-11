@@ -77,7 +77,7 @@ abstract interface class ArkWalletBackend {
   Future<bool> isLightningReceiveSettled(String fingerprint, String paymentHash);
   Future<int> estimateSendFee(String fingerprint, ArkPaymentRail rail, int amountSats);
 
-  /// 만든 거래 id를 돌려줌. 실패하면 [ArkPaymentException]
+  /// 이번 결제가 만든 송신 거래 ID. 식별할 수 없으면 null, 결제 오류는 [ArkPaymentException]
   Future<int?> send(
     String fingerprint,
     ArkPaymentRail rail,

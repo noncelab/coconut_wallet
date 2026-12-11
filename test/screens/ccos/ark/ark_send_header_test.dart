@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:bark_bitcoin/bark_bitcoin.dart' as bark;
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_service.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
@@ -24,31 +24,36 @@ import '../../../ccos/features/ark/ark_test_fakes.dart';
 
 const _ark =
     'tark1pqma5v23zqqp5z47f6anpx0lp5vu757p3cnxzqx887t8zl3wacuvdgyeyee2puh3zqypf2680f7z8zau5ukptjaa7suxu0vadk0ncdyw4qdeazs9u29fddycffu4m9';
-const _invoice =
-    'lnbcrt300u1p4dtlwusp5nptqcasatxvy082yctgkamwtewxfdnuh3eemk48utk2cp6zz9umspp50rc6tq4889yrpqt5tlmssthes5qxrfzh3qh93fqm8h00j3sav27sdqqxqy9gcqcqzgq9qyysgqcjnlnm5mwfsf09uvnjraxzwj04c2l9gtduntevk95pec3vvkglv9wqu57rnw3mz8t37add2fsrs44llju7ncaty67ay3d2x9kayxxcsqertrwr';
+const _invoice = testArkLightningInvoice;
 
 class _Auth extends Fake implements AuthProvider {
   @override
   bool get isAuthEnabled => false;
 }
 
-ArkMovement _pending(int id, {String status = 'pending'}) => ArkMovement.fromBark(
-  bark.Movement(
-    id: id,
+class _BarkSendBackend extends FakeArkBackend {
+  final native = FakeBarkSendWallet();
+
+  @override
+  Future<int?> send(
+    String fingerprint,
+    ArkPaymentRail rail,
+    String destination,
+    int amountSats, {
+    bool invoiceHasAmount = false,
+  }) => sendArkPayment(native, rail, destination, amountSats, invoiceHasAmount: invoiceHasAmount);
+
+  @override
+  Future<List<ArkMovement>> history(String fingerprint) async => native.movements.map(ArkMovement.fromBark).toList();
+}
+
+ArkMovement _pending(int id, {String status = 'pending', bool ark = false}) => ArkMovement.fromBark(
+  fakePaymentMovement(
+    id,
+    subsystem: ark ? 'bark.arkoor' : 'bark.lightning_send',
     status: status,
-    subsystemName: 'bark.arkoor',
-    subsystemKind: 'send',
-    metadataJson: '{}',
-    intendedBalanceSats: -1000,
-    effectiveBalanceSats: -1000,
-    offchainFeeSats: 0,
-    sentToAddresses: const [],
-    receivedOnAddresses: const [],
-    inputVtxoIds: const [],
-    outputVtxoIds: const [],
-    exitedVtxoIds: const [],
-    createdAt: DateTime(2026, 11, 19).toUtc().toIso8601String(),
-    updatedAt: DateTime(2026, 11, 19).toUtc().toIso8601String(),
+    intendedSats: ark ? -1000 : -30000,
+    effectiveSats: ark ? -1000 : -30000,
   ),
 );
 
@@ -60,12 +65,12 @@ void main() {
     NetworkType.setNetworkType(NetworkType.regtest);
   });
 
-  Future<FakeArkBackend> pump(WidgetTester tester, {String input = _ark}) async {
+  Future<FakeArkBackend> pump(WidgetTester tester, {String input = _ark, FakeArkBackend? sender}) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final backend =
-        FakeArkBackend()
+        (sender ?? FakeArkBackend())
           ..currentBalance = const ArkBalance(
             spendable: 100000,
             pendingInRound: 0,
@@ -129,7 +134,7 @@ void main() {
 
   testWidgets('sending stays on the same screen: the top keeps its place and only the state changes', (tester) async {
     final backend = await pump(tester);
-    backend.movements = [_pending(99)];
+    backend.movements = [_pending(99, ark: true)];
     final iconTop = tester.getTopLeft(find.byKey(const Key('ark-send-icon-arrow')));
     final titleTop = tester.getTopLeft(find.text(t.ark_wallet.confirm_ark));
 
@@ -177,6 +182,71 @@ void main() {
     expect(find.text(t.ark_wallet.result_sent), findsOneWidget);
     expect(find.byKey(ValueKey(t.ark_wallet.result_pending_desc)), findsNothing);
   });
+
+  final received = fakePaymentMovement(
+    6,
+    subsystem: 'bark.arkoor',
+    kind: 'receive',
+    status: 'successful',
+    intendedSats: 30000,
+    effectiveSats: 30000,
+  );
+
+  testWidgets('a successful receive recorded during a failed send cannot mark the payment as sent', (tester) async {
+    final backend = _BarkSendBackend();
+    backend.native
+      ..sendError = StateError('interrupted')
+      ..createdDuringSend.add(received);
+    await pump(tester, input: _invoice, sender: backend);
+    final context = tester.element(find.byType(ArkSendConfirmScreen));
+    context.read<ArkSendViewModel>().setMemo('Coffee');
+    await send(tester);
+    expect(find.text(t.ark_wallet.result_failed), findsOneWidget);
+    expect(find.text(t.ark_wallet.result_sent), findsNothing);
+    expect(context.read<ArkWalletProvider>().memoOf(6), isNull);
+  });
+
+  testWidgets('a send error follows its pending bark payment through to settlement and keeps its memo', (tester) async {
+    final backend = _BarkSendBackend();
+    backend.native
+      ..sendError = StateError('interrupted')
+      ..createdDuringSend.addAll([fakePaymentMovement(5, invoice: _invoice), received]);
+    await pump(tester, input: _invoice, sender: backend);
+    final context = tester.element(find.byType(ArkSendConfirmScreen));
+    context.read<ArkSendViewModel>().setMemo(' Coffee ');
+    await send(tester);
+    expect(find.text(t.ark_wallet.result_pending), findsOneWidget);
+    expect(find.byKey(ValueKey(t.ark_wallet.result_failed_desc)), findsNothing);
+
+    backend.native.movements[0] = fakePaymentMovement(
+      5,
+      invoice: _invoice,
+      status: 'successful',
+      effectiveSats: -30000,
+    );
+    await context.read<ArkWalletProvider>().syncNow();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(t.ark_wallet.result_sent), findsOneWidget);
+    final reopened = await fakeArkWalletProvider(keepPrefs: true);
+    addTearDown(reopened.dispose);
+    expect(reopened.memoOf(5), 'Coffee');
+    expect(reopened.memoOf(6), isNull);
+  });
+
+  for (final status in ['successful', 'failed', 'canceled', null]) {
+    testWidgets('a send error with movement 5 reflects an initial bark status of $status', (tester) async {
+      final backend = await pump(tester, input: _invoice);
+      backend
+        ..sendError = 'payment interrupted'
+        ..sendErrorMovementId = 5
+        ..movements = [_pending(6), if (status != null) _pending(5, status: status)];
+      await send(tester);
+      final success = status == 'successful';
+      expect(find.text(success ? t.ark_wallet.result_sent : t.ark_wallet.result_failed), findsOneWidget);
+      expect(find.byKey(ValueKey(t.ark_wallet.result_failed_desc)), success ? findsNothing : findsOneWidget);
+    });
+  }
 
   testWidgets('a sent payment shows the sent icon', (tester) async {
     await pump(tester);

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:bark_bitcoin/bark_bitcoin.dart' as bark;
 import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
@@ -47,6 +48,90 @@ class FakeArkSecrets extends Fake implements HotWalletSecretRepository {
 
   @override
   Future<List<String>> getSecretStorageKeys() async => stored.keys.toList();
+}
+
+const testArkLightningInvoice =
+    'lnbcrt300u1p4dtlwusp5nptqcasatxvy082yctgkamwtewxfdnuh3eemk48utk2cp6zz9umspp50rc6tq4889yrpqt5tlmssthes5qxrfzh3qh93fqm8h00j3sav27sdqqxqy9gcqcqzgq9qyysgqcjnlnm5mwfsf09uvnjraxzwj04c2l9gtduntevk95pec3vvkglv9wqu57rnw3mz8t37add2fsrs44llju7ncaty67ay3d2x9kayxxcsqertrwr';
+
+bark.Movement fakePaymentMovement(
+  int id, {
+  String subsystem = 'bark.lightning_send',
+  String kind = 'send',
+  String status = 'pending',
+  int intendedSats = -30000,
+  int effectiveSats = 0,
+  String? paymentHash,
+  String? invoice,
+  List<String> sentTo = const [],
+}) => bark.Movement(
+  id: id,
+  status: status,
+  subsystemName: subsystem,
+  subsystemKind: kind,
+  metadataJson: '{}',
+  intendedBalanceSats: intendedSats,
+  effectiveBalanceSats: effectiveSats,
+  offchainFeeSats: 0,
+  sentToAddresses: sentTo,
+  receivedOnAddresses: const [],
+  inputVtxoIds: const [],
+  outputVtxoIds: const [],
+  exitedVtxoIds: const [],
+  createdAt: '2026-11-19T00:00:00Z',
+  updatedAt: '2026-11-19T00:00:00Z',
+  paymentHash: paymentHash,
+  lightningInvoice: invoice,
+);
+
+class FakeBarkSendWallet extends Fake implements bark.WalletInterface {
+  final movements = <bark.Movement>[];
+  final createdDuringSend = <bark.Movement>[];
+  Object? sendError;
+  bool historyFailsAfterSend = false;
+  bool _sendStarted = false;
+  int arkMovementId = 5;
+  bark.LightningSendStatus lightningResult = bark.UnknownLightningSendStatus();
+
+  @override
+  Future<List<bark.Movement>> history() async {
+    if (_sendStarted && historyFailsAfterSend) throw StateError('history unavailable');
+    return List.of(movements);
+  }
+
+  void _recordSend() {
+    _sendStarted = true;
+    movements.addAll(createdDuringSend);
+    if (sendError case final error?) throw error;
+  }
+
+  @override
+  Future<int> sendArkoorPayment({required String arkAddress, required int amountSats}) async {
+    _recordSend();
+    return arkMovementId;
+  }
+
+  @override
+  Future<bark.LightningSendStatus> payLightningInvoice({
+    required String invoice,
+    required int? amountSats,
+    required bool wait,
+    required int? retryForSecs,
+  }) async {
+    _recordSend();
+    return lightningResult;
+  }
+
+  @override
+  Future<bark.LightningSendStatus> payLightningAddress({
+    required String lightningAddress,
+    required int amountSats,
+    required String? comment,
+    required bool wait,
+    required int? retryForSecs,
+  }) async {
+    _recordSend();
+    return lightningResult;
+  }
 }
 
 /// VTXO·갱신 쪽 가짜 bark
@@ -287,6 +372,7 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
   int sendFee = 0;
   Object? sendFeeError;
   Object? sendError;
+  int? sendErrorMovementId;
   int syncCount = 0;
   Completer<void>? syncGate;
   final List<(ArkPaymentRail, String, int)> sent = [];
@@ -337,7 +423,7 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
     int amountSats, {
     bool invoiceHasAmount = false,
   }) async {
-    if (sendError != null) throw ArkPaymentException(sendError!);
+    if (sendError != null) throw ArkPaymentException(sendError!, movementId: sendErrorMovementId);
     sent.add((rail, destination, amountSats));
     return 99;
   }
