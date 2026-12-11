@@ -29,7 +29,7 @@ class _BarkExits extends Fake implements bark.WalletInterface {
 
 class _Steps implements ArkExitSteps {
   int confirmed = 0;
-  int pending = 0;
+  bool hasUnconfirmedTransaction = false;
   ArkExitProgress progress = const ArkExitProgress(
     spent: false,
     onChain: false,
@@ -42,9 +42,6 @@ class _Steps implements ArkExitSteps {
 
   @override
   Future<int> exitFeeConfirmedSats() async => confirmed;
-
-  @override
-  Future<int> exitFeePendingSats() async => pending;
 
   @override
   Future<void> startExit(List<String> vtxoIds) async => calls.add('start ${vtxoIds.join(',')}');
@@ -62,6 +59,7 @@ class _Steps implements ArkExitSteps {
   }
 
   int returned = 0;
+  bool returnFails = false;
   bool? swept = false;
 
   @override
@@ -71,9 +69,11 @@ class _Steps implements ArkExitSteps {
   }
 
   @override
-  Future<int> returnExitFee(String address, int feeRateSatPerVb) async {
-    calls.add('return $address');
-    return returned;
+  Future<ArkExitSession> returnExitFee(ArkExitSession session) async {
+    if (returnFails) throw StateError('fee wallet sync failed');
+    if (hasUnconfirmedTransaction) return session;
+    calls.add('return ${session.feeReturnAddress ?? session.destination}');
+    return returned > 0 ? session.copyWith(returnedSats: returned) : session.copyWith(feeReturned: true);
   }
 }
 
@@ -216,8 +216,10 @@ void main() {
     final exiting = _session(phase: ArkExitPhase.exiting);
     expect(exiting.paidFeeSats, isNull);
 
-    final session = await nextArkExitState(steps, exiting, tipHeight: 1144);
-
+    final pending = await nextArkExitState(steps, exiting, tipHeight: 1144);
+    expect(pending.paidFeeSats, isNull);
+    steps.returned = 0;
+    final session = await nextArkExitState(steps, pending, tipHeight: 1144);
     expect(session.returnedSats, 1800);
     expect(session.claimTxid, 'claimtx');
     expect(session.paidFeeSats, 200 + (3000 - 1800) + 300);
@@ -252,8 +254,10 @@ void main() {
   test('a failed exit pays only the fee funding it did not get back', () async {
     steps.returned = 2500;
     steps.progress = _spent;
-    final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
-
+    final pending = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
+    expect(pending.paidFeeSats, isNull);
+    steps.returned = 0;
+    final session = await nextArkExitState(steps, pending, tipHeight: 2000);
     expect(session.paidFeeSats, 200 + 500);
   });
 
@@ -273,8 +277,20 @@ void main() {
     expect(session.feeReturned, isTrue);
   });
 
+  test('a failed fee wallet sync after claiming preserves the claim and only retries settlement', () async {
+    steps.returnFails = true;
+    final claimed = await nextArkExitState(steps, _session(phase: ArkExitPhase.claiming), tipHeight: 1200);
+    expect(claimed.phase, ArkExitPhase.done);
+    expect(claimed.claimTxid, 'claimtx');
+    expect(claimed.feeReturned, isFalse);
+    steps.returnFails = false;
+    final settled = await nextArkExitState(steps, claimed, tipHeight: 1200);
+    expect(settled.isSettled, isTrue);
+    expect(steps.calls, ['claim bcrt1qmine', 'return bcrt1qmine']);
+  });
+
   test('the leftover fee waits while the fee wallet has unconfirmed funds', () async {
-    steps.pending = 500;
+    steps.hasUnconfirmedTransaction = true;
     steps.swept = true;
     final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.funding), tipHeight: 2000);
 

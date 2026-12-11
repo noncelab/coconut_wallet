@@ -2564,6 +2564,8 @@ ark_wallet:
   exit_arrival_detail(time, fee): "Arrives ${time} · ${fee} fee taken out"
   exit_arrival_fee_only(fee): "${fee} fee taken out"
   exit_step_claim: "Move to the receiving wallet"
+  exit_step_return: "Get unused fees back"
+  exit_step_return_detail(wallet, amount): "${amount} to ${wallet}"
   exit_amount_done: "Requested"
   exit_received: "Received"
   exit_fees: "Fees"

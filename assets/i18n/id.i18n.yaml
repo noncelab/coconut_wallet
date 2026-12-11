@@ -2579,6 +2579,8 @@ ark_wallet:
   exit_arrival_detail(time, fee): "Tiba ${time} · dikurangi biaya ${fee}"
   exit_arrival_fee_only(fee): "Dikurangi biaya ${fee}"
   exit_step_claim: "Pindahkan ke dompet penerima"
+  exit_step_return: "Terima kembali sisa biaya"
+  exit_step_return_detail(wallet, amount): "${amount} ke ${wallet}"
   exit_amount_done: "Jumlah yang diminta"
   exit_received: "Diterima"
   exit_fees: "Biaya"

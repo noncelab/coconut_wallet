@@ -381,11 +381,19 @@ class ArkWalletService implements ArkWalletBackend {
       _exitFeeWallets[_key(fingerprint)] ?? (throw StateError('No exit fee wallet for $fingerprint'));
 
   /// 견적은 현재 권장값이 필요하고, 이미 시작한 출금은 조회가 실패해도 저장값으로 이어 간다.
-  Future<int> _exitFeeRate({int? fallback}) async {
+  /// 반환액을 지킬 수 있는 [maxReturnFeeRate]를 넘을 때만 같은 견적의 경제 수수료율을 확인한다.
+  Future<int> _exitFeeRate({int? fallback, int? maxReturnFeeRate}) async {
     try {
       final fees = await _readFees();
       final halfHour = fees?.halfHourFee ?? (throw StateError('No recommended exit fee rate'));
-      return max(1, max(halfHour, fees?.minimumFee ?? 1).ceil());
+      final minimum = max(1.0, fees?.minimumFee ?? 1.0);
+      final regularRate = max(halfHour, minimum).ceil();
+      final economy = fees?.economyFee;
+      if (maxReturnFeeRate != null && regularRate > maxReturnFeeRate && economy != null) {
+        final economyRate = max(economy, minimum);
+        if (economyRate <= maxReturnFeeRate) return economyRate.ceil();
+      }
+      return regularRate;
     } catch (error) {
       if (fallback == null) rethrow;
       Logger.error('ArkWalletService: using stored exit fee rate: $error');
@@ -727,8 +735,11 @@ Future<bool> feeWalletHasUnconfirmedTransactions(
       Logger.error('ArkWalletService: exit fee wallet sync failed before deletion: $error');
     }
   }
-  return (await feeWallet.transactions()).any((tx) => tx.confirmation == null);
+  return _hasUnconfirmedFeeTransactions(await feeWallet.transactions());
 }
+
+bool _hasUnconfirmedFeeTransactions(List<bark.WalletTransaction> transactions) =>
+    transactions.any((tx) => tx.confirmation == null);
 
 /// bark로 출금 단계를 넘김
 class _BarkExitSteps implements ArkExitSteps {
@@ -744,12 +755,6 @@ class _BarkExitSteps implements ArkExitSteps {
   Future<int> exitFeeConfirmedSats() => _withFeeWallet((_, feeWallet) async {
     await feeWallet.sync_();
     return (await feeWallet.balance()).confirmedSats;
-  });
-
-  @override
-  Future<int> exitFeePendingSats() => _withFeeWallet((_, feeWallet) async {
-    await feeWallet.sync_();
-    return (await feeWallet.balance()).pendingSats;
   });
 
   @override
@@ -817,21 +822,47 @@ class _BarkExitSteps implements ArkExitSteps {
         return (txid: txid, feeSats: claim.feeSats);
       });
 
-  /// 확정된 남은 수수료를 모두 [address]로. 1,000 sats보다 적게 남으면 보내지 않음
+  /// 반환 전파가 거절돼도 bark가 txid를 주므로 다음 동기화에서 확정과 입력의 재등장을 확인한다.
   @override
-  Future<int> returnExitFee(String address, int feeRateSatPerVb) => _withFeeWallet((_, feeWallet) async {
+  Future<ArkExitSession> returnExitFee(ArkExitSession session) => _withFeeWallet((_, feeWallet) async {
     await feeWallet.sync_();
+    final transactions = await feeWallet.transactions();
+    if (_hasUnconfirmedFeeTransactions(transactions)) return session;
     final confirmed = [
       for (final utxo in await feeWallet.utxos())
         if (utxo is bark.LocalOnchainUtxo && utxo.confirmationHeight != null) utxo,
     ];
     final total = confirmed.fold<int>(0, (sum, utxo) => sum + utxo.amountSats);
     // 입력 하나 약 68vB, 출력과 기본 약 54vB로 넉넉히 잡음
-    final feeRate = await _service._exitFeeRate(fallback: feeRateSatPerVb);
-    final amount = total - feeRate * (68 * confirmed.length + 54);
-    if (amount < 1000) return 0;
+    final vbytes = 68 * confirmed.length + 54;
+    const minimumReturn = 1000;
+    if (total - vbytes < minimumReturn) {
+      final attempts = session.feeReturnAttempts;
+      int? received;
+      for (final tx in transactions) {
+        final amount = attempts[tx.txid];
+        if (amount != null) received = (received ?? 0) + amount;
+      }
+      if (attempts.isNotEmpty && received == null) return session;
+      return session.copyWith(
+        feeReturned: true,
+        returnedSats: received ?? session.returnedSats ?? 0,
+        feeReturnAttempts: const {},
+      );
+    }
+    final feeRate = await _service._exitFeeRate(
+      fallback: session.feeRateSatPerVb,
+      maxReturnFeeRate: (total - minimumReturn) ~/ vbytes,
+    );
+    final amount = total - feeRate * vbytes;
+    if (amount < minimumReturn) return session.returnedSats == null ? session : session.copyWith(returnedSats: null);
+    final address = session.feeReturnAddress ?? session.destination;
     final txid = await feeWallet.send(address: address, amountSats: amount, feeRateSatPerVb: feeRate);
-    await ArkExitFeeReturnTxids().add(txid);
-    return amount;
+    try {
+      await ArkExitFeeReturnTxids().add(txid);
+    } catch (error) {
+      Logger.error('ArkWalletService: could not mark fee return in transaction history: $error');
+    }
+    return session.copyWith(returnedSats: amount, feeReturnAttempts: {...session.feeReturnAttempts, txid: amount});
   });
 }

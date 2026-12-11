@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:coconut_wallet/utils/logger.dart';
+
 /// 출금 거래 하나와 그 수수료 자식 거래를 합친 대략의 크기(vB)
 const exitPackageVbytes = 350;
 
@@ -157,6 +159,7 @@ class ArkExitSession {
     this.finishedAt,
     this.fundingFeeSats = 0,
     this.returnedSats,
+    this.feeReturnAttempts = const {},
     this.destinationPath,
     this.feeWalletId,
     this.feeReturnAddress,
@@ -194,7 +197,7 @@ class ArkExitSession {
   final int? receivedSats;
   final ArkExitFailure? failure;
 
-  /// 남은 수수료를 돌려보냈거나 돌려줄 게 없음
+  /// 남은 수수료 반환이 확정됐거나 최저 수수료율로도 돌려줄 금액이 없음
   final bool feeReturned;
 
   /// 시작할 때 예상한 받는 쪽 수수료
@@ -204,8 +207,11 @@ class ArkExitSession {
   /// 수수료 지갑으로 옮긴 거래의 수수료, 고른 지갑에서 냄
   final int fundingFeeSats;
 
-  /// 수수료 지갑에서 받는 지갑으로 돌려받은 금액
+  /// 반환을 기다리는 동안은 시도한 금액, 정산 뒤에는 확정된 금액
   final int? returnedSats;
+
+  /// 이 출금에서 시도한 반환 거래 ID와 수신 출력 금액. 충돌한 시도 중 확정된 것만 정산한다.
+  final Map<String, int> feeReturnAttempts;
 
   /// 실제로 낸 수수료. 남은 수수료 정리까지 끝나야 알 수 있음
   int? get paidFeeSats {
@@ -232,7 +238,8 @@ class ArkExitSession {
     ArkExitFailure? failure,
     bool? feeReturned,
     DateTime? finishedAt,
-    int? returnedSats,
+    Object? returnedSats = _keep,
+    Map<String, int>? feeReturnAttempts,
     Object? feeShortSats = _keep,
     int? fundingSats,
     int? fundingFeeSats,
@@ -255,7 +262,8 @@ class ArkExitSession {
     claimFeeSats: claimFeeSats,
     finishedAt: finishedAt ?? this.finishedAt,
     fundingFeeSats: fundingFeeSats ?? this.fundingFeeSats,
-    returnedSats: returnedSats ?? this.returnedSats,
+    returnedSats: identical(returnedSats, _keep) ? this.returnedSats : returnedSats as int?,
+    feeReturnAttempts: feeReturnAttempts ?? this.feeReturnAttempts,
     destinationPath: destinationPath,
     feeWalletId: feeWalletId,
     feeReturnAddress: feeReturnAddress,
@@ -288,6 +296,7 @@ class ArkExitSession {
     'finishedAt': finishedAt?.toIso8601String(),
     'fundingFeeSats': fundingFeeSats,
     'returnedSats': returnedSats,
+    if (feeReturnAttempts.isNotEmpty) 'feeReturnAttempts': feeReturnAttempts,
     'destinationPath': destinationPath,
     'feeWalletId': feeWalletId,
     'feeReturnAddress': feeReturnAddress,
@@ -320,6 +329,7 @@ class ArkExitSession {
     },
     fundingFeeSats: json['fundingFeeSats'] as int? ?? 0,
     returnedSats: json['returnedSats'] as int?,
+    feeReturnAttempts: (json['feeReturnAttempts'] as Map?)?.cast<String, int>() ?? const {},
     destinationPath: json['destinationPath'] as String?,
     feeWalletId: json['feeWalletId'] as int?,
     feeReturnAddress: json['feeReturnAddress'] as String?,
@@ -330,7 +340,6 @@ class ArkExitSession {
 /// 출금 단계를 넘기는 데 쓰는 bark 쪽 일
 abstract interface class ArkExitSteps {
   Future<int> exitFeeConfirmedSats();
-  Future<int> exitFeePendingSats();
   Future<void> startExit(List<String> vtxoIds);
   Future<ArkExitProgress> progressExit(List<String> vtxoIds, int feeRateSatPerVb);
   Future<({String txid, int feeSats})> claimExit(String address, int feeRateSatPerVb);
@@ -338,8 +347,8 @@ abstract interface class ArkExitSteps {
   /// 서버가 이미 회수했는지. 다음에 올릴 출금 거래가 쓰려는 출력을 다른 거래가 썼으면 true, 조회 실패면 null
   Future<bool?> exitSwept(List<String> vtxoIds);
 
-  /// 남은 수수료를 [address]로 돌려보내고 보낸 금액을 돌려줌
-  Future<int> returnExitFee(String address, int feeRateSatPerVb);
+  /// 수수료 지갑을 동기화한 뒤 남은 수수료를 반환하거나 이 세션의 확정된 반환을 정산한다.
+  Future<ArkExitSession> returnExitFee(ArkExitSession session);
 }
 
 /// 지금 단계에서 할 수 있는 일을 하고 다음 상태를 돌려줌. 할 일이 없으면 같은 [session]
@@ -418,7 +427,12 @@ Future<ArkExitSession> _claim(ArkExitSteps steps, ArkExitSession session) async 
 
 /// 수수료 지갑에 미확정 거래가 있으면 다음에 다시
 Future<ArkExitSession> _settle(ArkExitSteps steps, ArkExitSession session) async {
-  if (session.feeReturned || await steps.exitFeePendingSats() > 0) return session;
-  final returned = await steps.returnExitFee(session.feeReturnAddress ?? session.destination, session.feeRateSatPerVb);
-  return session.copyWith(feeReturned: true, returnedSats: returned);
+  if (session.feeReturned) return session;
+  try {
+    return await steps.returnExitFee(session);
+  } catch (error) {
+    // 받기나 실패 판정이 이미 끝났으면 그 단계를 보존하고 다음 동기화에서 반환만 재시도한다.
+    Logger.error('ArkExit: fee return deferred: $error');
+    return session;
+  }
 }

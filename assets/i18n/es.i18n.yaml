@@ -2565,6 +2565,8 @@ ark_wallet:
   exit_arrival_detail(time, fee): "Llega ${time} · se descuentan ${fee} de comisión"
   exit_arrival_fee_only(fee): "Se descuentan ${fee} de comisión"
   exit_step_claim: "Pasar a la wallet receptora"
+  exit_step_return: "Recuperar la comisión sobrante"
+  exit_step_return_detail(wallet, amount): "${amount} a ${wallet}"
   exit_amount_done: "Solicitado"
   exit_received: "Recibido"
   exit_fees: "Comisiones"

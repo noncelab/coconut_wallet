@@ -291,7 +291,7 @@ void main() {
       restored: true,
       sats: sats,
       setup: (backend) {
-        backend.steps.pending = feeReturned ? 0 : 3000;
+        backend.steps.hasUnconfirmedTransaction = !feeReturned;
         backend.unconfirmedFeeTransactions = unconfirmedFeeTransactions;
       },
     );

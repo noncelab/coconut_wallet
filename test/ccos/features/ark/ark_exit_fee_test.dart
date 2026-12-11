@@ -1,10 +1,23 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:bark_bitcoin/bark_bitcoin.dart' as bark;
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_service.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'ark_test_fakes.dart';
+
+class _BackendWithExitSteps extends FakeArkBackend {
+  _BackendWithExitSteps(this.nativeSteps);
+  final ArkExitSteps nativeSteps;
+  @override
+  ArkExitSteps exitSteps(String fingerprint) => nativeSteps;
+}
 
 class _ExitWallet extends Fake implements bark.Wallet {
   final estimates = <int>[];
@@ -73,10 +86,17 @@ class _ExitWallet extends Fake implements bark.Wallet {
 
 class _FeeWallet extends Fake implements bark.OnchainWallet {
   final sends = <(int, int)>[];
+  final recipients = <String>[];
+  final history = <bark.WalletTransaction>[];
+  int inputSats = 20000;
+  bool syncFails = false;
+  @override
+  Future<List<bark.WalletTransaction>> transactions() async => history;
+
   @override
   Future<int> tipHeight() async => 1000;
   @override
-  Future<int> sync_() async => 1000;
+  Future<int> sync_() async => syncFails ? throw StateError('sync failed') : 1000;
   @override
   Future<bark.FeeRates> feeRates() async =>
       bark.FeeRates(fastSatPerKwu: 250, regularSatPerKwu: 250, slowSatPerKwu: 250);
@@ -85,11 +105,17 @@ class _FeeWallet extends Fake implements bark.OnchainWallet {
       bark.OnchainBalance(confirmedSats: 1000, pendingSats: 0, totalSats: 1000);
   @override
   Future<List<bark.OnchainUtxo>> utxos() async => [
-    bark.LocalOnchainUtxo(outpoint: bark.OutPoint(txid: 'fund', vout: 0), amountSats: 20000, confirmationHeight: 900),
+    if (inputSats > 0)
+      bark.LocalOnchainUtxo(
+        outpoint: bark.OutPoint(txid: 'fund', vout: 0),
+        amountSats: inputSats,
+        confirmationHeight: 900,
+      ),
   ];
   @override
   Future<String> send({required String address, required int amountSats, required int feeRateSatPerVb}) async {
     sends.add((amountSats, feeRateSatPerVb));
+    recipients.add(address);
     return 'return-${sends.length}';
   }
 }
@@ -100,6 +126,7 @@ void main() {
   late _FeeWallet feeWallet;
   late ArkWalletService service;
   RecommendedFee? fees;
+  late int feeReads;
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     // ignore: deprecated_member_use_from_same_package
@@ -107,7 +134,16 @@ void main() {
     wallet = _ExitWallet();
     feeWallet = _FeeWallet();
     fees = null;
-    service = ArkWalletService.withExitWallets('abc', wallet, feeWallet, readFees: () async => fees);
+    feeReads = 0;
+    service = ArkWalletService.withExitWallets(
+      'abc',
+      wallet,
+      feeWallet,
+      readFees: () async {
+        feeReads++;
+        return fees;
+      },
+    );
   });
 
   test('quotes use the rounded half-hour recommendation with the network and one-sat floors', () async {
@@ -153,5 +189,183 @@ void main() {
       await nextArkExitState(service.exitSteps('abc'), session, tipHeight: 1000);
       expect(feeWallet.sends.last, (20000 - 122 * expected, expected));
     }
+  });
+  ArkExitSession done({int? returned}) => ArkExitSession(
+    vtxoIds: const ['v'],
+    amountSats: 100000,
+    destination: 'destination',
+    feeReturnAddress: 'payer',
+    fundingSats: 20000,
+    feeRateSatPerVb: 2,
+    firstExpiryHeight: 5000,
+    startedAt: DateTime(2026),
+    phase: ArkExitPhase.done,
+    claimTxid: 'claim',
+    returnedSats: returned,
+  );
+
+  Future<ArkExitSession> advance(ArkExitSession session) =>
+      nextArkExitState(service.exitSteps('abc'), session, tipHeight: 1000);
+
+  bark.WalletTransaction transfer(String id, {required bool confirmed, int balance = -20000, int fee = 122}) =>
+      bark.WalletTransaction(
+        txid: id,
+        txHex: '',
+        balanceChangeSats: balance,
+        onchainFeeSats: fee,
+        isCpfp: false,
+        confirmation: confirmed ? bark.BlockRef(height: 999, hash: 'block') : null,
+      );
+
+  for (final originalWins in [true, false]) {
+    test('after eviction only the confirmed return counts (original confirms: $originalWins)', () async {
+      fees = RecommendedFee(null, 1, null, null, 1);
+      var session = await advance(done());
+      expect(session.feeReturned, isFalse);
+      expect(session.returnedSats, 19878);
+      feeWallet.inputSats = 0;
+      feeWallet.history.add(transfer('return-1', confirmed: false));
+      session = await advance(session);
+      expect(session.feeReturned, isFalse);
+      expect(feeWallet.sends.length, 1);
+
+      feeWallet.history.clear();
+      feeWallet.inputSats = 20000;
+      fees = RecommendedFee(null, 2, null, null, 1);
+      session = await advance(session);
+      expect(session.returnedSats, 19756);
+      expect(session.feeReturned, isFalse);
+      expect(feeWallet.sends, [(19878, 1), (19756, 2)]);
+      expect(feeWallet.recipients, ['payer', 'payer']);
+
+      feeWallet.inputSats = 0;
+      feeWallet.history.addAll([
+        transfer('earlier-session', confirmed: true),
+        transfer(originalWins ? 'return-1' : 'return-2', confirmed: true, fee: originalWins ? 122 : 244),
+      ]);
+      session = await advance(ArkExitSession.fromJson(session.toJson()));
+      expect(session.feeReturned, isTrue);
+      expect(session.returnedSats, originalWins ? 19878 : 19756);
+      expect(await advance(session), same(session));
+      expect(feeWallet.sends.length, 2);
+    });
+  }
+
+  test('an evicted attempt is hidden while fees are too high and restored if it confirms', () async {
+    fees = RecommendedFee(null, 1, null, null, 1);
+    var session = await advance(done());
+    expect(session.returnedSats, 19878);
+    fees = RecommendedFee(null, 160, null, null, 1);
+    session = await advance(session);
+    expect(session.feeReturned, isFalse);
+    expect(session.returnedSats, isNull);
+    expect(feeWallet.sends.length, 1);
+    feeWallet.inputSats = 0;
+    expect(await advance(session), same(session));
+    feeWallet.history.add(transfer('return-1', confirmed: true));
+    final settled = await advance(session);
+    expect(settled.feeReturned, isTrue);
+    expect(settled.returnedSats, 19878);
+  });
+
+  test('separate confirmed returns count only the outputs belonging to this exit', () async {
+    fees = RecommendedFee(null, 1, null, null, 1);
+    var session = await advance(done());
+    feeWallet.history.add(transfer('return-1', confirmed: true));
+    feeWallet.inputSats = 2000;
+    session = await advance(session.withExtraFunding(sats: 2000, feeSats: 0));
+    expect(session.feeReturned, isFalse);
+    expect(feeWallet.sends, [(19878, 1), (1878, 1)]);
+    feeWallet.history.addAll([
+      transfer('return-2', confirmed: true, balance: -2000),
+      transfer('past-refund', confirmed: true),
+    ]);
+    feeWallet.inputSats = 0;
+    session = await advance(session);
+    expect(session.feeReturned, isTrue);
+    expect(session.returnedSats, 19878 + 1878);
+  });
+
+  test('pending transactions with zero pending balance and a sync error both postpone settlement', () async {
+    final session = done();
+    feeWallet.inputSats = 0;
+    feeWallet.history.add(transfer('outgoing', confirmed: false));
+    expect(await advance(session), same(session));
+    feeWallet.history.clear();
+    feeWallet.syncFails = true;
+    expect(await advance(session), same(session));
+    expect(feeWallet.sends, isEmpty);
+  });
+
+  test('dust at one sat per vbyte preserves an earlier recorded return; exactly 1000 is returned', () async {
+    fees = RecommendedFee(null, 1, null, null, 1);
+    feeWallet.inputSats = 1121;
+    final settled = await advance(done(returned: 2690));
+    expect(settled.feeReturned, isTrue);
+    expect(settled.returnedSats, 2690);
+    expect(feeWallet.sends, isEmpty);
+    feeWallet.inputSats = 1122;
+    final pending = await advance(done());
+    expect(pending.feeReturned, isFalse);
+    expect(feeWallet.sends, [(1000, 1)]);
+  });
+
+  test('a return uses the economy rate from the same quote only if the half-hour rate leaves less than 1000', () async {
+    fees = RecommendedFee(null, 2, null, 1, 1);
+    feeWallet.inputSats = 1160;
+    var session = await advance(done());
+    expect(feeWallet.sends, [(1038, 1)]);
+    expect(feeReads, 1);
+    expect(session.isSettled, isFalse);
+    expect(session.returnedSats, 1038);
+
+    feeWallet.inputSats = 0;
+    feeWallet.history.add(transfer('return-1', confirmed: false, balance: -1160));
+    session = await advance(session);
+    expect(session.isSettled, isFalse);
+    feeWallet.history[0] = transfer('return-1', confirmed: true, balance: -1160);
+    session = await advance(session);
+    expect(session.isSettled, isTrue);
+    expect(session.returnedSats, 1038);
+    expect(feeReads, 1);
+
+    feeWallet.inputSats = 1160;
+    for (final (economy, minimum) in [(1.1, 1.0), (1.0, 1.1), (null, 1.0)]) {
+      fees = RecommendedFee(null, 2, null, economy, minimum);
+      expect((await advance(done())).isSettled, isFalse);
+      expect(feeWallet.sends, [(1038, 1)]);
+    }
+
+    feeWallet.inputSats = 1244;
+    fees = RecommendedFee(null, 2, null, 1, 1);
+    final regular = await advance(done());
+    expect(feeWallet.sends, [(1038, 1), (1000, 2)]);
+    expect(regular.returnedSats, 1000);
+  });
+
+  test('high fees keep the original inputs and block deletion until a return can confirm', () async {
+    fees = RecommendedFee(null, 160, null, null, 1);
+    final backend = _BackendWithExitSteps(service.exitSteps('abc'));
+    final provider = await fakeArkWalletProvider(backend: backend);
+    addTearDown(provider.dispose);
+    await provider.restore(Uint8List.fromList(utf8.encode('${'abandon ' * 11}about')));
+    await provider.syncNow();
+    await provider.beginExit(done());
+    await provider.syncNow();
+    expect(provider.exit!.isSettled, isFalse);
+    expect(provider.exit!.returnedSats, isNull);
+    expect(await provider.requestDeletion(confirmed: false), ArkDeletionBlock.feeReturn);
+    expect(feeWallet.sends, isEmpty);
+    fees = RecommendedFee(null, 3, null, null, 1);
+    await provider.syncNow();
+    expect(feeWallet.sends, [(19634, 3)]);
+    expect(provider.exit!.isSettled, isFalse);
+    expect(await provider.requestDeletion(confirmed: false), ArkDeletionBlock.feeReturn);
+    feeWallet.inputSats = 0;
+    feeWallet.history.add(transfer('return-1', confirmed: true, fee: 366));
+    await provider.syncNow();
+    expect(provider.exit!.isSettled, isTrue);
+    expect(provider.exit!.returnedSats, 19634);
+    expect(await provider.requestDeletion(confirmed: false), isNull);
   });
 }

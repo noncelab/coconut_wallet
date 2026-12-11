@@ -287,7 +287,7 @@ mixin FakeArkMoves implements ArkWalletBackend {
 /// 서버 없이 출금 쪽 가짜 bark
 class FakeArkExitSteps implements ArkExitSteps {
   int confirmed = 0;
-  int pending = 0;
+  bool hasUnconfirmedTransaction = false;
   ArkExitProgress progress = const ArkExitProgress(
     spent: false,
     onChain: false,
@@ -300,9 +300,6 @@ class FakeArkExitSteps implements ArkExitSteps {
 
   @override
   Future<int> exitFeeConfirmedSats() async => confirmed;
-
-  @override
-  Future<int> exitFeePendingSats() async => pending;
 
   @override
   Future<void> startExit(List<String> vtxoIds) async => calls.add('start');
@@ -320,9 +317,10 @@ class FakeArkExitSteps implements ArkExitSteps {
   }
 
   @override
-  Future<int> returnExitFee(String address, int feeRateSatPerVb) async {
+  Future<ArkExitSession> returnExitFee(ArkExitSession session) async {
+    if (hasUnconfirmedTransaction) return session;
     calls.add('return');
-    return 0;
+    return session.copyWith(feeReturned: true);
   }
 
   bool? swept = false;

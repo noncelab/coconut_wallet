@@ -2564,6 +2564,8 @@ ark_wallet:
   exit_arrival_detail(time, fee): "ได้รับเงิน${time} · หักค่าธรรมเนียม ${fee}"
   exit_arrival_fee_only(fee): "หักค่าธรรมเนียม ${fee}"
   exit_step_claim: "โอนไปยังกระเป๋าผู้รับ"
+  exit_step_return: "รับค่าธรรมเนียมส่วนที่เหลือคืน"
+  exit_step_return_detail(wallet, amount): "${amount} ไปยัง ${wallet}"
   exit_amount_done: "จำนวนที่ขอถอน"
   exit_received: "ยอดที่ได้รับ"
   exit_fees: "ค่าธรรมเนียม"

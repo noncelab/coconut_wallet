@@ -2563,6 +2563,8 @@ ark_wallet:
   exit_arrival_detail(time, fee): "Ankunft ${time} · abzüglich ${fee} Gebühr"
   exit_arrival_fee_only(fee): "Abzüglich ${fee} Gebühr"
   exit_step_claim: "An die Empfangs-Wallet übertragen"
+  exit_step_return: "Restliche Gebühren zurückerhalten"
+  exit_step_return_detail(wallet, amount): "${amount} an ${wallet}"
   exit_amount_done: "Angefordert"
   exit_received: "Erhalten"
   exit_fees: "Gebühren"

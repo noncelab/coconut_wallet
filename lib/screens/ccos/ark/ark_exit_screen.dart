@@ -532,14 +532,38 @@ class _ArkExitProgressView extends StatelessWidget {
 
   final ArkExitSession session;
 
+  String? _feeWalletName(BuildContext context) {
+    final wallets = context.read<WalletProvider>();
+    final walletId = session.feeWalletId;
+    if (walletId == null || !wallets.walletItemList.any((wallet) => wallet.id == walletId)) return null;
+    return wallets.getWalletById(walletId).name;
+  }
+
   /// 수수료를 가져온 지갑과 금액. 지갑을 기록하기 전에 시작한 출금이나 지운 지갑이면 금액만
   String _fundLine(BuildContext context, BitcoinUnit unit) {
     final amount = unit.displayBitcoinAmount(session.fundingSats, withUnit: true);
-    final wallets = context.read<WalletProvider>();
-    final walletId = session.feeWalletId;
-    if (walletId == null || !wallets.walletItemList.any((wallet) => wallet.id == walletId)) return amount;
-    return t.ark_wallet.exit_step_fund_detail(wallet: wallets.getWalletById(walletId).name, amount: amount);
+    final name = _feeWalletName(context);
+    return name == null ? amount : t.ark_wallet.exit_step_fund_detail(wallet: name, amount: amount);
   }
+
+  String? _returnLine(BuildContext context, BitcoinUnit unit) {
+    final sats = session.returnedSats;
+    if (sats == null || sats <= 0) return null;
+    final amount = unit.displayBitcoinAmount(sats, withUnit: true);
+    var name = _feeWalletName(context);
+    if (name == null || name.trim().isEmpty) return amount;
+    if (LocaleSettings.currentLocale == AppLocale.ko) {
+      name = name.trimRight();
+      final last = name.runes.last;
+      final finalConsonant = last >= 0xAC00 && last <= 0xD7A3 ? (last - 0xAC00) % 28 : 0;
+      // ㄹ 받침에는 '로', 숫자로 끝나면 영, 삼, 육에만 '으로'를 붙인다.
+      name += (finalConsonant != 0 && finalConsonant != 8) || '036'.runes.contains(last) ? '으로' : '로';
+    }
+    return t.ark_wallet.exit_step_return_detail(wallet: name, amount: amount);
+  }
+
+  static Widget _stepTransition(Widget child, Animation<double> animation) =>
+      FadeTransition(opacity: animation, child: SizeTransition(sizeFactor: animation, axisAlignment: -1, child: child));
 
   /// 모자란 만큼에 여유를 둬 더 옮길 금액. 모자란 금액을 모르면 처음 옮긴 금액의 절반
   int get _topUpSats {
@@ -585,6 +609,7 @@ class _ArkExitProgressView extends StatelessWidget {
     final wallet = context.watch<ArkWalletProvider>();
     final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
     final failed = session.phase == ArkExitPhase.failed;
+    final returning = !session.isActive && !session.feeReturned;
     final tip = wallet.tipHeight;
     final claimable = session.claimableHeight;
     final current = switch (session.phase) {
@@ -601,6 +626,7 @@ class _ArkExitProgressView extends StatelessWidget {
       _ => t.ark_wallet.exit_step_wait_detail(time: arkBlocksLaterText(waitBlocks)),
     };
     final secondary = CoconutTypography.body3_12.setColor(colors.secondaryText);
+    final returnLine = returning ? _returnLine(context, unit) : null;
     final steps = <(String, Widget?, String?)>[
       (t.ark_wallet.exit_step_fund, Text(_fundLine(context, unit), style: secondary), null),
       (
@@ -660,13 +686,9 @@ class _ArkExitProgressView extends StatelessWidget {
               duration: const Duration(milliseconds: 300),
               switchInCurve: Curves.easeOut,
               switchOutCurve: Curves.easeIn,
-              transitionBuilder:
-                  (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SizeTransition(sizeFactor: animation, axisAlignment: -1, child: child),
-                  ),
+              transitionBuilder: _stepTransition,
               child:
-                  !failed && session.feeShortSats != null && _canTopUp(context)
+                  session.isActive && session.feeShortSats != null && _canTopUp(context)
                       ? Column(
                         key: const ValueKey('fee-short'),
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -726,10 +748,27 @@ class _ArkExitProgressView extends StatelessWidget {
                                       : index == current
                                       ? _StepState.current
                                       : _StepState.next,
-                              isLast: index == steps.length - 1,
+                              isLast: index == lastStep && !returning,
                             ),
                         ],
                       ),
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              transitionBuilder: _stepTransition,
+              child:
+                  returning
+                      ? Padding(
+                        padding: EdgeInsets.only(top: failed ? 16 : 0),
+                        child: _ArkExitStep(
+                          key: const Key('ark-exit-step-4'),
+                          title: t.ark_wallet.exit_step_return,
+                          state: _StepState.current,
+                          isLast: true,
+                          detail: returnLine == null ? null : Text(returnLine, style: secondary),
+                        ),
+                      )
+                      : const SizedBox.shrink(),
             ),
           ],
         ),
@@ -826,13 +865,15 @@ class _ArkExitStep extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        AnimatedDefaultTextStyle(
-                          duration: duration,
-                          style: (state == _StepState.current
-                                  ? CoconutTypography.body2_14_Bold
-                                  : CoconutTypography.body2_14)
-                              .setColor(active ? colors.primaryText : colors.tertiaryText),
-                          child: Text(title),
+                        Flexible(
+                          child: AnimatedDefaultTextStyle(
+                            duration: duration,
+                            style: (state == _StepState.current
+                                    ? CoconutTypography.body2_14_Bold
+                                    : CoconutTypography.body2_14)
+                                .setColor(active ? colors.primaryText : colors.tertiaryText),
+                            child: Text(title),
+                          ),
                         ),
                         if (tooltip != null) ArkInfoTooltip(message: tooltip!, iconKey: tooltipKey),
                       ],

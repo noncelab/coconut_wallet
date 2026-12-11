@@ -2562,6 +2562,8 @@ ark_wallet:
   exit_arrival_detail(time, fee): "${time} 受け取れます・手数料${fee}を差し引き"
   exit_arrival_fee_only(fee): "手数料${fee}を差し引き"
   exit_step_claim: "受取ウォレットへ移す"
+  exit_step_return: "残った手数料を受け取る"
+  exit_step_return_detail(wallet, amount): "${wallet}に${amount}"
   exit_amount_done: "出金を依頼した金額"
   exit_received: "受け取った金額"
   exit_fees: "手数料"
