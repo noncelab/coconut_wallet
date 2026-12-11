@@ -81,15 +81,36 @@ void main() {
     expect(viewModel.qrData, 'lightning:${viewModel.invoice!.invoice}'.toUpperCase());
   });
 
-  test('a paid invoice resets the amount', () async {
+  test('a paid invoice resets the amount and reports the amount actually credited by bark', () async {
+    backend.invoiceFeeSats = 25;
     await viewModel.setAmount(2100);
 
-    backend.movements = [_paid(viewModel.invoice!.paymentHash, 2100)];
+    backend.movements = [_paid('other-hash', 1000)];
+    await wallet.syncNow();
+    expect(viewModel.receivedSats, isNull);
+    backend.settledInvoices.add(viewModel.invoice!.paymentHash);
+    backend.movements = [_paid(viewModel.invoice!.paymentHash, 2070)];
     await wallet.syncNow();
     await wallet.syncNow();
 
     expect(viewModel.amountSats, isNull);
+    expect(viewModel.receivedSats, 2070);
     expect(viewModel.format, ArkReceiveFormat.arkAddress);
+  });
+
+  test('a settled invoice uses its net amount until bark publishes the successful movement', () async {
+    backend.invoiceFeeSats = 50;
+    await viewModel.setAmount(2100);
+    backend.settledInvoices.add('other-hash');
+    await wallet.syncNow();
+    expect(viewModel.receivedSats, isNull);
+
+    final hash = viewModel.invoice!.paymentHash;
+    backend.settledInvoices.add(hash);
+    await wallet.syncNow();
+    expect(wallet.isInvoicePaid(hash), isTrue);
+    expect(viewModel.receivedSats, 2050);
+    expect(viewModel.invoice, isNull);
   });
 
   test('clearing the amount goes back to the Ark address, still waiting for the invoice already shown', () async {

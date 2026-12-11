@@ -93,7 +93,7 @@ void main() {
   });
 
   testWidgets('when the invoice on screen is paid, the screen shows what was received', (tester) async {
-    final backend = FakeArkBackend();
+    final backend = FakeArkBackend()..invoiceFeeSats = 50;
     final wallet = await pump(tester, backend: backend);
     final viewModel = Provider.of<ArkReceiveViewModel>(tester.element(find.byType(QrCodeInfo)), listen: false);
     await viewModel.setAmount(2100);
@@ -108,8 +108,8 @@ void main() {
           subsystemKind: 'receive',
           metadataJson: '{}',
           intendedBalanceSats: 2100,
-          effectiveBalanceSats: 2100,
-          offchainFeeSats: 0,
+          effectiveBalanceSats: 2050,
+          offchainFeeSats: 50,
           sentToAddresses: const [],
           receivedOnAddresses: const [],
           inputVtxoIds: const [],
@@ -126,6 +126,8 @@ void main() {
 
     expect(find.byKey(const Key('ark-receive-received')), findsOneWidget);
     expect(find.text(t.ark_wallet.result_received), findsOneWidget);
+    expect(find.text(wallet.unit.displayBitcoinAmount(2050)), findsOneWidget);
+    expect(find.text(wallet.unit.displayBitcoinAmount(2100)), findsNothing);
     expect(find.byType(QrCodeInfo), findsNothing);
     expect(find.byWidgetPredicate((w) => w is Text && (w.data?.endsWith(' 받았어요') ?? false)), findsNothing);
   });

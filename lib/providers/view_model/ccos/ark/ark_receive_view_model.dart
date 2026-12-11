@@ -117,8 +117,10 @@ class ArkReceiveViewModel extends ChangeNotifier {
 
   void _onWalletChanged() {
     final invoice = _invoice;
-    if (invoice == null || !_wallet.isInvoicePaid(invoice.paymentHash)) return;
-    _receivedSats = invoice.amountSats;
+    if (invoice == null) return;
+    final received = _wallet.receivedInvoiceSats(invoice);
+    if (received == null) return;
+    _receivedSats = received;
     _clearInvoice();
     notifyListeners();
   }

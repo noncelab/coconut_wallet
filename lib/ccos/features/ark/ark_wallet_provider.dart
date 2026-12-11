@@ -91,10 +91,10 @@ class ArkWalletProvider extends ChangeNotifier {
   final Map<String, DateTime> _awaitedInvoices = {};
 
   /// 받기 화면이 결제 완료를 직접 보여 주는 인보이스, 이 결제는 토스트 없이
-  final Set<String> _invoicesOnScreen = {};
-  void showInvoiceOnScreen(String paymentHash) => _invoicesOnScreen.add(paymentHash);
+  final Map<String, bool> _invoicesOnScreen = {}; // 결제 해시 → bark의 정산 기록을 확인했는지
+  void showInvoiceOnScreen(String paymentHash) => _invoicesOnScreen.putIfAbsent(paymentHash, () => false);
   void hideInvoiceFromScreen(String paymentHash) => _invoicesOnScreen.remove(paymentHash);
-  bool isInvoiceOnScreen(String? paymentHash) => paymentHash != null && _invoicesOnScreen.contains(paymentHash);
+  bool isInvoiceOnScreen(String? paymentHash) => _invoicesOnScreen.containsKey(paymentHash);
 
   /// 받기 화면이 떠 있으면 아크로 받은 결제는 그 화면의 완료 화면이 알림
   int _receiveScreens = 0;
@@ -530,7 +530,7 @@ class ArkWalletProvider extends ChangeNotifier {
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp)),
     );
     _announceReceived();
-    _pruneAwaitedInvoices(history);
+    await _pruneAwaitedInvoices(fingerprint, history);
     if (afterSync && _arkAddress == null && _serverStatus != ArkServerStatus.down) {
       _arkAddress = await _server(() => _backend.newArkAddress(fingerprint));
     }
@@ -585,23 +585,45 @@ class ArkWalletProvider extends ChangeNotifier {
 
   static const _invoiceWait = Duration(hours: 1);
 
-  void _pruneAwaitedInvoices(List<ArkMovement> history) {
+  Future<void> _pruneAwaitedInvoices(String fingerprint, List<ArkMovement> history) async {
     if (_awaitedInvoices.isEmpty) return;
     final now = _now();
     final finished = {
       for (final movement in history)
         if (movement.paymentHash != null && movement.status != ArkMovementStatus.pending) movement.paymentHash!,
     };
+    // bark는 성공 거래보다 정산 기록을 먼저 씀. 화면에서 기다리는 건만 로컬 기록을 확인함.
+    for (final hash in _invoicesOnScreen.keys.toList()) {
+      if (!_awaitedInvoices.containsKey(hash) || finished.contains(hash)) continue;
+      try {
+        if (await _backend.isLightningReceiveSettled(fingerprint, hash)) {
+          finished.add(hash);
+          if (isInvoiceOnScreen(hash)) _invoicesOnScreen[hash] = true;
+        }
+      } catch (error) {
+        Logger.error('ArkWalletProvider: reading invoice settlement failed: $error');
+      }
+    }
     _awaitedInvoices.removeWhere((hash, until) => now.isAfter(until) || finished.contains(hash));
     if (_awaitedInvoices.isEmpty && _syncTimer != null) _startSync();
   }
 
-  bool isInvoicePaid(String paymentHash) => _movements.any(
-    (movement) =>
-        movement.paymentHash == paymentHash &&
-        movement.kind == ArkMovementKind.lightningReceive &&
-        movement.status == ArkMovementStatus.successful,
-  );
+  ArkMovement? _paidInvoiceMovement(String paymentHash) =>
+      _movements
+          .where(
+            (movement) =>
+                movement.paymentHash == paymentHash &&
+                movement.kind == ArkMovementKind.lightningReceive &&
+                movement.status == ArkMovementStatus.successful,
+          )
+          .firstOrNull;
+
+  bool isInvoicePaid(String paymentHash) =>
+      _invoicesOnScreen[paymentHash] == true || _paidInvoiceMovement(paymentHash) != null;
+
+  int? receivedInvoiceSats(ArkLightningInvoice invoice) =>
+      _paidInvoiceMovement(invoice.paymentHash)?.effectiveBalanceSats ??
+      (_invoicesOnScreen[invoice.paymentHash] == true ? invoice.netAmountSats : null);
 
   Future<int> estimateFee(ArkPaymentRail rail, int amountSats) =>
       _serial(() => _server(() => _backend.estimateSendFee(_info!.fingerprint, rail, amountSats)));
@@ -835,6 +857,7 @@ class ArkWalletProvider extends ChangeNotifier {
   Future<void> _wipe() async {
     _stopSync();
     _awaitedInvoices.clear();
+    _invoicesOnScreen.clear();
     _movements = const [];
     _statuses = const {};
     _arkAddress = null;

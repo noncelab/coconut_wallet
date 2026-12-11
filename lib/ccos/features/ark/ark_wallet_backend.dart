@@ -74,6 +74,7 @@ abstract interface class ArkWalletBackend {
   Future<List<ArkMovement>> history(String fingerprint);
   Future<String> newArkAddress(String fingerprint);
   Future<ArkLightningInvoice> createLightningInvoice(String fingerprint, int amountSats, {String? description});
+  Future<bool> isLightningReceiveSettled(String fingerprint, String paymentHash);
   Future<int> estimateSendFee(String fingerprint, ArkPaymentRail rail, int amountSats);
 
   /// 만든 거래 id를 돌려줌. 실패하면 [ArkPaymentException]

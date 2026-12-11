@@ -125,6 +125,11 @@ class FakeArkReminder implements ArkExpiryReminder {
 
 /// 채우기·내보내기 쪽 가짜 bark
 mixin FakeArkMoves implements ArkWalletBackend {
+  final settledInvoices = <String>{};
+  @override
+  Future<bool> isLightningReceiveSettled(String fingerprint, String paymentHash) async =>
+      settledInvoices.contains(paymentHash);
+
   ArkBoardTerms terms = const ArkBoardTerms(minAmountSats: 1000, maxAmountSats: null, requiredConfirmations: 2);
   int fundingCalls = 0;
   int boardFee = 100;
@@ -301,6 +306,7 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
 
   final List<String?> invoiceDescriptions = [];
   String invoiceBody = 'fake';
+  int invoiceFeeSats = 0;
 
   Completer<void>? invoiceGate;
 
@@ -313,7 +319,7 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
       invoice: 'lnbcrt${amountSats}n1$invoiceBody',
       paymentHash: 'hash-$amountSats',
       amountSats: amountSats,
-      feeSats: 0,
+      feeSats: invoiceFeeSats,
     );
   }
 

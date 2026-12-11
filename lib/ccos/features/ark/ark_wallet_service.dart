@@ -413,6 +413,12 @@ class ArkWalletService implements ArkWalletBackend {
       });
 
   @override
+  Future<bool> isLightningReceiveSettled(String fingerprint, String paymentHash) => withWallet(
+    fingerprint,
+    (wallet) async => (await wallet.lightningReceiveState(paymentHash: paymentHash)).settledAt != null,
+  );
+
+  @override
   Future<int> estimateSendFee(String fingerprint, ArkPaymentRail rail, int amountSats) =>
       withServer(fingerprint, (wallet) async {
         final estimate = switch (rail) {
