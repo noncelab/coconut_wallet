@@ -255,11 +255,14 @@ class _TransactionRow extends StatelessWidget {
           TransactionStatus.sent || TransactionStatus.self => t.status_sent,
           TransactionStatus.sending || TransactionStatus.selfsending => t.status_sending,
         };
-    final statusLabel = Text(
-      statusText,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: CoconutTypography.body3_12.copyWith(color: colors.primaryText, height: 1),
+    final statusLabel = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        statusText,
+        maxLines: 1,
+        style: CoconutTypography.body3_12.copyWith(color: colors.primaryText, height: 1),
+      ),
     );
     final amountLabel = FittedBox(
       fit: BoxFit.scaleDown,
@@ -307,50 +310,50 @@ class _TransactionRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Expanded(
-              child:
-                  showWalletName
-                      ? Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(flex: 2, child: statusLabel),
-                              const SizedBox(width: 8),
-                              Expanded(flex: 3, child: amountLabel),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              timeLabel,
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  tx.walletName,
-                                  maxLines: 1,
-                                  textAlign: TextAlign.right,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: CoconutTypography.caption_10.copyWith(color: colors.secondaryText, height: 1),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final statusAndAmount = Row(
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: constraints.maxWidth * .6),
+                        child:
+                            showWalletName
+                                ? statusLabel
+                                : Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [statusLabel, const SizedBox(height: 2), timeLabel],
                                 ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      )
-                      : Row(
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: amountLabel),
+                    ],
+                  );
+                  if (!showWalletName) return statusAndAmount;
+                  return Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      statusAndAmount,
+                      const SizedBox(height: 2),
+                      Row(
                         children: [
+                          timeLabel,
+                          const SizedBox(width: 8),
                           Expanded(
-                            flex: 2,
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [statusLabel, const SizedBox(height: 2), timeLabel],
+                            child: Text(
+                              tx.walletName,
+                              maxLines: 1,
+                              textAlign: TextAlign.right,
+                              overflow: TextOverflow.ellipsis,
+                              style: CoconutTypography.caption_10.copyWith(color: colors.secondaryText, height: 1),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(flex: 3, child: amountLabel),
                         ],
                       ),
+                    ],
+                  );
+                },
+              ),
             ),
           ],
         ),
