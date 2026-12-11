@@ -399,6 +399,7 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
     final destinationId = _destinationWalletId;
     final feeWalletId = _feeWalletId;
     final problem = _problem(wallets);
+    final warning = problem == null ? null : arkMoveProblemText(context, problem);
     final canPickFeeWallet = _feeWalletIds(wallets).length > 1;
     return Scaffold(
       backgroundColor: colors.background,
@@ -406,7 +407,7 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+            padding: EdgeInsets.fromLTRB(16, 8, 16, arkBottomButtonScrollPadding(context, warning)),
             children: [
               ArkMoveRoute(
                 key: const Key('ark-exit-route'),
@@ -517,7 +518,7 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
             buttonKey: const Key('ark-exit-start'),
             text: t.ark_wallet.exit_start,
             isActive: problem == null && destinationId != null && !_running,
-            subWidget: problem == null ? null : arkMoveProblemText(context, problem),
+            subWidget: warning,
             onButtonClicked: _start,
           ),
         ],
@@ -943,60 +944,70 @@ class _ArkExitDoneView extends StatelessWidget {
     return Scaffold(
       backgroundColor: colors.background,
       body: SafeArea(
-        child: Stack(
+        child: Column(
           children: [
-            ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: [
-                const SizedBox(height: 40),
-                Center(child: SvgPicture.asset(CommonStateIconPath.completionCheck, width: 56, height: 56)),
-                CoconutLayout.spacing_400h,
-                Center(
-                  child: Text(
-                    arkWrapWords(title),
-                    textAlign: TextAlign.center,
-                    style: CoconutTypography.heading4_18_Bold.setColor(colors.primaryText),
-                  ),
-                ),
-                CoconutLayout.spacing_400h,
-                Center(
-                  child: BitcoinAmountUnit(
-                    currentUnit: unit,
-                    unitStyle: CoconutTypography.heading4_18_Number.setColor(colors.primaryText),
-                    spacing: CoconutLayout.spacing_100w,
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  const SizedBox(height: 40),
+                  Center(child: SvgPicture.asset(CommonStateIconPath.completionCheck, width: 56, height: 56)),
+                  CoconutLayout.spacing_400h,
+                  Center(
                     child: Text(
-                      unit.displayBitcoinAmount(received),
-                      key: const Key('ark-exit-received'),
-                      style: CoconutTypography.heading2_28_NumberBold.setColor(colors.primaryText),
+                      arkWrapWords(title),
+                      textAlign: TextAlign.center,
+                      style: CoconutTypography.heading4_18_Bold.setColor(colors.primaryText),
                     ),
                   ),
-                ),
-                CoconutLayout.spacing_500h,
-                ArkInfoBox(
-                  key: const Key('ark-exit-done-box'),
-                  children: [
-                    ArkInfoRow(label: t.ark_wallet.exit_amount_done, value: sats(session.amountSats), isNumber: true),
-                    ArkInfoRow(label: t.fee, value: sats(session.amountSats - received), isNumber: true),
-                    ArkInfoRow(label: t.ark_wallet.exit_took, value: _took()),
-                    ArkCopyRow(
-                      key: const Key('ark-exit-done-address'),
-                      label: t.ark_wallet.from,
-                      value: session.destination,
-                      detail: session.destinationPath,
+                  CoconutLayout.spacing_400h,
+                  Center(
+                    child: BitcoinAmountUnit(
+                      currentUnit: unit,
+                      unitStyle: CoconutTypography.heading4_18_Number.setColor(colors.primaryText),
+                      spacing: CoconutLayout.spacing_100w,
+                      child: Text(
+                        unit.displayBitcoinAmount(received),
+                        key: const Key('ark-exit-received'),
+                        style: CoconutTypography.heading2_28_NumberBold.setColor(colors.primaryText),
+                      ),
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                  CoconutLayout.spacing_500h,
+                  ArkInfoBox(
+                    key: const Key('ark-exit-done-box'),
+                    children: [
+                      ArkInfoRow(label: t.ark_wallet.exit_amount_done, value: sats(session.amountSats), isNumber: true),
+                      ArkInfoRow(label: t.fee, value: sats(session.amountSats - received), isNumber: true),
+                      ArkInfoRow(label: t.ark_wallet.exit_took, value: _took()),
+                      ArkCopyRow(
+                        key: const Key('ark-exit-done-address'),
+                        label: t.ark_wallet.from,
+                        value: session.destination,
+                        detail: session.destinationPath,
+                      ),
+                    ],
+                  ),
+                  CoconutLayout.spacing_300h,
+                ],
+              ),
             ),
-            FixedBottomButton(
-              buttonKey: const Key('ark-exit-dismiss'),
-              showSurroundings: false,
-              text: t.confirm,
-              onButtonClicked: () async {
-                final navigator = Navigator.of(context);
-                await onDismiss();
-                navigator.pop();
-              },
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CoconutLayout.defaultPadding,
+                0,
+                CoconutLayout.defaultPadding,
+                FixedBottomButton.fixedBottomButtonDefaultBottomPadding,
+              ),
+              child: InlineActionButton(
+                key: const Key('ark-exit-dismiss'),
+                text: t.confirm,
+                onPressed: () async {
+                  final navigator = Navigator.of(context);
+                  await onDismiss();
+                  navigator.pop();
+                },
+              ),
             ),
           ],
         ),

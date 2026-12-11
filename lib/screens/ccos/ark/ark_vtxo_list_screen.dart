@@ -87,6 +87,13 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
     final picked = selected == null ? const <ArkVtxo>[] : vtxos.where((vtxo) => selected.contains(vtxo.id)).toList();
     final pickedSats = picked.fold(0, (sum, vtxo) => sum + vtxo.amountSats);
     final pickedTooSmall = picked.isNotEmpty && pickedSats < ArkVtxo.minRenewSats;
+    final warning =
+        pickedTooSmall
+            ? arkMoveProblemText(
+              context,
+              t.ark_wallet.renew_min_total(amount: unit.displayBitcoinAmount(ArkVtxo.minRenewSats, withUnit: true)),
+            )
+            : null;
     return Scaffold(
       backgroundColor: colors.background,
       appBar: CoconutAppBar.build(
@@ -123,7 +130,7 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
                 builder: (_, _, _, _, _) => const SizedBox.shrink(),
               ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+                padding: EdgeInsets.fromLTRB(16, 8, 16, arkBottomButtonScrollPadding(context, warning)),
                 sliver: SliverList.list(
                   children: [
                     CoconutToolTip(
@@ -237,15 +244,7 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
                         key: const ValueKey('ark-vtxo-renew-picked'),
                         text: t.ark_wallet.renew_selected(n: selected.length),
                         isActive: picked.isNotEmpty && !pickedTooSmall,
-                        subWidget:
-                            pickedTooSmall
-                                ? arkMoveProblemText(
-                                  context,
-                                  t.ark_wallet.renew_min_total(
-                                    amount: unit.displayBitcoinAmount(ArkVtxo.minRenewSats, withUnit: true),
-                                  ),
-                                )
-                                : null,
+                        subWidget: warning,
                         onButtonClicked: () => _renew(wallet, picked),
                       )
                       : toRenew.isNotEmpty

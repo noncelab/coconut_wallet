@@ -48,6 +48,15 @@ class ArkVtxoDetailScreen extends StatelessWidget {
             ? t.ark_wallet.group_expiring
             : t.ark_wallet.group_spendable;
     final canRenew = canRenewArkVtxo(current, tipHeight: wallet.tipHeight, isRenewing: wallet.isRenewing);
+    final warning =
+        canRenew && current.amountSats < ArkVtxo.minRenewSats
+            ? arkMoveProblemText(
+              context,
+              t.ark_wallet.renew_alone_too_small(
+                amount: unit.displayBitcoinAmount(ArkVtxo.minRenewSats, withUnit: true),
+              ),
+            )
+            : null;
     final used = arkVtxoLifetimeUsed(current, tipHeight: wallet.tipHeight, lifetime: wallet.vtxoLifetime);
     final dueSoon = blocksLeft != null && blocksLeft <= ArkWalletProvider.renewWindowBlocks;
     return Scaffold(
@@ -56,7 +65,7 @@ class ArkVtxoDetailScreen extends StatelessWidget {
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+            padding: EdgeInsets.fromLTRB(16, 8, 16, arkBottomButtonScrollPadding(context, warning)),
             children: [
               BitcoinAmountUnit(
                 currentUnit: unit,
@@ -132,15 +141,7 @@ class ArkVtxoDetailScreen extends StatelessWidget {
             FixedBottomButton(
               text: t.ark_wallet.renew_button,
               isActive: current.amountSats >= ArkVtxo.minRenewSats,
-              subWidget:
-                  current.amountSats >= ArkVtxo.minRenewSats
-                      ? null
-                      : arkMoveProblemText(
-                        context,
-                        t.ark_wallet.renew_alone_too_small(
-                          amount: unit.displayBitcoinAmount(ArkVtxo.minRenewSats, withUnit: true),
-                        ),
-                      ),
+              subWidget: warning,
               onButtonClicked: () => showArkRenewSheet(context, [current]),
             ),
         ],
