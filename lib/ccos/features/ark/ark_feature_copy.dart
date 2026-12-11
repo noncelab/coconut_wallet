@@ -48,8 +48,9 @@ class ArkFeatureCopySource {
       case AppLocale.ja:
         return _ja;
       case AppLocale.th:
+        return _th;
       case AppLocale.id:
-        return _en;
+        return _id;
     }
   }
 
@@ -219,5 +220,73 @@ class ArkFeatureCopySource {
       'その後Barkで概念実証を作り、Coconutチームと一緒に磨き上げて、いまオープンストアにあるBark Walletになりました。',
     ],
     belief: '自分で鍵を持つことが、ライトニングをあきらめることであってはいけません。',
+  );
+
+  static const ArkFeatureCopy _th = ArkFeatureCopy(
+    title: 'Bark Wallet',
+    description:
+        'ใช้กระเป๋าใน Coconut รับส่งเงินผ่าน Lightning และ Ark โดยคุณดูแลสินทรัพย์ด้วยตนเอง ไม่ต้องเปิดช่องทาง Lightning หรือรันโหนด\nคุณเก็บคีย์ไว้เอง แม้เซิร์ฟเวอร์ Ark จะใช้งานไม่ได้ คุณก็ยังโอนบิตคอยน์กลับมาแบบออนเชนได้ด้วยตนเอง\n\nฟังก์ชันหลัก\n• ชำระเงินผ่าน Lightning ได้รวดเร็วและมีค่าธรรมเนียมต่ำ\n• ชำระเงินผ่าน Ark กับผู้ใช้ Bark Wallet คนอื่นโดยไม่มีค่าธรรมเนียม\n• ใช้ QR เดียวสำหรับทั้ง Lightning และ Ark\n• รับส่งบิตคอยน์กับกระเป๋าร้อนของ Coconut ได้ง่าย ๆ',
+    author: 'Second',
+    authorBio: 'ทีมผู้พัฒนา Bark',
+    authorIntent:
+        'เราอยากให้คนที่เก็บคีย์ไว้เองชำระเงินผ่าน Lightning และ Ark ได้โดยไม่ต้องฝากบิตคอยน์ให้ใครดูแลและไม่ต้องจัดการช่องทาง Lightning เอง',
+    whyItBelongs:
+        'คุณดูแลสินทรัพย์ด้วยตนเองใน Bark Wallet ได้เช่นเดียวกับฟังก์ชันอื่นของ Coconut แม้เซิร์ฟเวอร์ Ark จะหยุดทำงาน คุณก็โอนบิตคอยน์กลับมาแบบออนเชนได้โดยไม่ต้องใช้เซิร์ฟเวอร์',
+    featureHelp: 'เมื่อเพิ่ม Bark Wallet แล้ว คุณเปิดได้จากทางลัดหรือวิดเจ็ตบนหน้าหลักของ Coconut',
+    tags: ['Lightning', 'Ark'],
+    subtitle: 'ชำระเงินผ่าน Lightning และ Ark',
+    screenshotCaptions: [
+      'ชำระเงินผ่าน Lightning และ Ark ใน Coconut',
+      'ดูยอดคงเหลือและการชำระเงินล่าสุด',
+      'รับเงินผ่าน Lightning และ Ark ด้วย QR เดียว',
+      'เติมบิตคอยน์จากกระเป๋าร้อนของ Coconut',
+      'ส่งเงินได้ทั้งตามอินวอยซ์ Lightning และไปยังที่อยู่ Ark',
+      'ดูว่ายอดคงเหลือใน Ark ของคุณประกอบด้วยอะไรบ้าง',
+    ],
+    companyParagraphs: [
+      'Second พัฒนา Bark ซอฟต์แวร์โอเพนซอร์สที่นำโปรโตคอล Ark มาใช้กับบิตคอยน์เท่านั้น',
+      'ด้วย Bark แอปกระเป๋าเงินอย่าง Coconut สามารถเพิ่มการชำระเงินผ่าน Lightning และ Ark ได้ง่าย โดยใช้ยอดคงเหลือเดียวที่ผู้ใช้ดูแลด้วยตนเอง',
+      'Second ยังเป็นผู้ดูแลเซิร์ฟเวอร์ Ark ที่ Bark Wallet เชื่อมต่อด้วย หากมีคำถามเกี่ยวกับ Bark หรือต้องการติดตามข่าวการพัฒนา พบกับชุมชนได้ที่ https://community.second.tech',
+    ],
+    creatorParagraphs: [
+      'Second คือทีมที่พัฒนา Bark ซอฟต์แวร์โอเพนซอร์สที่ช่วยให้แอปกระเป๋าบิตคอยน์รองรับการชำระเงินผ่าน Lightning และ Ark',
+      'ที่งาน BTC Prague ปี 2026 เราสาธิตการใช้ Ark ใน Coconut ผู้ใช้ Coconut เก็บคีย์ไว้เองอยู่แล้ว เราจึงอยากให้พวกเขาชำระเงินผ่าน Lightning และ Ark ในแอปเดียวกันได้โดยไม่ต้องจัดการช่องทาง Lightning',
+      'จากนั้นเราสร้างต้นแบบด้วย Bark เพื่อทดสอบแนวคิด แล้วร่วมกับทีม Coconut ปรับปรุงจนเป็น Bark Wallet ที่อยู่ใน Open Store วันนี้',
+    ],
+    belief: 'คุณไม่จำเป็นต้องเลิกดูแลสินทรัพย์ด้วยตนเองเพื่อใช้ Lightning',
+  );
+
+  static const ArkFeatureCopy _id = ArkFeatureCopy(
+    title: 'Bark Wallet',
+    description:
+        'Kirim dan terima pembayaran lewat Lightning dan Ark dengan dompet self-custody di Coconut. Anda tidak perlu membuka kanal atau menjalankan node.\nAnda memegang kunci sendiri. Jika server Ark tidak tersedia, Anda tetap bisa menarik sendiri bitcoin Anda secara on-chain.\n\nFitur utama\n• Pembayaran Lightning yang cepat dan berbiaya rendah\n• Pembayaran Ark tanpa biaya antarpengguna Bark Wallet\n• Satu kode QR untuk Lightning dan Ark\n• Mudah memindahkan bitcoin dari dan ke hot wallet Coconut',
+    author: 'Second',
+    authorBio: 'Tim yang mengembangkan Bark',
+    authorIntent:
+        'Kami ingin orang yang memegang kunci sendiri bisa membayar lewat Lightning dan Ark tanpa harus menitipkan bitcoin atau mengelola kanal.',
+    whyItBelongs:
+        'Seperti fitur Coconut lainnya, Bark Wallet menggunakan self-custody. Jika server Ark berhenti berfungsi, Anda tetap bisa menarik bitcoin Anda secara on-chain tanpa bantuan server.',
+    featureHelp: 'Setelah Bark Wallet ditambahkan, Anda bisa membukanya lewat pintasan atau widget di beranda Coconut.',
+    tags: ['Lightning', 'Ark'],
+    subtitle: 'Pembayaran Lightning dan Ark',
+    screenshotCaptions: [
+      'Bayar lewat Lightning dan Ark di Coconut',
+      'Lihat saldo dan pembayaran terbaru',
+      'Terima pembayaran Lightning dan Ark dengan satu kode QR',
+      'Isi saldo dengan bitcoin dari hot wallet Coconut',
+      'Bayar invoice Lightning dan kirim ke alamat Ark',
+      'Lihat rincian saldo Ark Anda',
+    ],
+    companyParagraphs: [
+      'Second mengembangkan Bark, implementasi sumber terbuka khusus Bitcoin dari protokol Ark.',
+      'Dengan Bark, aplikasi dompet seperti Coconut bisa dengan mudah menambahkan pembayaran Lightning dan Ark dari satu saldo self-custody.',
+      'Second juga mengoperasikan server Ark yang digunakan Bark Wallet. Kunjungi komunitas di https://community.second.tech untuk bertanya tentang Bark atau mengikuti perkembangannya.',
+    ],
+    creatorParagraphs: [
+      'Second adalah tim yang mengembangkan Bark, perangkat lunak sumber terbuka untuk menambahkan pembayaran Lightning dan Ark ke aplikasi dompet Bitcoin.',
+      'Di BTC Prague 2026, kami menunjukkan demo Ark di Coconut. Pengguna Coconut sudah memegang kunci sendiri. Kami ingin mereka juga bisa membayar lewat Lightning dan Ark di aplikasi yang sama tanpa perlu mengelola kanal.',
+      'Kami lalu membuat bukti konsep dengan Bark. Bersama tim Coconut, kami menyempurnakannya menjadi Bark Wallet yang kini tersedia di Open Store.',
+    ],
+    belief: 'Anda tidak perlu menyerahkan kunci Anda untuk menggunakan Lightning.',
   );
 }

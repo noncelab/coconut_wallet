@@ -170,14 +170,16 @@ void main() {
       final shot = ArkFeature.listing.screenshots.first;
 
       expect(shot.assetPathFor(AppLocale.ko), shot.koAssetPath);
-      for (final locale in [AppLocale.en, AppLocale.ja, AppLocale.de, AppLocale.es]) {
+      for (final locale in AppLocale.values.where((locale) => locale != AppLocale.ko)) {
         expect(shot.assetPathFor(locale), shot.enAssetPath);
       }
       expect(shot.koAssetPath, isNot(shot.enAssetPath));
     });
 
-    for (final locale in [AppLocale.en, AppLocale.ja, AppLocale.de, AppLocale.es]) {
+    for (final locale in AppLocale.values.where((locale) => locale != AppLocale.ko)) {
       test('locale=$locale ark store copy is translated', () {
+        LocaleSettings.setLocaleSync(AppLocale.en);
+        final english = ArkFeature.listing;
         LocaleSettings.setLocaleSync(locale);
         final listing = ArkFeature.listing;
 
@@ -185,6 +187,8 @@ void main() {
         expect(listing.author, 'Second');
         expect(listing.subtitle, isNotEmpty);
         expect(listing.screenshots.every((shot) => shot.caption.isNotEmpty), isTrue);
+        // 영어로 대신 보여 주지 않고 그 언어 소개 글이 나와야 한다
+        if (locale != AppLocale.en) expect(listing.description, isNot(english.description));
       });
     }
   });
