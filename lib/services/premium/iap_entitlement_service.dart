@@ -86,12 +86,10 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
     InAppPurchase? iap,
     AnalyticsService? analytics,
     @visibleForTesting bool? debugOverrideAllowed,
-    @visibleForTesting Duration restoreSettle = const Duration(seconds: 1),
     @visibleForTesting Duration ackRetryDelay = const Duration(seconds: 10),
     @visibleForTesting Future<bool> Function(Uri url)? launch,
   }) : _analytics = analytics,
        _debugOverrideAllowed = debugOverrideAllowed,
-       _restoreSettle = restoreSettle,
        _ackRetryBase = ackRetryDelay,
        _ackDelay = ackRetryDelay,
        _launch = launch ?? ((url) => launchUrl(url, mode: LaunchMode.externalApplication)) {
@@ -117,7 +115,6 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
 
   final AnalyticsService? _analytics;
   final bool? _debugOverrideAllowed;
-  final Duration _restoreSettle;
   final Duration _ackRetryBase;
   final Future<bool> Function(Uri url) _launch;
   final _prefs = SharedPrefsRepository();
@@ -144,7 +141,8 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
 
   /// 진행 중인 소유 조회가 받은 거래
   List<PurchaseDetails>? _restoredBatch;
-  bool _lateRetried = false;
+  /// iOS(StoreKit 2)는 소유 조회 완료와 복원 거래를 따로 보낸다. 복원 거래 묶음(없으면 빈 묶음)이 스트림에 오면 완료된 것이다.
+  Completer<void>? _restoreBatchArrived;
 
   /// 마지막으로 성공한 소유 조회에서 인정된 거래(iOS 거래 id / Android 구매 토큰). 조회가 실패하면 비운다
   final _ownedKeys = <String>{};
@@ -163,6 +161,7 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   Timer? _expiryTimer;
 
   /// 이보다 오래된 승인 대기는 이 앱의 구매로 보지 않는다(Ask to Buy·Play 대기 결제는 며칠 안에 끝난다)
+  static const _restoreBatchTimeout = Duration(seconds: 10);
   static const _pendingTtl = Duration(days: 7);
   static const _ackRetryMax = Duration(minutes: 15);
 
@@ -229,10 +228,17 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
     final iap = _iap;
     if (iap == null) throw StateError('store unavailable');
     final batch = _restoredBatch = [];
+    final arrived = _restoreBatchArrived = defaultTargetPlatform == TargetPlatform.iOS ? Completer<void>() : null;
     try {
-      await iap.restorePurchases();
-      // ponytail: iOS는 복원 완료 응답이 복원 거래 이벤트보다 먼저 올 수 있어 잠깐 기다린다. 늦게 온 거래는 한 번 더 조회한다
-      await Future<void>.delayed(_restoreSettle);
+      try {
+        await iap.restorePurchases();
+      } on PlatformException catch (e) {
+        // 검증에 실패한 거래가 있어도 StoreKit 2는 나머지 거래 묶음을 보낸다: 다음 조회에 섞이지 않게 받고 나서 실패로 닫는다
+        if (e.code == 'storekit2_restore_failed') await _waitForBatch(arrived);
+        rethrow;
+      }
+      // Play는 Future가 끝나기 전에 거래를 스트림에 넣는다. iOS는 거래 묶음이 오는 것이 완료 신호다(고정 대기 없음).
+      await _waitForBatch(arrived);
     } catch (_) {
       // 새로 확인하지 못했다: 지난 증거로 확인하지 않고, 쓰던 권한은 확인 중으로 닫는다(실패가 열린 쪽으로 가지 않게)
       _ownedKeys.clear();
@@ -240,14 +246,23 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
       rethrow;
     } finally {
       _restoredBatch = null;
+      _restoreBatchArrived = null;
     }
     if (!_disposed) _apply(batch);
+  }
+
+  /// 복원 거래 묶음이 스트림에 올 때까지 기다린다. 스토어가 끝내 보내지 않으면 시간 초과로 실패 처리한다(없음으로 닫지 않는다)
+  Future<void> _waitForBatch(Completer<void>? arrived) async {
+    if (arrived == null || _disposed) return;
+    await arrived.future.timeout(
+      _restoreBatchTimeout,
+      onTimeout: () => throw TimeoutException('Store restore batch did not arrive', _restoreBatchTimeout),
+    );
   }
 
   /// 성공한 소유 조회 결과로만 상태를 정한다
   void _apply(List<PurchaseDetails> batch) {
     _queried = true;
-    if (batch.isNotEmpty) _lateRetried = false;
     final ours = batch.where((p) => _isOurs(p.productID)).toList();
     final evidence = [for (final p in ours) _evidenceOf(p)];
     final owned = [
@@ -411,8 +426,8 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
           final batch = _restoredBatch;
           if (batch != null) {
             batch.add(p);
-          } else if (_isOurs(p.productID) && !_lateRetried) {
-            _lateRetried = true;
+          } else if (_isOurs(p.productID)) {
+            // 조회 밖에서 온 복원 거래(시간 초과 뒤 늦게 온 묶음): 잃지 않게 다시 조회한다. 조회 안의 거래는 묶음으로 받으므로 반복되지 않는다
             unawaited(_silentQuery());
           }
         case PurchaseStatus.purchased:
@@ -425,6 +440,10 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
           Logger.error('[Premium] purchase error: ${p.error?.code}');
           _onEnded(p, PurchaseOutcome.failed);
       }
+    }
+    final arrived = _restoreBatchArrived;
+    if (arrived != null && !arrived.isCompleted && purchases.every((p) => p.status == PurchaseStatus.restored)) {
+      arrived.complete();
     }
   }
 
@@ -804,6 +823,8 @@ class InAppPurchaseEntitlementService with WidgetsBindingObserver implements Ent
   @override
   void dispose() {
     _disposed = true;
+    final arrived = _restoreBatchArrived;
+    if (arrived != null && !arrived.isCompleted) arrived.complete();
     _settle(PurchaseOutcome.failed);
     _expiryTimer?.cancel();
     _ackRetry?.cancel();

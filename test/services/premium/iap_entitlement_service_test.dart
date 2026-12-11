@@ -31,6 +31,9 @@ class _FakeIap extends Fake implements InAppPurchase {
   Completer<void>? restoreGate;
   Object? restoreError;
   int restoreCount = 0;
+
+  /// 있으면 iOS(StoreKit 2)처럼 소유 조회 Future를 먼저 끝내고, 복원 거래 묶음은 이 게이트가 열릴 때 스트림에 넣는다
+  Completer<void> Function()? batchGateFor;
   bool buyResult = true;
   Object? buyError;
   List<ProductDetails> products = [];
@@ -50,6 +53,12 @@ class _FakeIap extends Fake implements InAppPurchase {
     restoreCount++;
     await restoreGate?.future;
     if (restoreError != null) throw restoreError!;
+    final gate = batchGateFor?.call();
+    if (gate != null) {
+      final batch = [...owned];
+      unawaited(gate.future.then((_) => stream.add(batch)));
+      return;
+    }
     stream.add([...owned]);
   }
 
@@ -214,7 +223,6 @@ void main() {
       iap: store ?? iap,
       analytics: analytics,
       debugOverrideAllowed: debugOverrideAllowed,
-      restoreSettle: Duration.zero,
       ackRetryDelay: ackRetryDelay,
       launch: launch,
     );
@@ -259,6 +267,40 @@ void main() {
         _iosProduct('coconut_premium_yearly', 'US\$ 29,99'),
         _iosProduct('coconut_premium_monthly', '\$2.99'),
       ];
+    });
+
+    test('복원 거래 묶음이 조회 완료보다 늦게 와도(매번 1.2초 뒤) 유효한 구독을 없음으로 닫지 않는다', () async {
+      iap.owned = [_sk('coconut_premium_yearly', PurchaseStatus.restored, id: 'late')];
+      // StoreKit 2: 조회 Future는 먼저 끝나고 거래 묶음은 별도 콜백으로 늦게 온다
+      iap.batchGateFor = () {
+        final gate = Completer<void>();
+        Timer(const Duration(milliseconds: 1200), gate.complete);
+        return gate;
+      };
+      final service = create();
+      await service.restore();
+      // 고정 대기로 묶음을 닫았다면 빈 묶음이 없음이 되고, 늦은 묶음은 한 번만 재조회돼 두 번째 지연 묶음이 버려진다
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+      expect(service.state.value.status, PremiumStatus.active);
+      expect(service.state.value.isActive, isTrue);
+    });
+
+    test('복원 거래 묶음이 오기 전에는 확인 중으로 두고, 오면 그 묶음으로 정한다', () async {
+      iap.owned = [_sk('coconut_premium_yearly', PurchaseStatus.restored, id: 'gate')];
+      final gates = <Completer<void>>[];
+      iap.batchGateFor = () {
+        final gate = Completer<void>();
+        gates.add(gate);
+        return gate;
+      };
+      final service = create();
+      await settle();
+      expect(gates, hasLength(1));
+      expect(service.state.value.status, PremiumStatus.verifying);
+      gates.single.complete();
+      await settle();
+      expect(service.state.value.status, PremiumStatus.active);
+      expect(iap.restoreCount, 1);
     });
 
     test('스토어 가격 문자열은 그대로, 연간이 먼저', () async {
