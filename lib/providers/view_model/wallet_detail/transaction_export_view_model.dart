@@ -139,6 +139,8 @@ class TransactionExportViewModel extends ChangeNotifier {
             if (utxoId.length >= 64) tagsByTxid.putIfAbsent(utxoId.substring(0, 64), () => {}).add(tag.name);
           }
         }
+        // 거래 상세와 같은 규칙으로 블록 시각이 확인된 거래만 당시 가치를 낸다
+        final transactions = _walletProvider.getTransactionRecordListWithBlockTimes(wallet.id);
         return ReportWalletInput(
           id: wallet.id,
           name: wallet.name,
@@ -149,8 +151,7 @@ class TransactionExportViewModel extends ChangeNotifier {
                   : wallet.walletType == WalletType.multiSignature
                   ? t.wallet_stack_list.multisig
                   : t.wallet_home_screen.wallet_filter.watch_only,
-          // 거래 상세와 같은 규칙으로 블록 시각이 확인된 거래만 당시 가치를 낸다
-          transactions: _walletProvider.getTransactionRecordListWithBlockTimes(wallet.id),
+          transactions: transactions,
           replacedTxids: _walletProvider.getReplacedTransactionHashes(wallet.id),
           utxos: [
             for (final utxo in _walletProvider.getUtxoList(wallet.id))
@@ -158,7 +159,8 @@ class TransactionExportViewModel extends ChangeNotifier {
                 amount: utxo.amount,
                 time: utxo.timestamp,
                 tags: tagsByUtxo[utxo.utxoId] ?? const [],
-                spending: utxo.status == UtxoStatus.outgoing,
+                spentBy: utxo.status == UtxoStatus.outgoing ? utxo.spentByTransactionHash : null,
+                outpoint: (txid: utxo.transactionHash, vout: utxo.index),
               ),
           ],
           tagsByTxid: tagsByTxid.map((txid, tags) => MapEntry(txid, tags.toList())),

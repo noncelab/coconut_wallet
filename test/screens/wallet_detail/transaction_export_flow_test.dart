@@ -58,10 +58,11 @@ import '../../model/report/report_fixtures.dart';
 const _renderDir = String.fromEnvironment('REPORT_RENDER_DIR');
 
 class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
-  _Wallets(this.inputs)
+  _Wallets(this.inputs, {bool sameAccount = false})
     : walletItemList = [
         for (final input in inputs) // 지갑마다 다른 계정(같은 계정이면 리포트가 한 번만 센다)
-          WalletMock.createSingleSigWalletItem(id: input.id, randomDescriptor: input.id != 1)..name = input.name,
+          WalletMock.createSingleSigWalletItem(id: input.id, randomDescriptor: !sameAccount && input.id != 1)
+            ..name = input.name,
       ];
 
   final List<ReportWalletInput> inputs;
@@ -119,6 +120,27 @@ class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
 
   @override
   Set<String> filterOwnedAddresses(int walletId, Set<String> addresses) => reportOwnedAddresses(walletId, addresses);
+}
+
+/// 같은 계정을 두 번 넣은 지갑들. [ReportUtxo.spentBy]가 있는 출력은 그 거래가 쓰고 있는 '출금 중'으로 둔다
+class _SameAccountWallets extends _Wallets {
+  _SameAccountWallets(super.inputs) : super(sameAccount: true);
+
+  @override
+  List<UtxoState> getUtxoList(int walletId) => [
+    for (final (i, utxo) in super.getUtxoList(walletId).indexed)
+      UtxoState(
+        transactionHash: utxo.transactionHash,
+        index: utxo.index,
+        amount: utxo.amount,
+        derivationPath: utxo.derivationPath,
+        blockHeight: utxo.blockHeight,
+        to: utxo.to,
+        timestamp: utxo.timestamp,
+        status: _input(walletId).utxos[i].spentBy != null ? UtxoStatus.outgoing : UtxoStatus.unspent,
+        spentByTransactionHash: _input(walletId).utxos[i].spentBy,
+      ),
+  ];
 }
 
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
@@ -1144,6 +1166,106 @@ void main() {
       files.result = ReportShareResult.shared;
       expect(await vm.exportLabels(), TransactionExportOutcome.shared);
       expect(await recorded(), isTrue);
+    });
+
+    // 결과를 모르는 전송의 입력은 그 거래가 기록되기 전까지 기록 잔액에서 빠지지 않았으므로 '출금 중'으로 세지 않는다.
+    // 그래야 가장 최근까지 동기화한 지갑의 UTXO 목록이 합 검사를 통과해 쓰인다
+    test('an input of a send whose result is unknown is not taken as spending when picking the UTXO list', () {
+      final deposit = reportTx('in', DateTime(2026, 1, 10, 9), TransactionType.received, 1000000);
+      ReportWalletInput copy(int id, ReportUtxo utxo) =>
+          ReportWalletInput(id: id, name: '$id', kind: 'k', transactions: [deposit], utxos: [utxo]);
+      final vm = TransactionExportViewModel(
+        walletProvider: _SameAccountWallets([
+          copy(1, ReportUtxo(amount: 1000000, time: DateTime(2026, 1, 10, 9), tags: const ['보관'], spentBy: 'e' * 64)),
+          copy(2, ReportUtxo(amount: 1000000, time: DateTime(2026, 1, 10, 9))),
+        ]),
+        preferenceProvider: _Preferences(),
+        priceProvider: _Prices(),
+        entitlement: _premium(),
+        safety: (_) => sampleSafety,
+        closeOn: sampleClose,
+        now: () => reportNow,
+      );
+      addTearDown(vm.dispose);
+
+      final section = vm.report.wallets.single;
+      expect(section.utxoCount, 1);
+      expect(section.byTag.map((g) => g.label), ['보관']);
+    });
+
+    // 기록된 승인 대기 지출이 쓰는 출력은 그대로 '출금 중'으로 빼고 맞춰 본다
+    test('an input of a recorded pending send is still taken as spending when picking the UTXO list', () {
+      final deposit = reportTx('in', DateTime(2026, 1, 10, 9), TransactionType.received, 1000000);
+      final spend = reportTx('out', DateTime(2026, 2, 1, 9), TransactionType.sent, -1000000, blockHeight: 0);
+      ReportWalletInput copy(int id, List<ReportUtxo> utxos) =>
+          ReportWalletInput(id: id, name: '$id', kind: 'k', transactions: [deposit, spend], utxos: utxos);
+      final vm = TransactionExportViewModel(
+        walletProvider: _SameAccountWallets([
+          copy(1, [ReportUtxo(amount: 1000000, time: DateTime(2026, 1, 10, 9), spentBy: 'out')]),
+          copy(2, const []),
+        ]),
+        preferenceProvider: _Preferences(),
+        priceProvider: _Prices(),
+        entitlement: _premium(),
+        safety: (_) => sampleSafety,
+        closeOn: sampleClose,
+        now: () => reportNow,
+      );
+      addTearDown(vm.dispose);
+
+      expect(vm.report.wallets.single.utxoCount, 1);
+    });
+
+    // 보낸 사본의 출력이 옛 지출 old를 가리켜도, 다른 사본만 아는 대체 거래 new가 그 출력을 쓰면 빼고 맞춰 본다
+    test('an input replaced by a send only the other copy knows is still taken as spending', () {
+      final deposits = [
+        reportTx('in1', DateTime(2026, 1, 10, 9), TransactionType.received, 1000000),
+        reportTx('in2', DateTime(2026, 1, 11, 9), TransactionType.received, 500000),
+      ];
+      TransactionRecord spend(String txid, DateTime time) => TransactionRecord(
+        txid,
+        time,
+        0,
+        TransactionType.sent,
+        null,
+        -1000000,
+        1000,
+        [TransactionAddress(mineA, 1000000, outpoint: (txid: '1f'.padLeft(64, '0'), vout: 0))],
+        const [],
+        141,
+        time,
+      );
+      final vm = TransactionExportViewModel(
+        walletProvider: _SameAccountWallets([
+          ReportWalletInput(
+            id: 1,
+            name: '1',
+            kind: 'k',
+            transactions: [...deposits, spend('old', DateTime(2026, 2, 1, 9))],
+            utxos: [
+              ReportUtxo(amount: 1000000, time: DateTime(2026, 1, 10, 9), spentBy: 'old'),
+              ReportUtxo(amount: 500000, time: DateTime(2026, 1, 11, 9), tags: const ['남은 코인']),
+            ],
+          ),
+          ReportWalletInput(
+            id: 2,
+            name: '2',
+            kind: 'k',
+            transactions: [...deposits, spend('new', DateTime(2026, 2, 1, 10))],
+            replacedTxids: const {'old'},
+            utxos: [ReportUtxo(amount: 500000, time: DateTime(2026, 1, 11, 9))],
+          ),
+        ]),
+        preferenceProvider: _Preferences(),
+        priceProvider: _Prices(),
+        entitlement: _premium(),
+        safety: (_) => sampleSafety,
+        closeOn: sampleClose,
+        now: () => reportNow,
+      );
+      addTearDown(vm.dispose);
+
+      expect(vm.report.wallets.single.byTag.map((g) => g.label), ['남은 코인']);
     });
 
     testWidgets('파일을 만드는 사이 시트가 닫히면 공유하지 않고 지운다', (tester) async {

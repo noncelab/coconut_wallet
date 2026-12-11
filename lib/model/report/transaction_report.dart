@@ -157,13 +157,16 @@ class ReportUtxoGroup {
 
 /// UTXO 개요에 쓰는 값만(주소는 받지 않는다)
 class ReportUtxo {
-  const ReportUtxo({required this.amount, required this.time, this.tags = const [], this.spending = false});
+  const ReportUtxo({required this.amount, required this.time, this.tags = const [], this.spentBy, this.outpoint});
   final int amount;
   final DateTime time;
   final List<String> tags;
 
-  /// 승인 대기 거래가 쓰고 있는 출력(`UtxoStatus.outgoing`). 그 지출은 거래 기록의 잔액에서 이미 빠져 있다
-  final bool spending;
+  /// 승인 대기 지출이 쓰고 있는 출력(`UtxoStatus.outgoing`)이면 그 지출의 txid
+  final String? spentBy;
+
+  /// 이 출력. 다른 사본만 아는 대체 거래가 이 출력을 쓰는지 볼 때 쓴다
+  final TransactionOutpoint? outpoint;
 }
 
 class ReportWalletInput {
@@ -874,9 +877,19 @@ List<ReportWalletInput> _mergeSameAccounts(
           // UTXO는 목록의 합(승인 대기 지출이 쓰는 출력은 빼고)이 합친 거래 기록의 잔액과 맞는 지갑 가운데 가장
           // 최근까지 동기화한 지갑의 것을 쓴다. 조회가 실패했거나 주소를 덜 훑어 빠진 목록, 지출을 모르고 쓴 출력을
           // 들고 있는 목록은 합이 어긋난다. 맞는 지갑이 없으면 가장 최근까지 동기화한 지갑의 목록을 쓴다
+          // '출금 중' 출력은 합친 기록이 그 출력을 쓸 때(다른 사본만 아는 대체 거래 포함)만 뺀다. 결과를 모르는 전송처럼
+          // 어느 지갑에도 기록되지 않은 지출은 잔액에서도 빠지지 않았다. 출력 번호가 없는 예전 기록은 지출 txid로 본다
           final balance = records.values.fold(0, (sum, tx) => sum + tx.amount);
+          final spentOutputs = {
+            for (final member in sorted)
+              for (final tx in member.transactions)
+                if (records.containsKey(tx.transactionHash))
+                  ...tx.inputAddressList.map((input) => input.outpoint).nonNulls,
+          };
+          bool spent(ReportUtxo u) =>
+              u.spentBy != null && (records.containsKey(u.spentBy) || spentOutputs.contains(u.outpoint));
           bool matches(ReportWalletInput m) =>
-              m.utxos.where((u) => !u.spending).fold(0, (sum, u) => sum + u.amount) == balance;
+              m.utxos.where((u) => !spent(u)).fold(0, (sum, u) => sum + u.amount) == balance;
           final latest = freshest.firstWhere(matches, orElse: () => freshest.first);
           final utxos = latest.utxos;
           return ReportWalletInput(

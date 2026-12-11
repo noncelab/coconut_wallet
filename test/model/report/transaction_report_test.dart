@@ -361,7 +361,7 @@ void main() {
         utxos: utxos,
       );
       // 지출을 승인 대기로 보는 지갑은 그 출력을 '출금 중'으로 들고 있다
-      final outgoing = ReportUtxo(amount: 1000000, time: DateTime(2026, 1, 10, 9), tags: const ['보관'], spending: true);
+      final outgoing = ReportUtxo(amount: 1000000, time: DateTime(2026, 1, 10, 9), tags: const ['보관'], spentBy: 'out');
       final stale = spent(1, spendHeight: 0, utxos: [outgoing, change]);
       final fresh = spent(2, spendHeight: 800001, utxos: [change]);
       for (final (wallets, holdings) in [
@@ -498,6 +498,43 @@ void main() {
       });
     });
 
+    test('보낸 사본이 아직 모르는 지출도 다른 사본이 기록했으면 그 출력을 빼고 맞춰 본다', () {
+      final first = reportTx('a', DateTime(2026, 1, 10, 9), TransactionType.received, 100000, blockHeight: 800001);
+      final second = reportTx('b', DateTime(2026, 1, 11, 9), TransactionType.received, 50000, blockHeight: 800002);
+      final spend = reportTx('s', DateTime(2026, 2, 1, 9), TransactionType.sent, -100000, blockHeight: 0);
+      // 보낸 사본은 두 입금을 확정으로 알지만 지출 기록은 아직 받지 못했다. 다른 사본은 지출을 알지만 두 번째 입금을
+      // 아직 대기로 본다. 더 최근까지 동기화한 쪽은 보낸 사본이다
+      final sender = ReportWalletInput(
+        id: 1,
+        name: '1',
+        kind: 'k',
+        accountKey: 'same',
+        transactions: [first, second],
+        utxos: [
+          ReportUtxo(amount: 100000, time: DateTime(2026, 1, 10, 9), tags: const ['보관'], spentBy: 's'),
+          ReportUtxo(amount: 50000, time: DateTime(2026, 1, 11, 9), tags: const ['남은 코인']),
+        ],
+      );
+      final other = ReportWalletInput(
+        id: 2,
+        name: '2',
+        kind: 'k',
+        accountKey: 'same',
+        transactions: [
+          first,
+          reportTx('b', DateTime(2026, 1, 11, 9), TransactionType.received, 50000, blockHeight: 0),
+          spend,
+        ],
+        utxos: [ReportUtxo(amount: 50000, time: DateTime(2026, 1, 11, 9))],
+      );
+      for (final wallets in [
+        [sender, other],
+        [other, sender],
+      ]) {
+        expect(buildReport(wallets: wallets).wallets.single.byTag.map((g) => g.label), contains('남은 코인'));
+      }
+    });
+
     test('승인 대기 지출이 있어도, 주소를 덜 훑었거나 조회가 빠진 지갑 대신 온전한 목록을 쓴다', () {
       final txs = [
         reportTx('a', DateTime(2026, 1, 10, 9), TransactionType.received, 1000000),
@@ -506,7 +543,7 @@ void main() {
         reportTx('out', DateTime(2026, 2, 1, 9), TransactionType.sent, -1000000, fee: 141, blockHeight: 0),
       ];
       final whole = [
-        ReportUtxo(amount: 1000000, time: DateTime(2026, 1, 10, 9), spending: true),
+        ReportUtxo(amount: 1000000, time: DateTime(2026, 1, 10, 9), spentBy: 'out'),
         ReportUtxo(amount: 400000, time: DateTime(2026, 1, 11, 9)),
         ReportUtxo(amount: 600000, time: DateTime(2026, 1, 12, 9)),
       ];

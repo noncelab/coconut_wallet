@@ -519,6 +519,74 @@ void main() {
       }
     });
 
+    // 보낸 사본은 잔돈 없는 대기 거래 old로 첫 출력을 쓰는 중이고, 다른 사본은 그 출력을 쓰는 대체 거래 new를 안다.
+    // 남은 코인의 태그는 보낸 사본에만 있다. partial이면 old만 쓴 셋째 출력은 new가 쓰지 않아 합에 남는다(R5)
+    test('rbf-stale-alias: 한 사본의 출금 중 출력이 옛 지출을 가리켜도 합친 기록이 그 출력을 쓸 때만 뺀다', () {
+      ReportUtxo coin(int vout, int amount, {String? spentBy, List<String> tags = const []}) => ReportUtxo(
+        amount: amount,
+        time: _fund,
+        tags: tags,
+        spentBy: spentBy,
+        outpoint: (txid: fundingId, vout: vout),
+      );
+      final deposits = [_funding('fund0', _a0, 100000), _funding('fund1', _a0, 50000), _funding('fund2', _a0, 30000)];
+      for (final partial in [false, true]) {
+        final oldSpent = partial ? 130000 : 100000;
+        final sender = ReportWalletInput(
+          id: 1,
+          name: 'W1',
+          kind: 'k',
+          accountKey: 'same',
+          transactions: [
+            ...deposits,
+            _tx(
+              'old',
+              TransactionType.sent,
+              -oldSpent,
+              fee: 1000,
+              height: 0,
+              inputs: [input(0), if (partial) input(2)],
+              outputs: [_io(_x1, oldSpent - 1000)],
+            ),
+          ],
+          utxos: [
+            coin(0, 100000, spentBy: 'old'),
+            coin(1, 50000, tags: const ['남은 코인']),
+            coin(2, 30000, spentBy: partial ? 'old' : null),
+          ],
+        );
+        final bumped = ReportWalletInput(
+          id: 3,
+          name: 'W3',
+          kind: 'k',
+          accountKey: 'same',
+          transactions: [
+            ...deposits,
+            _tx(
+              'new',
+              TransactionType.sent,
+              -100000,
+              fee: 2000,
+              height: 0,
+              time: _stamp.add(const Duration(minutes: 10)),
+              inputs: [input(0)],
+              outputs: [_io(_x1, 98000)],
+            ),
+          ],
+          utxos: [coin(1, 50000), coin(2, 30000)],
+          replacedTxids: const {'old'},
+        );
+        for (final selected in [
+          [sender, bumped],
+          [bumped, sender],
+        ]) {
+          final report = _report(selected, owned: owned, july: false);
+          expect(report.endHoldings, 80000, reason: 'partial=$partial');
+          expect(report.wallets.single.byTag.map((g) => g.label), ['남은 코인'], reason: 'partial=$partial');
+        }
+      }
+    });
+
     test('rbf-stale-alias: 대체됐다고 표시된 거래는 대체한 거래를 몰라도 뺀다', () {
       final report = _report([
         _wallet(1, account: 'same', replaced: {'old'}, [_funding('fund', _a0, 100000)]),
