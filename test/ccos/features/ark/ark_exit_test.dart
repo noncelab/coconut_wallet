@@ -1,5 +1,31 @@
+import 'package:bark_bitcoin/bark_bitcoin.dart' as bark;
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _BarkExits extends Fake implements bark.WalletInterface {
+  _BarkExits(this.state, {required this.archived});
+  final bark.ExitState state;
+  final bool archived;
+
+  @override
+  Future<List<bark.ExitVtxo>> getExitVtxos() async => [
+    if (!archived) bark.ExitVtxo(vtxoId: 'a', amountSats: 1000, state: state, isClaimable: false),
+  ];
+
+  @override
+  Future<bark.ExitTransactionStatus?> getExitStatus({
+    required String vtxoId,
+    required bool includeHistory,
+    required bool includeTransactions,
+  }) async =>
+      vtxoId == 'a'
+          ? bark.ExitTransactionStatus(vtxoId: vtxoId, state: state, transactionCount: 0, transactions: [])
+          : null;
+
+  @override
+  Future<int?> allExitsClaimableAtHeight() async => null;
+}
 
 class _Steps implements ArkExitSteps {
   int confirmed = 0;
@@ -77,6 +103,17 @@ const _spent = ArkExitProgress(
 void main() {
   late _Steps steps;
   setUp(() => steps = _Steps());
+
+  for (final archived in [false, true]) {
+    test('a bark sweep ends the session and returns fees (archived: $archived)', () async {
+      final wallet = _BarkExits(bark.VtxoSweptExitState(tipHeight: 1000, spentInputs: []), archived: archived);
+      steps.progress = await readArkExitProgress(wallet, ['a', 'b'], feeRate: 2, confirmedSats: 0, pendingSats: 0);
+      final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: null);
+      expect(session.failure, ArkExitFailure.expired);
+      expect(session.isSettled, isTrue);
+      expect(steps.calls, ['progress', 'return bcrt1qmine']);
+    });
+  }
 
   test('waits for the fee funding to confirm, then starts the exit', () async {
     var session = await nextArkExitState(steps, _session(), tipHeight: 1000);
@@ -227,7 +264,7 @@ void main() {
     expect(session.feeReturned, isFalse);
   });
 
-  test('once the server sweeps it, the exit fails and returns the fee', () async {
+  test('an already spent VTXO fails as spent and returns the fee', () async {
     steps.progress = _spent;
     final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
 
@@ -273,14 +310,16 @@ void main() {
     expect(steps.calls, ['swept?']);
   });
 
-  test('past expiry mid-exit, a swept exit stops before paying for more exit transactions', () async {
-    steps.swept = true;
-    final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
+  for (final phase in [ArkExitPhase.exiting, ArkExitPhase.waiting]) {
+    test('past expiry a swept exit stops in $phase and returns the fee', () async {
+      steps.swept = true;
+      final session = await nextArkExitState(steps, _session(phase: phase), tipHeight: 2000);
 
-    expect(session.phase, ArkExitPhase.failed);
-    expect(session.failure, ArkExitFailure.spent);
-    expect(steps.calls, ['swept?', 'return bcrt1qmine']);
-  });
+      expect(session.phase, ArkExitPhase.failed);
+      expect(session.failure, ArkExitFailure.expired);
+      expect(steps.calls, ['swept?', 'return bcrt1qmine']);
+    });
+  }
 
   test('before expiry nothing is checked', () async {
     await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 1000);

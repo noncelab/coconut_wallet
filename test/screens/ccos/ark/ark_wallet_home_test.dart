@@ -946,6 +946,28 @@ void main() {
       expect(find.byKey(const Key('ark-exit-wait-notice')), findsNothing);
     });
 
+    testWidgets('a reclaimed exit does not say the funds stayed in Ark when other funds cover the amount', (
+      tester,
+    ) async {
+      final wallet = await walletWith(restored: true, sats: 50000, setup: (backend) => backend.steps.swept = true);
+      await wallet.beginExit(
+        ArkExitSession(
+          vtxoIds: const ['old'],
+          amountSats: 30000,
+          destination: 'bcrt1qmine',
+          fundingSats: 3000,
+          feeRateSatPerVb: 2,
+          firstExpiryHeight: 999,
+          startedAt: DateTime(2026, 11, 18),
+          phase: ArkExitPhase.exiting,
+        ),
+      );
+      await wallet.syncNow();
+      await openExit(tester, wallet);
+      expect(find.text(t.ark_wallet.exit_phase_kept), findsNothing);
+      expect(find.text(t.ark_wallet.exit_phase_expired), findsOneWidget);
+    });
+
     for (final left in [12, 0, -3, null]) {
       testWidgets('the wait step describes a claimable height $left blocks away', (tester) async {
         final wallet = await walletWith(restored: true);

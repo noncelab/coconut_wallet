@@ -574,6 +574,49 @@ class ArkWalletService implements ArkWalletBackend {
   Future<Directory> _datadir(String fingerprint) async => Directory('${(await _base()).path}/${_key(fingerprint)}');
 }
 
+/// bark는 다시 열 때 진행 중인 출금만 메모리에 올리므로, 빠진 VTXO는 저장된 최종 상태를 조회한다.
+Future<ArkExitProgress> readArkExitProgress(
+  bark.WalletInterface wallet,
+  List<String> vtxoIds, {
+  required int feeRate,
+  required int confirmedSats,
+  required int pendingSats,
+}) async {
+  final live = {for (final exit in await wallet.getExitVtxos()) exit.vtxoId: exit.state};
+  final states = [
+    for (final id in vtxoIds)
+      live[id] ?? (await wallet.getExitStatus(vtxoId: id, includeHistory: false, includeTransactions: false))?.state,
+  ];
+  final txs =
+      {
+        for (final state in states)
+          if (state case final bark.ProcessingExitState processing)
+            for (final tx in processing.transactions) tx.txid: tx,
+      }.values;
+  return ArkExitProgress(
+    spent: states.any((state) => state is bark.VtxoAlreadySpentExitState || state is bark.CanceledExitState),
+    swept: states.any((state) => state is bark.VtxoSweptExitState),
+    onChain: states.every(
+      (state) =>
+          state is bark.AwaitingDeltaExitState ||
+          state is bark.ClaimableExitState ||
+          state is bark.ClaimInProgressExitState ||
+          state is bark.ClaimedExitState,
+    ),
+    allClaimable: states.every((state) => state is bark.ClaimableExitState),
+    claimableHeight: await wallet.allExitsClaimableAtHeight(),
+    txDone: txs.where((tx) => tx.status is bark.ConfirmedExitTxStatus).length,
+    txTotal: txs.length,
+    feeShortSats: exitFeeShortSats(
+      awaitingFee: txs.where((tx) => tx.status is bark.AwaitingCpfpBroadcastExitTxStatus).length,
+      remaining: txs.where((tx) => tx.status is! bark.ConfirmedExitTxStatus).length,
+      feeRateSatPerVb: feeRate,
+      confirmedSats: confirmedSats,
+      pendingSats: pendingSats,
+    ),
+  );
+}
+
 /// bark로 출금 단계를 넘김
 class _BarkExitSteps implements ArkExitSteps {
   _BarkExitSteps(this._service, this._fingerprint);
@@ -601,49 +644,24 @@ class _BarkExitSteps implements ArkExitSteps {
       _withFeeWallet((wallet, _) => wallet.startExitForVtxos(vtxoIds: vtxoIds));
 
   @override
-  Future<ArkExitProgress> progressExit(List<String> vtxoIds, int feeRateSatPerVb) => _withFeeWallet((
-    wallet,
-    feeWallet,
-  ) async {
-    await feeWallet.sync_();
-    await wallet.syncExits();
-    final feeRate = max(feeRateSatPerVb, await _service._exitFeeRate(_fingerprint));
-    for (final status in await wallet.progressExits(feeRateSatPerVb: feeRate)) {
-      if (status.error != null) Logger.error('ArkWalletService: exit of ${status.vtxoId}: ${status.error}');
-    }
-    await feeWallet.sync_();
-    final feeBalance = await feeWallet.balance();
-    final exits = {for (final exit in await wallet.getExitVtxos()) exit.vtxoId: exit};
-    final mine = [for (final id in vtxoIds) exits[id]];
-    final txs =
-        {
-          for (final exit in mine)
-            if (exit?.state case final bark.ProcessingExitState processing)
-              for (final tx in processing.transactions) tx.txid: tx,
-        }.values;
-    return ArkExitProgress(
-      spent: mine.any((exit) => exit?.state is bark.VtxoAlreadySpentExitState || exit?.state is bark.CanceledExitState),
-      onChain: mine.every(
-        (exit) =>
-            exit != null &&
-            (exit.state is bark.AwaitingDeltaExitState ||
-                exit.state is bark.ClaimableExitState ||
-                exit.state is bark.ClaimInProgressExitState ||
-                exit.state is bark.ClaimedExitState),
-      ),
-      allClaimable: mine.every((exit) => exit?.isClaimable ?? false),
-      claimableHeight: await wallet.allExitsClaimableAtHeight(),
-      txDone: txs.where((tx) => tx.status is bark.ConfirmedExitTxStatus).length,
-      txTotal: txs.length,
-      feeShortSats: exitFeeShortSats(
-        awaitingFee: txs.where((tx) => tx.status is bark.AwaitingCpfpBroadcastExitTxStatus).length,
-        remaining: txs.where((tx) => tx.status is! bark.ConfirmedExitTxStatus).length,
-        feeRateSatPerVb: feeRate,
-        confirmedSats: feeBalance.confirmedSats,
-        pendingSats: feeBalance.pendingSats,
-      ),
-    );
-  });
+  Future<ArkExitProgress> progressExit(List<String> vtxoIds, int feeRateSatPerVb) =>
+      _withFeeWallet((wallet, feeWallet) async {
+        await feeWallet.sync_();
+        await wallet.syncExits();
+        final feeRate = max(feeRateSatPerVb, await _service._exitFeeRate(_fingerprint));
+        for (final status in await wallet.progressExits(feeRateSatPerVb: feeRate)) {
+          if (status.error != null) Logger.error('ArkWalletService: exit of ${status.vtxoId}: ${status.error}');
+        }
+        await feeWallet.sync_();
+        final feeBalance = await feeWallet.balance();
+        return readArkExitProgress(
+          wallet,
+          vtxoIds,
+          feeRate: feeRate,
+          confirmedSats: feeBalance.confirmedSats,
+          pendingSats: feeBalance.pendingSats,
+        );
+      });
 
   @override
   Future<bool?> exitSwept(List<String> vtxoIds) async {

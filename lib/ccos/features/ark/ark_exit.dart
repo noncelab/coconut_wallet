@@ -105,6 +105,7 @@ class ArkExitQuote {
 class ArkExitProgress {
   const ArkExitProgress({
     required this.spent,
+    this.swept = false,
     required this.onChain,
     required this.allClaimable,
     required this.claimableHeight,
@@ -118,6 +119,9 @@ class ArkExitProgress {
 
   /// 이미 다른 데 쓰였거나 취소됨
   final bool spent;
+
+  /// 출금 경로의 입력을 서버가 회수함
+  final bool swept;
 
   /// 모든 출금 거래가 체인에 올라 대기·회수 단계
   final bool onChain;
@@ -364,7 +368,7 @@ Future<ArkExitSession> nextArkExitState(ArkExitSteps steps, ArkExitSession sessi
       if (expired && await steps.exitSwept(session.vtxoIds) == true) {
         return _settle(
           steps,
-          session.copyWith(phase: ArkExitPhase.failed, failure: ArkExitFailure.spent, finishedAt: DateTime.now()),
+          session.copyWith(phase: ArkExitPhase.failed, failure: ArkExitFailure.expired, finishedAt: DateTime.now()),
         );
       }
       return _progress(steps, session);
@@ -383,13 +387,17 @@ Future<ArkExitSession> _progress(ArkExitSteps steps, ArkExitSession session, {bo
   final txTotal = progress.txTotal > 0 ? (starting ? remaining : max(session.txTotal, remaining)) : session.txTotal;
   final txDone = progress.txTotal > 0 ? txTotal - remaining : (progress.onChain ? txTotal : session.txDone);
   final counted = session.copyWith(txDone: txDone, txTotal: txTotal, feeShortSats: progress.feeShortSats);
-  if (progress.spent) {
+  if (progress.swept || progress.spent) {
     return _settle(
       steps,
-      counted.copyWith(phase: ArkExitPhase.failed, failure: ArkExitFailure.spent, finishedAt: DateTime.now()),
+      counted.copyWith(
+        phase: ArkExitPhase.failed,
+        failure: progress.swept ? ArkExitFailure.expired : ArkExitFailure.spent,
+        finishedAt: DateTime.now(),
+      ),
     );
   }
-  // 만료가 지나도 서버가 회수하기 전이면 출금이 성공할 수 있어 bark가 진행 중이라고 하는 동안 이어 감. 회수되면 spent
+  // 만료가 지나도 서버가 회수하기 전이면 출금이 성공할 수 있어 bark가 진행 중이라고 하는 동안 이어 감
   if (!progress.onChain) return counted;
   if (progress.allClaimable) return _claim(steps, counted.copyWith(phase: ArkExitPhase.claiming));
   return counted.copyWith(phase: ArkExitPhase.waiting, claimableHeight: progress.claimableHeight);
