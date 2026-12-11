@@ -78,7 +78,9 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
       isRenewing: wallet.isRenewing,
       tipHeight: wallet.tipHeight,
     );
-    final first = vtxos.isEmpty ? null : vtxos.first.blocksLeft(wallet.tipHeight);
+    final tip = wallet.tipHeight;
+    final nextExpiry =
+        tip == null ? null : vtxos.map((vtxo) => vtxo.expiryHeight - tip).where((left) => left > 0).firstOrNull;
     bool canPick(ArkVtxo vtxo) => canRenewArkVtxo(vtxo, tipHeight: wallet.tipHeight, isRenewing: wallet.isRenewing);
     final toRenew = wallet.canRenewDue ? wallet.vtxosToRenew : const <ArkVtxo>[];
     final picked = selected == null ? const <ArkVtxo>[] : vtxos.where((vtxo) => selected.contains(vtxo.id)).toList();
@@ -156,7 +158,7 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
                     Text(
                       [
                         t.ark_wallet.vtxo_count(n: vtxos.length),
-                        if (first != null && first > 0) t.ark_wallet.vtxo_next_expiry(time: arkDurationText(first)),
+                        if (nextExpiry != null) t.ark_wallet.vtxo_next_expiry(time: arkDurationText(nextExpiry)),
                       ].join(' · '),
                       key: const Key('ark-vtxo-summary'),
                       textAlign: TextAlign.center,
@@ -198,7 +200,7 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
                                       ? t.ark_wallet.expiry_expired
                                       : t.ark_wallet.expires(time: arkExpiryText(vtxo.blocksLeft(wallet.tipHeight))),
                               urgent: group.kind == ArkVtxoGroupKind.expired || group.kind == ArkVtxoGroupKind.expiring,
-                              selected: selected == null ? null : selected.contains(vtxo.id),
+                              selected: selected?.contains(vtxo.id),
                               onTap: () {
                                 if (selected == null) {
                                   ArkVtxoDetailScreen.open(context, vtxo);

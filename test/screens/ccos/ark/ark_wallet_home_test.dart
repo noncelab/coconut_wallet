@@ -492,12 +492,43 @@ void main() {
       expect(find.byType(CoconutSwitch), findsNothing);
     });
 
-    testWidgets('the VTXO list groups VTXOs and renews the due ones', (tester) async {
-      await pump(tester, await walletWith(restored: true, setup: dueSoon));
+    Future<void> openList(WidgetTester tester) async {
       await tester.tap(find.byKey(const Key('ark-wallet-settings')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('ark-settings-vtxos')));
       await tester.pumpAndSettle();
+    }
+
+    testWidgets('the VTXO summary shows the first future expiry only when the tip is known', (tester) async {
+      late FakeArkBackend fake;
+      final wallet = await walletWith(
+        restored: true,
+        setup: (backend) {
+          fake = backend;
+          backend.vtxoList = [fakeVtxo('future', expiry: 1060), fakeVtxo('expired', expiry: 999)];
+        },
+      );
+      await pump(tester, wallet);
+      await openList(tester);
+      final summary = find.byKey(const Key('ark-vtxo-summary'));
+      final count = t.ark_wallet.vtxo_count(n: 2);
+      final next = t.ark_wallet.vtxo_next_expiry(time: t.ark_wallet.duration_hours(n: 10));
+      expect(tester.widget<Text>(summary).data, '$count · $next');
+
+      fake.tip = 1060;
+      await wallet.syncNow();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(summary).data, count);
+
+      fake.tip = null;
+      await wallet.syncNow();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(summary).data, count);
+    });
+
+    testWidgets('the VTXO list groups VTXOs and renews the due ones', (tester) async {
+      await pump(tester, await walletWith(restored: true, setup: dueSoon));
+      await openList(tester);
 
       expect(find.byType(ArkVtxoListScreen), findsOneWidget);
       expect(find.byKey(const Key('ark-vtxo-about')), findsOneWidget);
@@ -564,13 +595,6 @@ void main() {
       void dustDue(FakeArkBackend backend) {
         dueSoon(backend);
         backend.vtxoList = [fakeVtxo('due', sats: 310, expiry: 1060), fakeVtxo('fine', expiry: 5000)];
-      }
-
-      Future<void> openList(WidgetTester tester) async {
-        await tester.tap(find.byKey(const Key('ark-wallet-settings')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('ark-settings-vtxos')));
-        await tester.pumpAndSettle();
       }
 
       testWidgets('gets no home nudge and the list asks to pick at least the minimum together', (tester) async {
