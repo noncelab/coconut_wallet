@@ -113,7 +113,52 @@ void main() {
       await controller.sync(GoalPlanCycle.daily, content);
       expect(scheduler.cancels, 1);
     });
+
+    test('a slow earlier schedule cannot overwrite the latest turned-off state', () async {
+      final scheduler = _GatedScheduler();
+      final controller = GoalReminderController(scheduler: scheduler);
+      await controller.setEnabled(true);
+      const content = GoalReminderContent('t', 'b');
+      final first = controller.sync(GoalPlanCycle.weekly, content);
+      await pumpEventQueue();
+      await controller.setEnabled(false);
+      final second = controller.sync(GoalPlanCycle.weekly, content);
+      scheduler.gate.complete();
+      await Future.wait([first, second]);
+      expect(scheduler.log, ['schedule started', 'schedule done', 'cancel']);
+    });
   });
+}
+
+/// 예약을 붙잡아 두는 예약기(초기화와 진행 중인 예약의 순서를 본다)
+class _GatedScheduler implements GoalReminderScheduler {
+  final List<String> log = [];
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<void> schedule(GoalReminderSettings settings, GoalPlanCycle cycle, GoalReminderContent content) async {
+    log.add('schedule started');
+    await gate.future;
+    log.add('schedule done');
+  }
+
+  @override
+  Future<void> cancel() async => log.add('cancel');
+
+  @override
+  Future<bool?> hasPermission() async => true;
+
+  @override
+  Future<bool> requestPermission() async => true;
+
+  @override
+  Future<void> openSettings() async {}
+
+  @override
+  Stream<void> get taps => const Stream.empty();
+
+  @override
+  Future<bool> consumeLaunchTap() async => false;
 }
 
 class _CountingScheduler implements GoalReminderScheduler {
