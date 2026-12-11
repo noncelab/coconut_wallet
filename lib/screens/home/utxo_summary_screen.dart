@@ -679,7 +679,7 @@ class _CostRow extends StatelessWidget {
     final colors = context.coconutColors;
     final ratio = bucket.ratioPercent;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
           Expanded(
@@ -738,7 +738,7 @@ class _LossBlock extends StatelessWidget {
     return Container(
       key: const Key('utxo-summary-loss'),
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: colors.homeBackground, borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -821,7 +821,7 @@ class _HoldingCard extends StatelessWidget {
             Divider(height: 1, thickness: 0.5, color: colors.divider),
             Padding(
               key: ValueKey('utxo-summary-holding-row-${bucket.period.name}'),
-              padding: const EdgeInsets.symmetric(vertical: 10),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: _NameCountAmountRow(
                 name: _label(bucket.period),
                 count: '${bucket.count}',
@@ -869,7 +869,7 @@ class _TagCard extends StatelessWidget {
             if (i > 0) Divider(height: 1, thickness: 0.5, color: colors.divider),
             Padding(
               key: ValueKey('utxo-summary-tag-row-$i'),
-              padding: const EdgeInsets.symmetric(vertical: 10),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: _NameCountAmountRow(
                 boldName: true,
                 name: switch (rows[i].kind) {
@@ -1075,7 +1075,7 @@ class _MergeCard extends StatelessWidget {
               Container(
                 key: Key('utxo-summary-merge-unavailable-${wallet.id}'),
                 width: double.infinity,
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(color: colors.homeBackground, borderRadius: BorderRadius.circular(12)),
                 child: Column(
                   children: [
@@ -1105,7 +1105,7 @@ class _MergeCard extends StatelessWidget {
                 onPressed: () => _open(context, target),
                 child: Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   alignment: Alignment.center,
                   child: Text(
                     label,

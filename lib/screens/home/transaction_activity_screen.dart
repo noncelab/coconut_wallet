@@ -652,7 +652,7 @@ class _PrimaryButton extends StatelessWidget {
       borderRadius: 28,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         alignment: Alignment.center,
         child: Text(label, style: CoconutTypography.body2_14_Bold.copyWith(color: colors.background)),
       ),
@@ -763,7 +763,7 @@ class _ChartCard extends StatelessWidget {
                       behavior: HitTestBehavior.opaque,
                       onTap: () => onBarTap(index),
                       child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
                         decoration: BoxDecoration(
                           color: selected == index ? colors.homeBackground : Colors.transparent,
                           borderRadius: BorderRadius.circular(6),
@@ -1109,7 +1109,7 @@ class _EntryRow extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.divider))),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1153,14 +1153,14 @@ class _EntryRow extends StatelessWidget {
                   ),
                   if (entry.isPending || entry.isFeeUnknown)
                     Padding(
-                      padding: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.only(top: 8),
                       child: Wrap(
                         spacing: 6,
                         runSpacing: 6,
                         children: [
                           if (entry.isPending)
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
                                 border: Border.all(color: colors.secondaryText),
                                 borderRadius: BorderRadius.circular(6),

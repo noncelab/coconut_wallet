@@ -321,7 +321,7 @@ class _PermissionNotice extends StatelessWidget {
     final colors = context.coconutColors;
     return Container(
       key: const Key('goal-reminder-permission-denied'),
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
       decoration: BoxDecoration(color: colors.homeBackground, borderRadius: BorderRadius.circular(12)),
       child: Row(
         children: [
@@ -341,7 +341,7 @@ class _PermissionNotice extends StatelessWidget {
             pressedOverlayOpacity: colors.homeSurfacePressOverlayOpacity,
             borderRadius: 8,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               child: Text(
                 t.hodl_insights.goal_reminder_open_settings,
                 style: CoconutTypography.body3_12_Bold.copyWith(color: colors.primaryText),
@@ -372,7 +372,7 @@ class _Preview extends StatelessWidget {
         CoconutLayout.spacing_200h,
         Container(
           key: const Key('goal-reminder-preview'),
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: colors.homeBackground, borderRadius: BorderRadius.circular(12)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -409,7 +409,7 @@ class _OptionButton extends StatelessWidget {
       pressedOverlayOpacity: colors.homeSurfacePressOverlayOpacity,
       borderRadius: 10,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Center(
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -445,7 +445,7 @@ class _ValueRow extends StatelessWidget {
       pressedOverlayOpacity: colors.homeSurfacePressOverlayOpacity,
       borderRadius: 10,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         child: Row(
           children: [
             Icon(icon, size: 16, color: colors.secondaryTextStrong),
@@ -477,7 +477,7 @@ class _DoneButton extends StatelessWidget {
       pressedOverlayOpacity: colors.homeSurfacePressOverlayOpacity,
       borderRadius: 12,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Center(
           child: Text(t.complete, style: CoconutTypography.body2_14_Bold.copyWith(color: colors.background)),
         ),
