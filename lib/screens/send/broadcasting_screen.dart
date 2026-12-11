@@ -122,26 +122,21 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
       try {
         result = await send();
       } finally {
-        _phase = _BroadcastingPhase.finishing;
+        // 보내는 사이 뒤로 가기로 떠났으면 그대로 둔다. 덮어쓰면 실패 뒤 복원이 떠난 화면에서 완료 화면을 띄울 수 있다
+        if (_phase != _BroadcastingPhase.left) _phase = _BroadcastingPhase.finishing;
       }
 
-      if (result == null) {
+      if (result == null || result.isFailure) {
         _broadcastAnimationOutcome = _BroadcastAnimationOutcome.failed;
         await lottieAnimation;
         if (!mounted) return;
         _restoreAfterBroadcastFailure();
-        return;
-      }
-
-      if (result.isFailure) {
-        _broadcastAnimationOutcome = _BroadcastAnimationOutcome.failed;
-        await lottieAnimation;
-        if (!mounted) return;
-        _restoreAfterBroadcastFailure();
+        // 이번 시도가 유비키 창에서 멈췄어도, 그사이 앞선 시도가 늦게 받아졌으면 완료로 간다.
         if (_viewModel.isTransactionAccepted) {
           _goToBroadcastingCompleteIfAccepted();
           return;
         }
+        if (result == null) return;
         // 유비키를 묻는 동안 다른 화면이 덮었으면 그 화면 위에 사유를 띄우지 않는다. 화면은 위에서 이미 되돌렸다.
         if (_viewModel.isStoppedAtAuthorization && ModalRoute.of(context)?.isCurrent == false) return;
         if (_viewModel.isOriginalConfirmed) {
@@ -187,6 +182,10 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
       await lottieAnimation;
       if (!mounted) return;
       _restoreAfterBroadcastFailure();
+      if (_viewModel.isTransactionAccepted) {
+        _goToBroadcastingCompleteIfAccepted();
+        return;
+      }
       final message = BroadcastingViewModel.broadcastFailureMessage(e);
       if (!mounted) return;
       showInfoDialog(

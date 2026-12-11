@@ -1525,6 +1525,101 @@ void main() {
     }
   });
 
+  testWidgets('a late success of the first send while the key is asked again opens the completion screen on close', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      final hardware = FakeYubikeyNative()..install();
+      final lock = await testLock(FakeLockStorage());
+      node.lookup = Completer<Result<String>>();
+      await open(tester, count: 0);
+      YubikeyGate.service = lock.service;
+      // 첫 시도: 유비키를 지나 노드에 넘겼지만 답이 늦어 결과를 모른다.
+      await tapSend(tester);
+      for (var frame = 0; frame < 20 && node.broadcasts == 0; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      Future<void>.delayed(
+        const Duration(seconds: 8),
+        () => node.pending.complete(Result.failure(ErrorCodes.nodeIsolateError)),
+      );
+      await waitForUnknown(tester);
+      await tester.tap(find.text(t.OK));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 다시 보내는 유비키 창이 떠 있는 동안 첫 시도가 늦게 받아진다.
+      hardware.hold = Completer<void>();
+      await tapSend(tester);
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(YubikeyConnectSheet), findsOneWidget);
+      final tags = tester.element(find.byType(BroadcastingScreen)).read<UtxoTagProvider>();
+      expect(tags.isUpdatedTagList, isFalse);
+      node.lookup!.complete(Result.success(signedRaw));
+      // 시트가 떠 있는 동안 늦은 성공의 후처리를 끝낸다. 닫은 뒤에 끝나면 화면 리스너가 대신 이동해 결함을 가린다.
+      await waitFor(tester, () => tags.isUpdatedTagList, 'the late success is finished while the key sheet is open');
+      for (var frame = 0; frame < 10; frame++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      }
+      expect(navigated, isEmpty, reason: 'The key sheet is still open');
+
+      await tester.tap(find.text(t.cancel));
+      await waitFor(tester, () => navigated.isNotEmpty, 'completion after closing the key sheet');
+      await tester.pump(const Duration(seconds: 1));
+      expect(navigated, [AppRouteNames.broadcastingComplete]);
+      expect(node.broadcasts, 1);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('leaving with system back while a resend waits for the connection stays left after a late success', (
+    tester,
+  ) async {
+    node.lookup = Completer<Result<String>>();
+    await open(tester, count: 0, pushed: true);
+    // 첫 시도: 노드에 넘겼지만 답을 받지 못해 결과를 모른다.
+    await tapSend(tester);
+    for (var frame = 0; frame < 20 && node.broadcasts == 0; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    node.pending.complete(Result.failure(ErrorCodes.nodeIsolateError));
+    await waitForUnknown(tester);
+    await tester.tap(find.text(t.OK));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 다시 보내기가 연결을 기다리는 동안 첫 시도가 늦게 받아진다.
+    final tags = tester.element(find.byType(BroadcastingScreen)).read<UtxoTagProvider>();
+    node.connected = false;
+    node.reconnecting = Completer<bool>();
+    await tapSend(tester);
+    node.lookup!.complete(Result.success(signedRaw));
+    await waitFor(tester, () => tags.isUpdatedTagList, 'the late success is finished');
+    expect(navigated, isNot(contains(AppRouteNames.broadcastingComplete)), reason: 'The resend is still waiting');
+
+    // 보내는 애니메이션의 한 구간이 끝나기 직전에 떠나, 화면이 다 닫히기 전에 그 구간이 끝나게 한다.
+    final lottie =
+        tester
+            .widgetList<LottieBuilder>(find.byType(LottieBuilder))
+            .map((builder) => builder.controller)
+            .whereType<Animation<double>>()
+            .single;
+    for (var frame = 0; frame < 200 && !(lottie.status == AnimationStatus.forward && lottie.value > 0.35); frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(lottie.status, AnimationStatus.forward);
+    await tester.binding.handlePopRoute();
+    await waitFor(tester, () => find.byType(BroadcastingScreen).evaluate().isEmpty, 'route exit');
+    node.reconnecting!.complete(true);
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(navigated, isNot(contains(AppRouteNames.broadcastingComplete)));
+    expect(node.broadcasts, 1);
+  });
+
   testWidgets('M12 a watch-only send begun during resume waits for the write and requires the key', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
