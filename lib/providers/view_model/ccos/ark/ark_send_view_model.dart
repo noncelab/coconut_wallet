@@ -25,6 +25,8 @@ class ArkSendViewModel extends ChangeNotifier {
   bool _isEstimating = false;
   bool _feeFailed = false;
   Timer? _feeTimer;
+  Completer<void>? _scheduledFee;
+  int _feeSeq = 0;
   Timer? _expiryTimer;
   String? _memo;
 
@@ -114,12 +116,9 @@ class ArkSendViewModel extends ChangeNotifier {
     _input = input;
     _request = input.trim().isEmpty ? null : ArkPaymentRequest.parse(input, _network);
     _enteredAmount = _request?.amountSats;
-    _fee = null;
-    _feeFailed = false;
     _memo = null;
     _watchExpiry();
-    notifyListeners();
-    if (amountSats != null) _scheduleFee();
+    unawaited(_scheduleFee());
   }
 
   /// 화면이 지켜보는 동안만 1초마다 만료를 확인
@@ -151,36 +150,50 @@ class ArkSendViewModel extends ChangeNotifier {
 
   Future<void> setAmount(int? amountSats) {
     _enteredAmount = amountSats == null || amountSats <= 0 ? null : amountSats;
-    _fee = null;
-    _feeFailed = false;
-    notifyListeners();
     return _scheduleFee();
   }
 
-  Future<void> _scheduleFee() {
+  void _cancelScheduledFee() {
+    _feeSeq++;
     _feeTimer?.cancel();
-    final completer = Completer<void>();
-    _feeTimer = Timer(_feeDelay, () => _estimateFee().whenComplete(completer.complete));
-    return completer.future;
+    _scheduledFee?.complete();
+    _scheduledFee = null;
   }
 
-  Future<void> _estimateFee() async {
+  Future<void> _scheduleFee() {
+    _cancelScheduledFee();
     final rail = this.rail;
     final amount = amountSats;
-    if (rail == null || amount == null) return;
-    _isEstimating = true;
+    _fee = null;
     _feeFailed = false;
-    notifyListeners();
-    try {
-      _fee = await _wallet.estimateFee(rail, amount);
-    } catch (error) {
-      Logger.error('ArkSendViewModel: fee estimate failed: $error');
-      _fee = null;
-      _feeFailed = true;
-    } finally {
+    if (rail == null || amount == null) {
       _isEstimating = false;
       notifyListeners();
+      return Future.value();
     }
+    final seq = _feeSeq;
+    final done = _scheduledFee = Completer<void>();
+    _feeTimer = Timer(_feeDelay, () {
+      _scheduledFee = null;
+      _estimateFee(seq, rail, amount).whenComplete(done.complete);
+    });
+    _isEstimating = true;
+    notifyListeners();
+    return done.future;
+  }
+
+  Future<void> _estimateFee(int seq, ArkPaymentRail rail, int amount) async {
+    int? fee;
+    try {
+      fee = await _wallet.estimateFee(rail, amount);
+    } catch (error) {
+      Logger.error('ArkSendViewModel: fee estimate failed: $error');
+    }
+    if (seq != _feeSeq) return;
+    _fee = fee;
+    _feeFailed = fee == null;
+    _isEstimating = false;
+    notifyListeners();
   }
 
   Future<ArkSendResult> send() =>
@@ -188,7 +201,7 @@ class ArkSendViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
-    _feeTimer?.cancel();
+    _cancelScheduledFee();
     _expiryTimer?.cancel();
     super.dispose();
   }

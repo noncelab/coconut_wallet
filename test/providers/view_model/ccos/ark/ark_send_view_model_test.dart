@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
@@ -24,6 +25,16 @@ ArkBalance _spendable(int sats) => ArkBalance(
   pendingLightningSend: 0,
   claimableLightningReceive: 0,
 );
+
+class _DelayedFees extends Fake implements ArkWalletProvider {
+  final quotes = <int, Completer<int>>{};
+
+  @override
+  ArkBalance get balance => _spendable(50000);
+
+  @override
+  Future<int> estimateFee(ArkPaymentRail rail, int amountSats) => (quotes[amountSats] = Completer<int>()).future;
+}
 
 void main() {
   setUp(() => ArkPaymentRequest.clock = () => DateTime.utc(2026, 10, 19, 12));
@@ -60,6 +71,69 @@ void main() {
     expect(viewModel.fee, 0);
     expect(viewModel.canContinue, isTrue);
     expect(viewModel.total, 1000);
+  });
+
+  for (final oldFails in [false, true]) {
+    test('a late fee response leaves the newer quote in place (old request fails: $oldFails)', () async {
+      final fees = _DelayedFees();
+      final model = ArkSendViewModel(fees, network: NetworkType.regtest, feeDelay: Duration.zero)..setInput(_ark);
+      addTearDown(model.dispose);
+      final first = model.setAmount(1000);
+      await Future<void>.delayed(Duration.zero);
+      final second = model.setAmount(2000);
+      await Future<void>.delayed(Duration.zero);
+      fees.quotes[2000]!.complete(20);
+      await second;
+      if (oldFails) {
+        fees.quotes[1000]!.completeError(StateError('old quote failed'));
+      } else {
+        fees.quotes[1000]!.complete(10);
+      }
+      await first;
+      expect(model.fee, 20);
+      expect(model.total, 2020);
+      expect(model.canContinue, isTrue);
+    });
+  }
+
+  test('a queued fee cannot enable the new amount while its estimate is pending', () async {
+    await wallet.syncNow();
+    backend.syncGate = Completer<void>();
+    final sync = wallet.syncNow();
+    viewModel.setInput(_ark);
+    final first = viewModel.setAmount(1000);
+    await Future<void>.delayed(Duration.zero);
+    final second = viewModel.setAmount(2000);
+    backend.syncGate!.complete();
+    await sync;
+    await first;
+    expect(viewModel.fee, isNull);
+    expect(viewModel.isEstimating, isTrue);
+    expect(viewModel.canContinue, isFalse);
+    await second;
+    expect(viewModel.canContinue, isTrue);
+  });
+
+  test('changing to a destination with no amount invalidates a fee that is in flight', () async {
+    final fees = _DelayedFees();
+    final model = ArkSendViewModel(fees, network: NetworkType.regtest, feeDelay: Duration.zero)..setInput(_ark);
+    addTearDown(model.dispose);
+    final first = model.setAmount(1000);
+    await Future<void>.delayed(Duration.zero);
+    model.setInput('alice@example.com');
+    fees.quotes[1000]!.complete(10);
+    await first;
+    expect(model.fee, isNull);
+    expect(model.isEstimating, isFalse);
+  });
+
+  test('replacing an amount before the debounce completes both requests', () async {
+    viewModel.setInput(_ark);
+    var firstDone = false;
+    unawaited(viewModel.setAmount(1000).then((_) => firstDone = true));
+    await viewModel.setAmount(2000);
+    expect(firstDone, isTrue);
+    expect(viewModel.total, 2000);
   });
 
   test('an invoice brings its own amount', () async {
