@@ -43,6 +43,7 @@ import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dar
 import 'package:coconut_wallet/screens/safety/help_channels_sheet.dart';
 import 'package:coconut_wallet/screens/safety/security_guide_screen.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart' show formatHomeRelativeTime;
 import 'package:coconut_wallet/widgets/features/safety/safety_address_entry_sheet.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
@@ -1427,7 +1428,10 @@ void main() {
 
     /// 대응 방법 → 대체 거래 준비 → 받는 지갑 → 검토
     Future<void> openReviewFromOptions(WidgetTester tester) async {
-      await tester.tap(find.byKey(const Key('safety-guide-button'))); // 대체 거래 준비
+      // safety-guide-button 키는 보조 문구·간격·버튼을 감싼 Column이라 중심이 버튼 밖일 수 있다(2.0배). 실제 버튼을 탭한다
+      await tester.tap(
+        find.descendant(of: find.byKey(const Key('safety-guide-button')), matching: find.byType(ShrinkAnimationButton)),
+      ); // 대체 거래 준비
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('safety-assist-destination-wallet-2')));
       await tester.pumpAndSettle();

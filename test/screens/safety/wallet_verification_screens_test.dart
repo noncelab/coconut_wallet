@@ -32,6 +32,7 @@ import 'package:coconut_wallet/services/wallet_add_service.dart';
 import 'package:coconut_wallet/widgets/features/qr/qr_scanner_view.dart';
 import 'package:coconut_wallet/widgets/features/wallet/icon/wallet_icon_small.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -521,8 +522,12 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await mount(tester, CoconutThemeVariant.light, const WatchOnlyVerificationScreen(walletId: 1), textScale: 2.0);
       // 버튼 글이 두 줄 이상(공식 여백만으로는 링크가 반투명 띠에 걸치던 경우)
+      // 키는 링크(보조 문구)까지 감싼 Column이라, 실제 버튼(ShrinkAnimationButton) 안의 글로 한정한다
       final label = find.descendant(
-        of: find.byKey(const Key('watch-only-verification-primary')),
+        of: find.descendant(
+          of: find.byKey(const Key('watch-only-verification-primary')),
+          matching: find.byType(ShrinkAnimationButton),
+        ),
         matching: find.byType(RichText),
       );
       final paragraph = tester.renderObject<RenderParagraph>(label.first);
