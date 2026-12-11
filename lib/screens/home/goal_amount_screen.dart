@@ -228,10 +228,10 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
                   balance: included.fold(0, (sum, share) => sum + share.balance),
                   target: included.fold(0, (sum, share) => sum + share.target!),
                 );
-        // 모으기 계획이 있을 때만(목표가 있고 아직 못 채움) 이번에 모을 수량이 있다.
-        final remaining = goal == null ? 0 : goal.target - goal.balance;
-        final amountSats = remaining > 0 ? _plan.perInstallment(remaining) : null;
-        _syncReminder(amountSats);
+        // 모으기 계획이 있을 때만(목표가 있고 아직 못 채움) 이번에 모을 수량이 있다. 알림 수량은 칩(이 화면에서만 유지)과 분리해 저장된 범위 전체(목표 있는 모든 지갑) 기준으로 계산한다.
+        final reminderRemaining = targeted.fold(0, (sum, share) => sum + (share.target! - share.balance));
+        final reminderAmountSats = reminderRemaining > 0 ? _plan.perInstallment(reminderRemaining) : null;
+        _syncReminder(reminderAmountSats);
         return Scaffold(
           backgroundColor: colors.homeBackground,
           appBar: CoconutAppBar.build(
@@ -335,9 +335,9 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
                 GoalReminderCard(
                   reminder: _reminder,
                   plan: _plan,
-                  amountSats: amountSats,
+                  amountSats: reminderAmountSats,
                   amountUnavailableReason:
-                      goal == null
+                      targeted.isEmpty
                           ? t.hodl_insights.goal_reminder_amount_disabled_no_goal
                           : t.hodl_insights.goal_reminder_amount_disabled_reached,
                   amountText: _text,
