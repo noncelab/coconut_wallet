@@ -231,6 +231,34 @@ void main() {
     expect(scheduler.scheduled.last.body, contains('600'));
   });
 
+  test('F-01: 저장된 HODL 지갑 선택 범위만으로 수량을 계산하고 선택이 바뀌면 갱신한다', () async {
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
+    final repo = SharedPrefsRepository();
+    balances = {1: 0, 2: 0};
+    targets = {1: 1000, 2: 3000};
+    await repo.setHodlInsightsWalletIds([1]);
+    sync = GoalReminderSync(
+      dataChanges: Listenable.merge([changes, repo.hodlSelectionChanges]),
+      isReady: () => ready,
+      walletIds: () => GoalReminderSync.scopedWalletIds(repo, balances.keys.toList()),
+      balanceOf: (id) => balances[id] ?? 0,
+      targetSatsOf: (id) => targets[id],
+      amountText: (sats) => '$sats sats',
+      reminder: GoalReminderController(scheduler: scheduler),
+    );
+    await pumpEventQueue();
+    expect(scheduler.scheduled.last.body, contains('1000'), reason: '선택한 지갑 1만 합산한다');
+    expect(scheduler.scheduled.last.body, isNot(contains('4000')));
+
+    await repo.setHodlInsightsWalletIds(null); // 모든 지갑
+    await pumpEventQueue();
+    expect(scheduler.scheduled.last.body, contains('4000'));
+
+    await repo.setHodlInsightsWalletIds([2, 99]); // 없는 지갑은 무시
+    await pumpEventQueue();
+    expect(scheduler.scheduled.last.body, contains('3000'));
+  });
+
   test('목표 저장소의 변경 알림이 목표 수정 때마다 올라간다', () async {
     await prefs({});
     final repo = SharedPrefsRepository();
