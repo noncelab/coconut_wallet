@@ -53,6 +53,32 @@ void main() {
     expect(SafetyStore(wrongType).load(), SafetyState.initial());
   });
 
+  // 결과를 모른 채 화면을 떠나도 사건에 이을 수 있게, 노드에 넘기기 전 기록과 같은 쓰기로 대응 거래의 사건을 남긴다
+  test(
+    'a response send links its open incident by id, by the response it replaces, or by that response\'s link',
+    () async {
+      final at = DateTime(2026, 10, 20);
+      SafetyIncident open(int walletId, String txid) =>
+          SafetyIncident(walletId: walletId, txid: txid, detectedAt: at).respond(IncidentResponseMode.free);
+      await store.update(
+        (s) => s.copyWith(
+          incidents: [open(1, 'a').withResponseTxid('sent'), open(1, 'b'), open(1, 'c').complete(at), open(2, 'd')],
+        ),
+      );
+      await store.recordAppCreatedTxid(1, 'direct', incidentId: '1:b');
+      await store.recordAppCreatedTxid(1, 'bump', replacedTxids: {'sent'});
+      await store.recordAppCreatedTxid(1, 'bump of direct', replacedTxids: {'direct'});
+      await store.recordAppCreatedTxid(1, 'closed', incidentId: '1:c');
+      await store.recordAppCreatedTxid(1, 'other wallet', incidentId: '2:d');
+      await store.recordAppCreatedTxid(1, 'plain');
+
+      final s = SafetyStore(prefs).load();
+      expect(s.draftResponseIncidents, {'direct': '1:b', 'bump': '1:a', 'bump of direct': '1:b'});
+      expect(s.incidents.map((i) => i.responseTxid), ['sent', null, null, null]);
+      expect(s.appTxidPrefixes.length, 6);
+    },
+  );
+
   test('records app-created txids once, globally, as 20-char prefixes, newest last, with no eviction', () async {
     final txid = 'Ab' * 32;
     await store.recordAppCreatedTxid(1, txid);

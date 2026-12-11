@@ -359,9 +359,10 @@ class BroadcastingViewModel extends ChangeNotifier {
       return Result.failure(reason);
     }
 
-    // 메모리 기록 후 디스크는 최대 500ms만 기다리며 실패해도 전송한다.
+    // 메모리 기록 후 디스크는 최대 500ms만 기다리며 실패해도 전송한다. 대응 거래면 사건 연결도 함께 남겨,
+    // 결과를 모른 채 화면을 떠나도 이 거래가 지갑에 보이면 사건에 잇는다(IncidentDetector).
     await SafetyStore(SharedPrefsRepository())
-        .recordAppCreatedTxid(_walletId!, txid)
+        .recordAppCreatedTxid(_walletId!, txid, incidentId: _safetyIncidentId, replacedTxids: _replacedTxids)
         .timeout(const Duration(milliseconds: 500))
         .catchError((_) {});
     final connectionWaitLimit =

@@ -14,6 +14,8 @@ class IncidentDelta {
     this.incomingWatch = const {},
     this.conflicts = const [],
     this.resolvedConflicts = const {},
+    this.responses = const {},
+    this.replacedResponses = const {},
   });
 
   /// 새로 만든 기준점(지갑당 1회), 또는 자기 앞 전송 검토 목록을 더한 기준점. 적용하면 덮어쓴다(감지는 한 번에 하나씩, SafetyProvider)
@@ -32,6 +34,12 @@ class IncidentDelta {
   /// 원래 받은 거래가 돌아와 확정돼서 풀린 충돌
   final Set<({int walletId, String txid})> resolvedConflicts;
 
+  /// 지갑에 보인 대응 거래 txid → 사건 ID. 적용할 때까지 연결이 남아 있으면 열린 사건에 그 거래를 잇고 연결을 지운다
+  final Map<String, String> responses;
+
+  /// 지갑이 대체됐다고 표시한 대응 거래 txid → 사건 ID. 대응이 될 수 없으므로 적용하면 연결만 지운다
+  final Map<String, String> replacedResponses;
+
   // ponytail: 충돌 기록은 최근 100건만(점수는 7일치만 씀). 기록 화면이 생기면 기간으로 자르기
   static const maxConflicts = 100;
 
@@ -41,7 +49,9 @@ class IncidentDelta {
       txStates.isEmpty &&
       incomingWatch.isEmpty &&
       conflicts.isEmpty &&
-      resolvedConflicts.isEmpty;
+      resolvedConflicts.isEmpty &&
+      responses.isEmpty &&
+      replacedResponses.isEmpty;
 
   SafetyState applyTo(SafetyState s) {
     final known = {for (final i in s.incidents) i.id};
@@ -52,10 +62,21 @@ class IncidentDelta {
       for (final c in conflicts)
         if (!seen.contains('${c.walletId}:${c.txid}')) c,
     ];
+    // 감지 뒤에 지워진 연결(그 거래를 대체한 거래가 받아짐)은 잇지 않는다
+    final responseOf = {
+      for (final MapEntry(key: txid, value: id) in responses.entries)
+        if (s.draftResponseIncidents[txid] == id) id: txid,
+    };
+    SafetyIncident updated(SafetyIncident i) {
+      final next = txStates.containsKey(i.id) ? i.withTxState(txStates[i.id]!) : i;
+      final response = responseOf[i.id];
+      return response != null && next.isOpen ? next.withResponseTxid(response) : next;
+    }
+
     return s.copyWith(
       baselines: {...s.baselines, ...baselines},
       incidents: [
-        for (final i in s.incidents) txStates.containsKey(i.id) ? i.withTxState(txStates[i.id]!) : i,
+        for (final i in s.incidents) updated(i),
         // 감지와 적용 사이에 인지했거나 앱이 기록한 거래는 사건으로 만들지 않는다
         for (final i in created)
           if (!known.contains(i.id) && !s.recognizedTxids.contains(i.txid) && !s.isAppCreated(i.txid)) i,
@@ -63,6 +84,8 @@ class IncidentDelta {
       incomingWatch: {...s.incomingWatch, ...incomingWatch}..removeWhere((_, watch) => watch.isEmpty),
       conflicts:
           allConflicts.length > maxConflicts ? allConflicts.sublist(allConflicts.length - maxConflicts) : allConflicts,
+      draftResponseIncidents: {...s.draftResponseIncidents}
+        ..removeWhere((txid, id) => responses[txid] == id || replacedResponses[txid] == id),
     );
   }
 }
@@ -92,9 +115,27 @@ abstract final class IncidentDetector {
     final incomingWatch = <int, Map<String, IncomingWatchEntry>>{};
     final conflicts = <WalletTxEvent>[];
     final resolvedConflicts = <({int walletId, String txid})>{};
+    final responses = <String, String>{};
+    final replacedResponses = <String, String>{};
+    final openIncidentWallet = {
+      for (final i in state.incidents)
+        if (i.isOpen) i.id: i.walletId,
+    };
 
     for (final w in inputs.wallets) {
       final txById = {for (final tx in w.txs) tx.txid: tx};
+      // 넘긴 대응 거래가 지갑에 보이면 사건에 잇는다. 결과를 모른 채 화면을 떠났거나 앱을 다시 켠 뒤에도 여기서 잇는다.
+      // 거래 기록은 서버가 알려 준 것만 있으므로, 노드에 넘기기 전에 앱이 꺼진 거래는 보이지 않는다
+      for (final MapEntry(key: txid, value: incidentId) in state.draftResponseIncidents.entries) {
+        if (openIncidentWallet[incidentId] != w.id) continue;
+        if (txById.containsKey(txid)) {
+          responses[txid] = incidentId;
+        } else if (w.replacedTxids.contains(txid)) {
+          // 대체된 거래의 연결은 지운다. 서버를 바꿔 다시 불러온 내역에 대체 표시 없이 다시 보여도 사건을 그 거래로
+          // 되돌리지 않게 한다
+          replacedResponses[txid] = incidentId;
+        }
+      }
       final baseline = state.baselines[w.id];
       if (baseline == null) {
         // 높이 0(첫 블록 조회 전)이나 동기화 중엔 기준점을 만들지 않는다(ARCH F5). 만든 실행에선 판정하지 않는다
@@ -146,6 +187,8 @@ abstract final class IncidentDetector {
       incomingWatch: incomingWatch,
       conflicts: conflicts,
       resolvedConflicts: resolvedConflicts,
+      responses: responses,
+      replacedResponses: replacedResponses,
     );
   }
 

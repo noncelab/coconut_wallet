@@ -33,7 +33,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
+import 'package:coconut_wallet/services/safety/incident_detector.dart';
+
 import '../mock/utxo_mock.dart';
+import '../model/safety/safety_fixtures.dart' as fixtures;
 import '../mock/transaction_mock.dart';
 import '../repository/realm/test_realm_manager.dart';
 import '../services/safety/safety_fakes.dart';
@@ -475,6 +478,35 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 15)),
   );
+  // 결과를 모른 채 화면을 떠난 대응 거래도, 동기화가 그 거래를 기록하면 감지가 사건에 잇는다(노드에 넘기기 전에 남긴 연결)
+  test('an unknown-result response keeps its incident link and is linked once the wallet shows it', () async {
+    await seedIncidents();
+    send.setSafetyIncidentId('1:incident');
+    final model = await broadcasting(repository: _ImmediateTagUtxos(realm));
+    final txid = model.signedTx!.transactionHash;
+    node.broadcastErrors.addAll([ErrorCodes.nodeIsolateError, ErrorCodes.nodeIsolateError]);
+
+    expect((await model.broadcast(inheritedTagIds: []))!.isFailure, isTrue);
+    expect(model.isBroadcastResultUnknown, isTrue);
+    expect(model.isTransactionAccepted, isFalse);
+    expect(store.load().incidents.every((i) => i.responseTxid == null), isTrue);
+    expect(store.load().draftResponseIncidents, {txid: '1:incident'});
+
+    final seen = IncidentDetector.detect(
+      fixtures.inputs(
+        wallets: [
+          fixtures.wallet(1, txs: [fixtures.tx(txid)]),
+        ],
+        state: store.load(),
+      ),
+    );
+    await store.update(seen.applyTo);
+    final incidents = store.load().incidents;
+    expect(incidents.map((i) => i.id), ['1:incident', '1:other-incident', '2:incident']);
+    expect(incidents.map((i) => i.responseTxid), [txid, null, null]);
+    expect(store.load().draftResponseIncidents, isEmpty);
+  });
+
   test('network failure keeps pre-record and does not write a success marker', () async {
     await seedIncidents();
     send.setSafetyIncidentId('1:incident');

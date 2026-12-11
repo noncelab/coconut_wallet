@@ -187,19 +187,54 @@ class SafetyStore {
   // 호출부의 `.catchError((_) {})`가 디스크 쓰기 실패 때 ArgumentError로 터져, 전송 전 기록이 fail-closed가 된다.
 
   /// 앱이 만든 txid를 모든 지갑 공용 집합에 앞 20자리로 남긴다(다시 기록하면 맨 뒤로). 버리지 않는다(PIN 초기화 때만 지워짐).
-  /// [walletId]는 호출부 호환용
+  /// 대응 거래면 [walletId]의 사건 연결도 같은 쓰기로 남긴다([_withResponseLink]).
   /// 전송 전 기록은 디스크 저장을 기다린다(부르는 쪽이 기다림에 상한을 둔다). 저장이 안 돼도 메모리에는 먼저 들어간다
-  Future<void> recordAppCreatedTxid(int walletId, String txid) async {
+  Future<void> recordAppCreatedTxid(
+    int walletId,
+    String txid, {
+    String? incidentId,
+    Set<String> replacedTxids = const {},
+  }) async {
     if (!_prefs.isInitialized) return;
     final prefix = SafetyState.txidPrefix(txid);
-    await _saveInOrder((s) => s.copyWith(appTxidPrefixes: {...s.appTxidPrefixes.where((p) => p != prefix), prefix}));
+    await _saveInOrder(
+      (s) => _withResponseLink(
+        s.copyWith(appTxidPrefixes: {...s.appTxidPrefixes.where((p) => p != prefix), prefix}),
+        walletId,
+        txid,
+        incidentId: incidentId,
+        replacedTxids: replacedTxids,
+      ),
+    );
   }
 
   Future<void> recordResponseDraft(int walletId, String txid, {required String incidentId}) async {
-    await update((s) {
-      if (!s.incidents.any((i) => i.id == incidentId && i.walletId == walletId && i.isOpen)) return s;
-      return s.copyWith(draftResponseIncidents: {...s.draftResponseIncidents, txid: incidentId});
-    });
+    await update((s) => _withResponseLink(s, walletId, txid, incidentId: incidentId));
+  }
+
+  /// 대응 거래 [txid] → 사건을 [SafetyState.draftResponseIncidents]에 남긴다. 사건은 [incidentId], 없으면 이 거래가 대체하는
+  /// 앞선 대응 거래(이미 이었거나 아직 잇지 못한 것)의 사건이다. [walletId]의 열린 사건만 잇는다
+  static SafetyState _withResponseLink(
+    SafetyState s,
+    int walletId,
+    String txid, {
+    String? incidentId,
+    Set<String> replacedTxids = const {},
+  }) {
+    final open = {
+      for (final i in s.incidents)
+        if (i.walletId == walletId && i.isOpen) i.id,
+    };
+    final candidates = [
+      incidentId,
+      for (final i in s.incidents)
+        if (replacedTxids.contains(i.responseTxid)) i.id,
+      for (final replaced in replacedTxids) s.draftResponseIncidents[replaced],
+    ];
+    for (final id in candidates) {
+      if (open.contains(id)) return s.copyWith(draftResponseIncidents: {...s.draftResponseIncidents, txid: id!});
+    }
+    return s;
   }
 
   Future<void> recordBroadcastSucceeded(
@@ -214,7 +249,12 @@ class SafetyStore {
       final responseIncidentId = incidentId ?? s.draftResponseIncidents[txid];
       return s.copyWith(
         lastBroadcast: (walletId: walletId, txid: txid, at: at),
-        draftResponseIncidents: {...s.draftResponseIncidents}..remove(txid),
+        // 이 거래가 대체한 앞선 대응 거래의 연결도 지운다. 동기화가 늦어 지갑에 옛 거래가 아직 보여도 사건을 그 거래로
+        // 되돌리지 않게 한다(IncidentDetector)
+        draftResponseIncidents:
+            {...s.draftResponseIncidents}
+              ..remove(txid)
+              ..removeWhere((draft, _) => replacedTxids.contains(draft)),
         incidents: [
           for (final incident in s.incidents)
             if (incident.walletId == walletId &&

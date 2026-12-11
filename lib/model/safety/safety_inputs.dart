@@ -47,6 +47,7 @@ class SafetyWalletSnapshot {
     required this.isSettled,
     this.lastResyncAt,
     required this.txs,
+    this.replacedTxids = const {},
     required this.pendingSpentByTxids,
     required this.trackedTxStates,
     required this.backupVerified,
@@ -72,6 +73,9 @@ class SafetyWalletSnapshot {
 
   /// 대체된 거래는 빠진 목록. 단 대체 표시가 남은 채 확정된 원거래는 포함(확정으로)
   final List<SafetyTx> txs;
+
+  /// 대체됐다고 표시된 채 확정되지 않은 거래([txs]에서 빠진다)
+  final Set<String> replacedTxids;
 
   /// 나가는 중(outgoing) UTXO의 spentByTransactionHash
   final Set<String> pendingSpentByTxids;

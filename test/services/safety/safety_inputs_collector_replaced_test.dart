@@ -81,6 +81,8 @@ void main() {
     ]);
     final created = IncidentDetector.detect(inputs).created;
     expect(created.map((i) => (i.txid, i.txState)), [('x', IncidentTxState.confirmed)]);
+    // 확정되지 않은 채 대체된 거래만 따로 넘긴다(그 대응 연결은 감지가 지운다)
+    expect(inputs.wallets.single.replacedTxids, {'z'});
   });
 
   test('an open incident on such a tx is confirmed (critical), not replaced (info)', () {

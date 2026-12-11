@@ -154,7 +154,12 @@ class _Node extends SafetyNodeFake {
 /// 앱 생성 txid·전송 기록이 불리면 테스트가 깨진다(초안은 서명용 PSBT가 아님)
 class _Store extends SafetyStoreFake {
   @override
-  Future<void> recordAppCreatedTxid(int walletId, String txid) => throw StateError('must not record txids');
+  Future<void> recordAppCreatedTxid(
+    int walletId,
+    String txid, {
+    String? incidentId,
+    Set<String> replacedTxids = const {},
+  }) => throw StateError('must not record txids');
 
   @override
   Future<void> recordBroadcastSucceeded(

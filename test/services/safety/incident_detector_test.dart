@@ -433,6 +433,130 @@ void main() {
     });
   });
 
+  // 결과를 모른 채 화면을 떠난 대응 거래: 전송 전에 남긴 연결로, 그 거래가 지갑에 보일 때 사건에 잇는다
+  group('response link', () {
+    final incident = SafetyIncident(walletId: 1, txid: 'x', detectedAt: testNow).respond(IncidentResponseMode.free);
+    SafetyState linked(SafetyIncident i) => SafetyState(
+      baselines: {1: baseline()},
+      appTxidPrefixes: {p('move')},
+      incidents: [i],
+      draftResponseIncidents: {'move': i.id},
+    );
+
+    test('a response tx seen in its wallet links the open incident once and consumes the link', () {
+      final seen = [
+        wallet(1, txs: [tx('x'), tx('move')]),
+      ];
+      final delta = detect(seen, state: linked(incident));
+      expect(delta.responses, {'move': '1:x'});
+      expect(delta.created, isEmpty);
+      // SafetyProvider는 비어 있지 않은 결과만 적용한다
+      expect(delta.isEmpty, isFalse);
+      final after = delta.applyTo(linked(incident));
+      expect(after.incidents.single.responseTxid, 'move');
+      expect(after.incidents.single.state, IncidentState.responding);
+      expect(after.draftResponseIncidents, isEmpty);
+      expect(detect(seen, state: after).isEmpty, isTrue);
+    });
+
+    test('not seen yet, seen only in another wallet, or a closed incident leaves the incident as it is', () {
+      expect(
+        detect([
+          wallet(1, txs: [tx('x')]),
+        ], state: linked(incident)).responses,
+        isEmpty,
+      );
+      expect(
+        detect([
+          wallet(1, txs: [tx('x')]),
+          wallet(2, txs: [tx('move', type: TransactionType.received)]),
+        ], state: linked(incident)).responses,
+        isEmpty,
+      );
+      expect(
+        detect([
+          wallet(1, txs: [tx('x'), tx('move')]),
+        ], state: linked(incident.complete(testNow))).responses,
+        isEmpty,
+      );
+    });
+
+    // 결과를 모르는 대응 거래 a를 대체한 b가 받아진 뒤, 동기화가 늦어 지갑에 a가 아직 보여도 사건은 b를 가리킨다(R4)
+    test('a replaced response seen late never takes the incident back from the response that replaced it', () async {
+      SharedPreferences.setMockInitialValues({});
+      // ignore: deprecated_member_use_from_same_package
+      final prefs = SharedPrefsRepository()..setSharedPreferencesForTest(await SharedPreferences.getInstance());
+      addTearDown(SafetyStore.resetForTest);
+      final store = SafetyStore(prefs);
+      final seesA = [
+        wallet(1, txs: [tx('x'), tx('a')]),
+      ];
+      final seesB = [
+        wallet(1, txs: [tx('x'), tx('b')]),
+      ];
+      Future<void> apply(IncidentDelta delta) => store.update(delta.applyTo);
+      Future<void> succeed() => store.recordBroadcastSucceeded(1, 'b', replacedTxids: {'a'});
+
+      for (final order in ['success, then a seen', 'a seen before the success but applied after', 'b seen first']) {
+        await store.update((_) => SafetyState(baselines: {1: baseline()}, incidents: [incident]));
+        await store.recordAppCreatedTxid(1, 'a', incidentId: incident.id);
+        await store.recordAppCreatedTxid(1, 'b', replacedTxids: {'a'});
+        expect(store.load().draftResponseIncidents, {'a': incident.id, 'b': incident.id});
+        switch (order) {
+          case 'success, then a seen':
+            await succeed();
+            await apply(detect(seesA, state: store.load()));
+          case 'a seen before the success but applied after':
+            final stale = detect(seesA, state: store.load());
+            expect(stale.responses, {'a': incident.id});
+            await succeed();
+            await apply(stale);
+          case 'b seen first':
+            await apply(detect(seesB, state: store.load()));
+            await succeed();
+            await apply(detect(seesA, state: store.load()));
+        }
+        await apply(detect(seesB, state: store.load()));
+        final s = store.load();
+        expect(s.incidents.single.responseTxid, 'b', reason: order);
+        expect(s.draftResponseIncidents, isEmpty, reason: order);
+      }
+    });
+
+    // 대체 거래 b의 결과를 끝내 모른 채(성공 기록 없이) b가 지갑에 보이면 대체된 a의 연결도 지운다. 서버를 바꿔 다시
+    // 불러온 내역에 a가 대체 표시 없이 다시 보여도, b가 확정되어도 사건은 b를 가리킨다(R5)
+    test('a response seen without its success drops the link of the response it replaced', () {
+      var s = SafetyState(
+        baselines: {1: baseline()},
+        appTxidPrefixes: {p('a'), p('b')},
+        incidents: [incident],
+        draftResponseIncidents: {'a': incident.id, 'b': incident.id},
+      );
+      // 대체 표시가 b보다 늦게 붙어 지울 연결만 남은 결과도 SafetyProvider가 적용한다(비어 있지 않다)
+      expect(
+        detect([
+          wallet(1, txs: [tx('x')], replaced: {'a'}),
+        ], state: s).isEmpty,
+        isFalse,
+      );
+      for (final seen in [
+        wallet(1, txs: [tx('x'), tx('b')], replaced: {'a'}),
+        wallet(1, txs: [tx('x'), tx('a')]),
+        wallet(1, txs: [tx('x'), tx('b', height: 1001)]),
+      ]) {
+        s = detect([seen], state: s).applyTo(s);
+        expect(s.incidents.single.responseTxid, 'b');
+        expect(s.draftResponseIncidents, isEmpty);
+      }
+    });
+
+    test('an incident closed between detection and apply is not linked, and the link is consumed', () {
+      final after = IncidentDelta(responses: {'move': incident.id}).applyTo(linked(incident.complete(testNow)));
+      expect(after.incidents.single.responseTxid, isNull);
+      expect(after.draftResponseIncidents, isEmpty);
+    });
+  });
+
   group('incoming watch → txConflict', () {
     final incoming = tx('in', type: TransactionType.received, paid: {'bc1qme'});
     DateTime at(int minutes) => testNow.add(Duration(minutes: minutes));

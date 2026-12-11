@@ -38,7 +38,7 @@ class SafetyIncident extends Equatable {
   final int guideStep;
   final DateTime? assistStartedAt, resolvedAt;
 
-  /// 이 사건의 Assist 보내기 흐름에서 성공한 전송만 기록한다.
+  /// 이 사건의 대응 거래. 전송 성공 때, 또는 그 거래가 지갑에 보일 때(IncidentDetector) 적는다.
   final String? responseTxid;
 
   /// STEP4 복구 정보 점검 결과와 그 종류(기록할 때 정한다, 기록 전 null). 대응 단계·Premium 준비 상태와 따로 둔다(REQ §23.5)

@@ -302,7 +302,9 @@ class SafetyState extends Equatable {
   final Set<String> recognizedTxids;
   final List<SafetyIncident> incidents;
 
-  /// 서명된 대응 초안의 전체 txid → 사건 ID. 같은 초안을 다시 열어도 전송 성공 때만 소비한다.
+  /// 아직 보냈다고 확인하지 못한 대응 거래(서명된 초안, 노드에 넘기기 직전의 거래)의 전체 txid → 사건 ID.
+  /// 전송 성공 때, 또는 결과를 모른 채 화면을 떠난 뒤 그 거래가 지갑에 보일 때(IncidentDetector)만 소비한다.
+  /// 이 거래를 대체한 거래가 받아지거나, 지갑이 이 거래를 대체됐다고 표시하면 지운다.
   final Map<String, String> draftResponseIncidents;
   final Set<int> cautionWalletIds;
   final Map<int, WatchOnlyVerification> watchOnlyVerifications;

@@ -66,6 +66,13 @@ class SafetyInputsCollector {
         ))
           if (!listedTxids.contains(row.transactionHash)) mapRealmTransactionToTransaction(row),
       ];
+      final replacedTxids = {
+        for (final row in _realm.realm.query<RealmTransaction>(
+          r'walletId == $0 AND replaceByTransactionHash != null AND (blockHeight = 0 OR blockHeight = null)',
+          [id],
+        ))
+          row.transactionHash,
+      };
       final utxos = _wallets.getUtxoList(id);
       final pendingSpentBy = {
         for (final utxo in utxos)
@@ -147,6 +154,7 @@ class SafetyInputsCollector {
               update.utxo == WalletSyncState.completed,
           lastResyncAt: _node.getLastResyncTimestamp(id),
           txs: txs,
+          replacedTxids: replacedTxids,
           pendingSpentByTxids: pendingSpentBy,
           trackedTxStates: trackedTxStates,
           backupVerified: wallet.hotWalletMetadata?.backupVerified ?? false,
