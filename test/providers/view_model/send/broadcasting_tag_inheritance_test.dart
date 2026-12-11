@@ -1423,6 +1423,34 @@ void main() {
       });
     }
 
+    // 동기화가 이 거래를 확정으로 기록하면 입력 행이 지워진다. 그 '사용됨'으로 다시 만들라고 하지 않고 노드의 답을 확인한다.
+    for (final unresolved in [true, false]) {
+      test('a resend of a transaction confirmed while the key was asked goes to the node and finishes '
+          '(${unresolved ? 'earlier result unknown' : 'no earlier attempt'})', () async {
+        await initialize();
+        final txid = viewModel.signedTx!.transactionHash;
+        if (unresolved) await repository.markUnspentInputsAsOutgoing(1, viewModel.signedTx!, unresolved: true);
+        authorize = (_) async {
+          await repository.deleteUtxosByTransaction(1, viewModel.signedTx!);
+          transactions.confirmed.add(txid);
+          return passedWithLock;
+        };
+        // 노드는 이미 블록에 있는 거래를 다시 받으면 '이미 있음'으로 답하고, 조회로 확인된다.
+        node.broadcastErrors.add(UnansweredBroadcast(ErrorCodes.nodeUnknown, fromRpc: true));
+        node.transactionFound = true;
+
+        final result = await viewModel.broadcast(inheritedTagIds: const []);
+
+        expect(result!.isSuccess, isTrue);
+        expect(result.value, txid);
+        expect(node.broadcasts, 1);
+        expect(node.lookups, 1);
+        expect(viewModel.isTransactionAccepted, isTrue);
+        expect(viewModel.isBroadcastResultUnknown, isFalse);
+        expect(viewModel.isStoppedAtAuthorization, isFalse);
+      });
+    }
+
     test('a lock-on pass resends an unresolved transaction over the inputs it reserved itself', () async {
       await initialize();
       await repository.markUnspentInputsAsOutgoing(1, viewModel.signedTx!, unresolved: true);

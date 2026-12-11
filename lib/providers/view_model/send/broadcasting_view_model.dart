@@ -402,7 +402,10 @@ class BroadcastingViewModel extends ChangeNotifier {
           _isOriginalConfirmed = true;
           return notSent(t.transaction_fee_bumping_screen.dialog.confirmed_alert_description);
         }
-        final blocked = recheckInputs ? _blockedInput(signedTx) : null;
+        // 이 거래가 이미 확정됐으면 입력 행이 지워져 '사용됨'으로 보인다. 다시 만들라고 하지 않고, 잠금이 꺼졌을 때처럼
+        // 노드에 넘겨 '이미 있음' 답을 조회로 확인한다.
+        final confirmed = _txProvider.hasTransactionConfirmed(_walletId!, txid);
+        final blocked = recheckInputs && !confirmed ? _blockedInput(signedTx) : null;
         if (blocked != null) return notSent(blocked, noticeOnly: true);
       }
     }
