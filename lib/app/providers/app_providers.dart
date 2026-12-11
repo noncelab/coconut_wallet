@@ -170,9 +170,13 @@ List<SingleChildWidget> buildAppProviders({
               nodeProvider,
               nodeProvider.currentBlockNotifier,
               sharedPrefs.targetChanges,
+              sharedPrefs.hodlSelectionChanges,
             ]),
             isReady: () => walletProvider.walletLoadState == WalletLoadState.loadCompleted,
-            walletIds: () => [for (final wallet in walletProvider.walletItemList) wallet.id],
+            walletIds:
+                () => GoalReminderSync.scopedWalletIds(sharedPrefs, [
+                  for (final wallet in walletProvider.walletItemList) wallet.id,
+                ]),
             balanceOf:
                 (id) =>
                     preferences.isFakeBalanceActive

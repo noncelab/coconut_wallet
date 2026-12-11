@@ -72,6 +72,7 @@ class SharedPrefsRepository {
       if (!await _sharedPrefs.setString(SharedPrefKeys.kHodlInsightsWalletIds, jsonEncode(walletIds))) {
         throw StateError('Failed to save insights wallet selection');
       }
+      hodlSelectionChanges.value++;
     } catch (_) {
       // setString updates the in-memory cache before the platform confirms persistence.
       await _sharedPrefs.reload();
@@ -200,6 +201,9 @@ class SharedPrefsRepository {
 
   /// 지갑 목표 수량·사용 여부가 저장될 때마다 늘어난다. 화면 밖(모으기 알림 갱신)에서 목표 변경을 듣는 용도.
   final ValueNotifier<int> targetChanges = ValueNotifier<int>(0);
+
+  /// HODL 인사이트 지갑 선택이 저장될 때마다 늘어난다.
+  final ValueNotifier<int> hodlSelectionChanges = ValueNotifier<int>(0);
 
   /// 지갑별 목표 수량 (sats)------------------------------------------------------
   int? getWalletTargetSats(int walletId) {

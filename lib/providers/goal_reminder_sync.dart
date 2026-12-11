@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coconut_wallet/providers/view_model/home/goal_plan_view_model.dart';
+import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
 import 'package:flutter/widgets.dart';
 
@@ -31,6 +32,19 @@ class GoalReminderSync with WidgetsBindingObserver {
     _dataChanges.addListener(_request);
     WidgetsBinding.instance.addObserver(this);
     _request(); // 앱 시작
+  }
+
+  /// 알림 수량의 입력 범위. 화면(HODL 인사이트)과 같은 저장된 지갑 선택을 쓰고, 선택이 없으면 모든 지갑이다.
+  static List<int> scopedWalletIds(SharedPrefsRepository preferences, List<int> existingIds) {
+    final selected = preferences.getHodlInsightsWalletIds();
+    if (selected == null) return existingIds;
+    final existing = existingIds.toSet();
+    final scoped = [
+      for (final id in selected)
+        if (existing.contains(id)) id,
+    ];
+    // 화면과 같다: 선택한 지갑이 모두 사라졌으면 모든 지갑으로 돌아간다
+    return scoped.isEmpty ? existingIds : scoped;
   }
 
   final Listenable _dataChanges;
