@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/extensions/int_extensions.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 
 /// 남은 블록 수를 시간으로, 블록 하나 10분
@@ -24,8 +25,8 @@ String arkDurationText(int blocks) {
   return days == 1 ? t.ark_wallet.duration_one_day : t.ark_wallet.duration_days(n: days);
 }
 
-/// 블록 높이에 세 자리마다 쉼표
-String arkBlockText(int height) => height.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+/// 앱에 설정된 천 단위 구분자로 표시한 블록 높이나 개수
+String arkBlockText(int blocks) => blocks.toThousandsSeparatedString();
 
 /// 블록 수와 걸리는 시간, 예: 144블록(약 하루). 한 시간이 안 되면 분으로
 String arkBlocksText(int blocks) => t.ark_wallet.blocks_with_time(

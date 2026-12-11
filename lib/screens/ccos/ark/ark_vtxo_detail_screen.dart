@@ -120,7 +120,7 @@ class ArkVtxoDetailScreen extends StatelessWidget {
                   if (blocksLeft != null)
                     ArkInfoRow(
                       label: t.ark_wallet.vtxo_blocks_left,
-                      value: '${blocksLeft < 0 ? 0 : blocksLeft}',
+                      value: arkBlockText(blocksLeft < 0 ? 0 : blocksLeft),
                       isNumber: true,
                     ),
                   ArkCopyRow(key: const Key('ark-vtxo-id'), label: t.ark_wallet.vtxo_id, value: current.id),

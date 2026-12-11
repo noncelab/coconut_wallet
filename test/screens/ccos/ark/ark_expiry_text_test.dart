@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,4 +37,25 @@ void main() {
     LocaleSettings.setLocaleSync(AppLocale.en);
     expect(arkBlocksText(144), '144 blocks (about a day)');
   });
+
+  for (final separator in ['.', ' ', "'", '’']) {
+    test('block heights and counts follow the "$separator" grouping separator', () {
+      final config = NumberFormatConfig.instance;
+      final original = config.groupingSeparator;
+      addTearDown(() => config.groupingSeparator = original);
+      config.groupingSeparator = separator;
+
+      expect([0, 999, 1000, 1008, 1234567].map(arkBlockText), [
+        '0',
+        '999',
+        '1${separator}000',
+        '1${separator}008',
+        '1${separator}234${separator}567',
+      ]);
+      expect(
+        arkBlocksText(1008),
+        t.ark_wallet.blocks_with_time(n: '1${separator}008', time: t.ark_wallet.duration_days(n: 7)),
+      );
+    });
+  }
 }

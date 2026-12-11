@@ -584,6 +584,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ark-vtxo-fine')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('ark-vtxo-lifetime')), findsOneWidget);
+      expect(find.text('4,000'), findsOneWidget);
       expect(
         find.text(
           t.ark_wallet.vtxo_lifetime_line(
