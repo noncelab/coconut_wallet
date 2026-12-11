@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
@@ -12,6 +11,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_vtxo.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_store.dart';
+import 'package:coconut_wallet/constants/dust_constants.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/foundation.dart';
@@ -150,19 +150,16 @@ class ArkWalletProvider extends ChangeNotifier {
   /// 장애 중 만료가 이만큼 남았으면 서버 없이 출금을 권함(블록)
   static const suggestExitWithinBlocks = 288;
 
-  /// 장애 중이고 가장 먼저 만료되는 잔액이 [suggestExitWithinBlocks] 안에 있음
-  bool get suggestsExitWhileDown {
-    if (_serverStatus != ArkServerStatus.down) return false;
+  /// 서버 장애 중 로컬에서 확인할 수 있는 출금 후보 중 가장 먼저 만료되는 것까지 남은 블록
+  int? get exitSuggestionBlocksLeft {
     final tip = _tipHeight;
-    if (tip == null) return false;
-    return _vtxos.any((vtxo) => vtxo.expiryHeight - tip <= suggestExitWithinBlocks);
-  }
-
-  /// 가장 먼저 만료되는 잔액까지 남은 블록
-  int? get firstExpiryBlocksLeft {
-    final tip = _tipHeight;
-    if (tip == null || _vtxos.isEmpty) return null;
-    return _vtxos.first.expiryHeight - tip;
+    if (_serverStatus != ArkServerStatus.down || tip == null) return null;
+    for (final vtxo in _vtxos) {
+      final left = vtxo.expiryHeight - tip;
+      if (left > suggestExitWithinBlocks) break;
+      if (left > 0 && !vtxo.isLocked && vtxo.amountSats >= DustThresholds.taproot) return left;
+    }
+    return null;
   }
 
   /// 사용자가 다시 연결을 누름. 기다리지 않고 바로 확인하고 동기화

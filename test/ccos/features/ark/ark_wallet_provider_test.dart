@@ -253,6 +253,48 @@ void main() {
   });
 
   group('server status', () {
+    for (final (scenario, tip, vtxos, expectedLeft) in [
+      ('already expired', 1000, [fakeVtxo('old', expiry: 999)], null),
+      ('expires at the tip', 1000, [fakeVtxo('old', expiry: 1000)], null),
+      ('locked', 1000, [fakeVtxo('busy', expiry: 1003, locked: true)], null),
+      ('outside the window', 1000, [fakeVtxo('later', expiry: 1289)], null),
+      ('unknown tip', null, [fakeVtxo('soon', expiry: 1001)], null),
+      (
+        'individually below dust',
+        1000,
+        [fakeVtxo('dust1', expiry: 1001, sats: 329), fakeVtxo('dust2', expiry: 1002, sats: 329)],
+        null,
+      ),
+      ('one block and exactly the dust threshold', 1000, [fakeVtxo('soon', expiry: 1001, sats: 330)], 1),
+      ('last block of the window', 1000, [fakeVtxo('later', expiry: 1288)], 288),
+      (
+        'mixed eligibility',
+        1000,
+        [
+          fakeVtxo('later', expiry: 1100),
+          fakeVtxo('old', expiry: 999),
+          fakeVtxo('dust', expiry: 1001, sats: 329),
+          fakeVtxo('busy', expiry: 1003, locked: true),
+          fakeVtxo('soon', expiry: 1012),
+        ],
+        12,
+      ),
+    ]) {
+      test('exit suggestion during an outage: $scenario', () async {
+        final provider = create();
+        await provider.createNew();
+        backend
+          ..tip = tip
+          ..vtxoList = vtxos
+          ..serverTimesOut = true
+          ..serverReachable = false;
+        await provider.syncNow();
+
+        expect(provider.serverStatus, ArkServerStatus.down);
+        expect(provider.exitSuggestionBlocksLeft, expectedLeft);
+      });
+    }
+
     test(
       'a server that stops answering is down once a call times out and the check fails too, and server work stops',
       () async {

@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar, CoconutToast;
 
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
-import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
@@ -19,7 +16,6 @@ import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_progress_view.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_settings_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_welcome_view.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
-import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/common/amount/animated_balance.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_movement_labels.dart';
@@ -164,6 +160,7 @@ class _ArkWalletBodyState extends State<_ArkWalletBody> {
     final navigation = ArkWalletNavigation(context);
     final balance = wallet.balance.total;
     final serverDown = wallet.serverStatus == ArkServerStatus.down;
+    final exitBlocksLeft = wallet.exitSuggestionBlocksLeft;
     final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
     final recent = wallet.movements;
     final canFill = context.select<WalletProvider, bool>(
@@ -287,15 +284,14 @@ class _ArkWalletBodyState extends State<_ArkWalletBody> {
                         key: const Key('ark-server-down'),
                         title: t.ark_wallet.server_down_title,
                         line:
-                            wallet.suggestsExitWhileDown
-                                ? t.ark_wallet.server_down_exit_line(time: arkExpiryText(wallet.firstExpiryBlocksLeft))
+                            exitBlocksLeft != null
+                                ? t.ark_wallet.server_down_exit_line(time: arkExpiryText(exitBlocksLeft))
                                 : t.ark_wallet.server_down_line,
                         buttonText:
-                            wallet.suggestsExitWhileDown
+                            exitBlocksLeft != null
                                 ? t.ark_wallet.server_down_exit_button
                                 : t.ark_wallet.server_down_retry,
-                        onPressed:
-                            wallet.suggestsExitWhileDown ? () => ArkExitScreen.open(context) : wallet.retryServer,
+                        onPressed: exitBlocksLeft != null ? () => ArkExitScreen.open(context) : wallet.retryServer,
                       ),
                     ] else if (wallet.canRenewDue) ...[
                       CoconutLayout.spacing_500h,

@@ -447,6 +447,44 @@ void main() {
     expect(wallet.needsBackup, isFalse);
   });
 
+  testWidgets('the outage card uses the first exit candidate and offers to reconnect when it expires', (tester) async {
+    late FakeArkBackend fake;
+    final wallet = await walletWith(
+      restored: true,
+      setup: (backend) {
+        fake = backend;
+        backend.vtxoList = [
+          fakeVtxo('expired', expiry: 999),
+          fakeVtxo('locked', expiry: 1003, locked: true),
+          fakeVtxo('eligible', expiry: 1012),
+        ];
+      },
+    );
+    await pump(tester, wallet);
+    final card = find.byKey(const Key('ark-server-down'));
+    expect(card, findsNothing);
+
+    fake
+      ..serverTimesOut = true
+      ..serverReachable = false;
+    await wallet.syncNow();
+    await tester.pumpAndSettle();
+    final exitLine = t.ark_wallet.server_down_exit_line(time: t.ark_wallet.expiry_hours(n: 2));
+    expect(find.descendant(of: card, matching: find.text(arkWrapWords(exitLine))), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text(t.ark_wallet.server_down_exit_button)), findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.textContaining(arkWrapWords(t.ark_wallet.expiry_expired))),
+      findsNothing,
+    );
+
+    fake.tip = 1012;
+    await wallet.syncNow();
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: card, matching: find.text(t.ark_wallet.server_down_retry)), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text(arkWrapWords(t.ark_wallet.server_down_line))), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text(t.ark_wallet.server_down_exit_button)), findsNothing);
+  });
+
   group('renew', () {
     void dueSoon(FakeArkBackend backend) {
       backend
