@@ -278,7 +278,7 @@ class _GoalPlanCardState extends State<GoalPlanCard> {
                 pressedOverlayOpacity: 0.16,
                 borderRadius: 10,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                   child: Row(
                     children: [
                       Icon(CupertinoIcons.calendar, size: 16, color: colors.secondaryTextStrong),
@@ -378,7 +378,7 @@ class _Segments<T extends Enum> extends StatelessWidget {
               pressedOverlayOpacity: values[i] == selected ? 0.12 : 0.16,
               borderRadius: 10,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -469,7 +469,7 @@ class _GoalDateSheetState extends State<_GoalDateSheet> {
             pressedOverlayOpacity: colors.homeSurfacePressOverlayOpacity,
             borderRadius: 12,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              padding: const EdgeInsets.symmetric(vertical: 12),
               child: Center(
                 child: Text(t.complete, style: CoconutTypography.body2_14_Bold.copyWith(color: colors.background)),
               ),

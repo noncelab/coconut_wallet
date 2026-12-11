@@ -720,7 +720,7 @@ class _Tooltip extends StatelessWidget {
     final appearances = context.watchWalletAppearance();
     final shares = breakdown.sharesAt(day);
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -743,7 +743,7 @@ class _Tooltip extends StatelessWidget {
           else
             for (var i = 0; i < breakdown.stack.length; i++)
               Padding(
-                padding: const EdgeInsets.only(bottom: 3),
+                padding: const EdgeInsets.only(bottom: 4),
                 child: Row(
                   children: [
                     Container(
