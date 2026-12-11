@@ -13,6 +13,8 @@ import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_server_config.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_vtxo.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
+import 'package:coconut_wallet/services/fee_service.dart';
+import 'package:coconut_wallet/services/model/response/recommended_fee.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_lifecycle_lock.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/foundation.dart';
@@ -158,7 +160,20 @@ class ArkWalletLockedException implements Exception {
 class ArkWalletService implements ArkWalletBackend {
   static final ArkWalletService _instance = ArkWalletService._();
   factory ArkWalletService() => _instance;
-  ArkWalletService._();
+  ArkWalletService._() : _readFees = (() => FeeService().getRecommendedFees());
+
+  @visibleForTesting
+  ArkWalletService.withExitWallets(
+    String fingerprint,
+    bark.Wallet wallet,
+    bark.OnchainWallet feeWallet, {
+    required Future<RecommendedFee?> Function() readFees,
+  }) : _readFees = readFees {
+    _openWallets[_key(fingerprint)] = wallet;
+    _exitFeeWallets[_key(fingerprint)] = feeWallet;
+  }
+
+  final Future<RecommendedFee?> Function() _readFees;
 
   final Map<String, bark.Wallet> _openWallets = {};
 
@@ -365,10 +380,17 @@ class ArkWalletService implements ArkWalletBackend {
   bark.OnchainWallet _exitFeeWallet(String fingerprint) =>
       _exitFeeWallets[_key(fingerprint)] ?? (throw StateError('No exit fee wallet for $fingerprint'));
 
-  /// 지금 권장 온체인 수수료율(sat/vB), 수수료 지갑이 체인에서 읽음
-  Future<int> _exitFeeRate(String fingerprint) async {
-    final rates = await _exitFeeWallet(fingerprint).feeRates();
-    return max(1, (rates.regularSatPerKwu * 4 / 1000).ceil());
+  /// 견적은 현재 권장값이 필요하고, 이미 시작한 출금은 조회가 실패해도 저장값으로 이어 간다.
+  Future<int> _exitFeeRate({int? fallback}) async {
+    try {
+      final fees = await _readFees();
+      final halfHour = fees?.halfHourFee ?? (throw StateError('No recommended exit fee rate'));
+      return max(1, max(halfHour, fees?.minimumFee ?? 1).ceil());
+    } catch (error) {
+      if (fallback == null) rethrow;
+      Logger.error('ArkWalletService: using stored exit fee rate: $error');
+      return fallback;
+    }
   }
 
   @override
@@ -388,7 +410,7 @@ class ArkWalletService implements ArkWalletBackend {
       for (final vtxo in all)
         if (vtxo.state is! bark.LockedVtxoState && vtxo.expiryHeight > tip) vtxo,
     ];
-    final feeRate = await _exitFeeRate(fingerprint);
+    final feeRate = await _exitFeeRate();
     // 더스트 한도보다 작은 VTXO처럼 체인에 올릴 수 없는 것은 하나씩 걸러 냄
     final exitable = <bark.Vtxo>[];
     final aloneFees = <String, int>{};
@@ -739,7 +761,7 @@ class _BarkExitSteps implements ArkExitSteps {
       _withFeeWallet((wallet, feeWallet) async {
         await feeWallet.sync_();
         await wallet.syncExits();
-        final feeRate = max(feeRateSatPerVb, await _service._exitFeeRate(_fingerprint));
+        final feeRate = max(feeRateSatPerVb, await _service._exitFeeRate(fallback: feeRateSatPerVb));
         for (final status in await wallet.progressExits(feeRateSatPerVb: feeRate)) {
           if (status.error != null) Logger.error('ArkWalletService: exit of ${status.vtxoId}: ${status.error}');
         }
@@ -805,9 +827,10 @@ class _BarkExitSteps implements ArkExitSteps {
     ];
     final total = confirmed.fold<int>(0, (sum, utxo) => sum + utxo.amountSats);
     // 입력 하나 약 68vB, 출력과 기본 약 54vB로 넉넉히 잡음
-    final amount = total - feeRateSatPerVb * (68 * confirmed.length + 54);
+    final feeRate = await _service._exitFeeRate(fallback: feeRateSatPerVb);
+    final amount = total - feeRate * (68 * confirmed.length + 54);
     if (amount < 1000) return 0;
-    final txid = await feeWallet.send(address: address, amountSats: amount, feeRateSatPerVb: feeRateSatPerVb);
+    final txid = await feeWallet.send(address: address, amountSats: amount, feeRateSatPerVb: feeRate);
     await ArkExitFeeReturnTxids().add(txid);
     return amount;
   });
