@@ -1,0 +1,952 @@
+import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar;
+import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_fill_source.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
+import 'package:coconut_wallet/constants/icon_path.dart';
+import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
+import 'package:coconut_wallet/enums/fiat_enums.dart';
+import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
+import 'package:coconut_wallet/providers/wallet_provider.dart';
+import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_backup_nudge.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_exit_vtxo_sheet.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_navigation.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
+import 'package:coconut_wallet/utils/clipboard_copy_util.dart';
+import 'package:coconut_wallet/utils/logger.dart';
+import 'package:coconut_wallet/utils/text_utils.dart';
+import 'package:coconut_wallet/widgets/common/amount/bitcoin_amount_unit.dart';
+import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/widgets/common/info/info_section.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_exit_tx_cells.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_glow.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_tooltip.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:provider/provider.dart';
+
+/// 서버 없이 출금(설정 안). 출금 전이면 안내, 시작했으면 진행 단계, 끝났으면 완료
+class ArkExitScreen extends StatelessWidget {
+  const ArkExitScreen({super.key});
+
+  static Future<void> open(BuildContext context) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      settings: const RouteSettings(name: AnalyticsScreenNames.ccosArkWalletExit),
+      builder: (_) => const ArkExitScreen(),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final wallet = context.watch<ArkWalletProvider>();
+    final session = wallet.exit;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      child:
+          session != null && session.phase == ArkExitPhase.done && session.isSettled
+              ? KeyedSubtree(
+                key: const ValueKey('exit-done'),
+                child: _ArkExitDoneView(session: session, onDismiss: wallet.dismissExit),
+              )
+              : KeyedSubtree(key: const ValueKey('exit-progress'), child: _scaffold(context, session)),
+    );
+  }
+
+  Widget _scaffold(BuildContext context, ArkExitSession? session) {
+    return Scaffold(
+      backgroundColor: context.coconutColors.background,
+      appBar: CoconutAppBar.build(
+        context: context,
+        backgroundColor: context.coconutColors.background,
+        title: t.ark_wallet.exit_title,
+      ),
+      body: session == null ? const _ArkExitIntro() : _ArkExitProgressView(session: session),
+    );
+  }
+}
+
+/// 노아의 경고 화면처럼 무엇인지와 네 가지 사실, 그리고 언제까지 시작해야 하는지
+class _ArkExitIntro extends StatefulWidget {
+  const _ArkExitIntro();
+
+  @override
+  State<_ArkExitIntro> createState() => _ArkExitIntroState();
+}
+
+class _ArkExitIntroState extends State<_ArkExitIntro> {
+  ArkExitQuote? _quote;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    context
+        .read<ArkWalletProvider>()
+        .estimateExit()
+        .then((quote) {
+          if (mounted) setState(() => _quote = quote);
+        })
+        .catchError((Object error) {
+          Logger.error('ArkExitScreen: estimate failed: $error');
+          if (mounted) setState(() => _failed = true);
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.coconutColors;
+    final wallet = context.watch<ArkWalletProvider>();
+    final quote = _quote;
+    final firstExpiry = quote?.firstExpiryHeight;
+    final blocksToExpiry = firstExpiry == null || wallet.tipHeight == null ? null : firstExpiry - wallet.tipHeight!;
+    final problem =
+        _failed
+            ? t.ark_wallet.problem_fee
+            : quote != null && quote.vtxoIds.isEmpty
+            ? t.ark_wallet.exit_nothing
+            : null;
+    return Stack(
+      children: [
+        ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+          children: [
+            Text(
+              TextUtils.preventLineBreakInsideWords(t.ark_wallet.exit_intro),
+              style: CoconutTypography.body2_14.setColor(colors.secondaryText),
+            ),
+            CoconutLayout.spacing_500h,
+            _ArkExitFact(
+              iconPath: CommonStateIconPath.clock,
+              title: t.ark_wallet.exit_fact_time,
+              line: t.ark_wallet.exit_fact_time_line(time: arkBlocksText(quote?.exitDelta ?? 144)),
+            ),
+            _ArkExitFact(
+              iconPath: FeatureTransactionIconPath.receipt,
+              title: t.ark_wallet.exit_fact_fee,
+              line: t.ark_wallet.exit_fact_fee_line,
+            ),
+            _ArkExitFact(
+              iconPath: CommonStateIconPath.stopSign,
+              title: t.ark_wallet.exit_fact_final,
+              line: t.ark_wallet.exit_fact_final_line,
+            ),
+            _ArkExitFact(
+              iconPath: FeatureArkIconPath.boat,
+              title: t.ark_wallet.exit_fact_ark,
+              line: t.ark_wallet.exit_fact_ark_line,
+            ),
+            if (blocksToExpiry != null) ...[
+              CoconutLayout.spacing_400h,
+              Text(
+                t.ark_wallet.exit_expiry(time: arkExpiryText(blocksToExpiry)),
+                key: const Key('ark-exit-expiry'),
+                style: CoconutTypography.body2_14_Bold.setColor(colors.warning),
+              ),
+            ],
+          ],
+        ),
+        FixedBottomButton(
+          buttonKey: const Key('ark-exit-next'),
+          text: t.next,
+          isActive: quote != null && quote.vtxoIds.isNotEmpty,
+          subWidget: problem == null ? null : arkMoveProblemText(context, problem),
+          onButtonClicked: () => _ArkExitReviewScreen.open(context, quote!),
+        ),
+      ],
+    );
+  }
+}
+
+class _ArkExitFact extends StatelessWidget {
+  const _ArkExitFact({required this.iconPath, required this.title, required this.line});
+
+  final String iconPath;
+  final String title;
+  final String line;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.coconutColors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(color: colors.surfaceButton, shape: BoxShape.circle),
+            child: Center(
+              child: SvgPicture.asset(
+                iconPath,
+                width: 16,
+                height: 16,
+                colorFilter: ColorFilter.mode(colors.primaryText, BlendMode.srcIn),
+              ),
+            ),
+          ),
+          CoconutLayout.spacing_300w,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
+                CoconutLayout.spacing_100h,
+                Text(line, style: CoconutTypography.body3_12.setColor(colors.secondaryText)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 노아의 VTXO 고르기·시작 요약처럼 받을 금액과 수수료, 받을 지갑과 수수료 낼 지갑
+class _ArkExitReviewScreen extends StatefulWidget {
+  const _ArkExitReviewScreen({required this.quote});
+
+  final ArkExitQuote quote;
+
+  static Future<void> open(BuildContext context, ArkExitQuote quote) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      settings: const RouteSettings(name: AnalyticsScreenNames.ccosArkWalletExitReview),
+      builder: (_) => _ArkExitReviewScreen(quote: quote),
+    ),
+  );
+
+  @override
+  State<_ArkExitReviewScreen> createState() => _ArkExitReviewScreenState();
+}
+
+class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
+  bool _running = false;
+  int? _destinationWalletId;
+  int? _feeWalletId;
+  String? _feeAddress;
+  int? _transferFeeSats;
+
+  @override
+  void initState() {
+    super.initState();
+    final wallets = context.read<WalletProvider>();
+    final all = wallets.walletItemList;
+    _destinationWalletId = all.isEmpty ? null : all.first.id;
+    final feeWallets = _feeWalletIds(wallets)
+      ..sort((a, b) => wallets.getWalletBalance(b).confirmed.compareTo(wallets.getWalletBalance(a).confirmed));
+    _feeWalletId = feeWallets.isEmpty ? null : feeWallets.first;
+    context.read<ArkWalletProvider>().exitFeeAddress().then((address) {
+      _feeAddress = address;
+      _quoteTransferFee();
+    });
+  }
+
+  HotWalletFillSource _source(int feeWalletId) => HotWalletFillSource(
+    context.read<WalletProvider>(),
+    context.read<NodeProvider>(),
+    context.read<UtxoRepository>(),
+    feeWalletId,
+  );
+
+  /// 수수료를 옮기는 거래의 수수료 추정
+  void _quoteTransferFee() {
+    final feeWalletId = _feeWalletId;
+    final address = _feeAddress;
+    if (!mounted || feeWalletId == null || address == null) return;
+    final quote = widget.quote;
+    setState(
+      () =>
+          _transferFeeSats = _source(
+            feeWalletId,
+          ).quoteFee(address, quote.fundingSats, quote.feeRateSatPerVb.toDouble()),
+    );
+  }
+
+  int get _outgoingSats => widget.quote.fundingSats + (_transferFeeSats ?? 0);
+
+  /// 서명할 때 패스프레이즈를 묻지 않는 싱글시그 핫월렛
+  List<int> _feeWalletIds(WalletProvider wallets) => [
+    for (final id in ArkWalletNavigation.fillWalletIds(wallets))
+      if (!(wallets.getWalletById(id).hotWalletMetadata?.enterPassphraseWhenSigning ?? false)) id,
+  ];
+
+  Future<void> _pick({required bool destination}) async {
+    final wallets = context.read<WalletProvider>();
+    final candidates = destination ? [for (final wallet in wallets.walletItemList) wallet.id] : _feeWalletIds(wallets);
+    if (candidates.isEmpty) return;
+    final id = await pickCoconutWallet(
+      context,
+      candidates,
+      AnalyticsScreenNames.ccosArkWalletExitWallet,
+      title: destination ? t.ark_wallet.export_to : t.ark_wallet.exit_fee_from,
+    );
+    if (id == null || !mounted) return;
+    setState(() => destination ? _destinationWalletId = id : _feeWalletId = id);
+    if (!destination) _quoteTransferFee();
+  }
+
+  String? _problem(WalletProvider wallets) {
+    final feeWalletId = _feeWalletId;
+    if (feeWalletId == null) return t.ark_wallet.exit_no_fee_wallet;
+    if (_feeAddress != null && _transferFeeSats == null ||
+        wallets.getWalletBalance(feeWalletId).confirmed < _outgoingSats) {
+      return t.alert.error_send.insufficient_balance;
+    }
+    return null;
+  }
+
+  /// 인증 뒤 수수료를 수수료 지갑으로 보내고 출금을 시작
+  Future<void> _start() {
+    final quote = widget.quote;
+    final wallet = context.read<ArkWalletProvider>();
+    final wallets = context.read<WalletProvider>();
+    final destinationId = _destinationWalletId!;
+    final feeWalletId = _feeWalletId!;
+    final source = _source(feeWalletId);
+    return runArkMove(
+      context,
+      authenticate: authenticateArkMove,
+      run: () async {
+        final receive = wallets.getReceiveAddress(destinationId);
+        final feeAddress = _feeAddress ?? await wallet.exitFeeAddress();
+        final signed = await source.sign(feeAddress, quote.fundingSats, quote.feeRateSatPerVb.toDouble());
+        if (!await source.broadcast(signed)) await wallet.broadcastTx(signed.signedTxHex);
+        await source.markSpent(signed);
+        await ArkExitFeeTxids().add(signed.txid);
+        await wallet.beginExit(
+          ArkExitSession(
+            vtxoIds: quote.vtxoIds,
+            amountSats: quote.amountSats,
+            destination: receive.address,
+            destinationPath: receive.derivationPath,
+            feeWalletId: feeWalletId,
+            feeReturnAddress: feeWalletId == destinationId ? null : wallets.getReceiveAddress(feeWalletId).address,
+            fundingSats: quote.fundingSats,
+            feeRateSatPerVb: quote.feeRateSatPerVb,
+            firstExpiryHeight: quote.firstExpiryHeight,
+            startedAt: DateTime.now(),
+            claimFeeSats: quote.claimFeeSats,
+            txTotal: quote.txCount,
+            fundingFeeSats: signed.feeSats,
+          ),
+        );
+      },
+      doneMessage: (_) => t.ark_wallet.exit_started,
+      failedMessage: t.ark_wallet.exit_start_failed,
+      returnRoute: AnalyticsScreenNames.ccosArkWalletExit,
+      onRunning: (running) {
+        if (mounted) setState(() => _running = running);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.coconutColors;
+    final wallets = context.watch<WalletProvider>();
+    final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
+    String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
+    final quote = widget.quote;
+    final destinationId = _destinationWalletId;
+    final feeWalletId = _feeWalletId;
+    final problem = _problem(wallets);
+    final canPickFeeWallet = _feeWalletIds(wallets).length > 1;
+    return Scaffold(
+      backgroundColor: colors.background,
+      appBar: CoconutAppBar.build(context: context, backgroundColor: colors.background, title: t.ark_wallet.exit_title),
+      body: Stack(
+        children: [
+          ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+            children: [
+              ArkMoveRoute(
+                key: const Key('ark-exit-route'),
+                fromName: t.ark_wallet.wallet_name,
+                fromBalance: sats(context.select<ArkWalletProvider, int>((wallet) => wallet.balance.spendable)),
+                amount: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '- ${sats(quote.amountSats)}',
+                      style: CoconutTypography.heading4_18_NumberBold.setColor(colors.primaryText),
+                    ),
+                    CoconutLayout.spacing_100h,
+                    GestureDetector(
+                      key: const Key('ark-exit-vtxos'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => showArkExitVtxoSheet(context, quote),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Text(
+                            quote.excluded.isEmpty
+                                ? 'VTXO ${t.ark_wallet.vtxo_count(n: quote.vtxoIds.length)}'
+                                : t.ark_wallet.exit_vtxo_summary(
+                                  total: quote.vtxoIds.length + quote.excluded.length,
+                                  excluded: quote.excluded.length,
+                                ),
+                            style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                          ),
+                          CoconutLayout.spacing_100w,
+                          SvgPicture.asset(
+                            CommonNavigationIconPath.arrowRight,
+                            width: 4,
+                            height: 7,
+                            colorFilter: ColorFilter.mode(colors.secondaryText, BlendMode.srcIn),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                fees: [
+                  '${t.ark_wallet.fee_network} ${sats(quote.broadcastFeeSats)} · ${arkFeeRateText(quote.feeRateSatPerVb)}',
+                ],
+                feeExtra: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    GestureDetector(
+                      key: const Key('ark-exit-fee-wallet'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: canPickFeeWallet ? () => _pick(destination: false) : null,
+                      child:
+                          feeWalletId == null
+                              ? Text(
+                                arkWrapWords('${t.ark_wallet.exit_fee_from} ${t.ark_wallet.exit_choose}'),
+                                style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                              )
+                              : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text.rich(
+                                    TextSpan(
+                                      children: [
+                                        arkNumberSpan(
+                                          t.ark_wallet.exit_fee_out(
+                                            wallet: wallets.getWalletById(feeWalletId).name,
+                                            amount: sats(_outgoingSats),
+                                          ),
+                                          CoconutTypography.body3_12.setColor(colors.secondaryText),
+                                        ),
+                                        WidgetSpan(
+                                          alignment: PlaceholderAlignment.middle,
+                                          child: ArkInfoTooltip(
+                                            message: t.ark_wallet.exit_funding_detail(
+                                              funding: sats(quote.fundingSats),
+                                              fee: sats(_transferFeeSats ?? 0),
+                                            ),
+                                            iconSize: 14,
+                                          ),
+                                        ),
+                                        if (canPickFeeWallet)
+                                          const WidgetSpan(
+                                            alignment: PlaceholderAlignment.middle,
+                                            child: InfoRowArrow(),
+                                          ),
+                                      ],
+                                    ),
+                                    style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                                  ),
+                                  Text.rich(
+                                    arkNumberSpan(
+                                      t.ark_wallet.wallet_balance(
+                                        amount: sats(wallets.getWalletBalance(feeWalletId).confirmed),
+                                      ),
+                                      CoconutTypography.body3_12.setColor(colors.secondaryText),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                    ),
+                  ],
+                ),
+                toName: destinationId == null ? t.ark_wallet.exit_choose : wallets.getWalletById(destinationId).name,
+                toBalance: destinationId == null ? '-' : sats(wallets.getWalletBalance(destinationId).total),
+                onToTap: wallets.walletItemList.length > 1 ? () => _pick(destination: true) : null,
+                arrival: sats(quote.receiveSats),
+                arrivalDetail: t.ark_wallet.exit_arrival_detail(
+                  time: arkBlocksLaterText(quote.waitBlocks),
+                  fee: sats(quote.claimFeeSats),
+                ),
+              ),
+            ],
+          ),
+          FixedBottomButton(
+            buttonKey: const Key('ark-exit-start'),
+            text: t.ark_wallet.exit_start,
+            isActive: problem == null && destinationId != null && !_running,
+            subWidget: problem == null ? null : arkMoveProblemText(context, problem),
+            onButtonClicked: _start,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 진행 중. 노아처럼 지금 어느 단계인지와 언제 받을 수 있는지
+class _ArkExitProgressView extends StatelessWidget {
+  const _ArkExitProgressView({required this.session});
+
+  final ArkExitSession session;
+
+  /// 수수료를 가져온 지갑과 금액. 지갑을 기록하기 전에 시작한 출금이나 지운 지갑이면 금액만
+  String _fundLine(BuildContext context, BitcoinUnit unit) {
+    final amount = unit.displayBitcoinAmount(session.fundingSats, withUnit: true);
+    final wallets = context.read<WalletProvider>();
+    final walletId = session.feeWalletId;
+    if (walletId == null || !wallets.walletItemList.any((wallet) => wallet.id == walletId)) return amount;
+    return t.ark_wallet.exit_step_fund_detail(wallet: wallets.getWalletById(walletId).name, amount: amount);
+  }
+
+  /// 모자란 만큼에 여유를 둬 더 옮길 금액. 모자란 금액을 모르면 처음 옮긴 금액의 절반
+  int get _topUpSats {
+    final short = session.feeShortSats ?? 0;
+    return short > 0 ? (short * 3 / 2).ceil() : (session.fundingSats / 2).ceil();
+  }
+
+  bool _canTopUp(BuildContext context) {
+    final walletId = session.feeWalletId;
+    return walletId != null && context.read<WalletProvider>().walletItemList.any((wallet) => wallet.id == walletId);
+  }
+
+  /// 처음과 같은 지갑에서 수수료 지갑으로 더 옮김
+  Future<void> _topUp(BuildContext context) {
+    final wallet = context.read<ArkWalletProvider>();
+    final source = HotWalletFillSource(
+      context.read<WalletProvider>(),
+      context.read<NodeProvider>(),
+      context.read<UtxoRepository>(),
+      session.feeWalletId!,
+    );
+    final sats = _topUpSats;
+    return runArkMove(
+      context,
+      authenticate: authenticateArkMove,
+      run: () async {
+        final signed = await source.sign(await wallet.exitFeeAddress(), sats, session.feeRateSatPerVb.toDouble());
+        if (!await source.broadcast(signed)) await wallet.broadcastTx(signed.signedTxHex);
+        await source.markSpent(signed);
+        await ArkExitFeeTxids().add(signed.txid);
+        await wallet.addExitFunding(sats: sats, feeSats: signed.feeSats);
+      },
+      doneMessage: (_) => t.ark_wallet.exit_fee_topped_up,
+      failedMessage: t.ark_wallet.exit_fee_top_up_failed,
+      returnRoute: AnalyticsScreenNames.ccosArkWalletExit,
+      onRunning: (_) {},
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.coconutColors;
+    final wallet = context.watch<ArkWalletProvider>();
+    final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
+    final failed = session.phase == ArkExitPhase.failed;
+    final tip = wallet.tipHeight;
+    final claimable = session.claimableHeight;
+    final current = switch (session.phase) {
+      ArkExitPhase.funding => 0,
+      ArkExitPhase.exiting => 1,
+      ArkExitPhase.waiting => 2,
+      ArkExitPhase.claiming => 3,
+      ArkExitPhase.done || ArkExitPhase.failed => 4,
+    };
+    final waitDetail =
+        claimable == null || tip == null
+            ? null
+            : t.ark_wallet.exit_step_wait_detail(
+              time: claimable - tip > 0 ? arkBlocksLaterText(claimable - tip) : arkExpiryText(claimable - tip),
+            );
+    final secondary = CoconutTypography.body3_12.setColor(colors.secondaryText);
+    final steps = <(String, Widget?, String?)>[
+      (t.ark_wallet.exit_step_fund, Text(_fundLine(context, unit), style: secondary), null),
+      (
+        t.ark_wallet.exit_step_send,
+        session.txTotal == 0
+            ? null
+            : ArkExitTxCells(
+              done: session.txDone,
+              total: session.txTotal,
+              maxWidth: MediaQuery.sizeOf(context).width - 32 - 20 - 12,
+            ),
+        t.ark_wallet.exit_step_send_tooltip,
+      ),
+      (
+        t.ark_wallet.exit_step_wait,
+        waitDetail == null
+            ? null
+            : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(waitDetail, style: secondary),
+                if (session.phase == ArkExitPhase.waiting) ...[
+                  CoconutLayout.spacing_100h,
+                  Text(
+                    arkWrapWords(t.ark_wallet.exit_step_wait_notice),
+                    key: const Key('ark-exit-wait-notice'),
+                    style: secondary,
+                  ),
+                ],
+              ],
+            ),
+        t.ark_wallet.exit_step_wait_tooltip,
+      ),
+      (t.ark_wallet.exit_step_claim, null, null),
+    ];
+    final lastStep = steps.length - 1;
+    return Stack(
+      children: [
+        ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+          children: [
+            Text(t.ark_wallet.exit_receive, style: CoconutTypography.body2_14.setColor(colors.secondaryText)),
+            CoconutLayout.spacing_100h,
+            BitcoinAmountUnit(
+              currentUnit: unit,
+              unitStyle: CoconutTypography.heading4_18_Number.setColor(colors.primaryText),
+              spacing: CoconutLayout.spacing_100w,
+              child: Text(
+                unit.displayBitcoinAmount(session.receiveSats),
+                style: CoconutTypography.heading2_28_NumberBold
+                    .setColor(colors.primaryText)
+                    .copyWith(decoration: failed ? TextDecoration.lineThrough : null, decorationThickness: 2),
+              ),
+            ),
+            CoconutLayout.spacing_500h,
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              transitionBuilder:
+                  (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SizeTransition(sizeFactor: animation, axisAlignment: -1, child: child),
+                  ),
+              child:
+                  !failed && session.feeShortSats != null && _canTopUp(context)
+                      ? Column(
+                        key: const ValueKey('fee-short'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ArkNudgeCard(
+                            key: const Key('ark-exit-fee-short'),
+                            title: t.ark_wallet.exit_fee_short_title,
+                            line: t.ark_wallet.exit_fee_short_line(
+                              wallet: context.read<WalletProvider>().getWalletById(session.feeWalletId!).name,
+                              amount: unit.displayBitcoinAmount(_topUpSats, withUnit: true),
+                            ),
+                            buttonText: t.ark_wallet.exit_fee_short_button,
+                            onPressed: () => _topUp(context),
+                          ),
+                          CoconutLayout.spacing_500h,
+                        ],
+                      )
+                      : const SizedBox(key: ValueKey('fee-enough'), width: double.infinity),
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              child:
+                  failed
+                      ? KeyedSubtree(
+                        key: const ValueKey('exit-failed'),
+                        child: Text(
+                          wallet.exitKeptBalance
+                              ? t.ark_wallet.exit_phase_kept
+                              : session.failure == ArkExitFailure.spent
+                              ? t.ark_wallet.exit_phase_spent
+                              : t.ark_wallet.exit_phase_expired,
+                          key: const Key('ark-exit-failed'),
+                          style: CoconutTypography.body2_14_Bold.setColor(
+                            wallet.exitKeptBalance ? colors.primaryText : colors.danger,
+                          ),
+                        ),
+                      )
+                      : Column(
+                        key: const ValueKey('exit-steps'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final (index, (title, detail, tooltip)) in steps.indexed)
+                            _ArkExitStep(
+                              key: ValueKey('ark-exit-step-$index'),
+                              title: title,
+                              tooltip: tooltip,
+                              tooltipKey: Key(index == 1 ? 'ark-exit-send-tooltip' : 'ark-exit-wait-tooltip'),
+                              detail:
+                                  index == lastStep
+                                      ? _ArkExitAddress(session: session)
+                                      : index == 0 || index == current
+                                      ? detail
+                                      : null,
+                              state:
+                                  index < current
+                                      ? _StepState.done
+                                      : index == current
+                                      ? _StepState.current
+                                      : _StepState.next,
+                              isLast: index == steps.length - 1,
+                            ),
+                        ],
+                      ),
+            ),
+          ],
+        ),
+        if (session.isSettled)
+          FixedBottomButton(
+            buttonKey: const Key('ark-exit-dismiss'),
+            text: t.confirm,
+            onButtonClicked: wallet.dismissExit,
+          ),
+      ],
+    );
+  }
+}
+
+enum _StepState { done, current, next }
+
+class _ArkExitStep extends StatelessWidget {
+  const _ArkExitStep({
+    super.key,
+    required this.title,
+    required this.detail,
+    required this.state,
+    required this.isLast,
+    this.tooltip,
+    this.tooltipKey,
+  });
+
+  final String title;
+  final Widget? detail;
+
+  /// 있으면 제목 옆 인포 말풍선
+  final String? tooltip;
+  final Key? tooltipKey;
+  final _StepState state;
+  final bool isLast;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.coconutColors;
+    final active = state != _StepState.next;
+    const duration = Duration(milliseconds: 300);
+    return Stack(
+      children: [
+        if (!isLast) Positioned(left: 9.5, top: 24, bottom: 4, child: Container(width: 1, color: colors.divider)),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox.square(
+              dimension: 20,
+              child: AnimatedSwitcher(
+                duration: duration,
+                child: KeyedSubtree(
+                  key: ValueKey(state),
+                  child: switch (state) {
+                    _StepState.done => SvgPicture.asset(
+                      CommonFormIconPath.circleCheck,
+                      colorFilter: ColorFilter.mode(colors.primaryText, BlendMode.srcIn),
+                    ),
+                    _StepState.current => Center(
+                      child: ArkGlow(
+                        key: const Key('ark-exit-step-glow'),
+                        builder:
+                            (context, strength) => Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: colors.primaryText,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: colors.primaryText.withValues(alpha: 0.2 + 0.5 * strength),
+                                    blurRadius: 4 + 8 * strength,
+                                    spreadRadius: 1 + 2 * strength,
+                                  ),
+                                ],
+                              ),
+                            ),
+                      ),
+                    ),
+                    _StepState.next => SvgPicture.asset(
+                      CommonFormIconPath.circle,
+                      colorFilter: ColorFilter.mode(colors.tertiaryText, BlendMode.srcIn),
+                    ),
+                  },
+                ),
+              ),
+            ),
+            CoconutLayout.spacing_300w,
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: isLast ? 0 : 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        AnimatedDefaultTextStyle(
+                          duration: duration,
+                          style: (state == _StepState.current
+                                  ? CoconutTypography.body2_14_Bold
+                                  : CoconutTypography.body2_14)
+                              .setColor(active ? colors.primaryText : colors.tertiaryText),
+                          child: Text(title),
+                        ),
+                        if (tooltip != null) ArkInfoTooltip(message: tooltip!, iconKey: tooltipKey),
+                      ],
+                    ),
+                    AnimatedSize(
+                      duration: duration,
+                      curve: Curves.easeInOut,
+                      alignment: Alignment.topLeft,
+                      child: AnimatedSwitcher(
+                        duration: duration,
+                        layoutBuilder:
+                            (current, previous) => Stack(
+                              alignment: Alignment.topLeft,
+                              children: [...previous, if (current != null) current],
+                            ),
+                        child:
+                            detail == null
+                                ? const SizedBox(key: ValueKey('no-detail'), width: double.infinity)
+                                : Padding(
+                                  key: const ValueKey('detail'),
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: detail,
+                                ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// 온체인 보내기 완료 화면과 같은 모양: 위 30%에 완료 체크와 제목, 받은 금액과 줄들, 아래 확인
+class _ArkExitDoneView extends StatelessWidget {
+  const _ArkExitDoneView({required this.session, required this.onDismiss});
+
+  final ArkExitSession session;
+  final Future<void> Function() onDismiss;
+
+  String _took() {
+    final finished = session.finishedAt;
+    if (finished == null) return '-';
+    final minutes = finished.difference(session.startedAt).inMinutes;
+    if (minutes < 60) return t.ark_wallet.duration_minutes(n: minutes < 1 ? 1 : minutes);
+    if (minutes < 60 * 24) return t.ark_wallet.duration_hours(n: minutes ~/ 60);
+    final days = minutes ~/ (60 * 24);
+    return days == 1 ? t.ark_wallet.duration_one_day : t.ark_wallet.duration_days(n: days);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.coconutColors;
+    final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
+    String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
+    final received = session.receivedSats ?? session.receiveSats;
+    final wallets = context.read<WalletProvider>();
+    final walletId = wallets.findWalletIdContainingAddress(session.destination);
+    final title =
+        walletId == null
+            ? t.ark_wallet.exit_phase_done_unknown
+            : t.ark_wallet.exit_phase_done(wallet: wallets.getWalletById(walletId).name);
+    return Scaffold(
+      backgroundColor: colors.background,
+      body: SafeArea(
+        child: Stack(
+          children: [
+            ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              children: [
+                const SizedBox(height: 40),
+                Center(child: SvgPicture.asset(CommonStateIconPath.completionCheck, width: 56, height: 56)),
+                CoconutLayout.spacing_400h,
+                Center(
+                  child: Text(
+                    arkWrapWords(title),
+                    textAlign: TextAlign.center,
+                    style: CoconutTypography.heading4_18_Bold.setColor(colors.primaryText),
+                  ),
+                ),
+                CoconutLayout.spacing_400h,
+                Center(
+                  child: BitcoinAmountUnit(
+                    currentUnit: unit,
+                    unitStyle: CoconutTypography.heading4_18_Number.setColor(colors.primaryText),
+                    spacing: CoconutLayout.spacing_100w,
+                    child: Text(
+                      unit.displayBitcoinAmount(received),
+                      key: const Key('ark-exit-received'),
+                      style: CoconutTypography.heading2_28_NumberBold.setColor(colors.primaryText),
+                    ),
+                  ),
+                ),
+                CoconutLayout.spacing_500h,
+                ArkInfoBox(
+                  key: const Key('ark-exit-done-box'),
+                  children: [
+                    ArkInfoRow(label: t.ark_wallet.exit_amount_done, value: sats(session.amountSats), isNumber: true),
+                    ArkInfoRow(label: t.fee, value: sats(session.amountSats - received), isNumber: true),
+                    ArkInfoRow(label: t.ark_wallet.exit_took, value: _took()),
+                    ArkCopyRow(
+                      key: const Key('ark-exit-done-address'),
+                      label: t.ark_wallet.from,
+                      value: session.destination,
+                      detail: session.destinationPath,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            FixedBottomButton(
+              buttonKey: const Key('ark-exit-dismiss'),
+              showSurroundings: false,
+              text: t.confirm,
+              onButtonClicked: () async {
+                final navigator = Navigator.of(context);
+                await onDismiss();
+                navigator.pop();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 진행 화면의 받기 단계 아래 받을 주소와 파생 경로, 다른 단계 보조 글자와 같은 모양. 누르면 주소만 복사
+class _ArkExitAddress extends StatelessWidget {
+  const _ArkExitAddress({required this.session});
+
+  final ArkExitSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = CoconutTypography.body3_12_Number.setColor(context.coconutColors.secondaryText);
+    return GestureDetector(
+      key: const Key('ark-exit-progress-address'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => ClipboardCopyUtil.copyWithToast(context, text: session.destination),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(session.destination, style: style),
+          if (session.destinationPath != null) Text(session.destinationPath!, style: style),
+        ],
+      ),
+    );
+  }
+}

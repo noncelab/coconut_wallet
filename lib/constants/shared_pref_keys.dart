@@ -141,10 +141,40 @@ class SharedPrefKeys {
     kBalanceHistoryGestureGuideDismissed,
     kAllFeaturesHintDismissed,
     kWalletIdsWithUnacknowledgedOlderToAfterBackupUpdate,
+    kArkWallet,
+    kArkWalletMemos,
+    kArkWalletUnit,
+    kArkWalletExit,
+    kArkWalletExitHistory,
+    kArkBoardFundingTxids,
+    kArkExitFeeTxids,
+    kArkExitFeeReturnTxids,
   ];
 
   /// 코코넛 오픈 스토어 소개 카드 숨김 만료일
   static const String kOpenStoreIntroCardHiddenUntil = 'OPEN_STORE_INTRO_CARD_HIDDEN_UNTIL';
+
+  /// 아크 지갑 정보(시드는 보안 저장소)
+  static const String kArkWallet = 'ark_wallet_v1';
+
+  /// 아크 거래 메모, 거래 id → 메모
+  static const String kArkWalletMemos = 'ark_wallet_memos_v1';
+
+  /// 아크 지갑 금액 단위(sats 또는 ₿), 코코넛 단위 설정과 따로
+  static const String kArkWalletUnit = 'ark_wallet_unit_v1';
+
+  /// 진행 중이거나 끝난 서버 없이 출금 하나
+  static const String kArkWalletExit = 'ark_wallet_exit_v1';
+
+  /// 화면에서 치운 지난 서버 없이 출금들, 거래 상세에서 찾아 씀
+  static const String kArkWalletExitHistory = 'ark_wallet_exit_history_v1';
+
+  /// 아크 채우기 거래 ID들. 핫월렛 거래 상세에서 RBF를 막는 데 씀
+  static const String kArkBoardFundingTxids = 'ark_board_funding_txids_v1';
+
+  /// 서버 없이 출금 수수료를 옮긴 거래와 남은 수수료를 돌려준 거래 ID들. 핫월렛 거래 상세 안내 카드에 씀
+  static const String kArkExitFeeTxids = 'ark_exit_fee_txids_v1';
+  static const String kArkExitFeeReturnTxids = 'ark_exit_fee_return_txids_v1';
 
   /// CCOS feature runtime
   static const String kCcosActivatedFeatureIds = 'CCOS_ACTIVATED_FEATURE_IDS';

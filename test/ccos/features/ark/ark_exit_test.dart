@@ -1,0 +1,400 @@
+import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _Steps implements ArkExitSteps {
+  int confirmed = 0;
+  int pending = 0;
+  ArkExitProgress progress = const ArkExitProgress(
+    spent: false,
+    onChain: false,
+    allClaimable: false,
+    claimableHeight: null,
+    txDone: 1,
+    txTotal: 3,
+  );
+  final List<String> calls = [];
+
+  @override
+  Future<int> exitFeeConfirmedSats() async => confirmed;
+
+  @override
+  Future<int> exitFeePendingSats() async => pending;
+
+  @override
+  Future<void> startExit(List<String> vtxoIds) async => calls.add('start ${vtxoIds.join(',')}');
+
+  @override
+  Future<ArkExitProgress> progressExit(List<String> vtxoIds, int feeRateSatPerVb) async {
+    calls.add('progress');
+    return progress;
+  }
+
+  @override
+  Future<({String txid, int feeSats})> claimExit(String address, int feeRateSatPerVb) async {
+    calls.add('claim $address');
+    return (txid: 'claimtx', feeSats: 300);
+  }
+
+  int returned = 0;
+  bool? swept = false;
+
+  @override
+  Future<bool?> exitSwept(List<String> vtxoIds) async {
+    calls.add('swept?');
+    return swept;
+  }
+
+  @override
+  Future<int> returnExitFee(String address, int feeRateSatPerVb) async {
+    calls.add('return $address');
+    return returned;
+  }
+}
+
+ArkExitSession _session({ArkExitPhase phase = ArkExitPhase.funding}) => ArkExitSession(
+  vtxoIds: const ['a', 'b'],
+  amountSats: 50000,
+  destination: 'bcrt1qmine',
+  fundingSats: 3000,
+  feeRateSatPerVb: 2,
+  firstExpiryHeight: 2000,
+  startedAt: DateTime(2026, 11, 18),
+  phase: phase,
+  fundingFeeSats: 200,
+  feeWalletId: 5,
+  destinationPath: "m/84'/1'/0'/0/7",
+);
+
+const _spent = ArkExitProgress(
+  spent: true,
+  onChain: false,
+  allClaimable: false,
+  claimableHeight: null,
+  txDone: 0,
+  txTotal: 0,
+);
+
+void main() {
+  late _Steps steps;
+  setUp(() => steps = _Steps());
+
+  test('waits for the fee funding to confirm, then starts the exit', () async {
+    var session = await nextArkExitState(steps, _session(), tipHeight: 1000);
+    expect(session.phase, ArkExitPhase.funding);
+    expect(steps.calls, isEmpty);
+
+    steps.confirmed = 3000;
+    session = await nextArkExitState(steps, session, tipHeight: 1000);
+    expect(steps.calls, ['start a,b', 'progress']);
+    expect(session.phase, ArkExitPhase.exiting);
+    expect((session.txDone, session.txTotal), (0, 2), reason: 'one path tx was already on chain before the exit');
+
+    steps.progress = const ArkExitProgress(
+      spent: false,
+      onChain: false,
+      allClaimable: false,
+      claimableHeight: null,
+      txDone: 2,
+      txTotal: 3,
+    );
+    session = await nextArkExitState(steps, session, tipHeight: 1000);
+    expect((session.txDone, session.txTotal), (1, 2));
+
+    steps.progress = const ArkExitProgress(
+      spent: false,
+      onChain: false,
+      allClaimable: false,
+      claimableHeight: null,
+      txDone: 1,
+      txTotal: 1,
+    );
+    session = await nextArkExitState(steps, session, tipHeight: 1000);
+    expect((session.txDone, session.txTotal), (2, 2), reason: 'a finished VTXO drops out of the list bark gives');
+  });
+
+  test(
+    'once on chain it waits for the delay, then claims to the chosen address and returns the leftover fee',
+    () async {
+      steps.progress = const ArkExitProgress(
+        spent: false,
+        onChain: true,
+        allClaimable: false,
+        claimableHeight: 1144,
+        txDone: 3,
+        txTotal: 3,
+      );
+      var session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 1000);
+      expect(session.phase, ArkExitPhase.waiting);
+      expect(session.claimableHeight, 1144);
+
+      steps.progress = const ArkExitProgress(
+        spent: false,
+        onChain: true,
+        allClaimable: true,
+        claimableHeight: 1144,
+        txDone: 3,
+        txTotal: 3,
+      );
+      session = await nextArkExitState(steps, session, tipHeight: 1144);
+      expect(session.phase, ArkExitPhase.done);
+      expect(session.receivedSats, 49700);
+      expect(session.finishedAt, isNotNull);
+      expect(session.feeReturned, isTrue);
+      expect(steps.calls.sublist(steps.calls.length - 2), ['claim bcrt1qmine', 'return bcrt1qmine']);
+    },
+  );
+
+  test('the leftover fee goes back to the wallet that paid it, and old sessions keep the receiving address', () async {
+    steps.progress = const ArkExitProgress(
+      spent: false,
+      onChain: true,
+      allClaimable: true,
+      claimableHeight: 1144,
+      txDone: 3,
+      txTotal: 3,
+    );
+    final paidFrom = ArkExitSession.fromJson({
+      ..._session(phase: ArkExitPhase.exiting).toJson(),
+      'feeReturnAddress': 'bcrt1qfeewallet',
+    });
+    await nextArkExitState(steps, paidFrom, tipHeight: 1144);
+    expect(steps.calls.sublist(steps.calls.length - 2), ['claim bcrt1qmine', 'return bcrt1qfeewallet']);
+
+    steps.calls.clear();
+    final old = ArkExitSession.fromJson(_session(phase: ArkExitPhase.exiting).toJson()..remove('feeReturnAddress'));
+    await nextArkExitState(steps, old, tipHeight: 1144);
+    expect(steps.calls.sublist(steps.calls.length - 2), ['claim bcrt1qmine', 'return bcrt1qmine']);
+  });
+
+  test('the fee paid counts the funding fee, what the fee wallet kept and the claim fee, not what came back', () async {
+    steps.returned = 1800;
+    steps.progress = const ArkExitProgress(
+      spent: false,
+      onChain: true,
+      allClaimable: true,
+      claimableHeight: 1144,
+      txDone: 3,
+      txTotal: 3,
+    );
+    final exiting = _session(phase: ArkExitPhase.exiting);
+    expect(exiting.paidFeeSats, isNull);
+
+    final session = await nextArkExitState(steps, exiting, tipHeight: 1144);
+
+    expect(session.returnedSats, 1800);
+    expect(session.claimTxid, 'claimtx');
+    expect(session.paidFeeSats, 200 + (3000 - 1800) + 300);
+  });
+
+  test('the transaction count survives bark dropping the list once they are all on chain', () async {
+    var session = _session(phase: ArkExitPhase.funding).copyWith(txTotal: 4);
+    steps.confirmed = 3000;
+    steps.progress = const ArkExitProgress(
+      spent: false,
+      onChain: false,
+      allClaimable: false,
+      claimableHeight: null,
+      txDone: 0,
+      txTotal: 0,
+    );
+    session = await nextArkExitState(steps, session, tipHeight: 1000);
+    expect((session.txDone, session.txTotal), (0, 4));
+
+    steps.progress = const ArkExitProgress(
+      spent: false,
+      onChain: true,
+      allClaimable: false,
+      claimableHeight: 1144,
+      txDone: 0,
+      txTotal: 0,
+    );
+    session = await nextArkExitState(steps, session, tipHeight: 1010);
+    expect((session.txDone, session.txTotal), (4, 4));
+  });
+
+  test('a failed exit pays only the fee funding it did not get back', () async {
+    steps.returned = 2500;
+    steps.progress = _spent;
+    final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
+
+    expect(session.paidFeeSats, 200 + 500);
+  });
+
+  test('past expiry the exit keeps going and keeps its fee while bark still has it in progress', () async {
+    final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
+
+    expect(session.phase, ArkExitPhase.exiting);
+    expect(session.feeReturned, isFalse);
+  });
+
+  test('once the server sweeps it, the exit fails and returns the fee', () async {
+    steps.progress = _spent;
+    final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
+
+    expect(session.phase, ArkExitPhase.failed);
+    expect(session.failure, ArkExitFailure.spent);
+    expect(session.feeReturned, isTrue);
+  });
+
+  test('the leftover fee waits while the fee wallet has unconfirmed funds', () async {
+    steps.pending = 500;
+    steps.swept = true;
+    final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.funding), tipHeight: 2000);
+
+    expect(session.phase, ArkExitPhase.failed);
+    expect(session.feeReturned, isFalse);
+    expect(steps.calls, ['swept?']);
+  });
+
+  test('past expiry while funding, the exit still starts if the server has not swept it', () async {
+    steps.confirmed = 3000;
+    final session = await nextArkExitState(steps, _session(), tipHeight: 2000);
+
+    expect(steps.calls, ['swept?', 'start a,b', 'progress']);
+    expect(session.phase, ArkExitPhase.exiting);
+  });
+
+  test('past expiry while funding, a swept exit fails before spending on exit fees and returns the fee', () async {
+    steps.confirmed = 3000;
+    steps.swept = true;
+    final session = await nextArkExitState(steps, _session(), tipHeight: 2000);
+
+    expect(session.phase, ArkExitPhase.failed);
+    expect(session.failure, ArkExitFailure.expired);
+    expect(steps.calls, ['swept?', 'return bcrt1qmine']);
+  });
+
+  test('past expiry while funding, it waits when the sweep check fails', () async {
+    steps.confirmed = 3000;
+    steps.swept = null;
+    final session = await nextArkExitState(steps, _session(), tipHeight: 2000);
+
+    expect(session.phase, ArkExitPhase.funding);
+    expect(steps.calls, ['swept?']);
+  });
+
+  test('past expiry mid-exit, a swept exit stops before paying for more exit transactions', () async {
+    steps.swept = true;
+    final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 2000);
+
+    expect(session.phase, ArkExitPhase.failed);
+    expect(session.failure, ArkExitFailure.spent);
+    expect(steps.calls, ['swept?', 'return bcrt1qmine']);
+  });
+
+  test('before expiry nothing is checked', () async {
+    await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 1000);
+
+    expect(steps.calls, ['progress']);
+  });
+
+  test('a session survives a round trip through storage', () {
+    final session = _session(
+      phase: ArkExitPhase.waiting,
+    ).copyWith(claimableHeight: 1144, txDone: 2, txTotal: 3, returnedSats: 1800);
+    final restored = ArkExitSession.fromJson(session.toJson());
+
+    expect(restored.phase, ArkExitPhase.waiting);
+    expect(restored.claimableHeight, 1144);
+    expect(restored.vtxoIds, ['a', 'b']);
+    expect(restored.failure, isNull);
+    expect(restored.finishedAt, isNull);
+    expect(restored.fundingFeeSats, 200);
+    expect(restored.returnedSats, 1800);
+    expect(restored.feeWalletId, 5);
+    expect(restored.destinationPath, "m/84'/1'/0'/0/7");
+  });
+
+  group('uneconomic VTXOs', () {
+    test('a VTXO whose own exit costs more than it holds is left out', () async {
+      final result = await dropUneconomicVtxos(
+        amounts: {'big': 50000, 'deep': 1000},
+        aloneFees: {'big': 800, 'deep': 4000},
+        totalFee: (ids) async => (ids.contains('big') ? 800 : 0) + (ids.contains('deep') ? 4000 : 0),
+      );
+
+      expect(result.kept, ['big']);
+      expect(result.dropped, ['deep']);
+    });
+
+    test('a VTXO that shares its exit path stays when adding it costs less than it holds', () async {
+      final result = await dropUneconomicVtxos(
+        amounts: {'big': 50000, 'sibling': 1000},
+        aloneFees: {'big': 3000, 'sibling': 3000},
+        totalFee: (ids) async => ids.length == 2 ? 3400 : 3000,
+      );
+
+      expect(result.kept, ['big', 'sibling']);
+      expect(result.dropped, isEmpty);
+    });
+
+    test('nothing is estimated again when every VTXO pays for itself', () async {
+      var calls = 0;
+      final result = await dropUneconomicVtxos(
+        amounts: {'a': 50000, 'b': 30000},
+        aloneFees: {'a': 800, 'b': 800},
+        totalFee: (ids) async {
+          calls++;
+          return 1000;
+        },
+      );
+
+      expect(result.dropped, isEmpty);
+      expect(calls, 0);
+    });
+  });
+
+  group('fee shortfall', () {
+    test('the fee wallet is short only while exit transactions wait for a fee it cannot cover', () {
+      int? short({int awaiting = 1, int remaining = 4, int confirmed = 0, int pending = 0}) => exitFeeShortSats(
+        awaitingFee: awaiting,
+        remaining: remaining,
+        feeRateSatPerVb: 2,
+        confirmedSats: confirmed,
+        pendingSats: pending,
+      );
+
+      expect(short(), 4 * 2 * exitPackageVbytes * 2);
+      expect(short(confirmed: 1000), 4 * 2 * exitPackageVbytes * 2 - 1000);
+      expect(short(confirmed: 1000, pending: 5000), isNull);
+      expect(short(confirmed: 0, pending: 0), 4 * 2 * exitPackageVbytes * 2);
+      expect(short(awaiting: 0), isNull);
+    });
+
+    test('a short fee wallet is recorded on the exit and cleared once progress moves on', () async {
+      steps.progress = const ArkExitProgress(
+        spent: false,
+        onChain: false,
+        allClaimable: false,
+        claimableHeight: null,
+        txDone: 1,
+        txTotal: 3,
+        feeShortSats: 1500,
+      );
+      var session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 1000);
+      expect(session.feeShortSats, 1500);
+
+      steps.progress = const ArkExitProgress(
+        spent: false,
+        onChain: false,
+        allClaimable: false,
+        claimableHeight: null,
+        txDone: 2,
+        txTotal: 3,
+      );
+      session = await nextArkExitState(steps, session, tipHeight: 1000);
+      expect(session.feeShortSats, isNull);
+    });
+
+    test('adding fee raises what was moved and clears the shortfall, and survives storage', () {
+      final session = _session(
+        phase: ArkExitPhase.exiting,
+      ).copyWith(feeShortSats: 1500).withExtraFunding(sats: 2250, feeSats: 140);
+
+      expect(session.fundingSats, 3000 + 2250);
+      expect(session.fundingFeeSats, 200 + 140);
+      expect(session.feeShortSats, isNull);
+      expect(ArkExitSession.fromJson(_session().copyWith(feeShortSats: 700).toJson()).feeShortSats, 700);
+    });
+  });
+}

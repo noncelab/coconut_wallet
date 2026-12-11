@@ -7,9 +7,42 @@ class AnalyticsScreenNames {
 
   // CCOS 오픈 스토어 인트로 내부 화면
   static const String ccosOpenStoreIntro = 'ccos-open-store-intro';
+  static const String ccosOpenStore = 'ccos-open-store';
+  static const String ccosOpenStoreFeatureDetail = 'ccos-open-store-feature-detail';
   static const String ccosOpenStoreFirstPowCreatorDetail = 'ccos-open-store-first-pow-creator-detail';
   static const String ccosOpenStoreFirstPowFeatureDetail = 'ccos-open-store-first-pow-feature-detail';
   static const String ccosOpenStoreFirstPowDeliveryDetail = 'ccos-open-store-first-pow-delivery-detail';
+  static const String ccosArkWalletHome = 'ccos-ark-wallet-home';
+  static const String ccosArkWalletSettings = 'ccos-ark-wallet-settings';
+  static const String ccosArkWalletCreator = 'ccos-ark-wallet-creator';
+  static const String ccosArkWalletAbout = 'ccos-ark-wallet-about';
+  static const String ccosArkWalletReceive = 'ccos-ark-wallet-receive';
+  static const String ccosArkWalletSend = 'ccos-ark-wallet-send';
+  static const String ccosArkWalletActivity = 'ccos-ark-wallet-activity';
+  static const String ccosArkWalletMovement = 'ccos-ark-wallet-movement';
+  static const String ccosArkWalletMemo = 'ccos-ark-wallet-memo';
+  static const String ccosArkWalletRenew = 'ccos-ark-wallet-renew';
+  static const String ccosArkWalletExit = 'ccos-ark-wallet-exit';
+  static const String ccosArkWalletExitReview = 'ccos-ark-wallet-exit-review';
+  static const String ccosArkWalletExitWallet = 'ccos-ark-wallet-exit-wallet';
+  static const String ccosArkWalletExitVtxos = 'ccos-ark-wallet-exit-vtxos';
+  static const String ccosArkWalletFill = 'ccos-ark-wallet-fill';
+  static const String ccosArkWalletFillWallet = 'ccos-ark-wallet-fill-wallet';
+  static const String ccosArkWalletFillAmount = 'ccos-ark-wallet-fill-amount';
+  static const String ccosArkWalletFillPassphrase = 'ccos-ark-wallet-fill-passphrase';
+  static const String ccosArkWalletExport = 'ccos-ark-wallet-export';
+  static const String ccosArkWalletExportWallet = 'ccos-ark-wallet-export-wallet';
+  static const String ccosArkWalletExportAmount = 'ccos-ark-wallet-export-amount';
+  static const String ccosArkWalletVtxos = 'ccos-ark-wallet-vtxos';
+  static const String ccosArkWalletVtxo = 'ccos-ark-wallet-vtxo';
+  static const String ccosArkWalletSendAmount = 'ccos-ark-wallet-send-amount';
+  static const String ccosArkWalletSendConfirm = 'ccos-ark-wallet-send-confirm';
+  static const String ccosArkWalletSendResult = 'ccos-ark-wallet-send-result';
+  static const String ccosArkWalletScan = 'ccos-ark-wallet-scan';
+  static const String ccosArkWalletReceiveWays = 'ccos-ark-wallet-receive-ways';
+  static const String ccosArkWalletReceiveAmount = 'ccos-ark-wallet-receive-amount';
+  static const String ccosArkWalletConsent = 'ccos-ark-wallet-consent';
+  static const String ccosArkWalletRestore = 'ccos-ark-wallet-restore';
 
   static const String glossary = 'glossary';
 

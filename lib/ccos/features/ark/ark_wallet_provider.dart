@@ -1,0 +1,843 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_expiry_reminder.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_vtxo.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_store.dart';
+import 'package:coconut_wallet/enums/fiat_enums.dart';
+import 'package:coconut_wallet/utils/logger.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+enum ArkWalletState { none, opening, open, failed }
+
+enum ArkCreateStep { keys, connecting, restoring, findingFunds, ready }
+
+enum ArkSendOutcome { sent, pending, failed }
+
+class ArkSendResult {
+  const ArkSendResult(this.outcome, {this.movementId, this.error});
+
+  final ArkSendOutcome outcome;
+  final int? movementId;
+  final Object? error;
+}
+
+Uint8List _randomMnemonic(int wordCount) {
+  final seed = Seed.random(mnemonicLength: wordCount, passphrase: Uint8List(0));
+  try {
+    return Uint8List.fromList(seed.mnemonic);
+  } finally {
+    seed.wipe();
+  }
+}
+
+Future<Uint8List> _generateMnemonicInIsolate() => compute(_randomMnemonic, 12);
+
+/// 앱의 아크 지갑 하나. 앱이 켜져 있는 동안 bark 지갑을 열어 둠
+class ArkWalletProvider extends ChangeNotifier {
+  ArkWalletProvider({
+    required ArkWalletStore store,
+    required ArkWalletBackend backend,
+    Future<Uint8List> Function()? generateMnemonic,
+    ArkExpiryReminder? reminder,
+    bool autoSync = true,
+    DateTime Function()? now,
+  }) : _store = store,
+       _now = now ?? DateTime.now,
+       _reminder = reminder,
+       _autoSync = autoSync,
+       _backend = backend,
+       _generateMnemonic = generateMnemonic ?? _generateMnemonicInIsolate,
+       _info = store.read(),
+       _exit = store.readExit(),
+       _exitHistory = store.readExitHistory(),
+       _unit = store.readUnit();
+
+  final ArkWalletStore _store;
+  final ArkWalletBackend _backend;
+  final Future<Uint8List> Function() _generateMnemonic;
+  final bool _autoSync;
+  final ArkExpiryReminder? _reminder;
+
+  /// 알림을 맞춘 가장 이른 만료 높이, 지운 뒤면 0
+  String? _remindedHeights;
+
+  ArkWalletInfo? _info;
+  BitcoinUnit _unit;
+  ArkExitSession? _exit;
+  List<ArkExitSession> _exitHistory;
+  bool _advancingExit = false;
+  ArkWalletState _state = ArkWalletState.none;
+  ArkCreateStep? _step;
+  ArkBalance _balance = ArkBalance.zero;
+  bool _isRecoveryPending = false;
+  List<ArkMovement> _movements = const [];
+  Map<int, ArkMovementStatus> _statuses = const {};
+  String? _arkAddress;
+  final DateTime Function() _now;
+
+  /// 받기 화면을 닫아도 수령·실패·1시간까지 기다리는 인보이스(결제 해시 → 기한)
+  final Map<String, DateTime> _awaitedInvoices = {};
+
+  /// 받기 화면이 결제 완료를 직접 보여 주는 인보이스, 이 결제는 토스트 없이
+  final Set<String> _invoicesOnScreen = {};
+  void showInvoiceOnScreen(String paymentHash) => _invoicesOnScreen.add(paymentHash);
+  void hideInvoiceFromScreen(String paymentHash) => _invoicesOnScreen.remove(paymentHash);
+  bool isInvoiceOnScreen(String? paymentHash) => paymentHash != null && _invoicesOnScreen.contains(paymentHash);
+
+  /// 받기 화면이 떠 있으면 아크로 받은 결제는 그 화면의 완료 화면이 알림
+  int _receiveScreens = 0;
+  void showReceiveScreen() => _receiveScreens++;
+  void hideReceiveScreen() => _receiveScreens = _receiveScreens > 0 ? _receiveScreens - 1 : 0;
+  bool get isReceiveScreenOpen => _receiveScreens > 0;
+
+  /// 아크 서버 상태. 서버가 필요한 bark 호출의 결과로 판단하고, 장애 중에는 [serverCheckInterval]마다 다시 확인
+  ArkServerStatus get serverStatus => _serverStatus;
+  ArkServerStatus _serverStatus = ArkServerStatus.unknown;
+  int _serverFailures = 0;
+  DateTime? _serverCheckedAt;
+  static const serverDownAfterFailures = 2;
+  static const serverCheckInterval = Duration(seconds: 30);
+
+  /// 서버가 필요한 호출. 장애로 판단했으면 부르지 않음([recovering]은 복구 확인용 동기화). 실패하면 서버에 닿는지 확인해 장애를 판단
+  Future<T> _server<T>(Future<T> Function() call, {bool recovering = false}) async {
+    if (_serverStatus == ArkServerStatus.down && !recovering) throw const ArkServerDownException();
+    try {
+      return await call();
+    } catch (error) {
+      if (error is ArkServerTimeoutException) _serverFailed();
+      await _checkServer();
+      rethrow;
+    }
+  }
+
+  /// 서버에 닿는지만 확인. 정상 판단은 동기화 성공으로만 함
+  Future<bool> _checkServer() async {
+    _serverCheckedAt = _now();
+    final reachable = await _backend.canReachServer();
+    if (reachable) {
+      _serverFailures = 0;
+    } else {
+      _serverFailed();
+    }
+    return reachable;
+  }
+
+  /// 동기화가 성공함. 장애였으면 정상으로
+  void _serverAnswered() {
+    _serverFailures = 0;
+    if (_serverStatus == ArkServerStatus.online) return;
+    _serverStatus = ArkServerStatus.online;
+    notifyListeners();
+  }
+
+  void _serverFailed() {
+    _serverFailures++;
+    if (_serverFailures < serverDownAfterFailures || _serverStatus == ArkServerStatus.down) return;
+    _serverStatus = ArkServerStatus.down;
+    notifyListeners();
+  }
+
+  /// 장애 중 만료가 이만큼 남았으면 서버 없이 출금을 권함(블록)
+  static const suggestExitWithinBlocks = 288;
+
+  /// 장애 중이고 가장 먼저 만료되는 잔액이 [suggestExitWithinBlocks] 안에 있음
+  bool get suggestsExitWhileDown {
+    if (_serverStatus != ArkServerStatus.down) return false;
+    final tip = _tipHeight;
+    if (tip == null) return false;
+    return _vtxos.any((vtxo) => vtxo.expiryHeight - tip <= suggestExitWithinBlocks);
+  }
+
+  /// 가장 먼저 만료되는 잔액까지 남은 블록
+  int? get firstExpiryBlocksLeft {
+    final tip = _tipHeight;
+    if (tip == null || _vtxos.isEmpty) return null;
+    return _vtxos.first.expiryHeight - tip;
+  }
+
+  /// 사용자가 다시 연결을 누름. 기다리지 않고 바로 확인하고 동기화
+  Future<void> retryServer() async {
+    _serverCheckedAt = null;
+    await syncNow();
+  }
+
+  /// 동기화에서 서버 작업을 해도 되는지. 장애 중이면 [serverCheckInterval]이 지났고 서버에 닿을 때만 해 봄
+  Future<bool> _serverUsable() async {
+    if (_serverStatus != ArkServerStatus.down) return true;
+    final checkedAt = _serverCheckedAt;
+    if (checkedAt != null && _now().difference(checkedAt) < serverCheckInterval) return false;
+    return _checkServer();
+  }
+
+  Timer? _syncTimer;
+  AppLifecycleListener? _lifecycle;
+  List<ArkVtxo> _vtxos = const [];
+  int? _tipHeight;
+  int? _vtxoLifetime;
+  List<String> _expiringIds = const [];
+  Set<String> _renewingIds = const {};
+  Map<int, String>? _memos;
+  ArkBoardTerms? _boardTerms;
+  ArkBoardFunding? _boardFunding;
+  Set<int>? _settledIncomingIds;
+  final StreamController<ArkMovement> _received = StreamController.broadcast();
+
+  static const _normalSync = Duration(seconds: 30);
+  static const _invoiceSync = Duration(seconds: 3);
+
+  /// 자동 갱신이 이만큼 남을 때까지 안 되면 직접 갱신하라고 안내, 메인넷 약 하루(Noah와 같음)
+  static const renewWindowBlocks = 144;
+
+  ArkWalletInfo? get info => _info;
+
+  /// 서버 없이 출금 중이거나 끝난 기록
+  ArkExitSession? get exit => _exit;
+
+  /// 출금하려던 VTXO가 갱신 등으로 먼저 쓰여 잔액이 아크 지갑에 남은 경우
+  bool get exitKeptBalance => _exit?.failure == ArkExitFailure.spent && _balance.total >= (_exit?.amountSats ?? 0);
+  bool get hasActiveExit => _exit?.isActive ?? false;
+
+  /// 출금 거래(bark movement)의 VTXO로 찾은 출금 기록. 기록 전에 한 출금은 없음
+  ArkExitSession? exitOf(ArkMovement movement) {
+    final ids = movement.inputVtxoIds.toSet();
+    for (final exit in [if (_exit != null) _exit!, ..._exitHistory]) {
+      if (exit.vtxoIds.any(ids.contains)) return exit;
+    }
+    return null;
+  }
+
+  /// 아크 지갑 화면의 금액 단위. 잔액을 누르면 sats와 ₿ 사이를 오감
+  BitcoinUnit get unit => _unit;
+
+  Future<void> toggleUnit() async {
+    _unit = _unit == BitcoinUnit.sats ? BitcoinUnit.bip177 : BitcoinUnit.sats;
+    notifyListeners();
+    await _store.setUnit(_unit);
+  }
+
+  bool get hasWallet => _info != null;
+
+  /// 잠금 화면에서도 앎. 저장된 지갑 정보만 봄
+  bool get hasStoredWallet => _info != null || _store.read() != null;
+  ArkWalletState get state => _state;
+  ArkCreateStep? get step => _step;
+  ArkBalance get balance => _balance.withoutRoundInputsStillSpendable(_roundInputsStillSpendable());
+
+  int _roundInputsStillSpendable() {
+    final inputs = {
+      for (final movement in _movements)
+        if (movement.kind == ArkMovementKind.refresh && movement.isPending) ...movement.inputVtxoIds,
+    };
+    if (inputs.isEmpty) return 0;
+    return _vtxos
+        .where((vtxo) => !vtxo.isLocked && inputs.contains(vtxo.id))
+        .fold(0, (sum, vtxo) => sum + vtxo.amountSats);
+  }
+
+  bool get needsBackup => _info != null && !_info!.backupVerified;
+  bool get isRecoveryPending => _isRecoveryPending;
+
+  /// 지갑을 연 뒤 새로 들어와 끝난 입금
+  Stream<ArkMovement> get received => _received.stream;
+
+  /// 보여 줄 거래, 최신순
+  List<ArkMovement> get movements => _movements;
+
+  /// 내역에서 숨긴 거래(잔액 변화 없이 실패한 결제)까지 포함한 상태
+  ArkMovementStatus? statusOf(int? movementId) => movementId == null ? null : _statuses[movementId];
+  String? get arkAddress => _arkAddress;
+  bool get isSyncing => _syncTimer != null;
+
+  /// 만료가 이른 순
+  List<ArkVtxo> get vtxos => _vtxos;
+  int? get tipHeight => _tipHeight;
+  bool isRenewing(String vtxoId) => _renewingIds.contains(vtxoId);
+
+  /// 하루 안에 만료되는데 아직 갱신되지 않은 VTXO. 이미 만료된 것도 넣음(서버가 받아 주면 갱신으로 되찾음)
+  List<ArkVtxo> get vtxosToRenew => [
+    for (final vtxo in _vtxos)
+      if (_expiringIds.contains(vtxo.id) && !vtxo.isLocked && !isRenewing(vtxo.id)) vtxo,
+  ];
+  bool get hasExpiredToRenew => vtxosToRenew.any((vtxo) => (vtxo.blocksLeft(_tipHeight) ?? 1) <= 0);
+
+  /// 서버가 새 VTXO에 주는 수명(블록), 수명 막대에 씀
+  int? get vtxoLifetime => _vtxoLifetime;
+  int get renewAmount => vtxosToRenew.fold(0, (sum, vtxo) => sum + vtxo.amountSats);
+
+  /// 갱신이 필요한 VTXO만으로 갱신할 수 있음
+  bool get canRenewDue => vtxosToRenew.isNotEmpty && renewAmount >= ArkVtxo.minRenewSats;
+
+  /// 인보이스를 보여 주는 동안은 받은 결제를 빨리 수령하도록 짧게
+  Duration get syncInterval => _awaitedInvoices.isEmpty ? _normalSync : _invoiceSync;
+
+  /// 지갑이 열려 잔액을 읽은 상태
+  bool get isBalanceKnown => _state == ArkWalletState.open;
+
+  Future<void> _tail = Future.value();
+
+  /// 만들기·열기·지우기를 하나씩 차례로
+  Future<T> _serial<T>(Future<T> Function() operation) {
+    final result = _tail.then((_) => operation());
+    _tail = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  Future<void> createNew() => _serial(() async {
+    _setStep(ArkCreateStep.keys);
+    final mnemonic = await _generateMnemonic();
+    await _create(mnemonic, ArkSeedSource.created);
+  });
+
+  Future<void> restore(Uint8List mnemonic) => _serial(() => _create(mnemonic, ArkSeedSource.restored));
+
+  Future<void> _create(Uint8List mnemonic, ArkSeedSource source) async {
+    final restore = source == ArkSeedSource.restored;
+    try {
+      if (restore) _setStep(ArkCreateStep.restoring);
+      final fingerprint = await _backend.fingerprintOf(mnemonic);
+      if (!restore) _setStep(ArkCreateStep.connecting);
+      await _backend.create(fingerprint, mnemonic, restore: restore);
+      if (restore) _setStep(ArkCreateStep.findingFunds);
+      _balance = await _backend.balance(fingerprint);
+      _isRecoveryPending = await _backend.isRecoveryPending(fingerprint);
+      _info = await _store.save(mnemonic: mnemonic, fingerprint: fingerprint, source: source);
+      _state = ArkWalletState.open;
+      _setStep(ArkCreateStep.ready);
+      await _loadActivity(fingerprint);
+      await _readRemindersAllowed();
+      _startSync();
+      unawaited(syncNow());
+    } catch (_) {
+      await _backend.wipeAll();
+      await _store.clear();
+      _info = null;
+      _state = ArkWalletState.none;
+      _setStep(null);
+      rethrow;
+    } finally {
+      mnemonic.fillRange(0, mnemonic.length, 0);
+    }
+  }
+
+  Future<void> openAfterAppEntrance() => _serial(_openAfterAppEntrance);
+
+  Future<void> _openAfterAppEntrance() async {
+    final info = _info = _store.read() ?? await _recoverLostSettings();
+    if (info == null) {
+      _state = ArkWalletState.none;
+      notifyListeners();
+      return;
+    }
+    if (_backend.isOpen(info.fingerprint)) {
+      try {
+        await refreshBalance();
+      } catch (error) {
+        Logger.error('ArkWalletProvider: failed to refresh the Ark balance: $error');
+      }
+      return;
+    }
+    _state = ArkWalletState.opening;
+    notifyListeners();
+    try {
+      final mnemonic = await _store.readMnemonic(info);
+      try {
+        await _backend.open(info.fingerprint, mnemonic);
+      } finally {
+        mnemonic.fillRange(0, mnemonic.length, 0);
+      }
+    } catch (error) {
+      Logger.error('ArkWalletProvider: failed to open the Ark wallet: $error');
+      _state = ArkWalletState.failed;
+      notifyListeners();
+      return;
+    }
+    _state = ArkWalletState.open;
+    for (final read in [refreshBalance, () => _loadActivity(info.fingerprint), _readRemindersAllowed]) {
+      try {
+        await read();
+      } catch (error) {
+        Logger.error('ArkWalletProvider: failed to read the opened Ark wallet: $error');
+      }
+    }
+    notifyListeners();
+    if (!await _checkServer()) await _checkServer();
+    _startSync();
+    unawaited(syncNow());
+  }
+
+  /// 설정이 사라져도 bark 데이터와 니모닉은 지우지 않음. 되돌릴 수 없어서
+  Future<ArkWalletInfo?> _recoverLostSettings() async {
+    final fingerprints = await _backend.listFingerprints();
+    if (fingerprints.isEmpty) {
+      await _store.clear();
+      return null;
+    }
+    try {
+      return await _store.recover(fingerprints, _backend.fingerprintOf);
+    } catch (error) {
+      Logger.error('ArkWalletProvider: failed to recover the lost Ark wallet settings: $error');
+      return null;
+    }
+  }
+
+  Future<void> refreshBalance() async {
+    final info = _info;
+    if (info == null || !_backend.isOpen(info.fingerprint)) return;
+    _balance = await _backend.balance(info.fingerprint);
+    _isRecoveryPending = await _backend.isRecoveryPending(info.fingerprint);
+    notifyListeners();
+  }
+
+  /// 우편함·라운드·라이트닝 수령을 맞춘 뒤 잔액과 내역을 다시 읽음
+  Future<void>? _queuedSync;
+
+  /// 아직 시작하지 않은 동기화가 있으면 그것을 기다림
+  Future<void> syncNow() =>
+      _queuedSync ??= _serial(() async {
+        _queuedSync = null;
+        final info = _info;
+        if (info == null || !_backend.isOpen(info.fingerprint)) return;
+        final recovering = _serverStatus == ArkServerStatus.down;
+        if (await _serverUsable()) {
+          try {
+            await _server(() => _backend.sync(info.fingerprint), recovering: recovering);
+            _serverAnswered();
+          } catch (error) {
+            Logger.error('ArkWalletProvider: sync failed: $error');
+          }
+        }
+        try {
+          _balance = await _backend.balance(info.fingerprint);
+          _isRecoveryPending = await _backend.isRecoveryPending(info.fingerprint);
+          await _loadActivity(info.fingerprint, afterSync: true);
+        } catch (error) {
+          Logger.error('ArkWalletProvider: reading after sync failed: $error');
+        }
+        await _loadVtxos(info.fingerprint);
+        await _advanceExit(info.fingerprint);
+        await _updateExitReminder();
+      });
+
+  Future<void> _loadVtxos(String fingerprint) async {
+    try {
+      _vtxos = [...await _backend.vtxos(fingerprint)]..sort((a, b) => a.expiryHeight.compareTo(b.expiryHeight));
+      _tipHeight = await _backend.tipHeight();
+      _renewingIds = await _backend.renewingVtxoIds(fingerprint);
+    } catch (error) {
+      Logger.error('ArkWalletProvider: failed to read VTXOs: $error');
+    }
+    try {
+      _expiringIds = await _server(() => _backend.expiringVtxoIds(fingerprint, renewWindowBlocks));
+      _vtxoLifetime ??= await _server(() => _backend.vtxoLifetime(fingerprint));
+    } catch (error) {
+      Logger.error('ArkWalletProvider: failed to read VTXO renewal from the server: $error');
+    }
+    notifyListeners();
+    await _updateReminder();
+  }
+
+  /// 갱신 알림을 띄울 수 없음. 앱이 꺼져 있으면 만료 전에 알려 줄 수 없어 홈에서 안내
+  bool get remindersOff => _remindersAllowed == false;
+  bool get remindersOn => _remindersAllowed == true;
+  bool? _remindersAllowed;
+
+  /// 알림을 켜도록 물음(이미 거절했으면 앱 설정)
+  Future<void> allowReminders() async {
+    final reminder = _reminder;
+    if (reminder == null) return;
+    _remindersAllowed = await reminder.askToAllow();
+    notifyListeners();
+  }
+
+  Future<void> _readRemindersAllowed() async {
+    final allowed = await _reminder?.isAllowed();
+    if (allowed == _remindersAllowed) return;
+    _remindersAllowed = allowed;
+    notifyListeners();
+  }
+
+  /// 앱을 열면 갱신되는 구간(만료 [renewWindowBlocks] 전부터) 안에서 알리는 때. 만료까지 남은 블록
+  static const reminderBlocksBeforeExpiry = [renewWindowBlocks, 72, 36];
+
+  /// 아직 갱신이 필요한 VTXO 중 가장 먼저 만료되는 것에 맞춰 알림 여러 번(블록 하나 10분으로 셈). 지난 때는 빼고,
+  /// 모두 지났으면 만료까지 절반 남았을 때 한 번. 만료됐거나 혼자 갱신할 수 없는 더스트는 빼서 알림을 막지 않게 함
+  Future<void> _updateReminder() async {
+    await _readRemindersAllowed();
+    final tip = _tipHeight;
+    if (tip == null) return;
+    int? expiry;
+    for (final vtxo in _vtxos) {
+      final left = vtxo.expiryHeight - tip;
+      if (isRenewing(vtxo.id) || left < 2 || vtxo.amountSats < ArkVtxo.minRenewSats) continue;
+      if (expiry == null || vtxo.expiryHeight < expiry) expiry = vtxo.expiryHeight;
+    }
+    final heights = <int>[];
+    if (expiry != null) {
+      heights.addAll(reminderBlocksBeforeExpiry.map((blocks) => expiry! - blocks).where((height) => height > tip));
+      if (heights.isEmpty) heights.add(tip + (expiry - tip) ~/ 2);
+    }
+    final key = heights.join(',');
+    if (key == _remindedHeights) return;
+    _remindedHeights = key;
+    final now = DateTime.now();
+    await _reminder?.remindAt([for (final height in heights) now.add(const Duration(minutes: 10) * (height - tip))]);
+  }
+
+  Future<int> estimateRenewFee(List<String> vtxoIds) =>
+      _serial(() => _server(() => _backend.estimateRenewFee(_info!.fingerprint, vtxoIds)));
+
+  Future<void> renew(List<String> vtxoIds) => _serial(() async {
+    final fingerprint = _info!.fingerprint;
+    await _server(() => _backend.renew(fingerprint, vtxoIds));
+    await _loadVtxos(fingerprint);
+  });
+
+  /// 주소는 서버와 동기화한 뒤에만 받음. 서버 없이 만든 직후의 주소는 다른 지갑이 해석하지 못함
+  Future<void> _loadActivity(String fingerprint, {bool afterSync = false}) async {
+    final history = await _backend.history(fingerprint);
+    _statuses = {for (final movement in history) movement.id: movement.status};
+    _movements = mergeArkExits(
+      history.where((movement) => movement.isVisibleInHistory).toList()
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp)),
+    );
+    _announceReceived();
+    _pruneAwaitedInvoices(history);
+    if (afterSync && _arkAddress == null && _serverStatus != ArkServerStatus.down) {
+      _arkAddress = await _server(() => _backend.newArkAddress(fingerprint));
+    }
+    notifyListeners();
+  }
+
+  void _announceReceived() {
+    final settled = [
+      for (final movement in _movements)
+        if (!movement.isSend && !movement.isPending && !movement.isFailed && movement.effectiveBalanceSats > 0)
+          movement,
+    ];
+    final known = _settledIncomingIds;
+    _settledIncomingIds = {for (final movement in settled) movement.id};
+    if (known == null) return;
+    for (final movement in settled.reversed) {
+      if (!known.contains(movement.id)) _received.add(movement);
+    }
+  }
+
+  void _startSync() {
+    if (!_autoSync) return;
+    _syncTimer?.cancel();
+    _syncTimer = Timer.periodic(syncInterval, (_) => syncNow());
+    _lifecycle ??= AppLifecycleListener(
+      onPause: () {
+        _syncTimer?.cancel();
+        _syncTimer = null;
+      },
+      onResume: () {
+        if (_state != ArkWalletState.open) return;
+        _startSync();
+        syncNow();
+      },
+    );
+  }
+
+  void _stopSync() {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+  }
+
+  Future<ArkLightningInvoice> createInvoice(int amountSats, {String? description}) => _serial(() async {
+    final invoice = await _server(
+      () => _backend.createLightningInvoice(_info!.fingerprint, amountSats, description: description),
+    );
+    _awaitedInvoices[invoice.paymentHash] = _now().add(_invoiceWait);
+    if (_syncTimer != null) _startSync();
+    notifyListeners();
+    return invoice;
+  });
+
+  static const _invoiceWait = Duration(hours: 1);
+
+  void _pruneAwaitedInvoices(List<ArkMovement> history) {
+    if (_awaitedInvoices.isEmpty) return;
+    final now = _now();
+    final finished = {
+      for (final movement in history)
+        if (movement.paymentHash != null && movement.status != ArkMovementStatus.pending) movement.paymentHash!,
+    };
+    _awaitedInvoices.removeWhere((hash, until) => now.isAfter(until) || finished.contains(hash));
+    if (_awaitedInvoices.isEmpty && _syncTimer != null) _startSync();
+  }
+
+  bool isInvoicePaid(String paymentHash) => _movements.any(
+    (movement) =>
+        movement.paymentHash == paymentHash &&
+        movement.kind == ArkMovementKind.lightningReceive &&
+        movement.status == ArkMovementStatus.successful,
+  );
+
+  Future<int> estimateFee(ArkPaymentRail rail, int amountSats) =>
+      _serial(() => _server(() => _backend.estimateSendFee(_info!.fingerprint, rail, amountSats)));
+
+  Future<ArkSendResult> send(
+    ArkPaymentRail rail,
+    String destination,
+    int amountSats, {
+    bool invoiceHasAmount = false,
+    String? memo,
+  }) => _serial(() async {
+    final fingerprint = _info!.fingerprint;
+    int? movementId;
+    try {
+      movementId = await _server(
+        () => _backend.send(fingerprint, rail, destination, amountSats, invoiceHasAmount: invoiceHasAmount),
+      );
+      if (movementId != null && memo != null) await _setMemo(movementId, memo);
+    } on ArkServerTimeoutException {
+      // 늦은 응답일 뿐 bark는 계속 보낼 수 있음
+      Logger.error('ArkWalletProvider: send timed out, bark may still finish it');
+      await _refreshAfterSend(fingerprint);
+      return const ArkSendResult(ArkSendOutcome.pending);
+    } on ArkPaymentException catch (error) {
+      Logger.error('ArkWalletProvider: send failed: ${error.cause}');
+      await _refreshAfterSend(fingerprint);
+      return ArkSendResult(ArkSendOutcome.failed, movementId: error.movementId, error: error.cause);
+    }
+    await _refreshAfterSend(fingerprint);
+    final outcome = switch (statusOf(movementId)) {
+      ArkMovementStatus.pending => ArkSendOutcome.pending,
+      ArkMovementStatus.failed || ArkMovementStatus.canceled => ArkSendOutcome.failed,
+      _ => ArkSendOutcome.sent,
+    };
+    return ArkSendResult(outcome, movementId: movementId);
+  });
+
+  Future<void> _refreshAfterSend(String fingerprint) async {
+    try {
+      _balance = await _backend.balance(fingerprint);
+      await _loadActivity(fingerprint);
+    } catch (error) {
+      Logger.error('ArkWalletProvider: refresh after send failed: $error');
+    }
+  }
+
+  String? memoOf(int movementId) => (_memos ??= _store.readMemos())[movementId];
+
+  Future<void> setMemo(int movementId, String memo) async {
+    await _setMemo(movementId, memo);
+    notifyListeners();
+  }
+
+  Future<void> _setMemo(int movementId, String memo) async {
+    await _store.setMemo(movementId, memo);
+    _memos = _store.readMemos();
+  }
+
+  /// 서버 보딩 한도, 한 번 읽어 둠
+  Future<ArkBoardTerms> boardTerms() async =>
+      _boardTerms ??= await _server<ArkBoardTerms>(() => _backend.boardTerms(_info!.fingerprint));
+
+  /// 보딩 주소. 보딩을 등록할 때까지 같은 주소(새로 받을 때마다 아크 키를 하나 씀)
+  Future<ArkBoardFunding> boardFunding() => _serial(
+    () async => _boardFunding ??= await _server<ArkBoardFunding>(() => _backend.boardFunding(_info!.fingerprint)),
+  );
+
+  Future<int> estimateBoardFee(int amountSats) =>
+      _serial(() => _server(() => _backend.estimateBoardFee(_info!.fingerprint, amountSats)));
+
+  Future<void> board({required String unsignedPsbtBase64, required ArkBoardFunding funding}) => _serial(() async {
+    await _server(() => _backend.board(_info!.fingerprint, unsignedPsbtBase64: unsignedPsbtBase64, funding: funding));
+    _boardFunding = null;
+  });
+
+  Future<String> broadcastTx(String txHex) => _serial(() => _backend.broadcastTx(_info!.fingerprint, txHex));
+
+  Future<int> estimateExportFee(String address, {int? amountSats}) =>
+      _serial(() => _server(() => _backend.estimateExportFee(_info!.fingerprint, address, amountSats: amountSats)));
+
+  /// 아크 잔액을 내 지갑 주소로. [amountSats]가 없으면 전부
+  /// 거래 ID. 오류가 나도 bark가 내보내기를 붙잡고 있으면 null, 다음 동기화 때 bark가 이어서 함
+  Future<String?> export(String address, {int? amountSats}) => _serial(() async {
+    final fingerprint = _info!.fingerprint;
+    final before = await _exportState(fingerprint);
+    try {
+      return await _server(() => _backend.export(fingerprint, address, amountSats: amountSats));
+    } on ArkServerTimeoutException {
+      // 늦은 응답일 뿐 bark는 계속 내보낼 수 있음
+      Logger.error('ArkWalletProvider: export timed out, bark may still finish it');
+      return null;
+    } catch (error) {
+      if (!await _exportStillRunning(fingerprint, before)) rethrow;
+      Logger.error('ArkWalletProvider: export parked, bark retries on the next sync: $error');
+      return null;
+    } finally {
+      await _refreshAfterSend(fingerprint);
+    }
+  });
+
+  /// 오류 뒤에도 bark가 내보내기를 붙잡고 있는지. 새 내보내기 항목이 생겼거나 내보내는 중인 잔액이 늘었으면 진행 중
+  Future<bool> _exportStillRunning(String fingerprint, ({int? pendingOffboard, int? lastMovementId}) before) async {
+    final after = await _exportState(fingerprint);
+    final lastBefore = before.lastMovementId;
+    try {
+      final started = (await _backend.history(fingerprint)).any(
+        (movement) =>
+            (lastBefore == null || movement.id > lastBefore) &&
+            (movement.kind == ArkMovementKind.sendOnchain || movement.kind == ArkMovementKind.offboard) &&
+            !movement.isFailed,
+      );
+      if (started && lastBefore != null) return true;
+    } catch (_) {}
+    final pendingBefore = before.pendingOffboard;
+    final pendingAfter = after.pendingOffboard;
+    return pendingBefore != null && pendingAfter != null && pendingAfter > pendingBefore;
+  }
+
+  Future<({int? pendingOffboard, int? lastMovementId})> _exportState(String fingerprint) async {
+    int? lastMovementId;
+    try {
+      final history = await _backend.history(fingerprint);
+      lastMovementId = history.isEmpty ? 0 : history.map((movement) => movement.id).reduce((a, b) => a > b ? a : b);
+    } catch (_) {}
+    return (pendingOffboard: await _pendingOffboard(fingerprint), lastMovementId: lastMovementId);
+  }
+
+  Future<int?> _pendingOffboard(String fingerprint) async {
+    try {
+      return (await _backend.balance(fingerprint)).pendingOffboard;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<ArkExitQuote> estimateExit() => _serial(() => _backend.estimateExit(_info!.fingerprint));
+
+  Future<String> exitFeeAddress() => _serial(() => _backend.exitFeeAddress(_info!.fingerprint));
+
+  /// 수수료 준비 거래를 보낸 뒤 부름. 그 거래가 확정되면 동기화 때 출금을 시작함
+  Future<void> beginExit(ArkExitSession session) async {
+    _exit = session;
+    await _store.saveExit(session);
+    notifyListeners();
+    await _updateExitReminder();
+  }
+
+  /// 출금 중 모자란 수수료를 수수료 지갑으로 더 옮긴 뒤 부름
+  Future<void> addExitFunding({required int sats, required int feeSats}) async {
+    final session = _exit;
+    if (session == null) return;
+    _exit = session.withExtraFunding(sats: sats, feeSats: feeSats);
+    await _store.saveExit(_exit);
+    notifyListeners();
+  }
+
+  /// 끝나고 정리까지 마친 출금 기록을 지움
+  Future<void> dismissExit() async {
+    if (!(_exit?.isSettled ?? false)) return;
+    _exitHistory = [_exit!, ..._exitHistory];
+    _exit = null;
+    await _store.saveExitHistory(_exitHistory);
+    await _store.saveExit(null);
+    await _updateExitReminder();
+    notifyListeners();
+  }
+
+  /// 서버 없이 출금이 다음 단계를 기다릴 때 알리는 때. 앱이 열려 있으면 동기화마다 다시 잡아 쓰는 중에는 울리지 않음
+  static const exitReminderDelays = [Duration(minutes: 20), Duration(hours: 1), Duration(hours: 3)];
+
+  Future<void> _updateExitReminder() async {
+    final reminder = _reminder;
+    if (reminder == null) return;
+    final exit = _exit;
+    if (exit == null || !exit.isActive) return reminder.remindExitAt(const [], claimable: false);
+    final now = _now();
+    final claimable = exit.claimableHeight;
+    final tip = _tipHeight;
+    if (exit.phase == ArkExitPhase.waiting && claimable != null && tip != null) {
+      final at = now.add(const Duration(minutes: 10) * max(1, claimable - tip));
+      return reminder.remindExitAt([at], claimable: true);
+    }
+    return reminder.remindExitAt([for (final delay in exitReminderDelays) now.add(delay)], claimable: false);
+  }
+
+  Future<void> _advanceExit(String fingerprint) async {
+    final session = _exit;
+    if (session == null || session.isSettled || _advancingExit) return;
+    _advancingExit = true;
+    try {
+      final next = await nextArkExitState(_backend.exitSteps(fingerprint), session, tipHeight: _tipHeight);
+      if (identical(next, session) || !identical(_exit, session)) return;
+      _exit = next;
+      await _store.saveExit(next);
+      notifyListeners();
+    } catch (error) {
+      Logger.error('ArkWalletProvider: exit did not advance: $error');
+    } finally {
+      _advancingExit = false;
+    }
+  }
+
+  Future<Uint8List> readMnemonicForBackup() => _store.readMnemonic(_info!);
+
+  Future<void> markBackupVerified() async {
+    await _store.markBackupVerified();
+    _info = _store.read();
+    notifyListeners();
+  }
+
+  Future<void> wipe() => _serial(_wipe);
+
+  Future<void> _wipe() async {
+    _stopSync();
+    _awaitedInvoices.clear();
+    _movements = const [];
+    _statuses = const {};
+    _arkAddress = null;
+    _vtxos = const [];
+    _tipHeight = null;
+    _vtxoLifetime = null;
+    _expiringIds = const [];
+    _renewingIds = const {};
+    _memos = null;
+    _boardTerms = null;
+    _boardFunding = null;
+    _exit = null;
+    _exitHistory = const [];
+    _settledIncomingIds = null;
+    _remindedHeights = null;
+    _serverStatus = ArkServerStatus.unknown;
+    _serverFailures = 0;
+    _serverCheckedAt = null;
+    await _reminder?.remindAt(const []);
+    await _reminder?.remindExitAt(const [], claimable: false);
+    await _backend.wipeAll();
+    await _store.clear();
+    _info = null;
+    _state = ArkWalletState.none;
+    _step = null;
+    _balance = ArkBalance.zero;
+    _isRecoveryPending = false;
+    notifyListeners();
+  }
+
+  void _setStep(ArkCreateStep? step) {
+    _step = step;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _received.close();
+    _stopSync();
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+}

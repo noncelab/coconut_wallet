@@ -1,11 +1,9 @@
 import 'package:coconut_wallet/ccos/ccos_feature_registry.dart';
 import 'package:coconut_wallet/ccos/open_store/coconut_open_store_navigation.dart';
-import 'package:coconut_wallet/model/feature/feature_navigation_target.dart';
-import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
-import 'package:coconut_wallet/screens/settings/app_settings/app_settings_screen.dart';
-import 'package:provider/provider.dart';
 import 'package:coconut_wallet/services/feature/builtin_features.dart';
 import 'package:coconut_wallet/model/feature/feature_item.dart';
+import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
+import 'package:provider/provider.dart';
 
 export 'package:coconut_wallet/services/feature/builtin_features.dart' show FeatureIds, allFeaturesOrder;
 
@@ -35,18 +33,27 @@ class FeatureRegistry {
     return [
       for (final listing in CcosFeatureRegistrySource.allListings)
         FeatureItem(
-          id: '${FeatureIds.appSettings}.ccos.${listing.id}',
+          id: '${FeatureIds.openStore}.${listing.id}',
           label: () => listing.title,
           keywords: listing.tags,
-          parentId: FeatureIds.appSettings,
+          parentId: FeatureIds.openStore,
           source: FeatureSource.ccos,
-          isAvailable: (_) => listing.category == CcosFeatureCategory.theme && listing.isSelectableTheme,
-          launch:
-              (context, _) =>
-                  context.read<PreferenceProvider>().getCcosFeatureAvailability(listing.id).isAvailable
-                      ? AppSettingsScreen.open(context, AppSettingsTarget.theme, highlightTheme: listing.linkedVariant)
-                      : openCoconutOpenStoreIntroScreen(context),
+          launch: (context, _) => openCoconutOpenStoreFeature(context, listing.id),
         ),
+      for (final listing in CcosFeatureRegistrySource.allListings)
+        if (listing.homeShortcut case final shortcut?)
+          FeatureItem(
+            id: '${FeatureIds.openStore}.${listing.id}.${shortcut.id}',
+            label: shortcut.label,
+            iconPath: shortcut.iconPath,
+            iconScale: shortcut.iconScale,
+            keywords: listing.tags,
+            isAvailable:
+                (context) => context.read<PreferenceProvider>().getCcosFeatureAvailability(listing.id).isActivated,
+            source: FeatureSource.ccos,
+            ccosFeatureId: listing.id,
+            launch: (context, _) async => shortcut.launch(context),
+          ),
     ];
   }
 

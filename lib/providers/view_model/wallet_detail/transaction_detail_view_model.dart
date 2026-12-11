@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/enums/transaction_enums.dart';
@@ -70,6 +71,17 @@ class TransactionDetailViewModel extends ChangeNotifier {
 
   /// 입력을 모르는 기록(이전 거래 조회 실패)은 수수료·유형이 틀릴 수 있어 멤풀 보정 전까지 막음
   bool isFeeBumpingBlocked(TransactionRecord tx) => isWalletSyncing || (tx.inputAddressList.isEmpty && !_isCoinbase);
+
+  /// Bark Wallet 채우기 거래. 대체 거래는 bark가 따라가지 않아 빨리 보내기를 감춤
+  bool isArkFill(TransactionRecord tx) => _isSendType && ArkBoardFundingTxids().contains(tx.transactionHash);
+
+  /// Bark Wallet이 만든 거래면 그 종류. 거래 상세 안내 카드에 씀
+  ArkTxNote? arkTxNote(TransactionRecord tx) {
+    if (isArkFill(tx)) return ArkTxNote.fill;
+    if (ArkExitFeeTxids().contains(tx.transactionHash)) return ArkTxNote.exitFee;
+    if (ArkExitFeeReturnTxids().contains(tx.transactionHash)) return ArkTxNote.exitFeeReturn;
+    return null;
+  }
 
   @override
   void dispose() {
@@ -548,3 +560,5 @@ class TransactionDetailViewModel extends ChangeNotifier {
     // }
   }
 }
+
+enum ArkTxNote { fill, exitFee, exitFeeReturn }

@@ -48,6 +48,7 @@ import 'package:coconut_wallet/widgets/features/transaction/card/underline_butto
 import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:coconut_wallet/widgets/common/info/highlighted_info_area.dart';
 import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
+import 'package:coconut_wallet/widgets/features/transaction/transaction_note_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:coconut_wallet/widgets/features/transaction/icon/pending_transaction_lottie_icon.dart';
@@ -147,6 +148,10 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
                         CoconutLayout.spacing_500h,
                         _buildAmount(tx),
                         CoconutLayout.spacing_400h,
+                        if (viewModel.arkTxNote(tx) case final note?) ...[
+                          _buildArkTxNote(tx, note),
+                          CoconutLayout.spacing_300h,
+                        ],
                         if (_isTransactionStatusPending(txList.last) && viewModel.isSendType != null) ...[
                           _buildFeeBumpingWidget(txList, viewModel),
                         ],
@@ -455,7 +460,10 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
               child: Align(
                 alignment: Alignment.centerRight,
                 child: Visibility(
-                  visible: _viewModel.isSendType! || (_viewModel.feeBumpingHistoryList?.length ?? 0) < 2,
+                  visible:
+                      _viewModel.isSendType!
+                          ? !_viewModel.isArkFill(tx)
+                          : (_viewModel.feeBumpingHistoryList?.length ?? 0) < 2,
                   maintainSize: true,
                   maintainAnimation: true,
                   maintainState: true,
@@ -668,6 +676,24 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
       ),
     );
   }
+
+  Widget _buildArkTxNote(TransactionRecord tx, ArkTxNote note) => switch (note) {
+    ArkTxNote.fill => TransactionNoteCard(
+      key: const ValueKey('tx-detail-ark-fill'),
+      title: t.ark_wallet.fill_tx_badge,
+      text: tx.blockHeight == 0 ? t.ark_wallet.fill_tx_fee_bump_unavailable : t.ark_wallet.fill_tx_explain,
+    ),
+    ArkTxNote.exitFee => TransactionNoteCard(
+      key: const ValueKey('tx-detail-ark-exit-fee'),
+      title: t.ark_wallet.exit_fee_tx_badge,
+      text: t.ark_wallet.exit_fee_tx_explain,
+    ),
+    ArkTxNote.exitFeeReturn => TransactionNoteCard(
+      key: const ValueKey('tx-detail-ark-exit-fee-return'),
+      title: t.ark_wallet.exit_fee_return_tx_badge,
+      text: t.ark_wallet.exit_fee_return_tx_explain,
+    ),
+  };
 
   List<UtxoTag> _getOutputTagsForTransaction(BuildContext context, int walletId, TransactionRecord tx) {
     final tagProvider = context.read<UtxoTagProvider>();

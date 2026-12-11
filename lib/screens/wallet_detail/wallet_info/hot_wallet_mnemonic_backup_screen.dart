@@ -23,6 +23,7 @@ class HotWalletMnemonicBackupScreen extends StatefulWidget {
     this.enterPassphraseWhenSigning = false,
     this.walletId,
     this.continueToAppLockGuide = false,
+    this.notice,
   });
 
   final Uint8List mnemonic;
@@ -30,6 +31,9 @@ class HotWalletMnemonicBackupScreen extends StatefulWidget {
   final bool enterPassphraseWhenSigning;
   final int? walletId;
   final bool continueToAppLockGuide;
+
+  /// 12단어 아래 안내
+  final String? notice;
 
   @override
   State<HotWalletMnemonicBackupScreen> createState() => _HotWalletMnemonicBackupScreenState();
@@ -73,7 +77,7 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
         child: Stack(
           children: [
             SingleChildScrollView(
-              padding: const EdgeInsets.only(top: 48, bottom: 120),
+              padding: EdgeInsets.only(top: 48, bottom: widget.notice == null ? 120 : 200),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -104,6 +108,7 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
                       data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1)),
                       child: GridView.builder(
                         shrinkWrap: true,
+                        padding: EdgeInsets.zero,
                         physics: const NeverScrollableScrollPhysics(),
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 2,
@@ -124,6 +129,18 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
               text: strings.backup_check_button,
               isActive: !_isWarningVisible,
               surroundingsColor: context.coconutColors.background,
+              subWidget:
+                  widget.notice == null
+                      ? null
+                      : Padding(
+                        key: const Key('mnemonic-backup-notice'),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          TextUtils.preventLineBreakInsideWords(widget.notice!),
+                          textAlign: TextAlign.center,
+                          style: CoconutTypography.body2_14.setColor(context.coconutColors.secondaryText),
+                        ),
+                      ),
             ),
             if (_isWarningVisible)
               Positioned.fill(
