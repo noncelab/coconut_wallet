@@ -195,9 +195,16 @@ void main() {
 
     group('snapshotLockedUtxoIds / restoreLockedUtxos 테스트', () {
       test('도메인 UTXO id 목록으로 여러 UTXO를 잠근다', () async {
+        final outgoing = UtxoMock.createOutgoingRealmUtxo(
+          walletId: testWalletId,
+          address: testAddress,
+          transactionHash: nowOutgoingTxHash,
+          spentByTransactionHash: lockedTxHash,
+        );
         realmManager.realm.write(() {
+          realmManager.realm.add(outgoing);
           realmManager.realm.add(
-            UtxoMock.createUnspentRealmUtxo(
+            UtxoMock.createIncomingRealmUtxo(
               walletId: testWalletId,
               address: testAddress,
               transactionHash: lockedTxHash,
@@ -215,10 +222,30 @@ void main() {
         final result = await utxoRepository.lockAllUtxos(testWalletId, [
           getUtxoId(lockedTxHash, 0),
           getUtxoId(unspentTxHash, 0),
+          getUtxoId(nowOutgoingTxHash, 0),
         ]);
 
         expect(result.isSuccess, isTrue);
         expect(utxoRepository.getUtxosByStatus(testWalletId, UtxoStatus.locked), hasLength(2));
+        expect(outgoing.status, 'outgoing');
+        expect(outgoing.spentByTransactionHash, lockedTxHash);
+        expect(realmManager.realm.find<RealmPendingUtxoLock>(outgoing.id), isNotNull);
+        await utxoRepository.addAllUtxos(
+          testWalletId,
+          [
+            for (final hash in [lockedTxHash, nowOutgoingTxHash])
+              UtxoMock.createMockUtxoState(transactionHash: hash, blockHeight: 100),
+          ],
+          release: (
+            number: utxoRepository.getReservationNumber(testWalletId),
+            outpoints: {outgoing.id: lockedTxHash},
+            current: () => true,
+          ),
+        );
+        await utxoRepository.restorePendingUtxoLocks(testWalletId);
+        expect(utxoRepository.getUtxosByStatus(testWalletId, UtxoStatus.locked), hasLength(3));
+        expect(utxoRepository.getUtxoState(testWalletId, getUtxoId(lockedTxHash, 0))!.blockHeight, 100);
+        expect(realmManager.realm.all<RealmPendingUtxoLock>(), isEmpty);
       });
 
       test('잠긴 UTXO id만 정확히 스냅샷됨', () async {

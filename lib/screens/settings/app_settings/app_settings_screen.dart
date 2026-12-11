@@ -16,6 +16,7 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/constants/app_language.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
@@ -27,6 +28,7 @@ import 'package:coconut_wallet/screens/settings/realm_debug_screen.dart';
 import 'package:coconut_wallet/screens/settings/unit_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/language_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/number_format_bottom_sheet.dart';
+import 'package:coconut_wallet/screens/settings/default_fee_level_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/settings/fiat_bottom_sheet.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
@@ -57,6 +59,7 @@ class AppSettingsScreen extends StatefulWidget {
       AppSettingsTarget.fiat ||
       AppSettingsTarget.language ||
       AppSettingsTarget.theme ||
+      AppSettingsTarget.defaultFeeLevel ||
       AppSettingsTarget.numberFormat => true,
       _ => false,
     };
@@ -177,6 +180,12 @@ class AppSettingsScreen extends StatefulWidget {
           screenName: AnalyticsScreenNames.appSettingsNumberFormatSheet,
           heightRatio: 0.5,
           child: NumberFormatBottomSheet(),
+        );
+      case AppSettingsTarget.defaultFeeLevel:
+        await CommonBottomSheets.showCustomHeightBottomSheet(
+          context: context,
+          screenName: AnalyticsScreenNames.appSettingsDefaultFeeLevelSheet,
+          child: const DefaultFeeLevelBottomSheet(),
         );
       case AppSettingsTarget.electrum:
         await Navigator.pushNamed(context, AppRouteNames.electrumServer);
@@ -412,6 +421,16 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                   _category(t.tool),
                   ButtonGroup(
                     buttons: [
+                      Selector<PreferenceProvider, TransactionFeeLevel>(
+                        selector: (_, provider) => provider.defaultFeeLevel,
+                        builder:
+                            (context, level, _) => _buildAnimatedButton(
+                              title: t.settings_screen.default_fee_priority,
+                              subtitle: level.text,
+                              description: t.settings_screen.default_fee_priority_description,
+                              onPressed: () => AppSettingsScreen.open(context, AppSettingsTarget.defaultFeeLevel),
+                            ),
+                      ),
                       _focus(
                         AppSettingsTarget.utxoSelection,
                         SingleButton(
@@ -494,6 +513,7 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
     required String title,
     required VoidCallback onPressed,
     String? subtitle,
+    String? description,
     bool isVerticalSubtitle = false,
   }) {
     return SingleButton(
@@ -503,6 +523,7 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
       animationEndValue: 0.97,
       title: title,
       subtitle: subtitle,
+      description: description,
       onPressed: onPressed,
     );
   }

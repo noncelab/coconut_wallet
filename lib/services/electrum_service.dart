@@ -18,6 +18,9 @@ part 'model/request/electrum_request_types.dart';
 class ElectrumService {
   // static final ElectrumClient _instance = ElectrumClient._();
   int _idCounter = 0;
+  final broadcastsByTxid = <String, int>{};
+  int get broadcastsInFlight => broadcastsByTxid.values.fold(0, (total, count) => total + count);
+  int observationEpoch = 0;
   SocketManager _socketManager;
   Timer? _pingTimer;
 
@@ -34,11 +37,13 @@ class ElectrumService {
 
   /// 연결 시도 후 성공/실패를 bool로 반환
   Future<bool> connect(String host, int port, {bool ssl = true, String? pinnedCertFingerprint}) async {
+    observationEpoch++;
     // // 이전 타이머 정리
     // _pingTimer?.cancel();
 
     // 연결 실패/손실 콜백 설정
     _socketManager.onConnectionLost = () {
+      observationEpoch++;
       Logger.log('ElectrumService: $host:$port Connection lost callback triggered');
       // // 연결 손실 시 타이머 정리
       // _pingTimer?.cancel();
@@ -376,6 +381,7 @@ class ElectrumService {
   }
 
   Future<void> close() async {
+    observationEpoch++;
     _pingTimer?.cancel();
     try {
       await _socketManager.disconnect();
@@ -386,7 +392,10 @@ class ElectrumService {
 
   /// 소켓 연결 종료 콜백 등록
   void setOnConnectionLostCallback(void Function() callback) {
-    _socketManager.onConnectionLost = callback;
+    _socketManager.onConnectionLost = () {
+      observationEpoch++;
+      callback();
+    };
   }
 
   /// connectionStatus getter 추가

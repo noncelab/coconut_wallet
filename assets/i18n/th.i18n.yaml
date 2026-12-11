@@ -303,6 +303,7 @@ feature_search:
   app_settings_language: "ภาษา"
   app_settings_theme: "โหมดมืด, โหมดสว่าง, โหมดหน้าจอ"
   app_settings_number_format: "รูปแบบตัวเลข, การคั่นตัวเลข, หลักพัน, จุดทศนิยม, ตัวคั่น"
+  app_settings_default_fee_priority: "อัตราค่าธรรมเนียม, ค่าธรรมเนียมเครือข่าย, ส่งช้า, ส่งปกติ, ส่งเร็ว"
   app_settings_utxo_selection: "เลือกเหรียญ, ควบคุมเหรียญ"
   app_settings_electrum: "โหนด, เซิร์ฟเวอร์, พอร์ต"
   app_settings_explorer: "เมมพูล, ตัวสำรวจ"
@@ -1001,14 +1002,18 @@ broadcasting_screen:
   self_sending: "ธุรกรรมนี้ส่งไปยังกระเป๋าของคุณเอง"
   error_popup_title: "กระจายธุรกรรมไม่สำเร็จ"
   btn_submit: "ส่ง"
+  unresolved_send_consent: "ฉันเข้าใจว่าอาจส่งเงินซ้ำ"
+  unresolved_send_acknowledged: "รับทราบความเสี่ยงในการส่งเงินซ้ำแล้ว"
+  review_warning: "ดูอีกครั้ง"
   toast:
     already_saved_draft: "เพิ่มธุรกรรมนี้แล้ว"
   dialog:
+    unresolved_send: "ตรวจสอบผลการส่งครั้งก่อนไม่ได้ ธุรกรรมก่อนหน้าอาจถูกส่งไปแล้ว หากส่งตอนนี้อาจส่งเงินซ้ำได้ กรุณาดึงหน้าจอกระเป๋าเงินลง แล้วตรวจสอบก่อนว่ามีธุรกรรมก่อนหน้าในประวัติธุรกรรมหรือไม่"
     send_unavailable: "ส่งไม่ได้"
     tag_apply_failed: "ส่งแล้ว แต่ใส่แท็กไม่สำเร็จ กรุณาตรวจสอบแท็กในรายการ UTXO"
     not_sent_no_connection: "เชื่อมต่อโหนดไม่สำเร็จ กรุณาลองอีกครั้งในภายหลัง"
     result_unknown_title: "ต้องตรวจสอบผลการส่ง"
-    result_unknown: "ตรวจสอบผลการส่งไม่ได้ การส่งธุรกรรมเดิมซ้ำจะไม่ทำให้ถูกหักสองครั้ง"
+    result_unknown: "ตรวจสอบผลการส่งไม่ได้ ธุรกรรมนี้อาจถูกส่งไปแล้ว กรุณาดึงหน้าจอกระเป๋าเงินลง แล้วตรวจสอบก่อนว่ามีธุรกรรมนี้ในประวัติธุรกรรมหรือไม่"
 send_address_screen:
   text1: "สแกน QR หรือ\nวางที่อยู่ที่คัดลอกไว้"
   text2: "กรุณาสแกน QR ของที่อยู่"
@@ -1181,6 +1186,8 @@ pin_setting_screen:
   set_to_6_digit: "ตั้งรหัสผ่าน 6 หลัก"
   set_to_4_digit: "ตั้งรหัสผ่าน 4 หลัก"
 settings_screen:
+  default_fee_priority: "ระดับค่าธรรมเนียม"
+  default_fee_priority_description: "เลือกความเร็วเริ่มต้นในการส่ง"
   disable_app_lock_title: "ปิดการล็อกแอปไหม?"
   disable_app_lock_description: "คุณมีกระเป๋าร้อนที่มียอดคงเหลือ หากปิดการล็อกแอป จะไม่มีการขอรหัสผ่านแอปหรือยืนยันตัวตนด้วยชีวมิติเมื่อส่งจากกระเป๋าร้อนหรือดูวลีกู้คืน"
   disable_app_lock_confirm: "ปิดการล็อก"

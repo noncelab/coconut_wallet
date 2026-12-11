@@ -112,6 +112,7 @@ class SharedPrefKeys {
 
   /// UTXO 수동선택 모드 여부
   static const String kIsManualUtxoSelectionMode = 'IS_MANUAL_UTXO_SELECTION_MODE';
+  static const String kDefaultFeeLevel = 'DEFAULT_FEE_LEVEL';
 
   /// 테마 variant
   static const String kThemeVariant = 'THEME_VARIANT';

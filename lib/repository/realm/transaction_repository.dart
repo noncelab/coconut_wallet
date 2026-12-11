@@ -8,6 +8,7 @@ import 'package:coconut_wallet/repository/realm/base_repository.dart';
 import 'package:coconut_wallet/repository/realm/converter/transaction.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
 import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
+import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/services/model/response/block_timestamp.dart';
 import 'package:coconut_wallet/services/model/response/fetch_transaction_response.dart';
 import 'package:coconut_wallet/utils/result.dart';
@@ -256,6 +257,11 @@ class TransactionRepository extends BaseRepository {
       if (newTxsToAdd.isNotEmpty) {
         realm.addAll<RealmTransaction>(newTxsToAdd.where((tx) => realm.find<RealmTransaction>(tx.id) == null));
       }
+      for (final tx in txList) {
+        UtxoRepository.clearTxSendStateInWrite(realm, walletId, tx.transactionHash, finalSpend: tx.blockHeight > 0);
+      }
+      final confirmed = txList.where((tx) => tx.blockHeight > 0).map((tx) => tx.transactionHash);
+      UtxoRepository.clearUnusedBroadcasts(realm, walletId, confirmed);
 
       // 기존 미확인 트랜잭션 업데이트
       for (var entry in txsToUpdate) {
@@ -524,7 +530,16 @@ class TransactionRepository extends BaseRepository {
     await realm.writeAsync(() {
       realm.deleteMany<RealmCpfpHistory>(realmCpfpHistory);
       realm.deleteMany<RealmTransaction>(orphanedChildRealmTxs);
+      final spenders = <String>{};
+      for (final coin in orphanedUtxo) {
+        if (coin.spentByTransactionHash != null) spenders.add(coin.spentByTransactionHash!);
+        final attempts = realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Attempt:${coin.id}:']);
+        spenders.addAll(attempts.map((row) => row.key.split(':').last));
+        realm.deleteMany(attempts);
+      }
+      realm.deleteMany(realm.query<RealmPendingUtxoLock>(r'id IN $0', [orphanedUtxo.map((coin) => coin.id).toList()]));
       realm.deleteMany<RealmUtxo>(orphanedUtxo);
+      UtxoRepository.clearUnusedBroadcasts(realm, walletId, spenders);
     });
   }
 

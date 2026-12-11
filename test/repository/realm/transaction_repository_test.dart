@@ -9,6 +9,7 @@ import 'package:coconut_wallet/services/model/response/fetch_transaction_respons
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../mock/transaction_mock.dart';
+import '../../mock/utxo_mock.dart';
 import '../../mock/wallet_mock.dart';
 import 'test_realm_manager.dart';
 
@@ -57,7 +58,7 @@ void main() {
 
     test('새 트랜잭션을 추가하고 조회할 수 있어야 함', () async {
       // 테스트용 트랜잭션 생성
-      final testTransaction = TransactionMock.createMockTransactionRecord();
+      final testTransaction = TransactionMock.createConfirmedTransactionRecord();
 
       // 트랜잭션 추가
       await transactionRepository.addAllTransactions(testWalletItem.id, [testTransaction]);
@@ -69,6 +70,7 @@ void main() {
       expect(transactions, isNotEmpty);
       expect(transactions.length, 1);
       expect(transactions[0].transactionHash, testTransaction.transactionHash);
+      expect(realmManager.realm.all<RealmIntegerId>(), isEmpty);
     });
   });
 
@@ -312,6 +314,24 @@ void main() {
       expect(cpfpHistory2?.parentTransactionHash, 'parent_tx_2');
       expect(cpfpHistory1?.childTransactionHash, 'child_tx_1');
       expect(cpfpHistory2?.childTransactionHash, 'child_tx_2');
+      await transactionRepository.addAllTransactions(1, [
+        TransactionMock.createMockTransactionRecord(transactionHash: 'child_tx_1'),
+      ]);
+      final coin = UtxoMock.createUnspentRealmUtxo(
+        walletId: 1,
+        address: testWalletItem.walletBase.getAddress(0),
+        transactionHash: 'child_tx_1',
+      );
+      final coinId = coin.id;
+      final binding = 'Attempt:$coinId:later';
+      realmManager.realm.write(() {
+        realmManager.realm.add(coin);
+        realmManager.realm.add(RealmIntegerId(binding, 0));
+      });
+      await transactionRepository.deleteOrphanedCpfpTransaction(1, {'parent_tx_1'});
+      expect(realmManager.realm.find<RealmUtxo>(coinId), isNull);
+      expect(realmManager.realm.find<RealmIntegerId>(binding), isNull);
+      expect(transactionRepository.getCpfpHistory(1, 'parent_tx_2'), isNotNull);
     });
 
     test('CPFP 내역 일괄 추가 시 중복은 무시되어야 함', () async {

@@ -13,6 +13,18 @@ class TestFeeModel extends ChangeNotifier with FeeRateMixin {
 }
 
 void main() {
+  test('자동 입력은 유한한 0.1 sat/vB 이상의 추천 수수료율만 허용한다', () async {
+    for (final rate in [0.09, double.nan, double.infinity, 0.1]) {
+      final model = TestFeeModel();
+      addTearDown(model.dispose);
+      final applied = <String>[];
+      final pending = model.fetchRecommendedFees(currentFeeRateText: '', onDefaultFeeRateSet: applied.add);
+      model.response.complete(RecommendedFee(3, rate, 0.01, null, null));
+      expect(await pending, isTrue);
+      expect(applied, rate == 0.1 ? ['0.1'] : isEmpty, reason: 'rate=$rate');
+    }
+  });
+
   for (final succeeds in [true, false]) {
     test('dispose 후 수수료 ${succeeds ? '성공' : '실패'} 응답은 무시한다', () async {
       final model = TestFeeModel();

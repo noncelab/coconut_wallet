@@ -135,7 +135,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   String get amountSumText => _currentUnit.displayBitcoinAmount(_amountSum, withUnit: true);
 
   WalletItemBase? _selectedWalletItem;
-  late bool _isUtxoSelectionAuto;
+  bool _isUtxoSelectionAuto = true;
 
   /// 이번 송금에 대한 spend 경로 override. null = wallet 의 defaultSpendType 사용.
   /// 둘 다 가능한 지갑에 한해 send_screen 토글(미구현)에서 setter 호출.
@@ -177,6 +177,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
 
   TransactionBuilder? _txBuilder;
   String _feeRateText = "";
+  bool _hasSetFeeRate = false;
   String _changeAddressDerivationPath = "";
 
   int? _estimatedFee;
@@ -339,8 +340,6 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
       if (walletIndex != -1) {
         _initializeWithSelectedWallet(walletIndex);
       }
-    } else {
-      _isUtxoSelectionAuto = true;
     }
 
     _recipientList = [RecipientInfo()];
@@ -652,11 +651,16 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   Future<bool> _setRecommendedFees() async {
     return fetchRecommendedFees(
       currentFeeRateText: _feeRateText,
+      defaultLevel: _preferenceProvider.defaultFeeLevel,
       onDefaultFeeRateSet: (text) {
-        if (_transactionDraftId == null) {
-          _feeRateText = text;
-          _onFeeRateTextUpdate(text);
+        if (_transactionDraftId != null) return;
+        // 추천값이 오기 전에 직접 입력한 값은 그대로 두고, 새로 받은 최소 추천값으로 다시 계산한다.
+        if (_hasSetFeeRate) {
+          setFeeRateText(_feeRateText);
+          return;
         }
+        _onFeeRateTextUpdate(text);
+        setFeeRateText(text);
       },
     );
   }
@@ -860,6 +864,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   }
 
   void setFeeRateText(String feeRate) {
+    _hasSetFeeRate = true;
     _feeRateText = feeRate;
 
     try {

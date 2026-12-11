@@ -300,6 +300,7 @@ feature_search:
   app_settings_language: "Bahasa"
   app_settings_theme: "mode gelap, mode terang, mode tampilan"
   app_settings_number_format: "format angka, pemisahan angka, ribuan, desimal, pemisah"
+  app_settings_default_fee_priority: "tarif biaya, biaya jaringan, lambat, sedang, cepat"
   app_settings_utxo_selection: "pemilihan koin, kontrol koin"
   app_settings_electrum: "node, server, port"
   app_settings_explorer: "mempool, penjelajah blok"
@@ -1000,14 +1001,18 @@ broadcasting_screen:
   self_sending: "Transaksi ini mengirim bitcoin ke dompet Anda sendiri."
   error_popup_title: "Gagal menyiarkan transaksi"
   btn_submit: "Kirim"
+  unresolved_send_consent: "Saya paham bahwa dana bisa terkirim dua kali"
+  unresolved_send_acknowledged: "Saya paham risiko kirim ganda"
+  review_warning: "Lihat lagi"
   toast:
     already_saved_draft: "Transaksi ini sudah ditambahkan."
   dialog:
+    unresolved_send: "Hasil pengiriman sebelumnya belum dapat dipastikan. Transaksi sebelumnya mungkin sudah terkirim. Jika Anda mengirim sekarang, dana bisa terkirim dua kali. Tarik layar dompet ke bawah dan periksa terlebih dahulu apakah transaksi sebelumnya ada di riwayat transaksi."
     send_unavailable: "Tidak dapat mengirim"
     tag_apply_failed: "Transaksi telah dikirim, tetapi tag gagal diterapkan. Periksa tag di daftar UTXO."
     not_sent_no_connection: "Gagal terhubung ke node. Coba lagi nanti."
     result_unknown_title: "Periksa status pengiriman"
-    result_unknown: "Status pengiriman belum dapat dipastikan. Jika Anda mengirim ulang transaksi yang sama, dana tidak akan terkirim dua kali."
+    result_unknown: "Hasil pengiriman belum dapat dipastikan. Transaksi ini mungkin sudah terkirim, jadi tarik layar dompet ke bawah dan periksa terlebih dahulu apakah transaksi ini ada di riwayat transaksi."
 
 send_address_screen:
   text1: "Pindai kode QR atau\ntempel alamat yang sudah disalin"
@@ -1184,6 +1189,8 @@ pin_setting_screen:
   set_to_4_digit: "Gunakan PIN 4 digit"
 
 settings_screen:
+  default_fee_priority: "Prioritas biaya"
+  default_fee_priority_description: "Pilih kecepatan pengiriman bawaan"
   disable_app_lock_title: "Nonaktifkan kunci aplikasi?"
   disable_app_lock_description: "Ada hot wallet yang masih memiliki saldo. Jika kunci aplikasi dinonaktifkan, PIN aplikasi atau autentikasi biometrik tidak akan diminta saat Anda mengirim dari hot wallet atau melihat seed phrase."
   disable_app_lock_confirm: "Nonaktifkan kunci"
