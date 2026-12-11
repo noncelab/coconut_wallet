@@ -236,6 +236,41 @@ void _resetTests() {
       expect(scheduler.log, ['schedule started', 'schedule done', 'cancel']);
     });
 
+    test('D-01: cancelling because no goal is left turns the reminder off until it is turned on again', () async {
+      await prefs({
+        SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true,"hour":8}',
+        SharedPrefKeys.kWalletTargetSatsMap: '{"1":1000000}',
+      });
+      final scheduler = _CountingScheduler();
+      final live = GoalReminderController(scheduler: scheduler);
+      addTearDown(live.dispose);
+      await GoalReminderController.cancelIfNoGoal([2], scheduler: scheduler);
+      expect(scheduler.cancels, 1);
+      expect(live.settings.enabled, isFalse, reason: '열려 있는 컨트롤러도 꺼진 설정을 본다');
+      expect(GoalReminderSettings.fromJsonString(SharedPrefsRepository().getString(SharedPrefKeys.kGoalReminder)).enabled, isFalse);
+      expect(GoalReminderSettings.fromJsonString(SharedPrefsRepository().getString(SharedPrefKeys.kGoalReminder)).hour, 8);
+
+      // 화면을 다시 열어도(새 컨트롤러) 목표가 없는 알림을 다시 예약하지 않는다
+      final reopened = GoalReminderController(scheduler: scheduler);
+      addTearDown(reopened.dispose);
+      await reopened.sync(GoalPlanCycle.weekly, content);
+      await live.sync(GoalPlanCycle.weekly, content);
+      expect(scheduler.calls, 1, reason: '취소 한 번뿐, 예약 없음');
+    });
+
+    test('D-01: a remaining goal keeps the reminder settings as they are', () async {
+      await prefs({
+        SharedPrefKeys.kGoalReminder: '{"enabled":true}',
+        SharedPrefKeys.kWalletTargetSatsMap: '{"1":1000000}',
+      });
+      final scheduler = _CountingScheduler();
+      final live = GoalReminderController(scheduler: scheduler);
+      addTearDown(live.dispose);
+      await GoalReminderController.cancelIfNoGoal([1], scheduler: scheduler);
+      expect(scheduler.cancels, 0);
+      expect(live.settings.enabled, isTrue);
+    });
+
     test('cancelIfNoGoal does not touch the plugin when the reminder was never turned on', () async {
       await prefs({});
       final scheduler = _CountingScheduler();
