@@ -17,6 +17,7 @@ import 'package:coconut_wallet/widgets/features/qr/animated_qr/coconut_qr_scanne
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/scan_data_handler/bc_ur_qr_scan_data_handler.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/scan_data_handler/i_fragmented_qr_scan_data_handler.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
+import 'package:coconut_wallet/widgets/features/safety/safety_state_icon.dart';
 import 'package:coconut_wallet/widgets/features/safety/wallet_health_cards.dart'
     show safetyTitleLineTop, safetyWalletIcon, safetyWalletKindText;
 import 'package:flutter/cupertino.dart';
@@ -120,29 +121,19 @@ class _BsmsVerificationScreenState extends State<BsmsVerificationScreen> {
         children: [
           Padding(
             padding: EdgeInsets.only(top: safetyTitleLineTop(context, 20)),
-            child: SvgPicture.asset(
-              matched == null
+            child: safetyIcon(matched == null
                   ? FeatureWalletHealthIconPath.circleEmpty
                   : matched
                   ? FeatureWalletHealthIconPath.checkCircleFilled
-                  : FeatureWalletHealthIconPath.triangleWarningFilled,
-              width: 20,
-              height: 20,
-              semanticsLabel:
-                  matched == null
-                      ? t.wallet_health.evidence.not_checked
-                      : matched
-                      ? t.wallet_health.bsms_verify.match
-                      : t.wallet_health.bsms_verify.mismatch,
-              colorFilter: ColorFilter.mode(
-                matched == null
+                  : FeatureWalletHealthIconPath.triangleWarningFilled, 20, color: matched == null
                     ? colors.iconSecondary
                     : matched
                     ? health.good
-                    : health.critical,
-                BlendMode.srcIn,
-              ),
-            ),
+                    : health.critical, semanticsLabel: matched == null
+                      ? t.wallet_health.evidence.not_checked
+                      : matched
+                      ? t.wallet_health.bsms_verify.match
+                      : t.wallet_health.bsms_verify.mismatch),
           ),
           CoconutLayout.spacing_200w,
           Expanded(child: Text(safetyKoText(title), style: CoconutTypography.body2_14.setColor(colors.primaryText))),

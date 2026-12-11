@@ -13,6 +13,7 @@ import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
+import 'package:coconut_wallet/widgets/features/safety/safety_state_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -700,12 +701,7 @@ class SafetyStatusBanner extends StatelessWidget {
               // 아이콘을 제목 첫 줄 가운데에(글자 배율로 계산, R3)
               Padding(
                 padding: EdgeInsets.only(top: safetyIconTop(context, CoconutTypography.body2_14_Bold, 20)),
-                child: SvgPicture.asset(
-                  iconPath,
-                  width: 20,
-                  height: 20,
-                  colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
-                ),
+                child: safetyIcon(iconPath, 20, color: iconColor),
               ),
               CoconutLayout.spacing_200w,
               Expanded(
