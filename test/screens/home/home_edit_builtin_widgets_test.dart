@@ -2607,6 +2607,32 @@ void main() {
       await _close(tester);
     });
 
+    testWidgets('the reminder amount ignores wallet chips turned off on the screen', (tester) async {
+      final reminders = _useFakeReminders();
+      await _openWidgetsTab(
+        tester,
+        fake: false,
+        disableAnimations: true,
+        targetSatsOf: (id) => id == 1 ? 100000000 : (id == 2 ? 300000000 : null),
+        screen: (_) => GoalAmountScreen(viewModel: HodlInsightsViewModel(_widgetsViewModel!)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.byKey(const Key('goal-reminder-switch')));
+      await tester.tap(find.byKey(const Key('goal-reminder-switch')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('goal-reminder-amount-switch')));
+      await tester.tap(find.byKey(const Key('goal-reminder-amount-switch')));
+      await tester.pumpAndSettle();
+      final both = reminders.scheduled.last.$3.body;
+      expect(both, contains('BTC'));
+
+      await tester.ensureVisible(find.byKey(const ValueKey('goal-amount-chip-2')));
+      await tester.tap(find.byKey(const ValueKey('goal-amount-chip-2')));
+      await tester.pumpAndSettle();
+      expect(reminders.scheduled.last.$3.body, both, reason: '칩은 이 화면에서만 합산을 바꾸고 알림 수량은 바꾸지 않는다');
+      await _close(tester);
+    });
+
     testWidgets('the saving plan shows with one goal wallet and keeps its choices after reopening', (tester) async {
       await _openWidgetsTab(tester, fake: false, disableAnimations: true, screen: insights);
       await tester.pump(const Duration(milliseconds: 300));
