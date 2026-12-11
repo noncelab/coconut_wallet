@@ -4331,6 +4331,11 @@ _FakeReminderScheduler _useFakeReminders({bool grant = true}) {
   final previous = GoalReminderScheduler.instance;
   final fake = _FakeReminderScheduler(grant: grant);
   GoalReminderScheduler.instance = fake;
-  addTearDown(() => GoalReminderScheduler.instance = previous);
+  // 예약 줄은 프로세스 공통이라, 앞 테스트(다른 FakeAsync 영역)에서 끝나지 않은 작업을 이어받지 않게 비운다.
+  GoalReminderController.forgetLiveControllers();
+  addTearDown(() {
+    GoalReminderScheduler.instance = previous;
+    GoalReminderController.forgetLiveControllers();
+  });
   return fake;
 }

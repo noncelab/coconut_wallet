@@ -205,6 +205,37 @@ void _resetTests() {
       expect(scheduler.cancels, 1, reason: '목표가 있던 지갑이 사라졌다');
     });
 
+    test('D-02: a cancel from another controller waits for the schedule in progress and is applied last', () async {
+      await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true}'});
+      final scheduler = _GatedScheduler();
+      final live = GoalReminderController(scheduler: scheduler);
+      addTearDown(live.dispose);
+      final inFlight = live.sync(GoalPlanCycle.weekly, content);
+      await pumpEventQueue();
+      expect(scheduler.log, ['schedule started']);
+      final cancel = GoalReminderController.cancelIfNoGoal([], scheduler: scheduler);
+      await pumpEventQueue();
+      scheduler.gate.complete();
+      await Future.wait([inFlight, cancel]);
+      expect(scheduler.log, ['schedule started', 'schedule done', 'cancel']);
+    });
+
+    test('D-02: an app reset waits for the schedule of a controller that was disposed meanwhile', () async {
+      await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true}'});
+      final scheduler = _GatedScheduler();
+      final screen = GoalReminderController(scheduler: scheduler);
+      final inFlight = screen.sync(GoalPlanCycle.weekly, content);
+      await pumpEventQueue();
+      screen.dispose();
+      await GoalReminderController.beginAppReset();
+      await SharedPrefsRepository().deleteMultipleKeys(SharedPrefKeys.keysToReset);
+      final reset = GoalReminderController.resetForAppReset(scheduler: scheduler);
+      await pumpEventQueue();
+      scheduler.gate.complete();
+      await Future.wait([inFlight, reset]);
+      expect(scheduler.log, ['schedule started', 'schedule done', 'cancel']);
+    });
+
     test('cancelIfNoGoal does not touch the plugin when the reminder was never turned on', () async {
       await prefs({});
       final scheduler = _CountingScheduler();

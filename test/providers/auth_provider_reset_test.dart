@@ -64,6 +64,8 @@ void main() {
     // 초기화가 키를 지우고 예약을 기다리는 지금 앱이 꺼진다: 저장된 값만으로 다음 실행을 본다
     expect(SharedPrefsRepository().getStringOrNull(SharedPrefKeys.kGoalReminder), isNull);
     await SharedPrefsRepository().sharedPrefs.reload();
+    // 앱이 꺼졌다 다시 켜진 것을 흉내 낸다: 새 프로세스는 앞 프로세스의 예약 줄을 기다리지 않는다.
+    GoalReminderController.forgetLiveControllers();
     final next = _Scheduler();
     final after = GoalReminderController(scheduler: next);
     addTearDown(after.dispose);

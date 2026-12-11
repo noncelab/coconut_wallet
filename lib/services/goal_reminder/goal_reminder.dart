@@ -328,8 +328,15 @@ class GoalReminderController extends ChangeNotifier {
   /// 앞 실행에서 지우지 못한 표시가 남았으면 꺼져 있어도 지운다.
   bool _mayHaveScheduled;
 
-  /// 예약은 한 번에 하나씩 맞춘다(늦게 끝난 옛 예약이 초기화의 지우기를 덮지 않게).
-  Future<void> _syncing = Future.value();
+  /// 기기 예약(같은 알림 ID)을 다루는 모든 작업의 공통 줄. 컨트롤러가 여러 개이거나 이미 dispose됐어도
+  /// 앞서 시작한 예약이 끝난 뒤에 나중 요청(특히 취소)이 적용되어, 늦게 끝난 옛 예약이 취소를 덮지 않는다.
+  static Future<void> _osQueue = Future.value();
+
+  static Future<void> _enqueue(Future<void> Function() job) {
+    final run = _osQueue.then((_) => job());
+    _osQueue = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
 
   /// 앱 초기화 중이면 새 맞춤을 받지 않는다
   bool _resetting = false;
@@ -347,7 +354,10 @@ class GoalReminderController extends ChangeNotifier {
 
   /// 테스트에서 앞 테스트가 정리하지 않은 컨트롤러가 초기화에 섞이지 않게 비운다.
   @visibleForTesting
-  static void forgetLiveControllers() => _live.clear();
+  static void forgetLiveControllers() {
+    _live.clear();
+    _osQueue = Future.value();
+  }
 
   static bool _cancelPending() => _preferences?.getBool(SharedPrefKeys.kGoalReminderCancelPending) ?? false;
 
@@ -407,10 +417,10 @@ class GoalReminderController extends ChangeNotifier {
     }
   }
 
-  /// 같은 줄에 태워: 진행 중인 예약이 끝나면 기기 예약을 모두 지우고, 지워진 저장값으로 설정을 다시 읽는다
+  /// 공통 줄에 태워: 진행 중인 예약이 끝나면 기기 예약을 모두 지우고, 지워진 저장값으로 설정을 다시 읽는다
   Future<void> _reset() {
     _resetting = true;
-    return _syncing = _syncing.then((_) async {
+    return _enqueue(() async {
       await _cancelScheduled();
       _settings = _loadSettings();
       _lastSync = null;
@@ -511,7 +521,7 @@ class GoalReminderController extends ChangeNotifier {
     if (!_settings.enabled && !_mayHaveScheduled) return;
     final settings = _settings;
     // 초기화 중이면 기다리던 것도 건너뛴다.
-    await (_syncing = _syncing.then((_) async {
+    await _enqueue(() async {
       // 초기화 중이거나 더 새 요청이 뒤에 있으면 건너뛴다(늦게 끝난 옛 예약이 최신 상태를 덮지 않게 마지막 요청만 적용).
       if (_resetting || _lastSync != key) return;
       try {
@@ -524,7 +534,7 @@ class GoalReminderController extends ChangeNotifier {
       } catch (error) {
         Logger.error('Failed to schedule goal reminder: $error');
       }
-    }));
+    });
   }
 
   void openSettings() => unawaited(
