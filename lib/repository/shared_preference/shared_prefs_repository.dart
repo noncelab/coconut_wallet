@@ -5,6 +5,7 @@ import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/model/faucet/faucet_history.dart';
 import 'package:coconut_wallet/model/node/electrum_server.dart';
 import 'package:coconut_wallet/utils/logger.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class SharedPrefsRepository {
@@ -197,6 +198,9 @@ class SharedPrefsRepository {
     return decodedData.map((key, value) => MapEntry(int.parse(key), FaucetRecord.fromJson(value)));
   }
 
+  /// 지갑 목표 수량·사용 여부가 저장될 때마다 늘어난다. 화면 밖(모으기 알림 갱신)에서 목표 변경을 듣는 용도.
+  final ValueNotifier<int> targetChanges = ValueNotifier<int>(0);
+
   /// 지갑별 목표 수량 (sats)------------------------------------------------------
   int? getWalletTargetSats(int walletId) {
     final String? encodedData = _sharedPrefs.getString(SharedPrefKeys.kWalletTargetSatsMap);
@@ -251,6 +255,7 @@ class SharedPrefsRepository {
   Future<void> _persistTargetPreference(Future<bool> Function() write) async {
     try {
       if (!await write()) throw StateError('Failed to save wallet target');
+      targetChanges.value++;
     } catch (_) {
       // SharedPreferences updates its cache before the platform confirms persistence.
       await _sharedPrefs.reload();

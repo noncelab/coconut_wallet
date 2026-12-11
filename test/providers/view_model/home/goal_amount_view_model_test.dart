@@ -165,44 +165,47 @@ void main() {
       expect(scheduler.cancels, 0);
     });
 
-    test('켜져 있으면 만들 때 예약하고 수량 표시 설정을 따른다', () async {
+    test('만들기만 해서는 예약하지 않고, 계획을 바꾸면 수량 표시 설정에 따라 예약한다', () async {
       await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
-      create(_Source([_share(1, 0, 1000)]));
+      final model = create(_Source([_share(1, 0, 1000)]));
       await pumpEventQueue();
-      expect(scheduler.scheduled, hasLength(1));
-      expect(scheduler.scheduled.single.body, contains('1,000'));
+      expect(scheduler.scheduled, isEmpty, reason: '앱 시작·데이터 변경은 GoalReminderSync가 맡는다');
+      model.plan.selectCycle(GoalPlanCycle.weekly);
+      await pumpEventQueue();
+      expect(scheduler.scheduled.single.body, contains('250'));
 
       scheduler.scheduled.clear();
       await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true}'});
-      create(_Source([_share(1, 0, 1000)]));
+      GoalReminderController.forgetLiveControllers();
+      final hidden = create(_Source([_share(1, 0, 1000)]));
+      hidden.plan.selectCycle(GoalPlanCycle.weekly);
       await pumpEventQueue();
-      expect(scheduler.scheduled.single.body, isNot(contains('1,000')));
+      expect(scheduler.scheduled.single.body, isNot(contains('250')));
     });
 
-    test('잔액·계획이 바뀌면 다시 맞추고 같은 내용이면 다시 예약하지 않는다', () async {
+    test('설정·계획을 바꾸면 다시 맞추고 같은 내용이면 다시 예약하지 않는다. 잔액 변화는 앱 수준 갱신자가 맡는다', () async {
       await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
       final source = _Source([_share(1, 0, 1000)]);
       final model = create(source);
+      model.plan.selectCycle(GoalPlanCycle.weekly); // 계획이 바뀐 순간 맞춘다
       await pumpEventQueue();
-      expect(scheduler.scheduled, hasLength(1));
+      final before = scheduler.scheduled.length;
 
       source.change([_share(1, 0, 1000)]); // 같은 내용
+      source.change([_share(1, 400, 1000)]); // 잔액 변화: 화면은 다시 그리기만 하고 예약은 GoalReminderSync가 한다
       await pumpEventQueue();
-      expect(scheduler.scheduled, hasLength(1));
+      expect(scheduler.scheduled, hasLength(before));
 
-      source.change([_share(1, 400, 1000)]);
+      model.plan.selectCycle(GoalPlanCycle.monthly);
       await pumpEventQueue();
-      expect(scheduler.scheduled, hasLength(2));
+      expect(scheduler.scheduled, hasLength(before + 1));
       expect(scheduler.scheduled.last.body, contains('600'));
-
-      model.plan.selectCycle(GoalPlanCycle.weekly);
-      await pumpEventQueue();
-      expect(scheduler.scheduled, hasLength(3));
     });
 
     test('칩 조작은 예약을 다시 하지 않는다', () async {
       await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
       final model = create(_Source([_share(1, 0, 1000), _share(2, 0, 2000)]));
+      model.plan.selectCycle(GoalPlanCycle.weekly);
       await pumpEventQueue();
       expect(scheduler.scheduled, hasLength(1));
       model.toggleWallet(2);

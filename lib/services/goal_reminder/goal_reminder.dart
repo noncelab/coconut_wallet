@@ -466,6 +466,16 @@ class GoalReminderController extends ChangeNotifier {
     return true;
   }
 
+  /// 저장된 설정을 다시 읽는다. 다른 곳(목표 수량 화면)에서 바꾼 설정을 앱 수준 갱신자가 따라가려고 쓴다.
+  void reloadSettings() {
+    if (_disposed || _resetting) return;
+    final loaded = _loadSettings();
+    if (loaded == _settings) return;
+    _settings = loaded;
+    if (loaded.enabled) _mayHaveScheduled = true;
+    _notify();
+  }
+
   static GoalReminderSettings _loadSettings() =>
       GoalReminderSettings.fromJsonString(_preferences?.getString(SharedPrefKeys.kGoalReminder));
 

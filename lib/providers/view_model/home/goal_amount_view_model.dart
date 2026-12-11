@@ -23,10 +23,9 @@ class GoalAmountViewModel extends ChangeNotifier {
       reminder = reminder ?? GoalReminderController(),
       _ownsPlan = plan == null,
       _ownsReminder = reminder == null {
-    _source.addListener(_onChanged);
-    this.plan.addListener(_onChanged);
-    this.reminder.addListener(_onChanged);
-    _syncReminder();
+    _source.addListener(_onSourceChanged);
+    this.plan.addListener(_onSettingsChanged);
+    this.reminder.addListener(_onSettingsChanged);
   }
 
   Set<int> get excluded => Set.unmodifiable(_excluded);
@@ -89,7 +88,14 @@ class GoalAmountViewModel extends ChangeNotifier {
 
   void refreshPermission() => reminder.refreshPermission();
 
-  void _onChanged() {
+  /// 잔액·목표가 바뀐 것은 화면만 다시 그린다. 예약 본문의 수량은 화면 밖에서도 돌아가는 [GoalReminderSync]가 맞춘다.
+  void _onSourceChanged() {
+    if (_disposed) return;
+    notifyListeners();
+  }
+
+  /// 알림 설정·계획을 바꾼 순간에는 이 화면이 바로 예약을 맞춘다.
+  void _onSettingsChanged() {
     if (_disposed) return;
     _syncReminder();
     notifyListeners();
@@ -108,9 +114,9 @@ class GoalAmountViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _source.removeListener(_onChanged);
-    plan.removeListener(_onChanged);
-    reminder.removeListener(_onChanged);
+    _source.removeListener(_onSourceChanged);
+    plan.removeListener(_onSettingsChanged);
+    reminder.removeListener(_onSettingsChanged);
     if (_ownsPlan) plan.dispose();
     if (_ownsReminder) reminder.dispose();
     super.dispose();

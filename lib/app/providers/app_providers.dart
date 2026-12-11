@@ -8,6 +8,9 @@ import 'package:coconut_wallet/providers/preferences/electrum_server_provider.da
 import 'package:coconut_wallet/providers/preferences/feature_settings_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/price_provider.dart';
+import 'package:coconut_wallet/enums/wallet_enums.dart';
+import 'package:coconut_wallet/providers/goal_reminder_sync.dart';
+import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/providers/rescue_ready_provider.dart';
 import 'package:coconut_wallet/providers/safety_provider.dart';
 import 'package:coconut_wallet/providers/send_info_provider.dart';
@@ -149,6 +152,37 @@ List<SingleChildWidget> buildAppProviders({
               nodeProvider: context.read<NodeProvider>(),
               entitlement: context.read<EntitlementService>(),
             ),
+      ),
+      // 모으기 알림: 목표 수량 화면이 닫혀 있어도 잔액·목표가 바뀌면 예약 본문의 수량을 맞춘다
+      Provider<GoalReminderSync>(
+        lazy: false,
+        create: (context) {
+          final walletProvider = context.read<WalletProvider>();
+          final preferences = context.read<PreferenceProvider>();
+          final nodeProvider = context.read<NodeProvider>();
+          final sharedPrefs = SharedPrefsRepository();
+          return GoalReminderSync(
+            dataChanges: Listenable.merge([
+              walletProvider,
+              walletProvider.walletLoadStateNotifier,
+              walletProvider.walletItemListNotifier,
+              preferences,
+              nodeProvider,
+              nodeProvider.currentBlockNotifier,
+              sharedPrefs.targetChanges,
+            ]),
+            isReady: () => walletProvider.walletLoadState == WalletLoadState.loadCompleted,
+            walletIds: () => [for (final wallet in walletProvider.walletItemList) wallet.id],
+            balanceOf:
+                (id) =>
+                    preferences.isFakeBalanceActive
+                        ? preferences.getFakeBalance(id).round()
+                        : walletProvider.getWalletBalance(id).total,
+            targetSatsOf: sharedPrefs.getWalletTargetSats,
+            amountText: (sats) => preferences.currentUnit.displayBitcoinAmount(sats, withUnit: true),
+          );
+        },
+        dispose: (_, sync) => sync.dispose(),
       ),
       if (isFirebaseAnalyticsUsed)
         Provider<HotWalletUsageTracker>(
