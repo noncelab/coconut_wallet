@@ -13,6 +13,7 @@ class FlutterHotWalletAuthenticator implements HotWalletAuthenticator {
     this.onPinSheetOpened,
     this.onPinSheetCancelled,
     this.requireStoredPin = false,
+    this.screenName = AnalyticsScreenNames.hotWalletAuthSheet,
   });
 
   final BuildContext context;
@@ -24,6 +25,9 @@ class FlutterHotWalletAuthenticator implements HotWalletAuthenticator {
   final VoidCallback? onPinSheetOpened;
   final VoidCallback? onPinSheetCancelled;
   final bool requireStoredPin;
+
+  /// PIN 시트의 분석 화면 이름
+  final String screenName;
 
   @override
   Future<bool> authenticate() async {
@@ -44,7 +48,7 @@ class FlutterHotWalletAuthenticator implements HotWalletAuthenticator {
     ModalRoute<dynamic>? pinRoute;
     final pinVerified = CommonBottomSheets.showCustomHeightBottomSheet<bool>(
       context: context,
-      screenName: AnalyticsScreenNames.hotWalletAuthSheet,
+      screenName: screenName,
       heightRatio: 0.9,
       child:
           requireStoredPin

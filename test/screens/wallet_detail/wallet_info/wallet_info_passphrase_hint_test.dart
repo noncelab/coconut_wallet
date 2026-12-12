@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
+import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/node/wallet_update_info.dart';
 import 'package:coconut_wallet/model/utxo/utxo_tag.dart';
@@ -245,10 +246,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('보기 전용 싱글시그와 멀티시그에는 행이 없다', (tester) async {
-    await pumpInfo(tester, WalletMock.createSingleSigWalletItem(), service: _Service(saved: true));
+  testWidgets('보기 전용 싱글시그는 두 행을 함께 보이고(패스프레이즈를 썼는지 앱이 모른다), 멀티시그에는 행이 없다', (tester) async {
+    final hot = _hotWallet(enterPassphraseWhenSigning: false);
+    final watchOnly = SinglesigWalletItem(
+      id: 1,
+      name: 'Keystone',
+      colorIndex: 0,
+      iconIndex: 0,
+      descriptor: hot.descriptor,
+      walletImportSource: WalletImportSource.keystone,
+    );
+    await pumpInfo(tester, watchOnly, service: _Service());
+    expect(find.text(t.wallet_info_screen.section_security), findsOneWidget);
+    expect(rowSave, findsOneWidget);
+    expect(rowFind, findsOneWidget);
+    expect(savedStatus, findsNothing);
+    await tester.tap(rowSave);
+    await tester.pumpAndSettle();
+    await tester.tap(rowFind);
+    await tester.pumpAndSettle();
+    expect(flows.calls, ['save:1', 'find:1']);
+
+    // 사본이 있어도 찾기 행은 남는다
+    await tester.pumpWidget(const SizedBox());
+    await pumpInfo(tester, watchOnly, service: _Service(saved: true));
+    expect(savedStatus, findsOneWidget);
+    expect(rowFind, findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await pumpInfo(tester, watchOnly);
     expect(find.text(t.passphrase_hint.row_save), findsNothing);
     expect(find.text(t.passphrase_hint.row_find), findsNothing);
+    expect(find.text(t.wallet_info_screen.section_security), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await pumpInfo(tester, WalletMock.createMultiSigWalletItem(), service: _Service(saved: true));

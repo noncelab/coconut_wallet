@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
-import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
@@ -206,12 +205,7 @@ class _Flow {
       HotWalletSecretView.repository = repository;
       YubikeyGate.service = lock;
       premium.dispose();
-      expect(
-        routes.names.where(
-          (name) => name != AppRouteNames.premiumPaywall && name != AnalyticsScreenNames.hotWalletAuthSheet,
-        ),
-        everyElement('/passphrase-hint'),
-      );
+      expect(routes.names.where((name) => name != AppRouteNames.premiumPaywall), everyElement('/passphrase-hint'));
       for (final read in secrets.reads) {
         expect(read.mnemonic, everyElement(0));
         expect(read.passphrase, everyElement(0));
@@ -471,7 +465,7 @@ void main() {
     await f.tester.binding.handlePopRoute();
     await f.until(() => findText(intro.checking).evaluate().isEmpty);
     await f.settle();
-    expect(f.routes.names, ['/passphrase-hint', AnalyticsScreenNames.hotWalletAuthSheet]);
+    expect(f.routes.names, ['/passphrase-hint', '/passphrase-hint'], reason: 'PIN 시트도 힌트 화면 이름으로 남는다');
     expect(f.server.calls, isEmpty);
     expect(f.secrets.reads, isEmpty);
     expect(f.button.isActive, isTrue);
@@ -1070,6 +1064,17 @@ void main() {
     expect(f.server.lockers, isNotEmpty);
   });
 
+  scenario('지갑 정보에서 찾기를 열 때의 PIN 시트도 힌트 화면 이름으로 남는다', (f) async {
+    await f.seed(local: false);
+    f.enablePin();
+    await f.open(findWallet: true);
+    expect(find.byType(PinCheckScreen), findsOneWidget);
+    expect(f.routes.names, [PassphraseHintFlows.routeName]);
+    await f.tester.binding.handlePopRoute();
+    await f.until(() => f.returned);
+    expect(f.secrets.reads, isEmpty);
+  });
+
   scenario('지갑 정보에서 찾기 확인 중 PIN 취소는 결과와 오류 없이 입력으로 돌아간다', (f) async {
     await f.seed(local: false);
     await f.open(findWallet: true);
@@ -1083,7 +1088,7 @@ void main() {
       () => findText(lookup.checking).evaluate().isEmpty || find.byType(CoconutPopup).evaluate().isNotEmpty,
     );
     await f.settle();
-    expect(f.routes.names, [PassphraseHintFlows.routeName, AnalyticsScreenNames.hotWalletAuthSheet]);
+    expect(f.routes.names, [PassphraseHintFlows.routeName, PassphraseHintFlows.routeName]);
     expect(f.secrets.reads, hasLength(1));
     expect(find.byType(CoconutPopup), findsNothing);
     expect(findText(lookup.miss), findsNothing);

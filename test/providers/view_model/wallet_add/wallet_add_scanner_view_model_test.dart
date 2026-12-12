@@ -201,6 +201,13 @@ void main() {
     });
   }
 
+  test('buildWallet은 지갑을 읽기만 하고 목록에 추가하지 않는다', () {
+    final wallet = createViewModel(WalletImportSource.krux).buildWallet(descriptor);
+    expect(wallet.walletImportSource, WalletImportSource.krux);
+    expect(wallet.descriptor, contains(xpub));
+    expect(wallets.addedWallet, isNull);
+  });
+
   test('다른 handler를 사용하는 메뉴에서도 타입 변환 오류 없이 false를 반환한다', () {
     for (final source in [
       WalletImportSource.coconutVault,

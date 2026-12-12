@@ -2,10 +2,11 @@ part of 'passphrase_hint_flows.dart';
 
 /// 소개와 관리, 다른 소유자는 같은 경로에서 교체한다. 지갑 정보는 마지막 화면이 닫힌 뒤 사본을 다시 읽는다.
 class _Vault extends StatefulWidget {
-  const _Vault({required this.account, this.copy, this.carriedKeys});
+  const _Vault({required this.account, this.copy, this.carriedKeys, this.other});
   final _Account account;
   final HintCache? copy;
   final PassphraseHintKeys? carriedKeys;
+  final PassphraseHintRecord? other;
 
   @override
   State<_Vault> createState() => _VaultState();
@@ -16,7 +17,7 @@ enum _VaultTask { checking, saving, deleting }
 class _VaultState extends State<_Vault> {
   _Account get account => widget.account;
   late HintCache? _copy = widget.copy;
-  PassphraseHintRecord? _other;
+  late PassphraseHintRecord? _other = widget.other;
   HintSetup? _check;
   _VaultTask? _task;
 
@@ -53,7 +54,8 @@ class _VaultState extends State<_Vault> {
           widget.carriedKeys ??
           await HotWalletSecretView.open(
             context,
-            storageKey: account.storageKey,
+            authScreenName: PassphraseHintFlows.routeName,
+            storageKey: account.storageKey!,
             show: (plain) => _baseKeys(account.service, Uint8List.fromList(plain.mnemonic)),
           );
       if (!mounted || keys == null || (!managing && !_current(context))) return null;

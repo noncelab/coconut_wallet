@@ -4,7 +4,9 @@ import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
+import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/model/wallet/watch_only_wallet.dart';
 import 'package:coconut_wallet/model/security/yubikey_lock_state.dart';
 import 'package:coconut_wallet/model/wallet/hot_wallet_metadata.dart';
 import 'package:coconut_wallet/model/wallet/hot_wallet_secret.dart';
@@ -130,6 +132,19 @@ SinglesigWalletItem _wallet(String passphrase, {int account = 0}) => _made.putIf
     seed.wipe();
   }
 });
+
+/// 같은 키의 보기 전용 지갑(기기에서 가져온 것)
+SinglesigWalletItem _watchOnly(SinglesigWalletItem wallet, WalletImportSource source) => SinglesigWalletItem(
+  id: 1,
+  name: 'test',
+  colorIndex: 0,
+  iconIndex: 0,
+  descriptor: wallet.descriptor,
+  walletImportSource: source,
+);
+
+WatchOnlyWallet _export(SinglesigWalletItem wallet, WalletImportSource source) =>
+    WatchOnlyWallet('device', 0, 0, wallet.descriptor, null, null, source.name);
 
 Uint8List _key(SinglesigWalletItem wallet) =>
     PassphraseHintCrypto.accountKey((wallet.walletBase as SingleSignatureWallet).keyStore.extendedPublicKey);
@@ -388,6 +403,18 @@ class _Fit {
       unawaited(future.then((_) => returned = true));
     });
     await until(() => returned || (routes.pushed > before && (ready?.call() ?? true)));
+    await settle();
+  }
+
+  /// 보기 전용 지갑의 흐름을 연다
+  Future<void> openWatchOnly(SinglesigWalletItem wallet, {bool find = false}) async {
+    returned = false;
+    final before = routes.pushed;
+    await tester.runAsync(() async {
+      final future = find ? _flows.openFind(home, wallet: wallet) : _flows.openSave(home, wallet: wallet);
+      unawaited(future.then((_) => returned = true));
+    });
+    await until(() => returned || routes.pushed > before);
     await settle();
   }
 
@@ -655,6 +682,51 @@ Future<void> _walk(_Fit f) async {
   await f.until(() => f.returned);
 }
 
+/// 보기 전용 지갑(하드웨어, 볼트)의 화면을 한 번씩 지난다. [prefix]는 그림 이름 앞에 붙는다.
+Future<void> _walkWatchOnly(_Fit f, WalletImportSource source, String prefix) async {
+  final hint = t.passphrase_hint;
+  final device = <WatchOnlyWallet>[];
+  final reader = PassphraseHintFlows.readWallet;
+  PassphraseHintFlows.readWallet = (_, _, {required base}) async => device.removeAt(0);
+  addTearDown(() => PassphraseHintFlows.readWallet = reader);
+  final base = _watchOnly(f.base, source);
+  final protected = _watchOnly(f.wallet, source);
+
+  // 찾기: 서버에 없음
+  await f.openWatchOnly(base, find: true);
+  await f.popup('${prefix}40-popup-not-found');
+  await f.answer(t.confirm);
+  await f.until(() => f.returned);
+
+  // 저장: 기본 지갑 연결 → 같은 지갑 거절 → 읽은 지갑 확인 → 소개
+  device.addAll([_export(f.wallet, source), _export(f.base, source)]);
+  await f.openWatchOnly(protected);
+  await f.page('${prefix}10-need-base');
+  await f.tap(f.primary);
+  expect(f.shows(hint.base.same_wallet), isTrue);
+  await f.page('${prefix}11-need-base-same-wallet');
+  await f.tap(f.primary);
+  expect(f.shows(hint.base.check_differs), isTrue);
+  await f.page('${prefix}12-base-check', link: hint.base.check_retry);
+  await f.tap(f.primary, wait: false);
+  await f.until(() => f.shows(hint.intro.heading));
+  await f.settle();
+  await f.page('${prefix}13-intro-after-base');
+  await f.close();
+
+  // 찾기: 힌트와 경로 → 빗나감 → 일치
+  await f.seed(f.mine);
+  device.addAll([_export(_wallet('other'), source), _export(f.wallet, source)]);
+  await f.openWatchOnly(base, find: true);
+  await f.page('${prefix}20-found');
+  await f.tap(f.primary);
+  await f.page('${prefix}21-found-miss');
+  await f.tap(f.primary);
+  await f.page('${prefix}22-found-match');
+  await f.close();
+  f.server.lockers.clear();
+}
+
 void main() {
   late NetworkType network;
 
@@ -687,6 +759,54 @@ void main() {
       });
     }
   }
+
+  for (final locale in AppLocale.values) {
+    final skip =
+        (locale == AppLocale.ja && yubikeyRenderJapaneseFont.isEmpty) || (locale == AppLocale.th && !hasThaiTestFont);
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('보기 전용 320×568 ${locale.languageCode} ${scale}x: 모든 상태가 넘치지 않고 버튼에 탭이 닿는다', skip: skip, (
+        tester,
+      ) async {
+        final f = _Fit(tester, locale, scale, const Size(320, 568));
+        await f.start();
+        await _walkWatchOnly(f, WalletImportSource.keystone, '');
+        await _walkWatchOnly(f, WalletImportSource.trezor, 'connected-');
+      });
+    }
+  }
+
+  testWidgets('보기 전용: Max에게 보일 그림 (ko, 390×844)', skip: _renderDir.isEmpty, (tester) async {
+    final f = _Fit(tester, AppLocale.ko, 1, const Size(390, 844));
+    await f.start();
+    await _walkWatchOnly(f, WalletImportSource.keystone, '');
+    await _walkWatchOnly(f, WalletImportSource.trezor, 'connected-');
+  });
+
+  testWidgets('보기 전용: Max에게 보일 그림, 지갑 정보의 두 행', skip: _renderDir.isEmpty, (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await SharedPrefsRepository().init();
+    // 패스프레이즈 지갑이라 뒤 그림의 읽은 지갑(기본 지갑)과 마스터 핑거프린트가 다르다
+    final wallet = _watchOnly(_wallet(_answer), WalletImportSource.keystone);
+    final wallets = _WalletProvider(wallet);
+    final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.none));
+    addTearDown(wallets.dispose);
+    addTearDown(premium.dispose);
+    final boundary = GlobalKey();
+    await _pumpEntry(tester, boundary, [
+      InheritedProvider<AuthProvider>.value(value: _NoAuth()),
+      InheritedProvider<WalletProvider>.value(value: wallets),
+      InheritedProvider<NodeProvider>.value(value: _NodeProvider()),
+      InheritedProvider<PreferenceProvider>.value(value: _PreferenceProvider()),
+      InheritedProvider<UtxoTagProvider>.value(value: _UtxoTagProvider()),
+      Provider<PassphraseHintService?>.value(value: _CopyOnly(false)),
+      Provider<EntitlementService>.value(value: premium),
+    ], LoaderOverlay(child: WalletInfoScreen(id: wallet.id, walletType: wallet.walletType)));
+    await tester.pumpAndSettle();
+    for (final key in ['wallet-info-hint-save', 'wallet-info-hint-find']) {
+      expect(find.byKey(Key(key)).hitTestable(), findsOneWidget);
+    }
+    await saveYubikeyRender(tester, boundary, '00-wallet-info-rows', destination: _renderDir);
+  });
 
   testWidgets('Max에게 보일 그림 (ko, 390×844)', skip: _renderDir.isEmpty, (tester) async {
     final f = _Fit(tester, AppLocale.ko, 1, const Size(390, 844));

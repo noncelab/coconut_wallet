@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
+import 'package:coconut_wallet/analytics/analytics_screen_observer.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/constants/app_language.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
@@ -14,7 +16,9 @@ import 'package:coconut_wallet/model/wallet/watch_only_wallet.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/air-gapped/airgap_wallet_add_scanner_screen.dart';
+import 'package:coconut_wallet/screens/passphrase_hint/passphrase_hint_flows.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/utils/locale_util.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -121,6 +125,15 @@ class _CameraPlatform extends MobileScannerPlatform {
 }
 
 class _Harness {
+  bool readOnly = false;
+  bool askFingerprint = true;
+
+  /// 힌트 보관이 기기를 읽을 때 여는 방식 그대로 연다
+  bool viaHintFlow = false;
+
+  /// 실제 분석 관찰자가 남긴 화면 이름
+  final screens = <String>[];
+  Object? popped;
   final camera = _CameraPlatform();
   final wallets = _FakeWalletProvider();
   final navigatorKey = GlobalKey<NavigatorState>();
@@ -178,7 +191,7 @@ class _Harness {
       child: Builder(
         builder: (context) {
           screenContext = context;
-          return WalletAddScannerScreen(importSource: source);
+          return WalletAddScannerScreen(importSource: source, readOnly: readOnly, askFingerprint: askFingerprint);
         },
       ),
     );
@@ -191,7 +204,10 @@ class _Harness {
         ],
         child: MaterialApp(
           navigatorKey: navigatorKey,
-          navigatorObservers: [routes],
+          navigatorObservers: [
+            routes,
+            AnalyticsScreenObserver(logScreenView: (name) => name == '/' ? null : screens.add(name)),
+          ],
           theme: buildCoconutThemeData(variant: theme),
           builder:
               (context, child) => RepaintBoundary(
@@ -208,14 +224,16 @@ class _Harness {
     );
     await tester.pumpAndSettle();
     if (pushScanner) {
-      unawaited(
-        navigatorKey.currentState!.push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: AppRouteNames.walletAddScanner),
-            builder: (_) => scanner(),
-          ),
-        ),
-      );
+      final Future<Object?> result =
+          viaHintFlow
+              ? PassphraseHintFlows.readWallet(navigatorKey.currentContext!, source, base: !askFingerprint)
+              : navigatorKey.currentState!.push<Object?>(
+                MaterialPageRoute<Object?>(
+                  settings: const RouteSettings(name: AppRouteNames.walletAddScanner),
+                  builder: (_) => scanner(),
+                ),
+              );
+      unawaited(result.then((result) => popped = result));
       await tester.pumpAndSettle();
     }
   }
@@ -564,6 +582,105 @@ void main() {
       expect(harness.camera.disposals, 1);
     });
   }
+
+  for (final fromCamera in [true, false]) {
+    testWidgets('읽기 전용: ${fromCamera ? '카메라' : '붙여넣기'}로 읽은 지갑을 들고 닫기만 하고 추가하지 않는다', (tester) async {
+      final harness =
+          _Harness()
+            ..readOnly = true
+            ..clipboardRead = () async => {'text': publicTestKey};
+      await harness.mount(tester, pushScanner: true);
+      if (fromCamera) {
+        tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+          const BarcodeCapture(barcodes: [Barcode(rawValue: publicTestKey)]),
+        );
+        await tester.pumpAndSettle();
+      } else {
+        await harness.paste(tester);
+      }
+      await tester.tap(find.text(t.wallet_add_scanner_screen.paste.mfp_skip));
+      await tester.pumpAndSettle();
+      expect(harness.wallets.syncCalls, 0);
+      expect(harness.popped, isA<WatchOnlyWallet>());
+      expect(find.text('wallet home'), findsOneWidget);
+      expect(find.text('imported wallet'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final fromCamera in [true, false]) {
+    testWidgets('읽기 전용, 기본 지갑: ${fromCamera ? '카메라' : '붙여넣기'}로 xpub을 읽어도 마스터 핑거프린트를 묻지 않는다', (tester) async {
+      final harness =
+          _Harness()
+            ..readOnly = true
+            ..askFingerprint = false
+            ..clipboardRead = () async => {'text': publicTestKey};
+      await harness.mount(tester, pushScanner: true);
+      if (fromCamera) {
+        tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+          const BarcodeCapture(barcodes: [Barcode(rawValue: publicTestKey)]),
+        );
+        await tester.pumpAndSettle();
+      } else {
+        await harness.paste(tester);
+      }
+      expect(find.text(t.wallet_add_scanner_screen.paste.mfp_skip), findsNothing);
+      expect(harness.popped, isA<WatchOnlyWallet>());
+      expect(harness.wallets.syncCalls, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('읽기 전용: 디스크립터를 붙여 넣어 만든 지갑도 붙여넣기로 읽고, 추가하지 않는다', (tester) async {
+    final harness =
+        _Harness()
+          ..viaHintFlow = true
+          ..askFingerprint = false
+          ..clipboardRead = () async => {'text': publicTestKey};
+    await harness.mount(tester, pushScanner: true, source: WalletImportSource.descriptor);
+    expect(find.text(t.wallet_add_scanner_screen.paste.paste_button), findsOneWidget);
+    await harness.paste(tester);
+    expect(harness.wallets.syncCalls, 0);
+    expect(harness.popped, isA<WatchOnlyWallet>());
+    expect(find.text('wallet home'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('읽기 전용: 힌트 찾기에서 xpub을 붙여 넣어도 화면 이름은 힌트 보관 하나뿐이다', (tester) async {
+    final harness =
+        _Harness()
+          ..viaHintFlow = true
+          ..clipboardRead = () async => {'text': publicTestKey};
+    await harness.mount(tester, pushScanner: true);
+    await harness.paste(tester);
+    expect(find.text(t.wallet_add_scanner_screen.paste.mfp_skip), findsOneWidget);
+    expect(harness.screens.toSet(), {PassphraseHintFlows.routeName});
+    await tester.tap(find.text(t.wallet_add_scanner_screen.paste.mfp_skip));
+    await tester.pumpAndSettle();
+    expect(harness.popped, isA<WatchOnlyWallet>());
+    expect(harness.screens.toSet(), {PassphraseHintFlows.routeName});
+  });
+
+  testWidgets('지갑 추가: 마스터 핑거프린트 시트는 원래 화면 이름으로 남는다', (tester) async {
+    final harness = _Harness()..clipboardRead = () async => {'text': publicTestKey};
+    await harness.mount(tester, pushScanner: true);
+    await harness.paste(tester);
+    expect(harness.screens, [AppRouteNames.walletAddScanner, AnalyticsScreenNames.walletAddAirgapMfpSheet]);
+    await tester.tap(find.text(t.wallet_add_scanner_screen.paste.mfp_skip));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('읽기 전용: 읽지 못하면 "지갑 추가 실패"가 아니라 읽지 못했다고 말한다', (tester) async {
+    final harness =
+        _Harness()
+          ..readOnly = true
+          ..clipboardRead = () async => {'text': 'not a wallet'};
+    await harness.mount(tester, pushScanner: true);
+    await harness.paste(tester);
+    expect(tester.widget<CoconutPopup>(find.byType(CoconutPopup)).title, t.alert.wallet_add.read_failed);
+    await harness.dismissError(tester);
+    expect(harness.popped, isNull);
+  });
 
   testWidgets('valid public key imports once after the optional fingerprint sheet', (tester) async {
     final harness = _Harness()..clipboardRead = () async => {'text': publicTestKey};

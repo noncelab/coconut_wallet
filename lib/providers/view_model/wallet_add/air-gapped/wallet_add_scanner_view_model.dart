@@ -70,6 +70,38 @@ class WalletAddScannerViewModel extends ChangeNotifier {
   };
   int? get fakeBalanceTotalAmount => _preferenceProvider.fakeBalanceTotalAmount;
 
+  /// 스캔·붙여넣기 결과를 지갑으로 읽기만 한다. 지갑 목록은 건드리지 않는다
+  WatchOnlyWallet buildWallet(Object additionInfo, {bool? isExtendedPublicKey, String? masterFingerPrint}) {
+    if (additionInfo is WatchOnlyWallet) return additionInfo;
+    final importSource =
+        additionInfo is String &&
+                isExtendedPublicKey != true &&
+                _walletImportSource == WalletImportSource.extendedPublicKey
+            ? WalletImportSource.descriptor
+            : _walletImportSource;
+    final name = getNextThirdPartyWalletName(importSource, _walletProvider.walletItemList.map((e) => e.name).toList());
+    if (additionInfo is UR) {
+      return additionInfo.type == UrType.bytes.value
+          ? _walletAddService.createWalletFromUrBytes(walletImportSource: importSource, ur: additionInfo, name: name)
+          : _walletAddService.createWalletFromUrCryptoAccount(
+            walletImportSource: importSource,
+            ur: additionInfo,
+            name: name,
+          );
+    } else if (additionInfo is String) {
+      return isExtendedPublicKey == true
+          ? _walletAddService.createExtendedPublicKeyWallet(additionInfo, name, masterFingerPrint)
+          : _walletAddService.createWalletFromDescriptor(
+            descriptor: additionInfo,
+            name: name,
+            walletImportSource: importSource,
+          );
+    } else if (additionInfo is Map<String, dynamic>) {
+      return _walletAddService.createBbQrWallet(walletImportSource: importSource, json: additionInfo, name: name);
+    }
+    throw 'Unknown additionInfo type: ${additionInfo.runtimeType}';
+  }
+
   Future<ResultOfSyncFromVault> addWallet(
     Object additionInfo, {
     bool? isExtendedPublicKey,
@@ -78,92 +110,17 @@ class WalletAddScannerViewModel extends ChangeNotifier {
     const methodName = 'addWallet';
 
     try {
-      if (additionInfo is WatchOnlyWallet) {
-        return _addCoconutVaultWallet(additionInfo);
-      } else if (additionInfo is UR) {
-        if (additionInfo.type == UrType.bytes.value) {
-          return _addUrBytesWallet(_walletImportSource, additionInfo);
-        }
-        return _addBcUrWallet(_walletImportSource, additionInfo);
-      } else if (additionInfo is String) {
-        if (isExtendedPublicKey == true) {
-          return _addExtendedPublicKeyWallet(additionInfo, masterFingerPrint);
-        }
-        return _addDescriptorWallet(additionInfo);
-      } else if (additionInfo is Map<String, dynamic>) {
-        return _addBbQrWallet(_walletImportSource, additionInfo);
-      }
-      throw 'Unknown additionInfo type: ${additionInfo.runtimeType}';
+      final wallet = buildWallet(
+        additionInfo,
+        isExtendedPublicKey: isExtendedPublicKey,
+        masterFingerPrint: masterFingerPrint,
+      );
+      return additionInfo is WatchOnlyWallet
+          ? await _walletProvider.syncFromCoconutVault(wallet)
+          : await _walletProvider.syncFromThirdParty(wallet);
     } catch (e) {
       Logger.error('$className.$methodName: addWallet failed: ${e.runtimeType}');
       rethrow;
     }
-  }
-
-  Future<ResultOfSyncFromVault> _addCoconutVaultWallet(WatchOnlyWallet watchOnlyWallet) async {
-    return await _walletProvider.syncFromCoconutVault(watchOnlyWallet);
-  }
-
-  Future<ResultOfSyncFromVault> _addBcUrWallet(WalletImportSource walletImportSource, UR ur) async {
-    final name = getNextThirdPartyWalletName(
-      walletImportSource,
-      _walletProvider.walletItemList.map((e) => e.name).toList(),
-    );
-    final wallet = _walletAddService.createWalletFromUrCryptoAccount(
-      walletImportSource: walletImportSource,
-      ur: ur,
-      name: name,
-    );
-    return await _walletProvider.syncFromThirdParty(wallet);
-  }
-
-  Future<ResultOfSyncFromVault> _addUrBytesWallet(WalletImportSource walletImportSource, UR ur) async {
-    final name = getNextThirdPartyWalletName(
-      walletImportSource,
-      _walletProvider.walletItemList.map((e) => e.name).toList(),
-    );
-    final wallet = _walletAddService.createWalletFromUrBytes(
-      walletImportSource: walletImportSource,
-      ur: ur,
-      name: name,
-    );
-    return await _walletProvider.syncFromThirdParty(wallet);
-  }
-
-  Future<ResultOfSyncFromVault> _addDescriptorWallet(String descriptor) async {
-    final walletImportSource =
-        _walletImportSource == WalletImportSource.extendedPublicKey
-            ? WalletImportSource.descriptor
-            : _walletImportSource;
-    final name = getNextThirdPartyWalletName(
-      walletImportSource,
-      _walletProvider.walletItemList.map((e) => e.name).toList(),
-    );
-    final wallet = _walletAddService.createWalletFromDescriptor(
-      descriptor: descriptor,
-      name: name,
-      walletImportSource: walletImportSource,
-    );
-    return await _walletProvider.syncFromThirdParty(wallet);
-  }
-
-  Future<ResultOfSyncFromVault> _addExtendedPublicKeyWallet(String xPub, String? mfp) async {
-    final name = getNextThirdPartyWalletName(
-      _walletImportSource,
-      _walletProvider.walletItemList.map((e) => e.name).toList(),
-    );
-
-    final wallet = _walletAddService.createExtendedPublicKeyWallet(xPub, name, mfp);
-
-    return await _walletProvider.syncFromThirdParty(wallet);
-  }
-
-  Future<ResultOfSyncFromVault> _addBbQrWallet(WalletImportSource walletImportSource, Map<String, dynamic> json) async {
-    final name = getNextThirdPartyWalletName(
-      walletImportSource,
-      _walletProvider.walletItemList.map((e) => e.name).toList(),
-    );
-    final wallet = _walletAddService.createBbQrWallet(walletImportSource: walletImportSource, json: json, name: name);
-    return await _walletProvider.syncFromThirdParty(wallet);
   }
 }

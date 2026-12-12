@@ -8,6 +8,7 @@ import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/wallet_add_screen.dart';
+import 'package:coconut_wallet/screens/passphrase_hint/passphrase_hint_flows.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/widgets/common/dialogs/dialog.dart';
@@ -93,6 +94,8 @@ abstract final class WalletAddActions {
     AppRouteNames.trezorTransportSelect,
     AppRouteNames.trezorBleConnect,
     AppRouteNames.trezorUsbConnect,
+    // 힌트 찾기에서 지갑을 추가한 뒤 뒤로 가도 지난 힌트 화면이 다시 나오지 않게 한다
+    PassphraseHintFlows.routeName,
   };
 
   /// 추가한 지갑 화면으로 가면서 지갑 추가 흐름 화면을 모두 걷어 낸다.

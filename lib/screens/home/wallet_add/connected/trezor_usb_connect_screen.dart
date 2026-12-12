@@ -33,6 +33,9 @@ class TrezorUsbConnectScreen extends StatefulWidget {
   final bool resumeFromExistingSession;
   final HardwareWalletConnectMode? mode;
 
+  /// true면 기기에서 읽은 지갑([WatchOnlyWallet])을 들고 닫기만 한다. 지갑을 추가하지 않는다
+  final bool readOnly;
+
   HardwareWalletConnectMode get connectionMode =>
       mode ?? (psbtBase64 == null ? HardwareWalletConnectMode.addWallet : HardwareWalletConnectMode.sign);
 
@@ -44,9 +47,11 @@ class TrezorUsbConnectScreen extends StatefulWidget {
     this.walletFingerprint,
     this.resumeFromExistingSession = false,
     this.mode,
+    this.readOnly = false,
   }) : assert(mode != HardwareWalletConnectMode.reconnect || (walletId != null && psbtBase64 == null)),
        assert(mode != HardwareWalletConnectMode.sign || (walletId != null && psbtBase64 != null)),
-       assert(mode != HardwareWalletConnectMode.addWallet || psbtBase64 == null);
+       assert(mode != HardwareWalletConnectMode.addWallet || psbtBase64 == null),
+       assert(!readOnly || !resumeFromExistingSession);
 
   @override
   State<TrezorUsbConnectScreen> createState() => _TrezorUsbConnectScreenState();
@@ -158,6 +163,7 @@ class _TrezorUsbConnectScreenState extends State<TrezorUsbConnectScreen> {
 
   Future<void> _addWallet() async {
     if (_isAddingWallet) return;
+    if (widget.readOnly) return Navigator.pop(context, _viewModel.buildWallet());
     setState(() => _isAddingWallet = true);
     try {
       final initialResult = await _viewModel.addToWalletList();
@@ -506,7 +512,7 @@ class _TrezorUsbConnectScreenState extends State<TrezorUsbConnectScreen> {
       buttonText = t.wallet_connect_screen.guide_trezor.btn.start_signing;
       onPressed = _startSigning;
     } else if (!isSignFlow && isPaired && hasXpub) {
-      buttonText = t.wallet_connect_screen.guide_trezor.btn.add_wallet;
+      buttonText = widget.readOnly ? t.next : t.wallet_connect_screen.guide_trezor.btn.add_wallet;
       onPressed = _addWallet;
     } else if (isRetry) {
       buttonText = t.wallet_connect_screen.guide_trezor.btn.retry;

@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_design_system/coconut_design_system.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart' as wallet_ui;
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
@@ -96,8 +97,9 @@ void showWalletSyncResultErrorDialog(
 /// Returns null when the user cancels or authentication fails.
 Future<ResultOfSyncFromVault?> confirmConnectedWatchOnlyWalletAddition(
   BuildContext context,
-  ResultOfSyncFromVault result,
-) async {
+  ResultOfSyncFromVault result, {
+  String authScreenName = AnalyticsScreenNames.hotWalletAuthSheet,
+}) async {
   if (result.result != WalletSyncResult.existingWalletDifferentType) return result;
   final provider = context.read<WalletProvider>();
   final existingWallet = provider.getWalletById(result.walletId!);
@@ -109,7 +111,7 @@ Future<ResultOfSyncFromVault?> confirmConnectedWatchOnlyWalletAddition(
   if (!context.mounted || choice == null) return null;
   final removeHotWallet = choice.removeHotWallet;
   if (removeHotWallet) {
-    final authenticated = await FlutterHotWalletAuthenticator(context).authenticate();
+    final authenticated = await FlutterHotWalletAuthenticator(context, screenName: authScreenName).authenticate();
     if (!context.mounted || !authenticated) return null;
   }
   try {

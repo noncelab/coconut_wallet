@@ -361,7 +361,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             _buildCardPreview(context, viewModel),
-            if (wallet.hasLocalKey || needsPassphrase)
+            if (wallet.hasLocalKey || needsPassphrase || _hasHintRow(wallet))
               _section(t.wallet_info_screen.section_security, [
                 if (wallet.hasLocalKey)
                   _MnemonicBackupButton(
@@ -785,10 +785,10 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
   /// 이 지갑의 패스프레이즈 힌트 사본이 휴대폰에 있는지. null은 아직 읽는 중
   bool? _hintSaved;
 
-  /// 힌트 보관 행은 싱글시그 핫월렛에만 둔다(멀티시그·보기 전용은 2b)
+  /// 힌트 행은 싱글시그 지갑에만 둔다(멀티시그 없음). 보기 전용은 계정 키가 분명한 지갑만
   bool _hasHintRow(WalletItemBase wallet) =>
       widget.walletType == WalletType.singleSignature &&
-      wallet.hasLocalKey &&
+      PassphraseHintFlows.canSave(wallet) &&
       context.read<PassphraseHintService?>() != null;
 
   /// 행 F의 찾기가 도는 중
@@ -859,6 +859,27 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
     // Visibility는 보이지 않는 자식의 터치·시맨틱·포커스를 모두 막는다
     Widget room(Widget row) =>
         Visibility(visible: false, maintainSize: true, maintainAnimation: true, maintainState: true, child: row);
+    // 보기 전용 지갑은 패스프레이즈를 썼는지 앱이 알 수 없어 두 행을 함께 둔다
+    if (!wallet.hasLocalKey) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            children: [
+              room(save(saved: true)),
+              KeyedSubtree(key: const Key('wallet-info-hint-save'), child: save(saved: saved == true)),
+            ],
+          ),
+          if (PassphraseHintFlows.canFind(wallet))
+            Stack(
+              children: [
+                room(find(busy: true)),
+                KeyedSubtree(key: const Key('wallet-info-hint-find'), child: find(busy: _findingHint)),
+              ],
+            ),
+        ],
+      );
+    }
     return Stack(
       children: [
         room(save(saved: true)),

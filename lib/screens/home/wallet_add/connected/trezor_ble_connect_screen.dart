@@ -34,6 +34,9 @@ class TrezorBleConnectScreen extends StatefulWidget {
   final bool resumeFromExistingSession;
   final HardwareWalletConnectMode? mode;
 
+  /// true면 기기에서 읽은 지갑([WatchOnlyWallet])을 들고 닫기만 한다. 지갑을 추가하지 않는다
+  final bool readOnly;
+
   HardwareWalletConnectMode get connectionMode =>
       mode ?? (psbtBase64 == null ? HardwareWalletConnectMode.addWallet : HardwareWalletConnectMode.sign);
 
@@ -45,9 +48,11 @@ class TrezorBleConnectScreen extends StatefulWidget {
     this.walletFingerprint,
     this.resumeFromExistingSession = false,
     this.mode,
+    this.readOnly = false,
   }) : assert(mode != HardwareWalletConnectMode.reconnect || (walletId != null && psbtBase64 == null)),
        assert(mode != HardwareWalletConnectMode.sign || (walletId != null && psbtBase64 != null)),
-       assert(mode != HardwareWalletConnectMode.addWallet || psbtBase64 == null);
+       assert(mode != HardwareWalletConnectMode.addWallet || psbtBase64 == null),
+       assert(!readOnly || !resumeFromExistingSession);
 
   @override
   State<TrezorBleConnectScreen> createState() => _TrezorBleConnectScreenState();
@@ -194,6 +199,7 @@ class _TrezorBleConnectScreenState extends State<TrezorBleConnectScreen> {
 
   Future<void> _onAddWalletPressed(TrezorBleConnectViewModel vm) async {
     if (_isAddingWallet) return;
+    if (widget.readOnly) return Navigator.pop(context, vm.buildWallet());
     _showFullScreenLoading();
 
     final stopwatch = Stopwatch()..start();
@@ -596,7 +602,7 @@ class _TrezorBleConnectScreenState extends State<TrezorBleConnectScreen> {
         );
       };
     } else if (!isSignFlow && isPaired && hasXpub) {
-      buttonText = t.wallet_connect_screen.guide_trezor.btn.add_wallet;
+      buttonText = widget.readOnly ? t.next : t.wallet_connect_screen.guide_trezor.btn.add_wallet;
       onPressed = () => _onAddWalletPressed(vm);
     } else if (isRetry) {
       buttonText = t.wallet_connect_screen.guide_trezor.btn.retry;

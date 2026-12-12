@@ -25,12 +25,15 @@ class TrezorTransportSelectScreen extends StatelessWidget {
     this.walletFingerprint,
   });
 
-  static Future<TrezorTransport?> showSelectionSheet(BuildContext context) {
+  static Future<TrezorTransport?> showSelectionSheet(
+    BuildContext context, {
+    String screenName = 'trezor-reconnect-transport-selection',
+  }) {
     final strings = t.wallet_connect_screen.guide_trezor.transport_select;
     return CommonBottomSheets.showBottomSheet<TrezorTransport>(
       context: context,
       title: strings.title,
-      screenName: 'trezor-reconnect-transport-selection',
+      screenName: screenName,
       showDragHandle: true,
       child: Builder(
         builder:

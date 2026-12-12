@@ -28,6 +28,7 @@ import 'package:coconut_wallet/providers/view_model/wallet_add/air-gapped/wallet
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/wallet_add_mfp_input_bottom_sheet.dart';
+import 'package:coconut_wallet/screens/passphrase_hint/passphrase_hint_flows.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/wallet_add_service.dart';
 import 'package:coconut_wallet/utils/descriptor_util.dart';
@@ -51,7 +52,19 @@ const String className = 'WalletAddScannerScreen';
 class WalletAddScannerScreen extends StatefulWidget {
   final WalletImportSource importSource;
   final Function(ResultOfSyncFromVault)? onNewWalletAdded;
-  const WalletAddScannerScreen({super.key, required this.importSource, this.onNewWalletAdded});
+
+  /// true면 읽은 지갑([WatchOnlyWallet])을 들고 닫기만 한다. 카메라든 붙여넣기든 지갑을 추가하지 않는다
+  final bool readOnly;
+
+  /// 읽기 전용에서 xpub만 읽었을 때 마스터 핑거프린트를 물을지. 지갑으로 추가할 키가 아니면(열쇠만 만들 때) 묻지 않는다
+  final bool askFingerprint;
+  const WalletAddScannerScreen({
+    super.key,
+    required this.importSource,
+    this.onNewWalletAdded,
+    this.readOnly = false,
+    this.askFingerprint = true,
+  });
 
   @override
   State<WalletAddScannerScreen> createState() => _WalletAddScannerScreenState();
@@ -349,6 +362,9 @@ class _WalletAddScannerScreenState extends State<WalletAddScannerScreen> with Wi
     }
   }
 
+  /// 읽기만 하는 흐름은 지갑을 추가하지 않으므로 오류 제목도 다르다
+  String get _failedTitle => widget.readOnly ? t.alert.wallet_add.read_failed : t.alert.wallet_add.add_failed;
+
   TextSpan _em(String text) => TextSpan(text: text, style: CoconutTypography.body2_14_Bold.copyWith(height: 1.3));
 
   @override
@@ -447,7 +463,7 @@ class _WalletAddScannerScreenState extends State<WalletAddScannerScreen> with Wi
 
       if (text == null || text.isEmpty) {
         _skipNextFinalizeVibration = true;
-        await _showErrorDialog(t.alert.wallet_add.add_failed, t.alert.invalid_qr);
+        await _showErrorDialog(_failedTitle, t.alert.invalid_qr);
         return;
       }
       String? descriptor;
@@ -463,10 +479,20 @@ class _WalletAddScannerScreenState extends State<WalletAddScannerScreen> with Wi
 
       if (descriptor == null && extendedPublicKey == null) {
         _skipNextFinalizeVibration = true;
-        await _showErrorDialog(
-          t.alert.wallet_add.add_failed,
-          "${t.wallet_add_scanner_screen.paste.format_error_text} ($text)",
+        await _showErrorDialog(_failedTitle, "${t.wallet_add_scanner_screen.paste.format_error_text} ($text)");
+        return;
+      }
+
+      if (widget.readOnly) {
+        final mfp = descriptor == null && widget.askFingerprint ? await _showMfpInputBottomSheet() : null;
+        if (!mounted) return;
+        final wallet = _viewModel.buildWallet(
+          descriptor ?? extendedPublicKey!,
+          isExtendedPublicKey: descriptor == null,
+          masterFingerPrint: mfp,
         );
+        _skipNextFinalizeVibration = true;
+        Navigator.pop(context, wallet);
         return;
       }
 
@@ -491,7 +517,8 @@ class _WalletAddScannerScreenState extends State<WalletAddScannerScreen> with Wi
   Future<String?> _showMfpInputBottomSheet() async {
     final result = await CommonBottomSheets.showBottomSheet_100(
       context: context,
-      screenName: AnalyticsScreenNames.walletAddAirgapMfpSheet,
+      // 힌트 보관 안에서 읽을 때는 화면 이름에 결과가 드러나지 않게 힌트 화면 이름 하나만 쓴다
+      screenName: widget.readOnly ? PassphraseHintFlows.routeName : AnalyticsScreenNames.walletAddAirgapMfpSheet,
       isDismissible: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
@@ -552,8 +579,18 @@ class _WalletAddScannerScreenState extends State<WalletAddScannerScreen> with Wi
       }
 
       String? mfp;
-      if (_viewModel.isExtendedPublicKeyScanned) {
+      if (_viewModel.isExtendedPublicKeyScanned && (!widget.readOnly || widget.askFingerprint)) {
         mfp = await _showMfpInputBottomSheet();
+      }
+
+      if (widget.readOnly) {
+        final wallet = _viewModel.buildWallet(
+          additionInfo,
+          isExtendedPublicKey: _viewModel.isExtendedPublicKeyScanned,
+          masterFingerPrint: mfp,
+        );
+        if (mounted) Navigator.pop(context, wallet);
+        return;
       }
 
       ResultOfSyncFromVault addResult = await _viewModel.addWallet(
@@ -663,7 +700,7 @@ class _WalletAddScannerScreenState extends State<WalletAddScannerScreen> with Wi
                 ? t.wallet_add_scanner_screen.paste.mainnet_wallet_error_text
                 : t.wallet_add_scanner_screen.paste.testnet_wallet_error_text;
       }
-      await _showErrorDialog(t.alert.wallet_add.add_failed, errorMessage);
+      await _showErrorDialog(_failedTitle, errorMessage);
     }
   }
 
@@ -709,7 +746,7 @@ class _WalletAddScannerScreenState extends State<WalletAddScannerScreen> with Wi
       builder: (BuildContext dialogContext) {
         return CoconutPopup(
           languageCode: dialogContext.read<PreferenceProvider>().language,
-          title: t.alert.wallet_add.add_failed,
+          title: _failedTitle,
           description: errorMessage,
           rightButtonText: t.OK,
           onTapRight: () {

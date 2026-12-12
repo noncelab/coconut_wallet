@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/model/wallet/hot_wallet_secret.dart';
 import 'package:coconut_wallet/repository/secure_storage/hot_wallet_secret_repository.dart';
@@ -26,6 +27,7 @@ class HotWalletSecretView {
     BuildContext context, {
     required String storageKey,
     required Future<T?> Function(HotWalletPlaintext plaintext) show,
+    String authScreenName = AnalyticsScreenNames.hotWalletAuthSheet,
   }) async {
     final caller = ModalRoute.of(context);
     // 유비키를 묻고 연 보기가 읽거나 보여 주는 동안 같은 화면에서 다시 누른 것은 받지 않는다.
@@ -39,6 +41,7 @@ class HotWalletSecretView {
           (step) =>
               FlutterHotWalletAuthenticator(
                 context,
+                screenName: authScreenName,
                 isCurrent: step.isCurrent,
                 onPinSheetOpened: () {
                   step.openedSheet();

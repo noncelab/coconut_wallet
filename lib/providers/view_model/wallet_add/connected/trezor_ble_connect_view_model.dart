@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
+import 'package:coconut_wallet/model/wallet/watch_only_wallet.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/services/hardware_wallet/trezor_device.dart';
 import 'package:coconut_wallet/services/hardware_wallet/trezor_exceptions.dart';
@@ -279,7 +280,10 @@ class TrezorBleConnectViewModel extends ChangeNotifier {
     }
   }
 
-  Future<ResultOfSyncFromVault> addToWalletList() async {
+  Future<ResultOfSyncFromVault> addToWalletList() async => _walletProvider.syncFromThirdParty(buildWallet());
+
+  /// 기기에서 읽은 계정 키를 지갑으로 만들기만 한다. 지갑 목록은 건드리지 않는다
+  WatchOnlyWallet buildWallet() {
     final walletAddService = WalletAddService();
     final existingNames = _walletProvider.walletItemList.map((e) => e.name).toList();
     final String name;
@@ -294,7 +298,7 @@ class TrezorBleConnectViewModel extends ChangeNotifier {
       _fingerprint,
       walletImportSource: WalletImportSource.trezor,
     );
-    return _walletProvider.syncFromThirdParty(wallet);
+    return wallet;
   }
 
   String _resolveNameWithBase(String baseName, List<String> existingNames) {
