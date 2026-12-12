@@ -6,6 +6,7 @@ import 'package:coconut_design_system/coconut_design_system.dart'
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/widgets/features/safety/care_plus_mark.dart';
 import 'package:coconut_wallet/widgets/features/safety/care_plus_motion.dart';
@@ -18,7 +19,7 @@ import 'package:provider/provider.dart';
 
 /// Coconut Care+ 소개(페이월 PA1). 이번 빌드에 실제로 있는 Premium 기능과 기능별 모션.
 /// 모션 언어는 하나다: 나타남은 [_enter], A에서 B로 가는 움직임은 [_travel]. 기능 그림은 한 번 그려지고 멈춘다.
-enum PremiumFeature { respond, rescue, help, summary, yubikey, value, pdf, csv }
+enum PremiumFeature { respond, rescue, help, summary, yubikey, passphraseHint, value, pdf, csv }
 
 const _enter = Curves.easeOutCubic;
 const _travel = Curves.easeInOutCubic;
@@ -27,6 +28,13 @@ const _travel = Curves.easeInOutCubic;
 double _seg(double t, double a, double b, [Curve curve = _enter]) =>
     curve.transform(((t - a) / (b - a)).clamp(0.0, 1.0));
 
+/// 이 앱에서 실제로 쓸 수 있는 Care+ 기능. 소개 카드, 아이콘 줄, 비교표가 모두 이 목록을 쓴다.
+/// 패스프레이즈 힌트는 서비스가 있을 때만 넣는다: 서버 주소가 없으면 진입점이 모두 숨으므로 팔지도 않는다
+List<PremiumFeature> premiumFeaturesOf(BuildContext context) => [
+  for (final feature in PremiumFeature.values)
+    if (feature != PremiumFeature.passphraseHint || context.read<PassphraseHintService?>() != null) feature,
+];
+
 extension PremiumFeatureCopy on PremiumFeature {
   String get iconPath => switch (this) {
     PremiumFeature.respond => FeaturePremiumIconPath.respond,
@@ -34,6 +42,7 @@ extension PremiumFeatureCopy on PremiumFeature {
     PremiumFeature.help => FeaturePremiumIconPath.help,
     PremiumFeature.summary => FeaturePremiumIconPath.summary,
     PremiumFeature.yubikey => FeaturePremiumIconPath.yubikey,
+    PremiumFeature.passphraseHint => FeaturePremiumIconPath.passphraseHint,
     PremiumFeature.value => FeaturePremiumIconPath.value,
     PremiumFeature.pdf => FeaturePremiumIconPath.pdf,
     PremiumFeature.csv => FeaturePremiumIconPath.csv,
@@ -45,6 +54,7 @@ extension PremiumFeatureCopy on PremiumFeature {
     PremiumFeature.help => t.premium.paywall.value_guide_title,
     PremiumFeature.summary => t.premium.intro.summary_title,
     PremiumFeature.yubikey => t.premium.intro.yubikey_title,
+    PremiumFeature.passphraseHint => t.premium.intro.hint_title,
     PremiumFeature.value => t.premium.intro.value_title,
     PremiumFeature.pdf => t.tx_export.pdf_title,
     PremiumFeature.csv => t.premium.intro.csv_title,
@@ -56,6 +66,7 @@ extension PremiumFeatureCopy on PremiumFeature {
     PremiumFeature.help => t.premium.paywall.value_guide_body,
     PremiumFeature.summary => t.premium.intro.summary_body,
     PremiumFeature.yubikey => t.premium.intro.yubikey_body,
+    PremiumFeature.passphraseHint => t.premium.intro.hint_body,
     PremiumFeature.value => t.premium.intro.value_body,
     PremiumFeature.pdf => t.premium.intro.pdf_body,
     PremiumFeature.csv => t.premium.intro.csv_body,
@@ -74,7 +85,7 @@ class PremiumIntro extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final rest = [
-      for (final feature in PremiumFeature.values)
+      for (final feature in premiumFeaturesOf(context))
         if (!featured.contains(feature)) feature,
     ];
     return Column(
@@ -286,6 +297,8 @@ class PremiumIntroHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
+    final features = premiumFeaturesOf(context);
+    final count = features.length;
     return CarePlusEntrance(
       builder:
           (motion, mark) => Column(
@@ -318,19 +331,26 @@ class PremiumIntroHero extends StatelessWidget {
                     CoconutLayout.spacing_500h,
                     ExcludeSemantics(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 316),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            for (final feature in PremiumFeature.values)
-                              Container(
-                                width: 32,
-                                height: 32,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(color: colors.surface, shape: BoxShape.circle),
-                                child: _FeatureIcon(feature, size: 18),
-                              ),
-                          ],
+                        // 넓은 화면에서 원 32, 사이 60/7(여덟 개가 316에 놓이던 간격)을 넘겨 벌어지지 않는다
+                        constraints: BoxConstraints(maxWidth: count * 32 + (count - 1) * 60 / 7),
+                        child: LayoutBuilder(
+                          builder: (context, box) {
+                            // 좁은 화면에서는 원을 줄여 모두 한 줄에 둔다. 사이는 4 이상 남긴다
+                            final size = math.min(32.0, (box.maxWidth - 4 * (count - 1)) / count);
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                for (final feature in features)
+                                  Container(
+                                    width: size,
+                                    height: size,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(color: colors.surface, shape: BoxShape.circle),
+                                    child: _FeatureIcon(feature, size: size * 18 / 32),
+                                  ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -589,6 +609,8 @@ class _ScenePainter extends CustomPainter {
         _summary();
       case PremiumFeature.yubikey:
         _yubikey();
+      case PremiumFeature.passphraseHint:
+        _hint();
       case PremiumFeature.value:
         _value();
       case PremiumFeature.pdf:
@@ -846,6 +868,60 @@ class _ScenePainter extends CustomPainter {
     _c.drawLine(Offset(ox + 54, 70), Offset(ox + 54, 75), _stroke(strong, a0, 2));
     final pulse = _seg(t, .78, 1);
     if (pulse > 0 && pulse < 1) _c.drawCircle(Offset(ox + 54, 66), 24 + 12 * pulse, _grad(.5 * (1 - pulse), 1.5));
+  }
+
+  /// 패스프레이즈 힌트: 나만 아는 힌트를 적은 쪽지가 암호화되어, 글이 가려진 채 잠긴 보관함에 들어간다
+  void _hint() {
+    final cx = _w / 2, t = _t;
+    final note = RRect.fromRectAndRadius(Rect.fromLTRB(cx - 102, 22, cx - 30, 98), _r8);
+    _c.drawRRect(note, _fill(paper, .5 * _seg(t, 0, .25)));
+    _partial(Path()..addRRect(note), _seg(t, 0, .35), _line());
+    // 전구: 기능 아이콘과 같은 그림
+    final lit = _seg(t, .14, .36);
+    final bulb = Offset(cx - 84, 41);
+    _c.drawCircle(bulb, 6, _gradFill(.3 * lit));
+    _c.drawCircle(bulb, 6, _grad(lit));
+    _c.drawLine(bulb + const Offset(-2.5, 10), bulb + const Offset(2.5, 10), _grad(lit));
+    _grow(Offset(cx - 70, 41), 28, _seg(t, .2, .4), _stroke(strong, 1, 2));
+    for (final (i, width) in [48.0, 32.0].indexed) {
+      _grow(Offset(cx - 90, 66.0 + 14 * i), width, _seg(t, .28 + .07 * i, .5 + .07 * i), _line());
+    }
+
+    for (var i = 0; i < 4; i++) {
+      final x = cx - 20 + 11.0 * i;
+      _c.drawLine(Offset(x, 60), Offset(x + 5, 60), _grad(_seg(t, .42 + .05 * i, .54 + .05 * i)));
+    }
+
+    final box = RRect.fromRectAndRadius(Rect.fromLTRB(cx + 30, 36, cx + 102, 84), const Radius.circular(12));
+    final a1 = _seg(t, .52, .78);
+    _c.drawRRect(box, _fill(paper, .5 * a1));
+    _c.drawRRect(box, _gradFill(.16 * a1));
+    _partial(Path()..addRRect(box), a1, _grad());
+    // 힌트는 가려진 글로만 들어 있다
+    for (var i = 0; i < 4; i++) {
+      final a = _seg(t, .64 + .05 * i, .78 + .05 * i);
+      _c.drawCircle(Offset(cx + 48 + 12.0 * i, 60), 3 * a, _fill(strong, a));
+    }
+    final locked = _seg(t, .8, .94);
+    if (locked > 0) {
+      final at = Offset(cx + 96, 40);
+      _c.drawCircle(at, 11, _fill(paper, locked));
+      _c.drawCircle(at, 11, _grad(locked, 1.5));
+      _c.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromCenter(center: at + const Offset(0, 2.5), width: 11, height: 8), _r6 / 3),
+        _gradFill(locked),
+      );
+      _c.drawPath(
+        Path()
+          ..moveTo(at.dx - 3, at.dy - 1.5)
+          ..lineTo(at.dx - 3, at.dy - 3)
+          ..arcToPoint(Offset(at.dx + 3, at.dy - 3), radius: const Radius.circular(3))
+          ..lineTo(at.dx + 3, at.dy - 1.5),
+        _grad(locked, 1.5),
+      );
+    }
+    final pulse = _seg(t, .8, 1);
+    if (pulse > 0 && pulse < 1) _c.drawCircle(Offset(cx + 66, 60), 38 + 12 * pulse, _grad(.5 * (1 - pulse), 1.5));
   }
 
   /// 당시 가치 → 지금 가치: 거래한 날의 점에서 오늘의 점까지 시세 선이 그려진다

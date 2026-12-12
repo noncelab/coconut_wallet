@@ -3018,6 +3018,8 @@ premium:
     summary_body: "Al terminar, puedes revisar la transacción sospechosa, la de respuesta y el estado de la billetera en un mismo lugar."
     yubikey_title: "Bloqueo con YubiKey"
     yubikey_body: "Registra tu YubiKey para añadir una verificación al abrir la app, antes de enviar bitcoin y al consultar la frase mnemónica guardada."
+    hint_title: "Pista para la frase de contraseña"
+    hint_body: "Guarda una pista cifrada que solo tú entiendas por si olvidas tu frase de contraseña. Puedes recuperarla en un teléfono nuevo con tu frase mnemónica."
     value_title: "Valor en la fecha de la transacción y hoy"
     value_body: "Compara cuánto valía el bitcoin que enviaste o recibiste aquel día con lo que vale hoy."
     pdf_body: "Guarda los saldos de tus billeteras, el historial de transacciones y los resultados de los controles de seguridad en un PDF."

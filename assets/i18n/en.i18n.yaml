@@ -3017,6 +3017,8 @@ premium:
     summary_body: "After you respond, you can review the suspicious transaction, your response transaction and the wallet’s status together."
     yubikey_title: "YubiKey Lock"
     yubikey_body: "Register your YubiKey for an extra check when you open the app, before you send bitcoin and when you view your saved mnemonic phrase."
+    hint_title: "Passphrase hint"
+    hint_body: "Keep an encrypted hint only you understand, in case you forget your passphrase. Find it again with your mnemonic on a new phone."
     value_title: "Transaction value then and now"
     value_body: "Compare what the bitcoin you sent or received was worth that day with what it’s worth today."
     pdf_body: "Save each wallet’s balance, transaction history and safety checks in one PDF."

@@ -76,7 +76,8 @@ List<PremiumFeature> premiumFeaturedFor(PaywallSource source) => switch (source)
   PaywallSource.rescue => const [PremiumFeature.rescue],
   PaywallSource.report => const [PremiumFeature.pdf, PremiumFeature.csv],
   PaywallSource.yubikey => const [PremiumFeature.yubikey],
-  PaywallSource.subscription || PaywallSource.passphraseHint => const [],
+  PaywallSource.passphraseHint => const [PremiumFeature.passphraseHint],
+  PaywallSource.subscription => const [],
 };
 
 /// Coconut Premium 페이월(PA1 소개 → PA2 무료와 비교 → PA3 플랜을 한 화면에). Premium 카드·칩·설정에서만 연다
@@ -565,12 +566,14 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> with SelfLo
     final paywall = t.premium.paywall;
     final intro = t.premium.intro;
     final both = [intro.row_detect, paywall.row_guide, paywall.row_build_yourself, intro.row_csv];
+    final features = premiumFeaturesOf(context);
     final premiumOnly = [
       PremiumFeature.respond.title,
       paywall.row_rescue,
       paywall.row_help,
       PremiumFeature.summary.title,
       PremiumFeature.yubikey.title,
+      if (features.contains(PremiumFeature.passphraseHint)) PremiumFeature.passphraseHint.title,
       intro.row_value,
       PremiumFeature.pdf.title,
       PremiumFeature.csv.title,

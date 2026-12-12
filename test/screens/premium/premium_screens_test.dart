@@ -21,6 +21,8 @@ import 'package:coconut_wallet/screens/premium/premium_subscriber_intro_screen.d
 import 'package:coconut_wallet/screens/premium/premium_subscription_screen.dart';
 import 'package:coconut_wallet/screens/settings/app_settings/app_settings_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
+import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
+import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart' show InlineActionButton;
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
@@ -38,6 +40,7 @@ import '../../analytics/screen_view_recorder.dart';
 import '../../fixtures/cjk_test_font.dart';
 import '../../fixtures/m14_entitlement.dart';
 import '../../fixtures/thai_test_font.dart';
+import '../../services/passphrase_hint/fake_passphrase_hint_api.dart';
 import '../safety/safety_test_harness.dart' show useLocale, usePhoneSize;
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
@@ -140,9 +143,12 @@ class _ThrowingPremium extends FakeEntitlementService {
 void main() {
   setUpAll(() => VisibilityDetectorController.instance.updateInterval = Duration.zero);
   tearDownAll(() => VisibilityDetectorController.instance.updateInterval = const Duration(milliseconds: 500));
+  // 힌트 서버 주소가 있는 앱(서비스 있음)이 기본이다. false면 주소가 없는 앱
+  var hintService = true;
   setUp(() {
     LocaleSettings.setLocaleSync(AppLocale.ko);
     NetworkType.setNetworkType(NetworkType.regtest);
+    hintService = true;
   });
 
   Widget withServices(EntitlementService? premium, Widget child, {ScreenViewRecorder? recorder}) => MultiProvider(
@@ -154,6 +160,15 @@ void main() {
       ChangeNotifierProvider<PreferenceProvider>.value(value: _Preferences()),
       ChangeNotifierProvider<AuthProvider>.value(value: _Auth()),
       if (premium != null) Provider<EntitlementService>.value(value: premium),
+      Provider<PassphraseHintService?>.value(
+        value:
+            hintService
+                ? PassphraseHintService(
+                  api: FakePassphraseHintApi(),
+                  storage: SecureStorageRepository.withStorage(MemorySecureStorage()),
+                )
+                : null,
+      ),
     ],
     child: child,
   );
@@ -816,6 +831,7 @@ void main() {
         (PaywallSource.subscription, <PremiumFeature>[]),
         (PaywallSource.report, [PremiumFeature.pdf, PremiumFeature.csv]),
         (PaywallSource.yubikey, [PremiumFeature.yubikey]),
+        (PaywallSource.passphraseHint, [PremiumFeature.passphraseHint]),
       ]) {
         testWidgets('${source.name}로 들어오면 그 기능이 맨 위 강조 카드로 오고 나머지가 순서대로 이어진다', (tester) async {
           await pumpPaywall(tester, FakeEntitlementService(products: _products), source: source);
@@ -1016,6 +1032,98 @@ void main() {
           PremiumFeature.yubikey,
         ]);
       });
+
+      testWidgets('힌트 서비스가 없으면 맨 위 아이콘 줄은 전과 같다: 390에서 폭 316, 사이 60/7', (tester) async {
+        hintService = false;
+        usePhoneSize(tester);
+        await pumpPaywall(tester, FakeEntitlementService(products: _products));
+        final icons =
+            find
+                .descendant(
+                  of: find.byType(PremiumIntroHero),
+                  matching: find.byWidgetPredicate(
+                    (widget) => widget is SvgPicture && widget.bytesLoader is SvgAssetLoader && widget.width == 18,
+                  ),
+                )
+                .evaluate()
+                .map((element) => tester.getRect(find.byElementPredicate((e) => e == element)))
+                .toList();
+        expect(icons, hasLength(8));
+        // 아이콘 18은 원 32의 가운데에 있다
+        expect(icons.last.right - icons.first.left + 14, closeTo(316, .01));
+        for (var i = 1; i < icons.length; i++) {
+          expect(icons[i].left - icons[i - 1].left - 32, closeTo(60 / 7, .01));
+        }
+      });
+
+      // 서버 주소가 없으면 앱의 힌트 진입점이 모두 숨는다. 그때는 페이월과 구독자 소개도 힌트를 내세우지 않는다
+      for (final (subscriber, available) in [(false, true), (false, false), (true, true), (true, false)]) {
+        testWidgets(
+          '패스프레이즈 힌트는 서비스가 ${available ? '있을' : '없을'} 때 ${subscriber ? '구독자 소개' : '페이월'}에 ${available ? '한 번씩 나온다' : '나오지 않는다'}',
+          (tester) async {
+            hintService = available;
+            usePhoneSize(tester);
+            if (subscriber) {
+              await tester.pumpWidget(
+                app(
+                  FakeEntitlementService(products: _products, initial: const PremiumState(PremiumStatus.active)),
+                  Builder(
+                    builder:
+                        (context) => Scaffold(
+                          body: TextButton(
+                            onPressed:
+                                () => PremiumSubscriberIntroScreen.open(context, source: PaywallSource.subscription),
+                            child: const Text('open'),
+                          ),
+                        ),
+                  ),
+                ),
+              );
+              await tester.tap(findText('open'));
+              await tester.pumpAndSettle();
+              expect(find.byKey(const Key('premium-subscriber-intro')), findsOneWidget);
+            } else {
+              await pumpPaywall(tester, FakeEntitlementService(products: _products));
+            }
+            final shown = available ? findsOneWidget : findsNothing;
+            final features = [
+              for (final feature in PremiumFeature.values)
+                if (available || feature != PremiumFeature.passphraseHint) feature,
+            ];
+            // 카드
+            expect(find.byKey(const Key('premium-intro-passphraseHint')), shown);
+            expect(
+              tester.widgetList<PremiumFeatureCard>(find.byType(PremiumFeatureCard)).expand((card) => card.features),
+              features,
+            );
+            // 맨 위 아이콘 줄: 보이는 기능 수만큼만
+            Finder icon(PremiumFeature feature) => find.descendant(
+              of: find.byType(PremiumIntroHero),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is SvgPicture &&
+                    widget.bytesLoader is SvgAssetLoader &&
+                    (widget.bytesLoader as SvgAssetLoader).assetName == feature.iconPath,
+              ),
+            );
+            for (final feature in PremiumFeature.values) {
+              expect(icon(feature), features.contains(feature) ? findsOneWidget : findsNothing, reason: feature.name);
+            }
+            // 제목: 카드에 한 번, 페이월이면 비교표에 한 번 더
+            expect(
+              findText(t.premium.intro.hint_title),
+              findsNWidgets(
+                !available
+                    ? 0
+                    : subscriber
+                    ? 1
+                    : 2,
+              ),
+            );
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
     });
   });
 

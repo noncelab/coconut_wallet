@@ -3016,6 +3016,8 @@ premium:
     summary_body: "Nach einem Vorfall siehst du die verdächtige Transaktion, deine Reaktion darauf und den Status der Wallet auf einer Seite."
     yubikey_title: "YubiKey-Sperre"
     yubikey_body: "Mit einem registrierten YubiKey bestätigst du das Öffnen der App und das Anzeigen deiner gespeicherten Mnemonik. Auch vor dem Senden von Bitcoin ist eine Bestätigung nötig."
+    hint_title: "Hinweis zur Passphrase"
+    hint_body: "Speichere für den Fall, dass du deine Passphrase vergisst, einen verschlüsselten Hinweis, den nur du verstehst. Mit deiner Mnemonik findest du ihn auch auf einem neuen Smartphone wieder."
     value_title: "Wert damals und heute"
     value_body: "Vergleiche, was deine gesendeten oder empfangenen Bitcoin am Tag der Transaktion wert waren und was sie heute wert sind."
     pdf_body: "Speichere die Guthaben deiner Wallets, deine Transaktionen und die Ergebnisse der Sicherheitsprüfung in einer PDF-Datei."

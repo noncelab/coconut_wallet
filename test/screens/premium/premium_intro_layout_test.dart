@@ -10,6 +10,8 @@ import 'package:coconut_wallet/widgets/features/safety/care_plus_badge.dart';
 import 'package:coconut_wallet/widgets/features/safety/care_plus_mark.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
+import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
+import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
@@ -17,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
+import '../../services/passphrase_hint/fake_passphrase_hint_api.dart';
 import '../../fixtures/cjk_test_font.dart';
 import '../../fixtures/thai_test_font.dart';
 import '../safety/safety_test_harness.dart' show useLocale;
@@ -156,6 +159,13 @@ void main() {
               MultiProvider(
                 providers: [
                   Provider<AnalyticsService>(create: (_) => AnalyticsService(null, true)),
+                  // 힌트 서비스가 있는 앱: 아이콘과 카드가 가장 많은 경우를 본다
+                  Provider<PassphraseHintService?>.value(
+                    value: PassphraseHintService(
+                      api: FakePassphraseHintApi(),
+                      storage: SecureStorageRepository.withStorage(MemorySecureStorage()),
+                    ),
+                  ),
                   Provider<EntitlementService>.value(
                     value: FakeEntitlementService(
                       initial: PremiumState(subscribed ? PremiumStatus.active : PremiumStatus.none),

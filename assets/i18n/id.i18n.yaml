@@ -3074,6 +3074,8 @@ premium:
     summary_body: "Setelah insiden ditangani, Anda bisa melihat transaksi yang mencurigakan, transaksi penanganan, dan status dompet di satu layar."
     yubikey_title: "Kunci YubiKey"
     yubikey_body: "Daftarkan YubiKey Anda untuk verifikasi tambahan saat membuka aplikasi, sebelum mengirim bitcoin, dan saat melihat seed phrase yang tersimpan."
+    hint_title: "Petunjuk passphrase"
+    hint_body: "Untuk berjaga-jaga jika Anda lupa passphrase, simpan petunjuk terenkripsi yang hanya Anda pahami. Anda bisa menemukannya lagi di ponsel baru dengan seed phrase Anda."
     value_title: "Nilai pada hari transaksi dan sekarang"
     value_body: "Bandingkan nilai bitcoin yang Anda kirim atau terima pada hari transaksi dengan nilainya hari ini."
     pdf_body: "Simpan saldo setiap dompet, riwayat transaksi, dan hasil pemeriksaan keamanan dalam satu PDF."
