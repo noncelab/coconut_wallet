@@ -721,11 +721,13 @@ class SafetyStatusBanner extends StatelessWidget {
               ),
             ],
           ),
-          CoconutLayout.spacing_150h,
-          Padding(
-            padding: const EdgeInsets.only(left: 28),
-            child: Text(safetyKoText(body), style: CoconutTypography.body3_12.setColor(colors.primaryText)),
-          ),
+          if (body.isNotEmpty) ...[
+            CoconutLayout.spacing_150h,
+            Padding(
+              padding: const EdgeInsets.only(left: 28),
+              child: Text(safetyKoText(body), style: CoconutTypography.body3_12.setColor(colors.primaryText)),
+            ),
+          ],
           if (hasLink)
             Align(
               alignment: Alignment.centerRight,

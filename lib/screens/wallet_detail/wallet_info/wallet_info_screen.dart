@@ -48,6 +48,11 @@ import 'package:coconut_wallet/widgets/features/safety/wallet_health_cards.dart'
 import 'package:coconut_wallet/screens/safety/watch_only_verification_screen.dart';
 import 'package:coconut_wallet/widgets/features/safety/wallet_safety_status_row.dart';
 import 'package:coconut_wallet/screens/common/hot_wallet_secret_view.dart';
+import 'package:coconut_wallet/screens/passphrase_hint/passphrase_hint_flows.dart';
+import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_crypto.dart';
+import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_service.dart';
+import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart' show PremiumChip;
+import 'package:coconut_lib/coconut_lib.dart' show SingleSignatureWallet;
 import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
 import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/wallet_add_mfp_input_bottom_sheet.dart';
@@ -374,6 +379,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
                       onPressed: () => _showPassphraseCheck(viewModel),
                     ),
                   ),
+                if (_buildHintRow(wallet, needsPassphrase) case final row?) row,
               ]),
             _section(t.wallet_info_screen.section_details, _buildDetailRows(context, viewModel)),
             if (viewModel.isBitBox02Wallet || viewModel.isTrezorWallet)
@@ -776,9 +782,99 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
     );
   }
 
+  /// 이 지갑의 패스프레이즈 힌트 사본이 휴대폰에 있는지. null은 아직 읽는 중
+  bool? _hintSaved;
+
+  /// 힌트 보관 행은 싱글시그 핫월렛에만 둔다(멀티시그·보기 전용은 2b)
+  bool _hasHintRow(WalletItemBase wallet) =>
+      widget.walletType == WalletType.singleSignature &&
+      wallet.hasLocalKey &&
+      context.read<PassphraseHintService?>() != null;
+
+  /// 행 F의 찾기가 도는 중
+  bool _findingHint = false;
+
+  Future<void> _loadHint() async {
+    // 지갑을 지우는 중에 돌아오면 목록에 없다
+    final wallet = context.read<WalletProvider>().walletItemList.where((w) => w.id == widget.id).firstOrNull;
+    if (wallet == null || !_hasHintRow(wallet)) return;
+    final cache = await context.read<PassphraseHintService?>()!.load(
+      widget.id,
+      protectedKey: PassphraseHintCrypto.accountKey(
+        (wallet.walletBase as SingleSignatureWallet).keyStore.extendedPublicKey,
+      ),
+    );
+    if (mounted) setState(() => _hintSaved = cache != null);
+  }
+
+  Future<void> _openSaveHint(WalletItemBase wallet) async {
+    await PassphraseHintFlows.instance.openSave(context, wallet: wallet);
+    if (mounted) await _loadHint();
+  }
+
+  Future<void> _openFindHint(WalletItemBase wallet) async {
+    if (_findingHint) return;
+    setState(() => _findingHint = true);
+    try {
+      await PassphraseHintFlows.instance.openFind(
+        context,
+        wallet: wallet,
+        // 삭제 오버레이는 라우트가 아니라서, 지우는 중인 지갑 위에 늦은 결과가 뜨지 않게 직접 본다
+        stillValid:
+            () =>
+                mounted &&
+                !context.loaderOverlay.visible &&
+                context.read<WalletProvider>().walletItemList.any((w) => w.id == widget.id),
+        // 결과 팝업이나 다음 화면 뒤에서 "확인하는 중"이 남지 않게 먼저 내린다
+        onSettled: () {
+          if (mounted) setState(() => _findingHint = false);
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _findingHint = false);
+    }
+    if (mounted) await _loadHint();
+  }
+
+  /// 행 S(힌트 보관) 또는 행 F(힌트 찾기). 될 수 있는 행을 보이지 않게 함께 깔아 가장 큰 높이를 늘 잡는다.
+  /// 사본을 읽은 뒤에도, 저장·삭제로 행이 바뀐 뒤에도, 찾는 중 문구가 붙어도 아래 행이 밀리지 않는다
+  Widget? _buildHintRow(WalletItemBase wallet, bool needsPassphrase) {
+    if (!_hasHintRow(wallet)) return null;
+    final saved = _hintSaved;
+    Widget save({required bool saved}) => PremiumChip.builder(
+      (badge) => _walletInfoMenu(
+        title: t.passphrase_hint.row_save,
+        subWidget: saved ? Text(t.passphrase_hint.row_saved_status, style: _menuSubTextStyle) : null,
+        badge: badge,
+        fitValue: true,
+        onPressed: () => _openSaveHint(wallet),
+      ),
+    );
+    Widget find({required bool busy}) => _walletInfoMenu(
+      title: t.passphrase_hint.row_find,
+      subWidget: busy ? Text(t.passphrase_hint.find.checking, style: _menuSubTextStyle) : null,
+      enabled: !busy,
+      onPressed: () => _openFindHint(wallet),
+    );
+    // Visibility는 보이지 않는 자식의 터치·시맨틱·포커스를 모두 막는다
+    Widget room(Widget row) =>
+        Visibility(visible: false, maintainSize: true, maintainAnimation: true, maintainState: true, child: row);
+    return Stack(
+      children: [
+        room(save(saved: true)),
+        if (!needsPassphrase) room(find(busy: true)),
+        if (needsPassphrase || saved == true)
+          KeyedSubtree(key: const Key('wallet-info-hint-save'), child: save(saved: saved == true))
+        else if (saved == false)
+          KeyedSubtree(key: const Key('wallet-info-hint-find'), child: find(busy: _findingHint)),
+      ],
+    );
+  }
+
   @override
   void initState() {
     super.initState();
+    _loadHint();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _setOverlayLoading(false);
       if (widget.showMfpInput) {
@@ -947,11 +1043,14 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
   Future<void> _deleteWalletAndGoToEntryPoint(WalletInfoViewModel viewModel) async {
     final navigator = Navigator.of(context);
     final languageCode = context.read<PreferenceProvider>().language;
+    final hints = context.read<PassphraseHintService?>();
 
     _setOverlayLoading(true);
 
     try {
       await viewModel.deleteWallet();
+      // 돌고 있던 힌트 확인이 늦게 끝나 사본을 되살리지 않게 한다. 그 확인을 기다리며 화면을 붙잡지는 않는다
+      unawaited(hints?.forgetLocal(widget.id));
 
       _setOverlayLoading(false);
 
@@ -1160,6 +1259,15 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
     Text? subWidget,
     Widget? trailing,
     Widget? titleTrailing,
+
+    /// 값과 화살표 사이의 Care+ 배지 자리(비상 목적지 행과 같은 순서)
+    Widget? badge,
+
+    /// true면 값을 줄여 한 줄에 끼우지 않는다. 다 들어갈 때만 한 줄, 아니면 두 줄
+    bool fitValue = false,
+
+    /// false면 같은 모양과 높이로 누를 수만 없다
+    bool enabled = true,
     TextStyle? titleStyle,
     bool showArrowRight = true,
     bool indent = false,
@@ -1202,7 +1310,8 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
 
           final titleWidth = widthOf(titleText) + (titleTrailing == null ? 0 : _titleTrailingWidth);
           final remaining = constraints.maxWidth - titleWidth - 8;
-          if (remaining > 0 && (!large || widthOf(subWidget) <= remaining)) return line;
+          final shrinks = !large && !fitValue;
+          if (remaining > 0 && (shrinks || widthOf(subWidget) <= remaining)) return line;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1225,6 +1334,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
         child: Row(
           children: [
             Expanded(child: content()),
+            if (badge != null) ...[CoconutLayout.spacing_200w, badge],
             if (trailing != null || showArrowRight) ...[
               const SizedBox(width: _trailingGap),
               trailing ?? const _RowArrow(),
@@ -1236,7 +1346,9 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
     if (onPressed == null) return row;
     return ShrinkAnimationButton(
       onPressed: onPressed,
+      isActive: enabled,
       defaultColor: Colors.transparent,
+      disabledColor: Colors.transparent,
       pressedOverlayColor: context.coconutColors.primaryText,
       pressedOverlayOpacity: 0.08,
       borderRadius: 12,

@@ -18,7 +18,8 @@ import 'package:coconut_design_system/coconut_design_system.dart'
         CoconutToastLevel,
         CoconutPopup,
         CoconutTextField,
-        CoconutTextFieldStyle;
+        CoconutTextFieldStyle,
+        CoconutUnderlinedButton;
 import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
@@ -32,9 +33,12 @@ import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/hot_wallet_app
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/widgets/mnemonic_input_section.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/widgets/passphrase_options_section.dart';
+import 'package:coconut_wallet/screens/passphrase_hint/passphrase_hint_flows.dart';
+import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/utils/wallet_sync_result_util.dart';
 import 'package:coconut_wallet/utils/wallet_name_util.dart';
@@ -1051,6 +1055,22 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
               _scheduleMasterFingerprintUpdate();
             },
           ),
+          if (context.read<PassphraseHintService?>() != null && viewModel.isMnemonicValid)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: CoconutUnderlinedButton(
+                key: const ValueKey('hot-wallet-restore-find-hint'),
+                // 찾는 동안에는 같은 자리에 진행 문구를 보이고 누를 수 없게 한다
+                text: _isFindingHint ? t.passphrase_hint.intro.checking : t.passphrase_hint.find.restore_link,
+                isActive: !_isFindingHint,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                flushStart: true,
+                textStyle: CoconutTypography.body3_12,
+                defaultColor: context.coconutColors.secondaryTextStrong,
+                wrapLabel: true,
+                onTap: () => _findPassphraseHint(viewModel),
+              ),
+            ),
           CoconutLayout.spacing_200h,
           SingleButton(
             key: const ValueKey('hot-wallet-store-passphrase'),
@@ -1077,6 +1097,40 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
         ],
       ),
     );
+  }
+
+  bool _isFindingHint = false;
+
+  /// 보관한 힌트로 패스프레이즈를 맞히면 입력칸에 넣는다.
+  /// 그 사이 니모닉이 바뀌었거나, 복구를 시작했거나, 입력칸이 화면에 없으면(SeedQR, 옵션 끔) 늦은 결과를 열지도 넣지도 않는다.
+  /// 기다리며 패스프레이즈 칸에 친 글은 확인된 답으로 바꾼다(그대로 두면 확인하지 않은 값으로 복구하게 된다)
+  Future<void> _findPassphraseHint(HotWalletRestoreViewModel viewModel) async {
+    if (_isFindingHint) return;
+    final mnemonic = viewModel.words.join(' ');
+    bool stillValid() =>
+        mounted &&
+        !_isSubmitting &&
+        // 옵션을 끄거나 SeedQR로 바꾸면(카메라 권한을 묻는 동안 포함) 입력칸은 다음 프레임에야 사라진다
+        viewModel.usePassphrase &&
+        _inputMode == _RestoreInputMode.mnemonic &&
+        !_isRequestingCameraPermission &&
+        _passphraseFieldKey.currentContext != null &&
+        viewModel.words.join(' ') == mnemonic;
+    setState(() => _isFindingHint = true);
+    try {
+      final found = await PassphraseHintFlows.instance.findForRestore(
+        context,
+        mnemonic: mnemonic,
+        stillValid: stillValid,
+        // 결과 팝업이나 다음 화면 뒤에서 진행 문구가 남지 않게 먼저 내린다
+        onSettled: () {
+          if (mounted) setState(() => _isFindingHint = false);
+        },
+      );
+      if (found != null && stillValid()) _passphraseController.text = found;
+    } finally {
+      if (mounted) setState(() => _isFindingHint = false);
+    }
   }
 
   void _setStorePassphrase(bool value) {

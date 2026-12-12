@@ -144,6 +144,27 @@ void main() {
     });
   }
 
+  testWidgets('a title-only SafetyStatusBanner has no body line or gap', (tester) async {
+    const variant = CoconutThemeVariant.dark;
+    final colors = resolveCoconutThemeExtension(variant: variant).colors;
+    await tester.pumpWidget(
+      _app(
+        variant,
+        SafetyStatusBanner(
+          background: colors.warningSurface,
+          iconPath: 'assets/svg/common/state/triangle-warning.svg',
+          iconColor: colors.warningText,
+          title: 'Title',
+          body: '',
+        ),
+      ),
+    );
+    final banner = find.byType(SafetyStatusBanner);
+    final titleRow = find.descendant(of: banner, matching: find.byType(Row));
+    expect(find.descendant(of: banner, matching: find.text('')), findsNothing);
+    expect(tester.getSize(banner).height, tester.getSize(titleRow).height + 2 * 16);
+  });
+
   // D16: 배너 아이콘은 글자 배율이 커져도 제목 첫 줄 가운데에 있다(R3)
   testWidgets('the banner icon stays centred on the first title line at 2.0x', (tester) async {
     final colors = resolveCoconutThemeExtension(variant: CoconutThemeVariant.light).colors;

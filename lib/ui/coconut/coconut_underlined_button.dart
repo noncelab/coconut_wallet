@@ -21,6 +21,9 @@ class CoconutUnderlinedButton extends StatefulWidget {
   final String? semanticsLabel;
   final bool ensureMinTouchTarget;
 
+  /// Align the label with the text column and keep the default tap width on the trailing side.
+  final bool flushStart;
+
   /// Keep the requested text size where a footer can make room for more lines.
   final bool wrapLabel;
 
@@ -39,6 +42,7 @@ class CoconutUnderlinedButton extends StatefulWidget {
     this.textAlign = TextAlign.center,
     this.semanticsLabel,
     this.ensureMinTouchTarget = false,
+    this.flushStart = false,
     this.wrapLabel = false,
   }) : assert(!ellipsize || !wrapLabel),
        textStyle = textStyle ?? CoconutTypography.body2_14_Bold;
@@ -59,19 +63,25 @@ class _CoconutUnderlinedButtonState extends State<CoconutUnderlinedButton> {
     final label = Text(
       widget.text,
       semanticsLabel: widget.semanticsLabel,
-      textAlign: widget.textAlign,
+      textAlign: widget.flushStart ? TextAlign.start : widget.textAlign,
       maxLines: widget.wrapLabel ? null : widget.maxLines,
       softWrap: widget.wrapLabel || !singleLine,
       overflow: widget.ellipsize ? TextOverflow.ellipsis : null,
       style: singleLine ? style : style.copyWith(decoration: TextDecoration.underline, decorationColor: color),
     );
+    const defaultPadding = EdgeInsets.all(4);
+    final padding = (widget.padding ?? defaultPadding).resolve(Directionality.of(context));
     final paddedLabel = Padding(
-      padding: widget.padding ?? const EdgeInsets.all(4),
+      padding:
+          widget.flushStart
+              ? EdgeInsetsDirectional.only(top: padding.top, bottom: padding.bottom, end: defaultPadding.horizontal)
+              : padding,
       child:
           singleLine
               ? IntrinsicWidth(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: widget.flushStart ? CrossAxisAlignment.start : CrossAxisAlignment.center,
                   children: [
                     if (widget.ellipsize || widget.wrapLabel) label else FittedBox(fit: BoxFit.scaleDown, child: label),
                     Container(width: _getTextWidth(context) + 4, height: widget.lineWidth, color: color),

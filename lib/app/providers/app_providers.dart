@@ -1,5 +1,6 @@
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/analytics/hot_wallet_usage_tracker.dart';
+import 'package:coconut_wallet/app.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
@@ -26,10 +27,13 @@ import 'package:coconut_wallet/repository/realm/transaction_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/repository/realm/wallet_preferences_repository.dart';
 import 'package:coconut_wallet/repository/realm/wallet_repository.dart';
+import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/wallet_appearance_repository.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder_sync.dart';
+import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_api.dart';
+import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
 import 'package:coconut_wallet/services/price_history/daily_price_history.dart';
 import 'package:coconut_wallet/services/price_history/price_history_schedule.dart';
@@ -37,6 +41,7 @@ import 'package:coconut_wallet/services/security/yubikey_expiry_notice.dart';
 import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/services/security/yubikey_subscription.dart';
 import 'package:coconut_wallet/services/wallet/wallet_background_photo_store.dart';
+import 'package:coconut_wallet/utils/logger.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
@@ -59,6 +64,20 @@ List<SingleChildWidget> buildAppProviders({
       create:
           (context) =>
               AnalyticsService(isFirebaseAnalyticsUsed ? FirebaseAnalytics.instance : null, !isFirebaseAnalyticsUsed),
+    ),
+    // 패스프레이즈 힌트 보관. 서버 주소가 없으면 null이고, 들어가는 곳은 모두 숨는다
+    Provider<PassphraseHintService?>(
+      create: (_) {
+        final host = CoconutWalletApp.kPassphraseHintHost;
+        if (host.isEmpty) return null;
+        // 스킴 없는 주소는 Dio가 만들 때 던져 복구 화면까지 막는다. 잘못된 주소는 기능만 숨긴다
+        final uri = Uri.tryParse(host);
+        if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
+          Logger.error('[PassphraseHint] invalid host setting');
+          return null;
+        }
+        return PassphraseHintService(api: DioPassphraseHintApi(host), storage: SecureStorageRepository());
+      },
     ),
     // Repository providers must be registered before dependent providers.
     Provider<AddressRepository>(create: (context) => AddressRepository(context.read<RealmManager>())),

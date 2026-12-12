@@ -1,5 +1,9 @@
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/app.dart';
 import 'package:coconut_wallet/app/providers/app_providers.dart';
+import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_service.dart';
+import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 import '../../repository/realm/test_realm_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/single_child_widget.dart';
@@ -88,6 +92,46 @@ void main() {
 
       final providerTypes = _extractProviderTypes(providers);
       expect(providerTypes, contains('AnalyticsService'));
+    });
+  });
+
+  group('buildAppProviders - 패스프레이즈 힌트 보관', () {
+    Future<PassphraseHintService?> readService(WidgetTester tester, String host) async {
+      CoconutWalletApp.kPassphraseHintHost = host;
+      addTearDown(() => CoconutWalletApp.kPassphraseHintHost = '');
+      late PassphraseHintService? service;
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: buildAppProviders(
+            realmManager: realmManager,
+            isMainFlow: false,
+            isFirebaseAnalyticsUsed: false,
+            networkType: NetworkType.testnet,
+          ),
+          child: Builder(
+            builder: (context) {
+              service = context.read<PassphraseHintService?>();
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      return service;
+    }
+
+    testWidgets('서버 주소가 없으면 null이다', (tester) async {
+      expect(await readService(tester, ''), isNull);
+    });
+
+    for (final host in ['192.168.0.10:8787', 'ftp://example.com', 'http://', 'example.com/v1']) {
+      testWidgets('잘못된 서버 주소($host)는 던지지 않고 null이다', (tester) async {
+        expect(await readService(tester, host), isNull);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('서버 주소가 있으면 서비스를 만든다', (tester) async {
+      expect(await readService(tester, 'http://127.0.0.1:8743'), isNotNull);
     });
   });
 

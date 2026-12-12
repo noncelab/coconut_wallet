@@ -62,6 +62,9 @@ enum PaywallSource {
 
   /// 유비키 잠금(설정 행·만료 뒤 다시 구독). 구독 화면을 거쳐 온다
   yubikey,
+
+  /// 패스프레이즈 힌트 보관(저장, 고치기, 찾은 힌트 보기)
+  passphraseHint,
 }
 
 /// 들어온 경로의 기능을 소개 맨 위에 올린다(report는 PDF와 CSV를 한 장으로)
@@ -73,7 +76,7 @@ List<PremiumFeature> premiumFeaturedFor(PaywallSource source) => switch (source)
   PaywallSource.rescue => const [PremiumFeature.rescue],
   PaywallSource.report => const [PremiumFeature.pdf, PremiumFeature.csv],
   PaywallSource.yubikey => const [PremiumFeature.yubikey],
-  PaywallSource.subscription => const [],
+  PaywallSource.subscription || PaywallSource.passphraseHint => const [],
 };
 
 /// Coconut Premium 페이월(PA1 소개 → PA2 무료와 비교 → PA3 플랜을 한 화면에). Premium 카드·칩·설정에서만 연다
