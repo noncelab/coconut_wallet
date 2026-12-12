@@ -70,6 +70,7 @@ receiver: "Alamat penerima"
 estimated_fee: "Perkiraan biaya"
 total_cost: "Total yang diperlukan"
 input_directly: "Masukkan sendiri"
+swap_input_unit: "Ganti satuan input"
 mnemonic_wordlist: "Daftar kata seed phrase"
 self_security_check: "Periksa keamanan Anda"
 app_info: "Info aplikasi"
@@ -1262,6 +1263,7 @@ address_list_screen:
   set_amount: "Masukkan jumlah"
   share: "Bagikan"
   enter_receive_amount: "Masukkan jumlah yang ingin diterima"
+  receive_amount: "Jumlah yang ingin diterima"
   discovered_new_balance_address: "Ditemukan $count alamat yang memiliki saldo"
 
 utxo_overview_screen:

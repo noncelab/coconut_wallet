@@ -22,6 +22,7 @@ import 'package:coconut_wallet/screens/common/bip21_amount_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:coconut_wallet/widgets/features/qr/qrcode_info.dart';
+import 'package:coconut_wallet/widgets/features/qr/receive_amount_info.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
@@ -216,6 +217,10 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                             ),
                           ),
                           qrData: qrData,
+                          amountInfo:
+                              _enteredReceiveAmountSats == null
+                                  ? null
+                                  : ReceiveAmountInfo(amountSats: _enteredReceiveAmountSats!),
                           embedWidget: const CoconutLogoIcon(size: 16),
                           isAddress: true,
                         ),

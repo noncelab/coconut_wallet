@@ -1,4 +1,5 @@
 import 'package:coconut_wallet/config/number_format_config.dart';
+import 'package:coconut_wallet/constants/consensus_constants.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
 import 'package:coconut_wallet/extensions/int_extensions.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
@@ -6,6 +7,15 @@ import 'package:coconut_wallet/utils/balance_format_util.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('satsInRange accepts nullable integer sats within the supply range', () {
+    expect(UnitUtil.satsInRange(null), isNull);
+    expect(UnitUtil.satsInRange(-1), isNull);
+    expect(UnitUtil.satsInRange(0), 0);
+    expect(UnitUtil.satsInRange(kMaxSupplySats), kMaxSupplySats);
+    expect(UnitUtil.satsInRange(kMaxSupplySats + 1), isNull);
+    expect(() => Function.apply(UnitUtil.satsInRange, [1.5]), throwsA(isA<TypeError>()));
+  });
+
   group('BalanceFormatUtil.satoshiToReadableBitcoin', () {
     test('음수, btc 단위에서 정수 부분이 0', () {
       String result = BalanceFormatUtil.formatSatoshiToReadableBitcoin(-25800142);

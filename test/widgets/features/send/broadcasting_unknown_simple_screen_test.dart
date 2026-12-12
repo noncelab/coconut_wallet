@@ -54,6 +54,8 @@ class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
 
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
   @override
+  FiatCode get selectedFiat => FiatCode.KRW;
+  @override
   BitcoinUnit get currentUnit => BitcoinUnit.sats;
   @override
   String get language => 'ko';
@@ -65,6 +67,8 @@ class _Connectivity extends Fake with ChangeNotifier implements ConnectivityProv
 }
 
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {
+  @override
+  int? getBitcoinPriceForFiat(FiatCode fiatCode) => null;
   @override
   String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => '';
 }

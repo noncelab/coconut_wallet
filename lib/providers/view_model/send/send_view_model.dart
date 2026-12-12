@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/constants/dust_constants.dart';
 import 'package:coconut_wallet/core/transaction/transaction_builder.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
@@ -22,6 +23,7 @@ import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
 import 'package:coconut_wallet/utils/balance_format_util.dart';
 import 'package:coconut_wallet/utils/fee_rate_mixin.dart';
+import 'package:coconut_wallet/utils/fiat_input_quote.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/utils/wallet_util.dart';
@@ -191,6 +193,11 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
 
   late bool? _isNetworkOn;
   late BitcoinUnit _currentUnit;
+  final FiatInputQuoteNotifier _quotes;
+  bool _isFiatMode = false;
+  bool get isFiatMode => _isFiatMode;
+  FiatCode get fiat => _quotes.fiat;
+  FiatInputQuote? readQuote() => _quotes.readCurrent();
   int _confirmedBalance = 0;
   int _incomingBalance = 0;
 
@@ -262,9 +269,10 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
 
   bool _hasUnvalidatedInput = false;
 
-  bool get isReadyToSend {
-    if (isWalletSyncing) return false;
-    if (_hasUnvalidatedInput) return false;
+  bool get isReadyToSend => amountInputsValid && _hasValidTransactionInputs;
+
+  bool get _hasValidTransactionInputs {
+    if (isWalletSyncing || _hasUnvalidatedInput) return false;
     if (_isAmountSumExceedsBalance.isError || _isLastAmountInsufficient.isError) {
       return false;
     }
@@ -288,7 +296,10 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
 
   bool get isSelectedWalletNull => _selectedWalletItem == null;
 
-  bool get canGoNext => !isWalletWithoutMfp(_selectedWalletItem) && isReadyToSend && _finalErrorMessage.isEmpty;
+  bool get _hasNoBlockingErrors => !isWalletWithoutMfp(_selectedWalletItem) && _finalErrorMessage.isEmpty;
+  bool get canGoNext => _hasNoBlockingErrors && isReadyToSend;
+  bool get canSaveDraft =>
+      canUseTransactionDrafts && _hasNoBlockingErrors && _hasFixedAmounts && _hasValidTransactionInputs;
 
   /// 초기화를 비동기로 진행하므로 null이면 아직 초기화 완료 안된 것으로 판단.
   List<TransactionDraft>? _drafts;
@@ -328,6 +339,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     SendEntryPoint sendEntryPoint,
     this._transactionDraftId,
     List<UtxoState>? selectedUtxoList,
+    this._quotes,
   ) {
     _sendInfoProvider.clear();
     _sendInfoProvider.setSendEntryPoint(sendEntryPoint);
@@ -342,6 +354,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     }
 
     _recipientList = [RecipientInfo()];
+    _quotes.addListener(_onQuoteChanged);
 
     if (walletId != null && selectedUtxoList != null) {
       final hasSelectedUtxos = selectedUtxoList.isNotEmpty;
@@ -449,6 +462,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   @override
   void dispose() {
     _isDisposed = true;
+    _quotes.dispose();
     _walletSyncWatcher.dispose();
     super.dispose();
   }
@@ -493,6 +507,8 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     // 2. Draft ID 설정
     _sendInfoProvider.setUnsignedDraftId(draft.id);
 
+    _isFiatMode = false; // The draft replaces all recipients and their transient input.
+
     // 3. 비트코인 단위 설정 (수신자 금액 변환 전에 먼저 설정)
     if (draft.bitcoinUnit != null && draft.bitcoinUnit != _currentUnit) {
       _currentUnit = draft.bitcoinUnit!;
@@ -501,11 +517,9 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     // 4. 수신자 목록 설정 (sats → 현재 단위 문자열로 변환)
     _recipientList =
         draft.recipients.map((r) {
-          final amountStr =
-              _currentUnit.isBasedOnSatoshi
-                  ? r.amount.toString()
-                  : UnitUtil.convertSatoshiToBitcoin(r.amount).toString();
-          return RecipientInfo(address: r.address, amount: amountStr);
+          final recipient = RecipientInfo(address: r.address);
+          _setExternalAmount(recipient, r.amount);
+          return recipient;
         }).toList();
 
     // 5. 수수료율 설정 (setFeeRateText 대신 직접 설정하여 _buildTransaction 중복 호출 방지)
@@ -533,7 +547,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     _isFeeSubtractedFromSendAmount = draft.isFeeSubtractedFromSendAmount == true;
 
     // 8. 모두 보내기 모드 설정 (setMaxMode 대신 직접 설정하여 _buildTransaction 중복 호출 방지)
-    _isMaxMode = draft.isMaxMode == true;
+    _isMaxMode = draft.isMaxMode && _recipientList.isNotEmpty && !_recipientList.last._blockedUntilEdit;
     if (_isMaxMode) {
       _previousIsFeeSubtractedFromSendAmount = _isFeeSubtractedFromSendAmount;
       _isFeeSubtractedFromSendAmount = true;
@@ -559,7 +573,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     // 13. 페이지 초기화 및 컨트롤러 동기화
     _currentIndex = 0;
     _onRecipientPageDeleted(0);
-    _onAmountTextUpdate(_recipientList[_currentIndex].amount);
+    _syncAmountInput();
     _onFeeRateTextUpdate(_feeRateText);
 
     notifyListeners();
@@ -670,9 +684,8 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     // 수신자 추가가 표시되어 있으면 주소 보드를 닫는다.
     if (index == recipientList.length) {
       setShowAddressBoard(false);
-    } else {
-      _onAmountTextUpdate(recipientList[_currentIndex].amount);
     }
+    _syncAmountInput();
     notifyListeners();
   }
 
@@ -697,7 +710,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
             : "0";
 
     if (_currentIndex == lastIndex) {
-      _onAmountTextUpdate(recipientList[lastIndex].amount);
+      _syncAmountInput();
     }
 
     _updateAmountValidationState(recipientIndex: recipientIndex);
@@ -706,6 +719,10 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   void setMaxMode(bool isEnabled, {bool skipAmountReset = false}) {
     if (_isMaxMode == isEnabled) return;
 
+    if (isEnabled) {
+      _leaveFiatMode();
+      _recipientList[lastIndex]._blockedUntilEdit = false;
+    }
     _isMaxMode = isEnabled;
     if (_isMaxMode) {
       _adjustLastReceiverAmount(recipientIndex: lastIndex);
@@ -717,7 +734,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
         if (_recipientList.isNotEmpty && lastIndex >= 0) {
           _recipientList[lastIndex].amount = "";
           if (_currentIndex == lastIndex) {
-            _onAmountTextUpdate(_recipientList[lastIndex].amount);
+            _syncAmountInput();
           }
         }
       }
@@ -741,6 +758,13 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     _recipientList.removeAt(_currentIndex);
     _recipientList = [..._recipientList];
     if (lastIndex >= 0) _currentIndex = lastIndex;
+    if (_isMaxMode && _recipientList.isNotEmpty) {
+      final maxRecipient = _recipientList.last;
+      maxRecipient._fiatText = '';
+      maxRecipient._pendingFiat = false;
+      maxRecipient._blockedUntilEdit = false;
+      if (_recipientList.length == 1) _leaveFiatMode();
+    }
     setCurrentPage(_currentIndex);
     _onRecipientPageDeleted(_currentIndex);
 
@@ -827,14 +851,166 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     _invalidateRecipientCalculation();
   }
 
-  /// bip21 url에서 amount값 파싱 성공했을 때 사용
+  String _bitcoinAmount(int sats) =>
+      _currentUnit.isBasedOnSatoshi
+          ? sats.toString()
+          : normalizeNumTextForNumParsing(BalanceFormatUtil.formatSatoshiToBtcInputText(sats));
+
+  int? _sats(RecipientInfo recipient) {
+    if (recipient.amount.isEmpty) return null;
+    return _currentUnit.isBasedOnSatoshi
+        ? int.tryParse(recipient.amount)
+        : UnitUtil.convertBitcoinStringToSatoshi(recipient.amount);
+  }
+
+  bool usesFiatInput(int index) => _isFiatMode && !isMaxModeLastIndex(index);
+
+  String amountInputText(int index) {
+    final recipient = _recipientList[index];
+    if (usesFiatInput(index)) return recipient._fiatText;
+    return recipient.amount.replaceAll('.', NumberFormatConfig.instance.decimalSeparator);
+  }
+
+  String? amountLineText(int index) {
+    final quote = _quotes.value;
+    if (quote == null) return null;
+    final sats = _sats(_recipientList[index]) ?? 0;
+    return usesFiatInput(index)
+        ? '≈ ${_currentUnit.displayBitcoinAmount(sats, withUnit: true)}'
+        : '≈ ${quote.formatFiat(sats)}';
+  }
+
+  bool get amountInputsValid => (!_isFiatMode || readQuote() != null) && _hasFixedAmounts;
+
+  bool get _hasFixedAmounts {
+    for (final recipient in _recipientList) {
+      if (recipient._blockedUntilEdit || recipient._pendingFiat) return false;
+      if (_isFiatMode && (_sats(recipient) ?? 0) <= 0) return false;
+    }
+    return true;
+  }
+
+  void _syncAmountInput() {
+    _onAmountTextUpdate(_currentIndex < _recipientList.length ? amountInputText(_currentIndex) : '');
+  }
+
+  bool swapAmountUnit() {
+    if (_currentIndex >= _recipientList.length || isAmountDisabled) return false;
+    if (_isFiatMode) {
+      _leaveFiatMode();
+    } else {
+      final quote = _quotes.refresh();
+      if (quote == null) return false;
+      _isFiatMode = true;
+      for (var i = 0; i < _recipientList.length; i++) {
+        if (isMaxModeLastIndex(i)) continue;
+        final recipient = _recipientList[i];
+        final sats = _sats(recipient);
+        recipient._fiatText = sats == null ? '' : quote.fiatInputText(sats);
+      }
+      _syncAmountInput();
+    }
+    notifyListeners();
+    return true;
+  }
+
+  void _leaveFiatMode() {
+    if (!_isFiatMode) return;
+    _isFiatMode = false;
+    for (final recipient in _recipientList) {
+      if (recipient._pendingFiat || (recipient._fiatText.isNotEmpty && (_sats(recipient) ?? 0) <= 0)) {
+        recipient.amount = '';
+        recipient._blockedUntilEdit = true;
+      }
+      recipient._pendingFiat = false;
+      recipient._fiatText = '';
+    }
+    _syncAmountInput();
+  }
+
+  void editAmount(String text) {
+    if (_currentIndex >= _recipientList.length || isAmountDisabled) return;
+    final recipient = _recipientList[_currentIndex];
+    if (_isFiatMode) {
+      final quote = _quotes.refresh();
+      final sats = quote?.satsFromFiatText(text);
+      if (quote != null && text.isNotEmpty && sats == null) {
+        _syncAmountInput();
+        return;
+      }
+      recipient._fiatText = text;
+      recipient._pendingFiat = text.isNotEmpty && quote == null;
+      recipient._blockedUntilEdit = false;
+      _setFiatSats(recipient, sats);
+      _syncAmountInput();
+    } else {
+      _editBitcoin(recipient, normalizeNumTextForNumParsing(text));
+    }
+    _invalidateRecipientCalculation();
+    if (recipient.amount.isEmpty) _updateAmountValidationState(recipientIndex: _currentIndex);
+  }
+
+  void finishAmountEditing() {
+    if (_currentIndex >= _recipientList.length) return;
+    final recipient = _recipientList[_currentIndex];
+    if (usesFiatInput(_currentIndex)) {
+      if (!recipient._fiatText.endsWith(NumberFormatConfig.instance.decimalSeparator)) return;
+      recipient._fiatText = recipient._fiatText.substring(0, recipient._fiatText.length - 1);
+    } else if (recipient.amount.endsWith('.')) {
+      recipient.amount = recipient.amount.substring(0, recipient.amount.length - 1);
+    } else {
+      return;
+    }
+    _syncAmountInput();
+  }
+
+  void _setFiatSats(RecipientInfo recipient, int? sats) {
+    recipient.amount = sats == null || sats == 0 ? '' : _bitcoinAmount(sats);
+  }
+
+  void _onQuoteChanged() {
+    final quote = _quotes.value;
+    var converted = false;
+    if (_isFiatMode && quote != null) {
+      for (final recipient in _recipientList.where((r) => r._pendingFiat)) {
+        recipient._pendingFiat = false;
+        final sats = quote.satsFromFiatText(recipient._fiatText);
+        _setFiatSats(recipient, sats);
+        if (sats == null) {
+          recipient._fiatText = '';
+          recipient._blockedUntilEdit = true;
+          if (_currentIndex < _recipientList.length && identical(recipient, _recipientList[_currentIndex])) {
+            _syncAmountInput();
+          }
+        }
+        converted = true;
+      }
+    }
+    if (converted) {
+      final alreadyValidated = !_hasUnvalidatedInput;
+      _invalidateRecipientCalculation();
+      if (alreadyValidated) _validateRecipientInputs();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void _setExternalAmount(RecipientInfo recipient, int satoshi) {
+    final sats = UnitUtil.satsInRange(satoshi);
+    recipient._blockedUntilEdit = sats == null;
+    recipient.amount = sats == null ? '' : _bitcoinAmount(sats);
+  }
+
+  /// A BIP21 amount or P2P prefill is already fixed in sats.
   void setAmountText(int satoshi, int recipientIndex, {bool validate = true}) {
     if (!_isValidRecipientIndex(recipientIndex, 'setAmountText')) return;
-    if (_currentUnit.isBasedOnSatoshi) {
-      _recipientList[recipientIndex].amount = satoshi.toString();
-    } else {
-      _recipientList[recipientIndex].amount = UnitUtil.convertSatoshiToBitcoin(satoshi).toString();
+    _leaveFiatMode();
+    final recipient = _recipientList[recipientIndex];
+    _setExternalAmount(recipient, satoshi);
+    if (recipient._blockedUntilEdit && isMaxModeLastIndex(recipientIndex)) {
+      setMaxMode(false, skipAmountReset: true);
     }
+    if (_currentIndex == recipientIndex) _syncAmountInput();
     _invalidateRecipientCalculation();
     if (validate) _validateRecipientInputs();
   }
@@ -856,6 +1032,11 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   }
 
   void toggleUnit() {
+    if (_isFiatMode) {
+      _leaveFiatMode();
+      notifyListeners();
+      return;
+    }
     try {
       final prevUnit = _currentUnit;
       _currentUnit = _currentUnit.next;
@@ -872,7 +1053,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
       }
 
       if (currentIndex != recipientList.length) {
-        _onAmountTextUpdate(recipientList[_currentIndex].amount);
+        _syncAmountInput();
       }
 
       vibrateLight();
@@ -890,49 +1071,22 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     notifyListeners();
   }
 
-  void onKeyTap(String newInput) {
-    if (_currentIndex == _recipientList.length) return;
-    if (newInput == ',') newInput = '.';
-    if (_currentUnit.isBasedOnSatoshi && newInput == '.') return;
-
-    final recipient = _recipientList[_currentIndex];
-    if (newInput == '<') {
-      if (recipient.amount.isNotEmpty) {
-        recipient.amount = recipient.amount.substring(0, recipient.amount.length - 1);
-      }
-    } else if (newInput == '.') {
-      if (recipient.amount.isEmpty) {
-        recipient.amount = '0.';
-      } else {
-        if (!recipient.amount.contains('.')) {
-          recipient.amount += newInput;
-        }
-      }
-    } else {
-      if (recipient.amount.isEmpty) {
-        /// 첫 입력이 0인 경우는 바로 추가
-        if (newInput == '0') {
-          recipient.amount += newInput;
-        } else if (newInput != '0' || recipient.amount.contains('.')) {
-          recipient.amount += newInput;
-        }
-      } else if (recipient.amount == '0' && newInput != '.') {
-        /// 첫 입력이 0이고, 그 후 0이 아닌 숫자가 올 경우에는 기존 0을 대체
-        recipient.amount = newInput;
-      } else if (recipient.amount.contains('.')) {
-        /// 소수점 이후 숫자가 8자리 이하인 경우 추가
-        int decimalIndex = recipient.amount.indexOf('.');
-        if (recipient.amount.length - decimalIndex <= 8) {
-          recipient.amount += newInput;
-        }
-      } else {
-        /// 자연수인 경우 BTC 8자리 제한, sats 16자리 제한
-        if (recipient.amount.length < (_currentUnit.isBasedOnSatoshi ? 16 : 8)) {
-          recipient.amount += newInput;
-        }
-      }
+  void _editBitcoin(RecipientInfo recipient, String text) {
+    if (text.startsWith('.')) text = '0$text';
+    final normalized = text.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    final valid =
+        text.isEmpty ||
+        (_currentUnit.isBasedOnSatoshi ? RegExp(r'^\d+$').hasMatch(text) : RegExp(r'^\d+(\.\d*)?$').hasMatch(text));
+    final parts = (_currentUnit.isBasedOnSatoshi ? normalized : text).split('.');
+    if (valid &&
+        (parts.first.length > (_currentUnit.isBasedOnSatoshi ? 16 : 8) ||
+            (parts.length == 2 && parts.last.length > 8))) {
+      _syncAmountInput();
+      return;
     }
-    _invalidateRecipientCalculation();
+    recipient._blockedUntilEdit = !valid;
+    recipient.amount = valid ? normalized : '';
+    if (valid && _currentUnit.isBasedOnSatoshi && normalized != text) _syncAmountInput();
   }
 
   void _invalidateRecipientCalculation() {
@@ -957,15 +1111,6 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     checkAndSetDuplicationError();
     _showFeeBoard = _showFeeBoard || hasValidRecipient;
     _buildTransaction();
-  }
-
-  void clearAmountText() {
-    if (_currentIndex == _recipientList.length) return;
-    _recipientList[_currentIndex].amount = "";
-    _updateAmountValidationState(recipientIndex: _currentIndex);
-    _txBuildResult = null;
-    _updateFinalErrorMessage();
-    notifyListeners();
   }
 
   void setIsNetworkOn(bool? isNetworkOn) {
@@ -1107,6 +1252,15 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     return normalizedMap;
   }
 
+  /// Recheck quote freshness and transaction readiness at the tap for both signing paths.
+  bool prepareToSend() {
+    if (!canGoNext) return false;
+    _leaveFiatMode();
+    saveSendInfo();
+    notifyListeners();
+    return true;
+  }
+
   void saveSendInfo() {
     assert(_txBuildResult!.isSuccess);
 
@@ -1133,12 +1287,15 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   }
 
   /// --------------- 임시 저장 / 불러오기 --------------- ///
-  Future<TransactionDraft> saveNewDraft() async {
+  void _validateDraftForSaving() {
     if (!canUseTransactionDrafts) {
       throw StateError('Transaction drafts are not supported for this wallet');
     }
-    assert(_selectedWalletItem != null);
+    if (!canSaveDraft) throw StateError('Transaction draft inputs are invalid');
+  }
 
+  Future<TransactionDraft> saveNewDraft() async {
+    _validateDraftForSaving();
     final result = await _transactionDraftRepository.saveUnsignedDraft(
       walletId: selectedWalletItem!.id,
       feeRate: double.parse(_feeRateText),
@@ -1160,10 +1317,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   }
 
   Future<TransactionDraft> updateDraft() async {
-    if (!canUseTransactionDrafts) {
-      throw StateError('Transaction drafts are not supported for this wallet');
-    }
-    assert(_selectedWalletItem != null);
+    _validateDraftForSaving();
     assert(_transactionDraftId != null);
 
     final result = await _transactionDraftRepository.updateUnsignedDraft(
@@ -1210,6 +1364,10 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
 class RecipientInfo {
   String address;
   String amount;
+  // Session-only editor state. Drafts and transactions consume only the bitcoin amount.
+  String _fiatText = '';
+  bool _pendingFiat = false;
+  bool _blockedUntilEdit = false;
   AddressError addressError;
   AmountError minimumAmountError; // 전송량이 적은 경우
 

@@ -3,7 +3,7 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/widgets/common/amount/bitcoin_amount_unit.dart';
-import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
+import 'package:coconut_wallet/widgets/common/amount/last_price_fiat_text.dart';
 import 'package:flutter/material.dart';
 
 class SendAmountHeader extends StatelessWidget {
@@ -72,10 +72,11 @@ class SendAmountHeader extends StatelessWidget {
         ),
         Opacity(
           opacity: detailsOpacity,
-          child: FiatPrice(
-            satoshiAmount: satoshiAmount,
-            textStyle: fiatTextStyle,
-            textColor: context.coconutColors.secondaryText,
+          child: LastPriceFiatText(
+            amountSats: satoshiAmount,
+            style: (fiatTextStyle ?? CoconutTypography.body2_14_Number).copyWith(
+              color: context.coconutColors.secondaryText,
+            ),
           ),
         ),
         CoconutLayout.spacing_1000h,

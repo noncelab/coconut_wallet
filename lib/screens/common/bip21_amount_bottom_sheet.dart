@@ -1,11 +1,20 @@
 import 'package:coconut_design_system/coconut_design_system.dart';
+import 'package:coconut_wallet/analytics/amount_input_analytics.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/providers/connectivity_provider.dart';
+import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
+import 'package:coconut_wallet/providers/price_provider.dart';
+import 'package:coconut_wallet/providers/view_model/common/bip21_amount_input_view_model.dart';
 import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
-import 'package:coconut_wallet/utils/balance_format_util.dart';
+import 'package:coconut_wallet/services/analytics_service.dart';
+import 'package:coconut_wallet/utils/fiat_input_quote.dart';
+import 'package:coconut_wallet/utils/integer_amount_edit_guard.dart';
 import 'package:coconut_wallet/utils/numeric_input_formatters.dart';
+import 'package:coconut_wallet/widgets/common/amount/fiat_swap_line.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 /// [Bip21AmountBottomSheet]에서 사용되는 결과 DTO
 class Bip21AmountBottomSheetResult {
@@ -23,45 +32,93 @@ class Bip21AmountBottomSheet {
     required int? initialAmountSats,
     required String screenName,
   }) {
-    final initialText = BalanceFormatUtil.formatSatsToBip21InputText(
-      currentUnit: currentUnit,
-      initialAmountSats: initialAmountSats,
-    );
-
-    return SingleTextFieldBottomSheet.showWithResult<Bip21AmountBottomSheetResult>(
+    return SingleTextFieldBottomSheet.showBottomSheet<Bip21AmountBottomSheetResult>(
       context: context,
       title: t.address_list_screen.set_amount,
       screenName: screenName,
-      originalText: initialText,
-      placeholder: t.address_list_screen.enter_receive_amount,
-      keyboardType: currentUnit.isBtcUnit ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.number,
-      visibleTextLimit: false,
-      collapsedHeight: 240,
-      textInputFormatters:
-          currentUnit.isBtcUnit ? [const BtcAmountInputFormatter()] : [const SatoshiAmountInputFormatter()],
-      completeEnabledWhen: (current, original) => current != original,
-      focusOnlyWhenOriginalNotEmpty: false,
-      prefix:
-          currentUnit.isBip177Unit
-              ? Padding(
-                padding: const EdgeInsets.only(left: 12, right: 6),
-                child: Text(
-                  currentUnit.symbol,
-                  style: CoconutTypography.body2_14_Bold.setColor(context.coconutColors.primaryText),
-                ),
-              )
-              : null,
-      suffix:
-          (currentUnit.isBtcUnit || currentUnit.isSatsUnit)
-              ? Text(
-                currentUnit.symbol,
-                style: CoconutTypography.body2_14_Bold.setColor(context.coconutColors.primaryText),
-              )
-              : null,
-      resultBuilder: (currentText, originalText) {
-        final sats = BalanceFormatUtil.parseAmountTextToSats(currentUnit: currentUnit, inputText: currentText);
-        return Bip21AmountBottomSheetResult(didEdit: currentText != originalText, amountInSats: sats);
-      },
+      child: _Bip21AmountInput(unit: currentUnit, initialSats: initialAmountSats),
     );
   }
+}
+
+class _Bip21AmountInput extends StatefulWidget {
+  const _Bip21AmountInput({required this.unit, required this.initialSats});
+
+  final BitcoinUnit unit;
+  final int? initialSats;
+
+  @override
+  State<_Bip21AmountInput> createState() => _Bip21AmountInputState();
+}
+
+class _Bip21AmountInputState extends State<_Bip21AmountInput> {
+  late final Bip21AmountInputViewModel _vm;
+
+  @override
+  void initState() {
+    super.initState();
+    _vm = Bip21AmountInputViewModel(
+      unit: widget.unit,
+      initialSats: widget.initialSats,
+      fiat: context.read<PreferenceProvider>().selectedFiat,
+      prices: context.read<PriceProvider>(),
+      connectivity: context.read<ConnectivityProvider>(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _vm.dispose();
+    super.dispose();
+  }
+
+  void _swap() {
+    final wasFiat = _vm.isFiatMode;
+    _vm.swap();
+    if (_vm.isFiatMode != wasFiat) {
+      context.read<AnalyticsService>().logAmountInputUnitSwapped(
+        screen: AmountInputScreen.receive,
+        toFiat: _vm.isFiatMode,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _vm,
+    builder: (context, _) {
+      final fiat = _vm.isFiatMode;
+      final unit = _vm.unit;
+      final style = CoconutTypography.body2_14_Bold.setColor(context.coconutColors.primaryText);
+      final prefix = fiat || unit.isBip177Unit;
+      return SingleTextFieldBottomSheet(
+        controller: _vm.amountController,
+        onChanged: _vm.onTextChanged,
+        placeholder: t.address_list_screen.enter_receive_amount,
+        keyboardType: TextInputType.numberWithOptions(decimal: unit.isBtcUnit || _vm.fiat.decimalDigits > 0),
+        visibleTextLimit: false,
+        textInputFormatters:
+            fiat
+                ? [
+                  FiatAmountInputFormatter(decimalPlaces: _vm.fiat.decimalDigits),
+                  FiatSupplyCapFormatter(_vm.refreshQuote),
+                ]
+                : unit.isBtcUnit
+                ? [const BtcAmountInputFormatter()]
+                : [const IntegerAmountEditGuard(inner: SatoshiAmountInputFormatter())],
+        completeEnabledWhen: (current, original) => _vm.canComplete,
+        prefix:
+            prefix
+                ? Padding(
+                  padding: const EdgeInsets.only(left: 12, right: 8),
+                  child: Text(fiat ? _vm.fiat.symbol : unit.symbol, style: style),
+                )
+                : null,
+        suffix: prefix ? null : Text(unit.symbol, style: style),
+        belowField: TextFieldTapRegion(child: FiatSwapLine(fiatMode: fiat, text: _vm.lineText, onSwap: _swap)),
+        onComplete: (_) {},
+        resultBuilder: (_) => Bip21AmountBottomSheetResult(didEdit: _vm.didEdit, amountInSats: _vm.sats),
+      );
+    },
+  );
 }
