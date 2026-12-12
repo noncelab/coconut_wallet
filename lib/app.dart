@@ -33,6 +33,9 @@ enum AppEntryFlow { splash, main, pinCheck, yubikey }
 class CoconutWalletApp extends StatefulWidget {
   static late String kMempoolHost;
   static late String kFaucetHost;
+
+  /// 패스프레이즈 힌트 보관 서버 주소. 비어 있으면 기능을 숨긴다
+  static String kPassphraseHintHost = '';
   static late NetworkType kNetworkType;
   static late bool kIsFirebaseAnalyticsUsed;
 

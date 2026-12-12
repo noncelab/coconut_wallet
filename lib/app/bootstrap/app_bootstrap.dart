@@ -109,6 +109,7 @@ class AppBootstrap {
     await dotenv.load(fileName: envFile);
 
     CoconutWalletApp.kFaucetHost = dotenv.env[DotenvKeys.apiHost] ?? '';
+    CoconutWalletApp.kPassphraseHintHost = dotenv.env[DotenvKeys.passphraseHintHost]?.trim() ?? '';
     CoconutWalletApp.kNetworkType = NetworkType.getNetworkType(dotenv.env[DotenvKeys.networkType]!);
     NetworkType.setNetworkType(CoconutWalletApp.kNetworkType);
   }

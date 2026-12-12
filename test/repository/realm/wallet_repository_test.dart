@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/constants/secure_keys.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/model/wallet/balance.dart';
 import 'package:coconut_wallet/model/wallet/hot_wallet_metadata.dart';
@@ -16,6 +17,7 @@ import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/providers/view_model/wallet_detail/taproot_wallet_backup_view_model.dart';
 import 'package:coconut_wallet/repository/realm/realm_manager.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/scan_data_handler/coconut_wallet_add_qr_scan_data_handler.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:realm/realm.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -188,6 +190,28 @@ void main() {
       await walletRepository.deleteWallet(1);
 
       expect(realmManager.realm.all<RealmWalletBase>().length, 0);
+    });
+
+    test('지갑을 지우면 그 지갑의 패스프레이즈 힌트 사본만 휴대폰에서 지운다', () async {
+      FlutterSecureStorage.setMockInitialValues({
+        '${SecureStorageKeys.passphraseHintPrefix}1': 'wallet 1',
+        '${SecureStorageKeys.passphraseHintPrefix}2': 'wallet 2',
+      });
+      for (final id in [1, 2]) {
+        final walletBase = RealmWalletBase(
+          id,
+          0,
+          0,
+          'encrypted_descriptor',
+          'Wallet $id',
+          WalletType.singleSignature.name,
+        );
+        realmManager.realm.write(() => realmManager.realm.add(walletBase));
+      }
+
+      await walletRepository.deleteWallet(1);
+
+      expect(await const FlutterSecureStorage().readAll(), {'${SecureStorageKeys.passphraseHintPrefix}2': 'wallet 2'});
     });
 
     test('삭제된 지갑의 잔액 조회와 누적 요청을 무시함', () async {

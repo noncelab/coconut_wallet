@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/constants/secure_keys.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/model/wallet/balance.dart';
@@ -16,6 +17,7 @@ import 'package:coconut_wallet/model/wallet/watch_only_wallet.dart';
 import 'package:coconut_wallet/repository/realm/base_repository.dart';
 import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
+import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
 import 'package:coconut_wallet/repository/realm/converter/multisig_wallet.dart';
 import 'package:coconut_wallet/repository/realm/converter/hot_wallet_metadata.dart';
 import 'package:coconut_wallet/repository/realm/converter/singlesig_wallet.dart';
@@ -630,6 +632,13 @@ class WalletRepository extends BaseRepository {
         realm.deleteMany(scriptStatuses);
       }
     });
+
+    // 휴대폰에 둔 패스프레이즈 힌트 사본만 지운다. 서버 사본은 복구용이라 남긴다
+    try {
+      await SecureStorageRepository().delete(key: '${SecureStorageKeys.passphraseHintPrefix}$walletId');
+    } catch (e) {
+      Logger.error('[deleteWallet] passphrase hint cache delete failed: $e');
+    }
   }
 
   /// 지갑 재동기화를 위해 온체인 데이터를 초기화한다.

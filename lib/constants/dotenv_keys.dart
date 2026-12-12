@@ -1,5 +1,8 @@
 class DotenvKeys {
   static const String apiHost = 'API_HOST';
+
+  /// 패스프레이즈 힌트 보관 서버. 비어 있으면 기능을 숨긴다
+  static const String passphraseHintHost = 'PASSPHRASE_HINT_HOST';
   static const String networkType = 'NETWORK_TYPE';
 
   // Firebase
