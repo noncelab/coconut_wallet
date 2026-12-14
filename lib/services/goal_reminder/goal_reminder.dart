@@ -5,6 +5,7 @@ import 'dart:io' show Platform;
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
+import 'package:coconut_wallet/utils/app_settings_util.dart' as app_settings;
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/services/home/goal_plan_math.dart' show GoalPlanCycle;
 import 'package:flutter/foundation.dart';
@@ -316,19 +317,10 @@ class LocalGoalReminderScheduler implements GoalReminderScheduler, GoalReminderS
     await _plugin.cancel(id: _notificationId);
   }
 
+  /// 알림 설정 화면을 바로 여는 API(openAppNotificationSettings)는 flutter_local_notifications 22.3 부터라
+  /// 이 버전에서는 앱 설정 화면을 연다. 사용자는 거기서 알림을 켠다.
   @override
-  Future<void> openSettings() async {
-    await _init();
-    if (Platform.isAndroid) {
-      await _plugin
-          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-          ?.openAppNotificationSettings();
-    } else if (Platform.isIOS) {
-      await _plugin
-          .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()
-          ?.openAppNotificationSettings();
-    }
-  }
+  Future<void> openSettings() => app_settings.openAppSettings();
 }
 
 /// 목표 수량 화면의 모으기 알림 상태. 설정은 기기에 저장한다.
