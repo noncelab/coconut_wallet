@@ -1,3 +1,6 @@
+import 'package:coconut_wallet/ccos/ccos_feature_runtime.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
+import '../../../ccos/features/ark/ark_test_fakes.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/model/node/wallet_update_info.dart';
 import 'package:coconut_wallet/model/node/node_provider_state.dart';
@@ -119,6 +122,14 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
   bool get hasSeenAddRecipientCard => true;
   @override
   UtxoOrder get utxoSortOrder => UtxoOrder.byAmountDesc;
+  @override
+  CcosFeatureAvailability getCcosFeatureAvailability(String id) => CcosFeatureAvailability(
+    featureId: id,
+    isVisible: false,
+    isActivated: false,
+    isEntitled: false,
+    isAvailable: false,
+  );
 }
 
 class _Node extends Fake with ChangeNotifier implements NodeProvider {
@@ -188,6 +199,7 @@ void main() {
             : null;
     final repository = UtxoRepository(manager);
     final tags = UtxoTagProvider(repository);
+    final ark = await fakeArkWalletProvider();
     addTearDown(tags.dispose);
     final pushes = _Pushes();
     await tester.pumpWidget(
@@ -198,6 +210,7 @@ void main() {
           ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences(manualMode)),
           ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
           ChangeNotifierProvider<NodeProvider>(create: (_) => _Node()),
+          ChangeNotifierProvider<ArkWalletProvider>.value(value: ark),
           ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
           ChangeNotifierProvider<UtxoTagProvider>.value(value: tags),
           Provider<UtxoRepository>.value(value: repository),
