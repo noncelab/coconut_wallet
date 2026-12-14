@@ -118,11 +118,6 @@ class _ArkReceiveViewState extends State<_ArkReceiveView> {
                         Navigator.of(context).pop();
                       },
                     ),
-                  CoconutLayout.spacing_400h,
-                  Text(
-                    t.ark_wallet.onchain_hint,
-                    style: CoconutTypography.body3_12.setColor(context.coconutColors.tertiaryText),
-                  ),
                 ],
               ),
             );
