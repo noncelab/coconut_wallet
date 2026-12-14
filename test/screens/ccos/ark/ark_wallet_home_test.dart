@@ -337,6 +337,31 @@ void main() {
     expect(dialog.description, t.ark_wallet.delete_fee_returning);
   });
 
+  testWidgets('deleting with a leftover too small to return says how to get it back', (tester) async {
+    final wallet = await walletWith(restored: true);
+    await wallet.beginExit(
+      ArkExitSession(
+        vtxoIds: const ['a'],
+        amountSats: 30000,
+        destination: 'bcrt1qmine',
+        fundingSats: 3000,
+        feeRateSatPerVb: 2,
+        firstExpiryHeight: 5000,
+        startedAt: DateTime(2026, 11, 18),
+        phase: ArkExitPhase.done,
+        feeReturned: true,
+        feeLeftSats: 280,
+        acknowledged: true,
+      ),
+    );
+    expect(wallet.exit, isNull);
+    expect(wallet.exitLeftoverSats, 280);
+    await pump(tester, wallet);
+    await requestDeletion(tester);
+    final dialog = tester.widget<CoconutPopup>(find.byType(CoconutPopup));
+    expect(dialog.description, contains(t.ark_wallet.delete_leftover(amount: '280 sats')));
+  });
+
   testWidgets('deletion explains a return held back by high network fees', (tester) async {
     final dialog = await deletionDialogForExit(tester, ArkExitPhase.done, feeReturnDelayed: true);
     expect(dialog.title, t.ark_wallet.delete_wait_title);

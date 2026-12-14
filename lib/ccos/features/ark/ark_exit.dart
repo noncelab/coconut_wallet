@@ -65,6 +65,7 @@ class ArkExitQuote {
     this.leftOutSats = 0,
     this.uneconomicSats = 0,
     this.excluded = const {},
+    this.leftoverSats = 0,
   });
 
   /// 출금에서 뺀 VTXO와 그 이유
@@ -99,8 +100,27 @@ class ArkExitQuote {
   /// 받을 수 있을 때까지 대략의 블록(출금 거래 하나에 블록 하나 + 기다림)
   int? get waitBlocks => exitDelta == null ? null : txCount + exitDelta!;
 
-  /// 수수료 지갑으로 옮길 금액, 수수료가 오를 때를 대비해 여유를 둠
-  int get fundingSats => (feeSats * 3 / 2).ceil();
+  /// 지난 출금에서 돌려받지 못하고 수수료 지갑에 남은 금액. 이번 수수료에 먼저 씀
+  final int leftoverSats;
+
+  /// 수수료 지갑으로 옮길 금액, 수수료가 오를 때를 대비해 여유를 두고 남은 금액은 뺌
+  int get fundingSats => max((feeSats * 3 / 2).ceil() - leftoverSats, 0);
+
+  ArkExitQuote withLeftover(int sats) => ArkExitQuote(
+    vtxoIds: vtxoIds,
+    amountSats: amountSats,
+    feeSats: feeSats,
+    txCount: txCount,
+    feeRateSatPerVb: feeRateSatPerVb,
+    firstExpiryHeight: firstExpiryHeight,
+    broadcastFeeSats: broadcastFeeSats,
+    claimFeeSats: claimFeeSats,
+    exitDelta: exitDelta,
+    leftOutSats: leftOutSats,
+    uneconomicSats: uneconomicSats,
+    excluded: excluded,
+    leftoverSats: sats,
+  );
 }
 
 /// 출금 거래 진행 상황 한 번 읽은 것
@@ -138,8 +158,18 @@ enum ArkExitPhase { funding, exiting, waiting, claiming, done, failed }
 enum ArkExitFailure { expired, spent }
 
 /// 시작한 출금 하나. 앱을 다시 켜도 이어 가도록 기기에 저장
-/// 이보다 적게 돌려받게 되면 반환을 미룸
-const kArkExitMinimumReturnSats = 1000;
+/// 이 주소로 보낼 수 있는 가장 작은 금액. 이보다 작은 출력은 노드가 전달하지 않음
+int arkDustLimit(String address) {
+  final lower = address.toLowerCase();
+  final segwit = RegExp(r'^(bc|tb|bcrt)1').firstMatch(lower);
+  if (segwit != null) {
+    final program = lower.substring(segwit.end);
+    if (program.startsWith('q') && program.length < 50) return 294;
+    return 330;
+  }
+  if (lower.startsWith('3') || lower.startsWith('2')) return 540;
+  return 546;
+}
 
 class ArkExitSession {
   const ArkExitSession({
@@ -255,6 +285,13 @@ class ArkExitSession {
 
   /// 끝났고 남은 수수료 정리도 마침
   bool get isSettled => !isActive && feeReturned;
+
+  /// 너무 적어 돌려받지 않고 수수료 지갑에 남긴 금액
+  int? get keptLeftoverSats {
+    final left = feeLeftSats;
+    if (!feeReturned || (returnedSats ?? 0) > 0 || left == null || left <= 0) return null;
+    return left;
+  }
 
   /// 지난 출금으로 넘길 때. 정리가 끝났고 사용자가 결과를 확인함
   bool get isArchivable => isSettled && acknowledged;

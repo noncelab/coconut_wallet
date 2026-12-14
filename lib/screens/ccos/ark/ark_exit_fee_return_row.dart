@@ -13,6 +13,28 @@ Widget? arkExitFeeReturnGroup(BuildContext context, ArkExitSession session, Stri
   if (session.isActive) return null;
   final returned = session.returnedSats;
   final left = session.feeLeftSats;
+  final kept = session.keptLeftoverSats;
+  if (kept != null) {
+    return Column(
+      key: const Key('ark-exit-fee-return'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ArkInfoRow(label: t.ark_wallet.exit_fee_left, value: sats(kept), isNumber: true),
+        Padding(
+          padding: const EdgeInsets.only(left: 16),
+          child: ArkInfoRow(label: t.ark_wallet.exit_fee_return_status, value: t.ark_wallet.exit_fee_kept),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 0, 12),
+          child: Text(
+            arkWrapWords(t.ark_wallet.exit_fee_kept_note(amount: sats(kept))),
+            key: const Key('ark-exit-fee-kept'),
+            style: CoconutTypography.body3_12.setColor(context.coconutColors.secondaryText),
+          ),
+        ),
+      ],
+    );
+  }
   if (session.feeReturned && (returned == null || returned <= 0)) return null;
   final delayed = !session.feeReturned && session.feeReturnDelayed;
   final sending = returned != null && returned > 0;
@@ -53,7 +75,7 @@ Widget? arkExitFeeReturnGroup(BuildContext context, ArkExitSession session, Stri
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 0, 12),
           child: Text(
-            arkWrapWords(t.ark_wallet.exit_step_return_delayed(amount: sats(kArkExitMinimumReturnSats))),
+            arkWrapWords(t.ark_wallet.exit_step_return_delayed(amount: sats(arkDustLimit(address)))),
             key: const Key('ark-exit-return-delayed'),
             style: CoconutTypography.body3_12.setColor(colors.secondaryText),
           ),

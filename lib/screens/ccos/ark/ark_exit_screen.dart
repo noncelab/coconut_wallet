@@ -463,6 +463,8 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                 ),
                 fees: [
                   '${t.ark_wallet.fee_network} ${sats(quote.broadcastFeeSats)} · ${arkFeeRateText(quote.feeRateSatPerVb)}',
+                  if (quote.leftoverSats > 0)
+                    t.ark_wallet.exit_fee_leftover_used(left: sats(quote.leftoverSats), moved: sats(quote.fundingSats)),
                 ],
                 feeExtra:
                     feeWalletId == null

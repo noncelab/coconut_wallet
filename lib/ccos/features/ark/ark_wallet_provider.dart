@@ -767,7 +767,11 @@ class ArkWalletProvider extends ChangeNotifier {
     }
   }
 
-  Future<ArkExitQuote> estimateExit() => _serial(() => _backend.estimateExit(_info!.fingerprint));
+  Future<ArkExitQuote> estimateExit() =>
+      _serial(() async => (await _backend.estimateExit(_info!.fingerprint)).withLeftover(exitLeftoverSats));
+
+  /// 지난 출금에서 돌려받지 못하고 수수료 지갑에 남은 금액
+  int get exitLeftoverSats => (_exit ?? (_exitHistory.isEmpty ? null : _exitHistory.first))?.keptLeftoverSats ?? 0;
 
   Future<String> exitFeeAddress() => _serial(() => _backend.exitFeeAddress(_info!.fingerprint));
 

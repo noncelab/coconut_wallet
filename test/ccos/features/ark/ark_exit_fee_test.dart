@@ -297,51 +297,61 @@ void main() {
     expect(feeWallet.sends, isEmpty);
   });
 
-  test('dust at one sat per vbyte preserves an earlier recorded return; exactly 1000 is returned', () async {
-    fees = RecommendedFee(null, 1, null, null, 1);
-    feeWallet.inputSats = 1121;
-    final settled = await advance(done(returned: 2690));
-    expect(settled.feeReturned, isTrue);
-    expect(settled.returnedSats, 2690);
-    expect(feeWallet.sends, isEmpty);
-    feeWallet.inputSats = 1122;
-    final pending = await advance(done());
-    expect(pending.feeReturned, isFalse);
-    expect(feeWallet.sends, [(1000, 1)]);
-  });
+  test(
+    'below the return address dust limit at one sat per vbyte the leftover is kept; exactly the limit is returned',
+    () async {
+      fees = RecommendedFee(null, 1, null, null, 1);
+      feeWallet.inputSats = 667;
+      final earlier = await advance(done(returned: 2690));
+      expect(earlier.feeReturned, isTrue);
+      expect(earlier.returnedSats, 2690);
+      expect(earlier.keptLeftoverSats, isNull);
+      final kept = await advance(done());
+      expect(kept.feeReturned, isTrue);
+      expect(kept.keptLeftoverSats, 667);
+      expect(feeWallet.sends, isEmpty);
+      feeWallet.inputSats = 668;
+      final pending = await advance(done());
+      expect(pending.feeReturned, isFalse);
+      expect(feeWallet.sends, [(546, 1)]);
+    },
+  );
 
-  test('a return uses the economy rate from the same quote only if the half-hour rate leaves less than 1000', () async {
-    fees = RecommendedFee(null, 2, null, 1, 1);
-    feeWallet.inputSats = 1160;
-    var session = await advance(done());
-    expect(feeWallet.sends, [(1038, 1)]);
-    expect(feeReads, 1);
-    expect(session.isSettled, isFalse);
-    expect(session.returnedSats, 1038);
+  test(
+    'a return uses the economy rate from the same quote only if the half-hour rate leaves less than the dust limit',
+    () async {
+      fees = RecommendedFee(null, 2, null, 1, 1);
+      feeWallet.inputSats = 789;
+      var session = await advance(done());
+      expect(feeWallet.sends, [(667, 1)]);
+      expect(feeReads, 1);
+      expect(session.isSettled, isFalse);
+      expect(session.returnedSats, 667);
 
-    feeWallet.inputSats = 0;
-    feeWallet.history.add(transfer('return-1', confirmed: false, balance: -1160));
-    session = await advance(session);
-    expect(session.isSettled, isFalse);
-    feeWallet.history[0] = transfer('return-1', confirmed: true, balance: -1160);
-    session = await advance(session);
-    expect(session.isSettled, isTrue);
-    expect(session.returnedSats, 1038);
-    expect(feeReads, 1);
+      feeWallet.inputSats = 0;
+      feeWallet.history.add(transfer('return-1', confirmed: false, balance: -789));
+      session = await advance(session);
+      expect(session.isSettled, isFalse);
+      feeWallet.history[0] = transfer('return-1', confirmed: true, balance: -789);
+      session = await advance(session);
+      expect(session.isSettled, isTrue);
+      expect(session.returnedSats, 667);
+      expect(feeReads, 1);
 
-    feeWallet.inputSats = 1160;
-    for (final (economy, minimum) in [(1.1, 1.0), (1.0, 1.1), (null, 1.0)]) {
-      fees = RecommendedFee(null, 2, null, economy, minimum);
-      expect((await advance(done())).isSettled, isFalse);
-      expect(feeWallet.sends, [(1038, 1)]);
-    }
+      feeWallet.inputSats = 789;
+      for (final (economy, minimum) in [(1.1, 1.0), (1.0, 1.1), (null, 1.0)]) {
+        fees = RecommendedFee(null, 2, null, economy, minimum);
+        expect((await advance(done())).isSettled, isFalse);
+        expect(feeWallet.sends, [(667, 1)]);
+      }
 
-    feeWallet.inputSats = 1244;
-    fees = RecommendedFee(null, 2, null, 1, 1);
-    final regular = await advance(done());
-    expect(feeWallet.sends, [(1038, 1), (1000, 2)]);
-    expect(regular.returnedSats, 1000);
-  });
+      feeWallet.inputSats = 790;
+      fees = RecommendedFee(null, 2, null, 1, 1);
+      final regular = await advance(done());
+      expect(feeWallet.sends, [(667, 1), (546, 2)]);
+      expect(regular.returnedSats, 546);
+    },
+  );
 
   test('high fees keep the original inputs and block deletion until a return can confirm', () async {
     fees = RecommendedFee(null, 160, null, null, 1);

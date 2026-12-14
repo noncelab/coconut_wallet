@@ -101,6 +101,29 @@ const _spent = ArkExitProgress(
 );
 
 void main() {
+  test('the dust limit follows the return address type', () {
+    expect(arkDustLimit('bcrt1qh22yl57ys0vaaln9nfp4zczj2fshjnl6gnsh66'), 294);
+    expect(arkDustLimit('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'), 294);
+    expect(arkDustLimit('bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297'), 330);
+    expect(arkDustLimit('bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3'), 330);
+    expect(arkDustLimit('3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy'), 540);
+    expect(arkDustLimit('1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2'), 546);
+  });
+
+  test('a leftover from the last exit is taken off what is moved for the next one', () {
+    const quote = ArkExitQuote(
+      vtxoIds: ['a'],
+      amountSats: 30000,
+      feeSats: 2000,
+      txCount: 1,
+      feeRateSatPerVb: 2,
+      firstExpiryHeight: 5000,
+    );
+    expect(quote.fundingSats, 3000);
+    expect(quote.withLeftover(280).fundingSats, 2720);
+    expect(quote.withLeftover(280).leftoverSats, 280);
+  });
+
   late _Steps steps;
   setUp(() => steps = _Steps());
 

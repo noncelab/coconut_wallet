@@ -835,7 +835,7 @@ class _BarkExitSteps implements ArkExitSteps {
     final total = confirmed.fold<int>(0, (sum, utxo) => sum + utxo.amountSats);
     // 입력 하나 약 68vB, 출력과 기본 약 54vB로 넉넉히 잡음
     final vbytes = 68 * confirmed.length + 54;
-    const minimumReturn = kArkExitMinimumReturnSats;
+    final minimumReturn = arkDustLimit(session.feeReturnAddress ?? session.destination);
     if (total - vbytes < minimumReturn) {
       final attempts = session.feeReturnAttempts;
       int? received;
@@ -848,6 +848,7 @@ class _BarkExitSteps implements ArkExitSteps {
         feeReturned: true,
         returnedSats: received ?? session.returnedSats ?? 0,
         feeReturnAttempts: const {},
+        feeLeftSats: received == null && session.returnedSats == null ? total : session.feeLeftSats,
       );
     }
     final feeRate = await _service._exitFeeRate(
