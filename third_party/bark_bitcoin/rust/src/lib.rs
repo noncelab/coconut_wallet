@@ -62,6 +62,9 @@ mod logcat {
     static LOGGER: Logcat = Logcat;
 
     extern "C" fn install() {
+        if option_env!("BARK_LOGCAT").is_none() {
+            return;
+        }
         if log::set_logger(&LOGGER).is_ok() {
             log::set_max_level(log::LevelFilter::Debug);
         }

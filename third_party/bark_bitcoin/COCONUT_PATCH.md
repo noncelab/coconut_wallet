@@ -8,6 +8,18 @@ bark's `log` records go straight to Android logcat with the tag `bark`: debug le
 `bark`, `bark_ffi`, `ark`, `server_rpc` and `bitcoin_ext`, info for everything else. Panics are
 logged too. It is installed when the library loads (`.init_array`), on Android only.
 
+Off by default: the logs carry invoices, addresses, amounts, VTXO ids and the wallet fingerprint,
+and a release build must not write them. Turn them on in a local, uncommitted `pubspec.yaml`:
+
+```yaml
+hooks:
+  user_defines:
+    bark_bitcoin:
+      logcat: true
+```
+
+`hook/build.dart` then passes `BARK_LOGCAT=1` to cargo and `install()` sets the logger up.
+
 ```bash
 adb logcat -s bark
 ```
