@@ -834,7 +834,7 @@ class _BarkExitSteps implements ArkExitSteps {
           vtxoIds: const [],
           drainAll: true,
           address: address,
-          feeRateSatPerVb: feeRateSatPerVb,
+          feeRateSatPerVb: max(feeRateSatPerVb, await _service._exitFeeRate(fallback: feeRateSatPerVb)),
         );
         final signed = await wallet.signExitClaimInputs(psbtBase64: claim.psbtBase64);
         final txid = await wallet.broadcastTx(txHex: bark.extractTxFromPsbt(psbtBase64: signed));

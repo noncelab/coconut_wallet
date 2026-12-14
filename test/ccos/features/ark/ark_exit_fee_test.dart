@@ -67,6 +67,19 @@ class _ExitWallet extends Fake implements bark.Wallet {
     return [];
   }
 
+  int? claimRate;
+
+  @override
+  Future<bark.ExitClaimTransaction> drainExits({
+    required List<String> vtxoIds,
+    required bool drainAll,
+    required String address,
+    required int? feeRateSatPerVb,
+  }) async {
+    claimRate = feeRateSatPerVb;
+    throw StateError('claim recorded');
+  }
+
   @override
   Future<List<bark.ExitVtxo>> getExitVtxos() async => [
     bark.ExitVtxo(
@@ -170,6 +183,16 @@ void main() {
       final progress = await steps.progressExit(['v'], saved);
       expect(wallet.cpfpRate, expected);
       expect(progress.feeShortSats, expected * exitPackageVbytes * 2 - 1000);
+    }
+  });
+
+  test('the final claim uses the higher of saved and recommended fees', () async {
+    const saved = 3;
+    final steps = service.exitSteps('abc');
+    for (final (rate, expected) in [(6.2, 7), (1.0, saved), (null, saved)]) {
+      fees = rate == null ? null : RecommendedFee(null, rate, null, null, 1);
+      await expectLater(steps.claimExit('bcrt1qmine', saved), throwsStateError);
+      expect(wallet.claimRate, expected);
     }
   });
 
