@@ -496,13 +496,14 @@ class GoalReminderController extends ChangeNotifier {
     return true;
   }
 
-  /// 앞 실행(또는 앞 취소)에서 지우지 못해 '다시 지움' 표시가 남아 있으면 공통 줄에서 예약을 지우고 표시를 처리한다.
-  /// 목표가 없어 새로 예약하지 않는 경우에도 남은 예약이 없게 하려고 앱 수준 갱신자가 부른다.
-  Future<void> retryPendingCancel() async {
-    if (_disposed || _resetting || !_cancelPending()) return;
-    await _enqueue(() async {
-      if (_cancelPending()) await _cancelScheduled();
-    });
+  /// 유효한 목표 범위가 사라졌을 때(목표 해제, 저장 범위를 목표 없는 지갑으로 변경, 지갑 삭제 등) 앱 수준 갱신자가 부른다.
+  /// 이전 수량으로 예약된 알림을 지우고 설정도 꺼, 화면을 다시 열어도 목표 없는 알림을 다시 예약하지 않는다.
+  /// 지울 것이 없으면(한 번도 켜지 않았고 취소 표식도 없으면) 플러그인을 부르지 않는다. 앞 실행에서 지우지 못해 남은
+  /// 취소 표식도 이 길로 지운다.
+  Future<void> cancelForNoGoal() async {
+    if (_disposed || _resetting) return;
+    if (!_settings.enabled && !_mayHaveScheduled && !_cancelPending()) return;
+    await _reset(turnOff: true);
   }
 
   /// 저장된 설정을 다시 읽는다. 다른 곳(목표 수량 화면)에서 바꾼 설정을 앱 수준 갱신자가 따라가려고 쓴다.

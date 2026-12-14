@@ -23,11 +23,18 @@ class _Scheduler implements GoalReminderScheduler, GoalReminderScheduleQuery {
   bool? queryResult;
   bool useQueryResult = false;
 
+  /// 이 횟수만큼 예약 호출이 예외로 실패한다.
+  int failSchedules = 0;
+
   @override
   Future<bool?> hasScheduled() async => useQueryResult ? queryResult : pending;
 
   @override
   Future<void> schedule(GoalReminderSettings settings, GoalPlanCycle cycle, GoalReminderContent content) async {
+    if (failSchedules > 0) {
+      failSchedules--;
+      throw StateError('schedule failed');
+    }
     scheduled.add(content);
     pending = true;
   }
@@ -96,15 +103,16 @@ void main() {
     await SharedPrefsRepository().init();
   }
 
-  GoalReminderSync create() => sync = GoalReminderSync(
-    dataChanges: changes,
-    isReady: () => ready,
-    walletIds: () => balances.keys.toList(),
-    balanceOf: (id) => balances[id] ?? 0,
-    targetSatsOf: (id) => targets[id],
-    amountText: (sats) => '$sats sats',
-    reminder: GoalReminderController(scheduler: scheduler),
-  );
+  GoalReminderSync create() =>
+      sync = GoalReminderSync(
+        dataChanges: changes,
+        isReady: () => ready,
+        walletIds: () => balances.keys.toList(),
+        balanceOf: (id) => balances[id] ?? 0,
+        targetSatsOf: (id) => targets[id],
+        amountText: (sats) => '$sats sats',
+        reminder: GoalReminderController(scheduler: scheduler),
+      );
 
   setUp(() {
     scheduler = _Scheduler();
@@ -198,6 +206,8 @@ void main() {
     expect(scheduler.scheduled, isEmpty, reason: '목표가 없으면 일반 본문으로도 만들지 않는다');
     sync!.dispose();
 
+    // 목표가 없으면 알림 설정도 꺼진다. 새 목표를 정한 뒤 사용자가 다시 켠다.
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true}'});
     targets = {1: 1000};
     ready = false;
     GoalReminderController.forgetLiveControllers();
@@ -274,11 +284,53 @@ void main() {
     expect(scheduler.scheduled.last.body, contains('3000'));
   });
 
+  test('H-01: 시트처럼 취소 호출 없이 마지막 목표를 지워도 이전 수량 예약을 취소하고 알림을 끈다', () async {
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
+    create();
+    await pumpEventQueue();
+    expect(scheduler.pending, isTrue);
+    expect(scheduler.scheduled.last.body, contains('1000'));
+
+    targets[1] = null; // 목표 설정 시트가 updateWalletTarget(id, null)만 부른 상태
+    notify();
+    await pumpEventQueue();
+    expect(scheduler.pending, isFalse, reason: '남은 예약이 "이번 달 모을 수량은 1000 sats예요"를 계속 보낸다');
+    expect(scheduler.cancels, 1);
+    final saved = GoalReminderSettings.fromJsonString(SharedPrefsRepository().getString(SharedPrefKeys.kGoalReminder));
+    expect(saved.enabled, isFalse, reason: '화면을 다시 열어도 목표 없는 알림을 다시 예약하지 않는다');
+
+    notify();
+    await pumpEventQueue();
+    expect(scheduler.scheduled, hasLength(1));
+    expect(scheduler.cancels, 1);
+  });
+
+  test('H-01: 저장 범위를 목표 없는 지갑으로 바꿔도 이전 수량 예약을 취소한다', () async {
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
+    final repo = SharedPrefsRepository();
+    balances = {1: 0, 2: 0};
+    targets = {1: 1000, 2: null};
+    await repo.setHodlInsightsWalletIds([1]);
+    sync = GoalReminderSync(
+      dataChanges: Listenable.merge([changes, repo.hodlSelectionChanges]),
+      isReady: () => ready,
+      walletIds: () => GoalReminderSync.scopedWalletIds(repo, balances.keys.toList()),
+      balanceOf: (id) => balances[id] ?? 0,
+      targetSatsOf: (id) => targets[id],
+      amountText: (sats) => '$sats sats',
+      reminder: GoalReminderController(scheduler: scheduler),
+    );
+    await pumpEventQueue();
+    expect(scheduler.pending, isTrue);
+
+    await repo.setHodlInsightsWalletIds([2]); // 목표가 없는 지갑만 고른다(다른 지갑에는 목표가 남아 있다)
+    await pumpEventQueue();
+    expect(scheduler.pending, isFalse);
+    expect(scheduler.cancels, 1);
+  });
+
   test('F-03: 목표가 없어 새 예약을 만들지 않아도 남은 취소 표식이 있으면 시작 때 취소한다', () async {
-    await prefs({
-      SharedPrefKeys.kGoalReminder: '{"enabled":false}',
-      SharedPrefKeys.kGoalReminderCancelPending: true,
-    });
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":false}', SharedPrefKeys.kGoalReminderCancelPending: true});
     targets = {1: null};
     create();
     await pumpEventQueue();
