@@ -286,6 +286,7 @@ void main() {
     bool feeReturned = false,
     int sats = 0,
     bool? unconfirmedFeeTransactions = false,
+    bool feeReturnDelayed = false,
   }) async {
     final wallet = await walletWith(
       restored: true,
@@ -306,6 +307,7 @@ void main() {
         startedAt: DateTime(2026, 11, 18),
         phase: phase,
         feeReturned: feeReturned,
+        feeReturnDelayed: feeReturnDelayed,
       ),
     );
     await pump(tester, wallet);
@@ -333,6 +335,12 @@ void main() {
     );
     expect(dialog.title, t.ark_wallet.delete_wait_title);
     expect(dialog.description, t.ark_wallet.delete_fee_returning);
+  });
+
+  testWidgets('deletion explains a return held back by high network fees', (tester) async {
+    final dialog = await deletionDialogForExit(tester, ArkExitPhase.done, feeReturnDelayed: true);
+    expect(dialog.title, t.ark_wallet.delete_wait_title);
+    expect(dialog.description, t.ark_wallet.delete_fee_return_delayed);
   });
 
   testWidgets('deletion stays blocked when the fee wallet transaction history cannot be read', (tester) async {
