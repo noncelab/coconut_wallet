@@ -274,6 +274,7 @@ void main() {
     vtxoIds: const ['vtxo-x:0'],
     amountSats: 20000,
     destination: 'bcrt1qmine',
+    feeReturnAddress: 'bcrt1qpayer',
     fundingSats: 700,
     feeRateSatPerVb: 1,
     firstExpiryHeight: null,
@@ -329,7 +330,9 @@ void main() {
     expect(find.text('${141 + 700 - 400 + 118} sats'), findsOneWidget);
     expect(find.text(t.tx_id), findsOneWidget);
     expect(find.text('claimtxid'), findsOneWidget);
-    expect(find.byType(ArkCopyRow), findsNWidgets(2));
+    expect(find.byType(ArkCopyRow), findsNWidgets(3));
+    expect(find.byKey(const Key('ark-exit-fee-return')), findsOneWidget);
+    expect(find.text(t.ark_wallet.exit_fee_returned), findsOneWidget);
     expect(find.byType(CopyTextContainer), findsNothing);
     expect(find.text('bcrt1qmine'), findsOneWidget);
     expect(find.text(t.ark_wallet.from), findsOneWidget);

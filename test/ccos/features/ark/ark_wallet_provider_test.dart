@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:bark_bitcoin/bark_bitcoin.dart' as bark;
 import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_feature.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
@@ -1045,13 +1046,49 @@ void main() {
       await provider.beginExit(session());
 
       expect(provider.hasActiveExit, isTrue);
-      await provider.dismissExit();
+      await provider.acknowledgeExit();
       expect(provider.exit, isNotNull);
 
       await provider.beginExit(session().copyWith(phase: ArkExitPhase.done, feeReturned: true));
-      await provider.dismissExit();
+      await provider.acknowledgeExit();
       expect(provider.exit, isNull);
       expect(create().exit, isNull);
+    });
+
+    test('confirming before the return settles keeps the exit until the return settles, then files it', () async {
+      final provider = create();
+      await provider.createNew();
+      backend.steps.hasUnconfirmedTransaction = true;
+      await provider.beginExit(session().copyWith(phase: ArkExitPhase.failed, failure: ArkExitFailure.expired));
+
+      await provider.acknowledgeExit();
+      expect(provider.exit?.acknowledged, isTrue);
+      expect(create().exit?.acknowledged, isTrue);
+
+      await provider.syncNow();
+      expect(provider.exit, isNotNull);
+
+      backend.steps.hasUnconfirmedTransaction = false;
+      await provider.syncNow();
+      expect(provider.exit, isNull);
+      expect(create().exit, isNull);
+    });
+
+    test('the claim transaction is remembered for the hot wallet note card', () async {
+      final provider = create();
+      await provider.createNew();
+      await provider.beginExit(session().copyWith(phase: ArkExitPhase.done, claimTxid: 'claimtx', receivedSats: 29700));
+      expect(ArkExitClaimTxids(prefs).contains('claimtx'), isTrue);
+    });
+
+    test('a settled exit is not filed until the result is confirmed', () async {
+      final provider = create();
+      await provider.createNew();
+      await provider.beginExit(session().copyWith(phase: ArkExitPhase.done, feeReturned: true));
+      await provider.syncNow();
+      expect(provider.exit, isNotNull);
+      await provider.acknowledgeExit();
+      expect(provider.exit, isNull);
     });
 
     test('a finished exit stays findable by its VTXOs after it is cleared', () async {
@@ -1074,7 +1111,7 @@ void main() {
       await provider.beginExit(
         session().copyWith(phase: ArkExitPhase.done, feeReturned: true, claimTxid: 'claimtx', receivedSats: 29700),
       );
-      await provider.dismissExit();
+      await provider.acknowledgeExit();
 
       expect(provider.exitOf(exitOf(const ['a']))?.claimTxid, 'claimtx');
       expect(create().exitOf(exitOf(const ['a']))?.receivedSats, 29700);

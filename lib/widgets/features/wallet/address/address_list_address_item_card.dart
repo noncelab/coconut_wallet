@@ -13,6 +13,9 @@ class AddressItemCard extends StatelessWidget {
   final bool isWatched;
   final int? balanceInSats;
   final BitcoinUnit currentUnit;
+
+  /// 받을 예정인 주소면 사용 여부 대신 보여 줄 표시
+  final String? pendingLabel;
   const AddressItemCard({
     super.key,
     required this.onPressed,
@@ -22,6 +25,7 @@ class AddressItemCard extends StatelessWidget {
     required this.isWatched,
     required this.currentUnit,
     this.balanceInSats,
+    this.pendingLabel,
   });
 
   @override
@@ -98,7 +102,7 @@ class AddressItemCard extends StatelessWidget {
                   color: context.coconutColors.surfaceInfoChip,
                 ),
                 child: Text(
-                  isUsed ? t.status_used : t.status_unused,
+                  pendingLabel ?? (isUsed ? t.status_used : t.status_unused),
                   style: CoconutTypography.caption_10.setColor(
                     isUsed ? context.coconutColors.accentForeground : context.coconutColors.secondaryText,
                   ),

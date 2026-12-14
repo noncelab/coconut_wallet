@@ -354,11 +354,14 @@ void main() {
     await provider.syncNow();
     expect(provider.exit!.isSettled, isFalse);
     expect(provider.exit!.returnedSats, isNull);
+    expect(provider.exit!.feeReturnDelayed, isTrue);
+    expect(ArkExitSession.fromJson(provider.exit!.toJson()).feeReturnDelayed, isTrue);
     expect(await provider.requestDeletion(confirmed: false), ArkDeletionBlock.feeReturn);
     expect(feeWallet.sends, isEmpty);
     fees = RecommendedFee(null, 3, null, null, 1);
     await provider.syncNow();
     expect(feeWallet.sends, [(19634, 3)]);
+    expect(provider.exit!.feeReturnDelayed, isFalse);
     expect(provider.exit!.isSettled, isFalse);
     expect(await provider.requestDeletion(confirmed: false), ArkDeletionBlock.feeReturn);
     feeWallet.inputSats = 0;

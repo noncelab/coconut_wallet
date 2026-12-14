@@ -226,7 +226,12 @@ class ArkWalletSettingsScreen extends StatelessWidget {
       ArkDeletionBlock.notReady => (copy.delete_not_ready, copy.delete_not_ready_body),
       ArkDeletionBlock.activeExit => (copy.delete_blocked_title, copy.delete_exit_running),
       ArkDeletionBlock.balance => (copy.delete_blocked_title, copy.delete_blocked_body),
-      ArkDeletionBlock.feeReturn => (copy.delete_wait_title, copy.delete_fee_returning),
+      ArkDeletionBlock.feeReturn => (
+        copy.delete_wait_title,
+        context.read<ArkWalletProvider>().exit?.feeReturnDelayed ?? false
+            ? copy.delete_fee_return_delayed
+            : copy.delete_fee_returning,
+      ),
     };
     return showInfoDialog(context, language, title, body);
   }

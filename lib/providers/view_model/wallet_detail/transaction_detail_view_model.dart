@@ -80,6 +80,7 @@ class TransactionDetailViewModel extends ChangeNotifier {
     if (isArkFill(tx)) return ArkTxNote.fill;
     if (ArkExitFeeTxids().contains(tx.transactionHash)) return ArkTxNote.exitFee;
     if (ArkExitFeeReturnTxids().contains(tx.transactionHash)) return ArkTxNote.exitFeeReturn;
+    if (ArkExitClaimTxids().contains(tx.transactionHash)) return ArkTxNote.exitClaim;
     return null;
   }
 
@@ -561,4 +562,4 @@ class TransactionDetailViewModel extends ChangeNotifier {
   }
 }
 
-enum ArkTxNote { fill, exitFee, exitFeeReturn }
+enum ArkTxNote { fill, exitFee, exitFeeReturn, exitClaim }

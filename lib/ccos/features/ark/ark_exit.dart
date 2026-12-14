@@ -138,6 +138,9 @@ enum ArkExitPhase { funding, exiting, waiting, claiming, done, failed }
 enum ArkExitFailure { expired, spent }
 
 /// 시작한 출금 하나. 앱을 다시 켜도 이어 가도록 기기에 저장
+/// 이보다 적게 돌려받게 되면 반환을 미룸
+const kArkExitMinimumReturnSats = 1000;
+
 class ArkExitSession {
   const ArkExitSession({
     required this.vtxoIds,
@@ -164,6 +167,10 @@ class ArkExitSession {
     this.feeWalletId,
     this.feeReturnAddress,
     this.feeShortSats,
+    this.feeReturnDelayed = false,
+    this.feeLeftSats,
+    this.feeReturnPath,
+    this.acknowledged = false,
   });
 
   /// 수수료 지갑 잔액이 모자라 출금이 멈춤. 모자란 금액, 알 수 없으면 0
@@ -213,11 +220,32 @@ class ArkExitSession {
   /// 이 출금에서 시도한 반환 거래 ID와 수신 출력 금액. 충돌한 시도 중 확정된 것만 정산한다.
   final Map<String, int> feeReturnAttempts;
 
+  /// 네트워크 수수료가 높아 반환을 미룸
+  final bool feeReturnDelayed;
+
+  /// 반환을 미룬 동안 수수료 지갑에 남은 확정 잔액
+  final int? feeLeftSats;
+
+  /// 반환 주소의 파생 경로
+  final String? feeReturnPath;
+
+  /// 사용자가 결과를 확인함. 반환이 끝나면 지난 출금으로 넘김
+  final bool acknowledged;
+
   /// 실제로 낸 수수료. 남은 수수료 정리까지 끝나야 알 수 있음
   int? get paidFeeSats {
     if (!isSettled) return null;
     final claimFee = receivedSats == null ? 0 : amountSats - receivedSats!;
     return fundingFeeSats + fundingSats - (returnedSats ?? 0) + claimFee;
+  }
+
+  /// 출금에 쓴 수수료. 반환 거래의 수수료는 반환 수수료로 따로 보여 줌
+  int? get exitFeeSats {
+    if (isActive) return null;
+    final left = feeLeftSats ?? (feeReturned ? returnedSats ?? 0 : null);
+    if (left == null) return null;
+    final claimFee = receivedSats == null ? 0 : amountSats - receivedSats!;
+    return fundingFeeSats + fundingSats - left + claimFee;
   }
 
   /// 받은 금액, 아직 못 받았으면 예상
@@ -227,6 +255,9 @@ class ArkExitSession {
 
   /// 끝났고 남은 수수료 정리도 마침
   bool get isSettled => !isActive && feeReturned;
+
+  /// 지난 출금으로 넘길 때. 정리가 끝났고 사용자가 결과를 확인함
+  bool get isArchivable => isSettled && acknowledged;
 
   ArkExitSession copyWith({
     ArkExitPhase? phase,
@@ -241,6 +272,9 @@ class ArkExitSession {
     Object? returnedSats = _keep,
     Map<String, int>? feeReturnAttempts,
     Object? feeShortSats = _keep,
+    bool? feeReturnDelayed,
+    Object? feeLeftSats = _keep,
+    bool? acknowledged,
     int? fundingSats,
     int? fundingFeeSats,
   }) => ArkExitSession(
@@ -268,6 +302,10 @@ class ArkExitSession {
     feeWalletId: feeWalletId,
     feeReturnAddress: feeReturnAddress,
     feeShortSats: identical(feeShortSats, _keep) ? this.feeShortSats : feeShortSats as int?,
+    feeReturnDelayed: feeReturnDelayed ?? this.feeReturnDelayed,
+    feeLeftSats: identical(feeLeftSats, _keep) ? this.feeLeftSats : feeLeftSats as int?,
+    feeReturnPath: feeReturnPath,
+    acknowledged: acknowledged ?? this.acknowledged,
   );
 
   static const _keep = Object();
@@ -297,6 +335,10 @@ class ArkExitSession {
     'fundingFeeSats': fundingFeeSats,
     'returnedSats': returnedSats,
     if (feeReturnAttempts.isNotEmpty) 'feeReturnAttempts': feeReturnAttempts,
+    if (feeReturnDelayed) 'feeReturnDelayed': true,
+    if (feeLeftSats != null) 'feeLeftSats': feeLeftSats,
+    if (feeReturnPath != null) 'feeReturnPath': feeReturnPath,
+    if (acknowledged) 'acknowledged': true,
     'destinationPath': destinationPath,
     'feeWalletId': feeWalletId,
     'feeReturnAddress': feeReturnAddress,
@@ -334,6 +376,10 @@ class ArkExitSession {
     feeWalletId: json['feeWalletId'] as int?,
     feeReturnAddress: json['feeReturnAddress'] as String?,
     feeShortSats: json['feeShortSats'] as int?,
+    feeReturnDelayed: json['feeReturnDelayed'] as bool? ?? false,
+    feeLeftSats: json['feeLeftSats'] as int?,
+    feeReturnPath: json['feeReturnPath'] as String?,
+    acknowledged: json['acknowledged'] as bool? ?? false,
   );
 }
 

@@ -693,6 +693,11 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
       title: t.ark_wallet.exit_fee_return_tx_badge,
       text: t.ark_wallet.exit_fee_return_tx_explain,
     ),
+    ArkTxNote.exitClaim => TransactionNoteCard(
+      key: const ValueKey('tx-detail-ark-exit-claim'),
+      title: t.ark_wallet.exit_claim_tx_badge,
+      text: t.ark_wallet.exit_claim_tx_explain,
+    ),
   };
 
   List<UtxoTag> _getOutputTagsForTransaction(BuildContext context, int walletId, TransactionRecord tx) {

@@ -75,3 +75,8 @@ class ArkExitFeeTxids extends ArkTxids {
 class ArkExitFeeReturnTxids extends ArkTxids {
   ArkExitFeeReturnTxids([SharedPrefsRepository? prefs]) : super(SharedPrefKeys.kArkExitFeeReturnTxids, prefs);
 }
+
+/// 서버 없이 출금으로 꺼낸 비트코인을 받는 지갑으로 옮긴 거래 ID
+class ArkExitClaimTxids extends ArkTxids {
+  ArkExitClaimTxids([SharedPrefsRepository? prefs]) : super(SharedPrefKeys.kArkExitClaimTxids, prefs);
+}

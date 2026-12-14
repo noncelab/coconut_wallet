@@ -835,7 +835,7 @@ class _BarkExitSteps implements ArkExitSteps {
     final total = confirmed.fold<int>(0, (sum, utxo) => sum + utxo.amountSats);
     // 입력 하나 약 68vB, 출력과 기본 약 54vB로 넉넉히 잡음
     final vbytes = 68 * confirmed.length + 54;
-    const minimumReturn = 1000;
+    const minimumReturn = kArkExitMinimumReturnSats;
     if (total - vbytes < minimumReturn) {
       final attempts = session.feeReturnAttempts;
       int? received;
@@ -855,7 +855,11 @@ class _BarkExitSteps implements ArkExitSteps {
       maxReturnFeeRate: (total - minimumReturn) ~/ vbytes,
     );
     final amount = total - feeRate * vbytes;
-    if (amount < minimumReturn) return session.returnedSats == null ? session : session.copyWith(returnedSats: null);
+    if (amount < minimumReturn) {
+      return session.returnedSats == null && session.feeReturnDelayed && session.feeLeftSats == total
+          ? session
+          : session.copyWith(returnedSats: null, feeReturnDelayed: true, feeLeftSats: total);
+    }
     final address = session.feeReturnAddress ?? session.destination;
     final txid = await feeWallet.send(address: address, amountSats: amount, feeRateSatPerVb: feeRate);
     try {
@@ -863,6 +867,11 @@ class _BarkExitSteps implements ArkExitSteps {
     } catch (error) {
       Logger.error('ArkWalletService: could not mark fee return in transaction history: $error');
     }
-    return session.copyWith(returnedSats: amount, feeReturnAttempts: {...session.feeReturnAttempts, txid: amount});
+    return session.copyWith(
+      returnedSats: amount,
+      feeReturnAttempts: {...session.feeReturnAttempts, txid: amount},
+      feeReturnDelayed: false,
+      feeLeftSats: total,
+    );
   });
 }

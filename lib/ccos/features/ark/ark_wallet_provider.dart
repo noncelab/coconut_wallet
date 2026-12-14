@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_exit_addresses.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
@@ -771,29 +772,35 @@ class ArkWalletProvider extends ChangeNotifier {
   Future<String> exitFeeAddress() => _serial(() => _backend.exitFeeAddress(_info!.fingerprint));
 
   /// 수수료 준비 거래를 보낸 뒤 부름. 그 거래가 확정되면 동기화 때 출금을 시작함
-  Future<void> beginExit(ArkExitSession session) async {
-    _exit = session;
-    await _store.saveExit(session);
-    notifyListeners();
-    await _updateExitReminder();
-  }
+  Future<void> beginExit(ArkExitSession session) => _updateExit(session);
 
   /// 출금 중 모자란 수수료를 수수료 지갑으로 더 옮긴 뒤 부름
   Future<void> addExitFunding({required int sats, required int feeSats}) async {
     final session = _exit;
     if (session == null) return;
-    _exit = session.withExtraFunding(sats: sats, feeSats: feeSats);
-    await _store.saveExit(_exit);
-    notifyListeners();
+    await _updateExit(session.withExtraFunding(sats: sats, feeSats: feeSats));
   }
 
-  /// 끝나고 정리까지 마친 출금 기록을 지움
-  Future<void> dismissExit() async {
-    if (!(_exit?.isSettled ?? false)) return;
-    _exitHistory = [_exit!, ..._exitHistory];
-    _exit = null;
-    await _store.saveExitHistory(_exitHistory);
-    await _store.saveExit(null);
+  /// 결과를 확인함. 정리가 끝났으면 바로, 아니면 끝나는 대로 지난 출금으로 넘어감
+  Future<void> acknowledgeExit() async {
+    final session = _exit;
+    if (session == null || session.isActive || session.acknowledged) return;
+    await _updateExit(session.copyWith(acknowledged: true));
+  }
+
+  /// 진행 중인 출금을 바꾸는 유일한 곳. 넘길 때가 되면 지난 출금으로 옮김
+  Future<void> _updateExit(ArkExitSession next) async {
+    await releaseArkExitAddresses(next);
+    if (next.claimTxid case final txid? when !ArkExitClaimTxids().contains(txid)) await ArkExitClaimTxids().add(txid);
+    if (next.isArchivable) {
+      _exitHistory = [next, ..._exitHistory];
+      _exit = null;
+      await _store.saveExitHistory(_exitHistory);
+      await _store.saveExit(null);
+    } else {
+      _exit = next;
+      await _store.saveExit(next);
+    }
     await _updateExitReminder();
     notifyListeners();
   }
@@ -823,9 +830,7 @@ class ArkWalletProvider extends ChangeNotifier {
     try {
       final next = await nextArkExitState(_backend.exitSteps(fingerprint), session, tipHeight: _tipHeight);
       if (identical(next, session) || !identical(_exit, session)) return;
-      _exit = next;
-      await _store.saveExit(next);
-      notifyListeners();
+      await _updateExit(next);
     } catch (error) {
       Logger.error('ArkWalletProvider: exit did not advance: $error');
     } finally {

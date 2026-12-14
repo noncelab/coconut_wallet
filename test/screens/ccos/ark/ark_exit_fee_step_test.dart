@@ -55,48 +55,54 @@ void main() {
   }
 
   final fifth = find.byKey(const Key('ark-exit-step-4'));
-  for (final (name, destination) in [('내 지갑', '내 지갑으로'), ('금고', '금고로'), ('서울', '서울로'), ('지갑 3', '지갑 3으로')]) {
-    testWidgets('the return goes to the fee payer with the Korean particle for $name', (tester) async {
-      await show(tester, session(ArkExitPhase.done, returned: 2690), payer: name);
-      expect(find.descendant(of: fifth, matching: find.text('남은 수수료 돌려받기')), findsOneWidget);
-      expect(find.descendant(of: fifth, matching: find.text('$destination 2,690 sats')), findsOneWidget);
-      expect(find.descendant(of: fifth, matching: find.byKey(const Key('ark-exit-step-glow'))), findsOneWidget);
-      expect(find.byKey(const Key('ark-exit-dismiss')), findsNothing);
-    });
-  }
-
-  testWidgets('a failed exit keeps the failure notice while a return with no amount waits', (tester) async {
-    final provider = await show(tester, session(ArkExitPhase.failed));
+  testWidgets('a failed exit shows what will come back below the failure notice instead of a fifth step', (
+    tester,
+  ) async {
+    final provider = await show(tester, session(ArkExitPhase.failed, returned: 2690).copyWith(feeLeftSats: 2710));
     expect(find.byKey(const Key('ark-exit-failed')), findsOneWidget);
-    expect(find.descendant(of: fifth, matching: find.byType(Text)), findsOneWidget);
-    expect(find.descendant(of: fifth, matching: find.byKey(const Key('ark-exit-step-glow'))), findsOneWidget);
-    expect(find.byKey(const Key('ark-exit-dismiss')), findsNothing);
+    expect(fifth, findsNothing);
+    final box = find.byKey(const Key('ark-exit-failed-return'));
+    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.exit_fee_to_return)), findsOneWidget);
+    expect(find.descendant(of: box, matching: find.text('2,690 sats')), findsOneWidget);
+    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.exit_fee_returning)), findsOneWidget);
+    expect(find.byKey(const Key('ark-exit-dismiss')), findsOneWidget);
     await provider.beginExit(provider.exit!.copyWith(feeReturned: true));
     await tester.pumpAndSettle();
-    expect(fifth, findsNothing);
-    expect(find.byKey(const Key('ark-exit-failed')), findsOneWidget);
+    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.exit_fee_returned_amount)), findsOneWidget);
     expect(find.byKey(const Key('ark-exit-dismiss')), findsOneWidget);
   });
 
-  testWidgets('the fifth step appears below the four steps and fades into the confirmed receipt', (tester) async {
-    final provider = await show(tester, session(ArkExitPhase.claiming));
-    List<double> positions() => [for (var i = 0; i < 4; i++) tester.getTopLeft(find.byKey(Key('ark-exit-step-$i'))).dy];
-    final initial = positions();
-    expect(fifth, findsNothing);
-    await provider.beginExit(session(ArkExitPhase.done, returned: 2690));
-    await tester.pump();
-    for (var i = 0; i < 20; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-      expect(positions(), initial);
-    }
-    expect(fifth, findsOneWidget);
-    await provider.beginExit(provider.exit!.copyWith(feeReturned: true));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    expect(fifth, findsOneWidget);
-    expect(find.byKey(const Key('ark-exit-done-box')), findsOneWidget);
-    await tester.pumpAndSettle();
-    expect(fifth, findsNothing);
+  testWidgets('a finished exit shows the leftover held back by high fees inside the receipt', (tester) async {
+    await show(tester, session(ArkExitPhase.done).copyWith(feeReturnDelayed: true, feeLeftSats: 2710));
+    final group = find.byKey(const Key('ark-exit-fee-return'));
+    expect(find.descendant(of: group, matching: find.text('2,710 sats')), findsOneWidget);
+    expect(find.descendant(of: group, matching: find.text(t.ark_wallet.exit_fee_return_waiting)), findsOneWidget);
+    expect(find.descendant(of: group, matching: find.byKey(const Key('ark-exit-return-delayed'))), findsOneWidget);
+    expect(find.descendant(of: group, matching: find.text('payer')), findsOneWidget);
+    expect(find.byKey(const Key('ark-exit-fee-return-fee')), findsNothing);
     expect(find.byKey(const Key('ark-exit-dismiss')), findsOneWidget);
+  });
+
+  testWidgets('a failed exit with nothing worth returning shows only the failure notice', (tester) async {
+    await show(tester, session(ArkExitPhase.failed).copyWith(feeReturned: true));
+    expect(find.byKey(const Key('ark-exit-failed')), findsOneWidget);
+    expect(find.byKey(const Key('ark-exit-failed-return')), findsNothing);
+    expect(find.byKey(const Key('ark-exit-dismiss')), findsOneWidget);
+  });
+
+  testWidgets('a finished exit goes straight to the receipt and the leftover row follows the return', (tester) async {
+    final provider = await show(tester, session(ArkExitPhase.claiming));
+    expect(fifth, findsNothing);
+    await provider.beginExit(session(ArkExitPhase.done, returned: 2690).copyWith(feeLeftSats: 2710));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ark-exit-done-box')), findsOneWidget);
+    expect(fifth, findsNothing);
+    final group = find.byKey(const Key('ark-exit-fee-return'));
+    expect(find.descendant(of: group, matching: find.text(t.ark_wallet.exit_fee_returning)), findsOneWidget);
+    expect(find.descendant(of: group, matching: find.text('20 sats')), findsOneWidget);
+    expect(find.byKey(const Key('ark-exit-dismiss')), findsOneWidget);
+    await provider.beginExit(provider.exit!.copyWith(feeReturned: true));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: group, matching: find.text(t.ark_wallet.exit_fee_returned)), findsOneWidget);
   });
 }

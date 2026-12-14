@@ -9,6 +9,7 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/preferences/block_explorer_provider.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_exit_fee_return_row.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_movement_labels.dart';
 import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -177,7 +178,7 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
                         ArkInfoRow(label: t.ark_wallet.exit_amount_done, value: sats(amount), isNumber: true),
                         if (exit?.receivedSats case final received?)
                           ArkInfoRow(label: t.ark_wallet.exit_received, value: sats(received), isNumber: true),
-                        if (exit?.paidFeeSats case final paid?)
+                        if (exit?.exitFeeSats case final paid?)
                           ArkInfoRow(label: t.fee, value: sats(paid), isNumber: true),
                         if (exit != null)
                           ArkCopyRow(
@@ -186,6 +187,8 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
                             detail: exit.destinationPath,
                           ),
                         if (exit?.claimTxid case final txid?) _txidRow(context, txid),
+                        if (exit != null)
+                          if (arkExitFeeReturnGroup(context, exit, sats) case final group?) group,
                       ] else ...[
                         if (movement.isSend) ...[
                           ArkInfoRow(label: t.ark_wallet.sent_amount, value: sats(amount - fee), isNumber: true),
