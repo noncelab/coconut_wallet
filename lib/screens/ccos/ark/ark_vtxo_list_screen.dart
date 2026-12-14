@@ -130,7 +130,7 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
                 builder: (_, _, _, _, _) => const SizedBox.shrink(),
               ),
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, arkBottomButtonScrollPadding(context, warning)),
+                padding: EdgeInsets.fromLTRB(16, 8, 16, FixedBottomButton.scrollBottomPadding(context)),
                 sliver: SliverList.list(
                   children: [
                     CoconutToolTip(

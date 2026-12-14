@@ -119,7 +119,7 @@ class _ArkExitIntroState extends State<_ArkExitIntro> {
     return Stack(
       children: [
         ListView(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, arkBottomButtonScrollPadding(context, null)),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, FixedBottomButton.scrollBottomPadding(context)),
           children: [
             Text(
               TextUtils.preventLineBreakInsideWords(t.ark_wallet.exit_intro),
@@ -418,7 +418,7 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
       body: Stack(
         children: [
           ListView(
-            padding: EdgeInsets.fromLTRB(16, 8, 16, arkBottomButtonScrollPadding(context, warning)),
+            padding: EdgeInsets.fromLTRB(16, 8, 16, FixedBottomButton.scrollBottomPadding(context)),
             children: [
               ArkMoveRoute(
                 key: const Key('ark-exit-route'),
@@ -660,7 +660,7 @@ class _ArkExitProgressView extends StatelessWidget {
     return Stack(
       children: [
         ListView(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, arkBottomButtonScrollPadding(context, null)),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, FixedBottomButton.scrollBottomPadding(context)),
           children: [
             Text(t.ark_wallet.exit_receive, style: CoconutTypography.body2_14.setColor(colors.secondaryText)),
             CoconutLayout.spacing_100h,
@@ -941,7 +941,7 @@ class _ArkExitDoneView extends StatelessWidget {
         child: Stack(
           children: [
             ListView(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, arkBottomButtonScrollPadding(context, null)),
+              padding: EdgeInsets.fromLTRB(16, 0, 16, FixedBottomButton.scrollBottomPadding(context)),
               children: [
                 const SizedBox(height: 40),
                 Center(child: SvgPicture.asset(CommonStateIconPath.completionCheck, width: 56, height: 56)),

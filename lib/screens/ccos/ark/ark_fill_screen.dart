@@ -129,7 +129,7 @@ class _ArkFillViewState extends State<_ArkFillView> {
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, FixedBottomButton.scrollBottomPadding(context)),
             children: [
               ArkMoveRoute(
                 key: const Key('ark-fill-route'),

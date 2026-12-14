@@ -109,6 +109,16 @@ class InfoMenuRow extends StatelessWidget {
         locale: Localizations.maybeLocaleOf(context),
       );
       final remaining = constraints.maxWidth - titleWidth - gap.width!;
+      final valueWidth = switch (subWidget) {
+        final Text text when text.data != null => TextPainter.computeWidth(
+          text: TextSpan(text: text.data, style: DefaultTextStyle.of(context).style.merge(text.style)),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          locale: Localizations.maybeLocaleOf(context),
+        ),
+        _ => 0.0,
+      };
+      final inline = remaining > 0 && valueWidth <= remaining;
       return Wrap(
         spacing: gap.width!,
         alignment: WrapAlignment.spaceBetween,
@@ -117,9 +127,7 @@ class InfoMenuRow extends StatelessWidget {
           header,
           ConstrainedBox(
             constraints:
-                remaining > 0
-                    ? BoxConstraints(maxWidth: remaining)
-                    : BoxConstraints.tightFor(width: constraints.maxWidth),
+                inline ? BoxConstraints(maxWidth: remaining) : BoxConstraints.tightFor(width: constraints.maxWidth),
             child: value,
           ),
         ],

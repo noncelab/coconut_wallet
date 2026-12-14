@@ -107,7 +107,7 @@ class _ArkSendConfirmScreenState extends State<ArkSendConfirmScreen> {
         body: Stack(
           children: [
             ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+              padding: EdgeInsets.fromLTRB(16, 8, 16, FixedBottomButton.scrollBottomPadding(context)),
               children: [
                 CoconutLayout.spacing_400h,
                 Center(

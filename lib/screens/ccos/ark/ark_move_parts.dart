@@ -188,23 +188,6 @@ Text arkMoveProblemText(BuildContext context, String message, {Color? color}) =>
   style: CoconutTypography.body3_12.setColor(color ?? context.coconutColors.dangerText),
 );
 
-/// 고정 버튼의 기존 여백에 시스템 하단 영역과 여러 줄이 될 수 있는 경고 높이를 더한다.
-double arkBottomButtonScrollPadding(BuildContext context, Text? warning) {
-  final buttonPadding = 120.0 + MediaQuery.paddingOf(context).bottom;
-  if (warning == null) return buttonPadding;
-  final painter = TextPainter(
-    text: TextSpan(text: warning.data, style: DefaultTextStyle.of(context).style.merge(warning.style)),
-    textDirection: Directionality.of(context),
-    textScaler: MediaQuery.textScalerOf(context),
-    locale: Localizations.maybeLocaleOf(context),
-  )..layout(
-    maxWidth: (MediaQuery.sizeOf(context).width - 2 * CoconutLayout.defaultPadding).clamp(0.0, double.infinity),
-  );
-  final height = painter.height;
-  painter.dispose();
-  return buttonPadding + height;
-}
-
 /// 보내기 화면과 같은 수수료율 표시, 예: 2.0 sat/vB
 String arkFeeRateText(num satPerVb) =>
     '${satPerVb.toStringAsFixed(1).replaceAll('.', NumberFormatConfig.instance.decimalSeparator)} ${t.send_screen.fee_rate_suffix}';

@@ -65,7 +65,7 @@ class ArkVtxoDetailScreen extends StatelessWidget {
       body: Stack(
         children: [
           ListView(
-            padding: EdgeInsets.fromLTRB(16, 8, 16, arkBottomButtonScrollPadding(context, warning)),
+            padding: EdgeInsets.fromLTRB(16, 8, 16, FixedBottomButton.scrollBottomPadding(context)),
             children: [
               BitcoinAmountUnit(
                 currentUnit: unit,

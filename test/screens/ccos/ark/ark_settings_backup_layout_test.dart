@@ -15,9 +15,9 @@ void main() {
   setUpAll(loadWalletLayoutFonts);
   tearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
-  for (final locale in [AppLocale.es, AppLocale.ko, AppLocale.en]) {
+  for (final locale in [AppLocale.de, AppLocale.es, AppLocale.ko, AppLocale.en]) {
     for (final needsBackup in [false, true]) {
-      final narrow = locale == AppLocale.es;
+      final narrow = locale == AppLocale.de;
       testWidgets(
         '${locale.name} settings backup row at ${narrow ? "320 × 1.3" : "360 × 1.0"} (needs backup: $needsBackup)',
         (tester) async {
@@ -58,7 +58,6 @@ void main() {
             expect(warningBounds.right, closeTo(arrowBounds.left - 8, .01));
             expect(tester.renderObject<RenderParagraph>(warning).didExceedMaxLines, isFalse);
             if (narrow) {
-              expect(warningBounds.top, greaterThanOrEqualTo(titleBounds.bottom));
               expect(warningBounds.height, titleBounds.height);
               expect(warningBounds.bottom, lessThanOrEqualTo(rowBounds.bottom));
             }

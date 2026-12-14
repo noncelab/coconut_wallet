@@ -270,7 +270,8 @@ class _WayRow extends StatelessWidget {
                     Text(title, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
                     if (value == null)
                       Text(emptyText, style: CoconutTypography.body3_12.setColor(colors.secondaryText))
-                    else
+                    else ...[
+                      CoconutLayout.spacing_100h,
                       DefaultTextHeightBehavior(
                         textHeightBehavior: arkBoxTextHeight,
                         child: CopyTextContainer(
@@ -280,6 +281,7 @@ class _WayRow extends StatelessWidget {
                           textStyle: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),

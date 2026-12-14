@@ -114,6 +114,29 @@ class _MnemonicBackupButton extends StatefulWidget {
 class _MnemonicBackupButtonState extends State<_MnemonicBackupButton> with SingleTickerProviderStateMixin {
   late final AnimationController _highlightController;
 
+  Text? _statusText(BuildContext context) {
+    final colors = context.coconutColors;
+    if (widget.showWarning) {
+      return Text(
+        t.wallet_info_screen.backup_required,
+        style: CoconutTypography.body2_14_Bold.setColor(colors.appLockWarningBackground),
+      );
+    }
+    if (widget.backupVerifiedAt != null) {
+      return Text(
+        _formatBackupVerifiedAt(widget.backupVerifiedAt!),
+        style: CoconutTypography.body2_14.setColor(colors.tertiaryText),
+      );
+    }
+    if (widget.isBackupVerified) {
+      return Text(
+        t.wallet_info_screen.backup_completed,
+        style: CoconutTypography.body2_14.setColor(colors.tertiaryText),
+      );
+    }
+    return null;
+  }
+
   String _formatBackupVerifiedAt(DateTime value) {
     final backupDate = value.toLocal();
     final formattedDate = t.wallet_info_screen.backup_date(
@@ -158,55 +181,89 @@ class _MnemonicBackupButtonState extends State<_MnemonicBackupButton> with Singl
           pressedOverlayOpacity: 0.08,
           borderRadius: 12,
           child: Container(
-            height: _WalletInfoScreenState._rowHeight,
-            padding: const EdgeInsets.only(left: 12, right: 8),
+            constraints: const BoxConstraints(minHeight: _WalletInfoScreenState._rowHeight),
+            padding: const EdgeInsets.only(left: 12, right: 8, top: 8, bottom: 8),
             child: Row(
               children: [
-                Text(
-                  t.wallet_info_screen.mnemonic_backup,
-                  style: CoconutTypography.body2_14.setColor(colors.primaryText),
-                ),
-                CoconutLayout.spacing_200w,
                 Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (widget.showWarning) ...[
-                          SvgPicture.asset(
-                            CommonStateIconPath.triangleWarning,
-                            width: 16,
-                            height: 16,
-                            colorFilter: ColorFilter.mode(
-                              context.coconutColors.appLockWarningBackground,
-                              BlendMode.srcIn,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final title = Text(
+                        t.wallet_info_screen.mnemonic_backup,
+                        style: CoconutTypography.body2_14.setColor(colors.primaryText),
+                      );
+                      final status = _statusText(context);
+                      double widthOf(Text text) => TextPainter.computeWidth(
+                        text: TextSpan(text: text.data, style: DefaultTextStyle.of(context).style.merge(text.style)),
+                        textDirection: Directionality.of(context),
+                        textScaler: MediaQuery.textScalerOf(context),
+                      );
+                      final statusWidth = status == null ? 0.0 : widthOf(status) + (widget.showWarning ? 20 : 0);
+                      final inline = widthOf(title) + 8 + statusWidth <= constraints.maxWidth;
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          title,
+                          ConstrainedBox(
+                            constraints:
+                                inline
+                                    ? BoxConstraints(maxWidth: constraints.maxWidth)
+                                    : BoxConstraints.tightFor(width: constraints.maxWidth),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                if (widget.showWarning) ...[
+                                  Flexible(
+                                    child: Text.rich(
+                                      TextSpan(
+                                        children: [
+                                          WidgetSpan(
+                                            alignment: PlaceholderAlignment.middle,
+                                            child: Padding(
+                                              padding: const EdgeInsets.only(right: 4),
+                                              child: SvgPicture.asset(
+                                                CommonStateIconPath.triangleWarning,
+                                                width: 16,
+                                                height: 16,
+                                                colorFilter: ColorFilter.mode(
+                                                  context.coconutColors.appLockWarningBackground,
+                                                  BlendMode.srcIn,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          TextSpan(text: t.wallet_info_screen.backup_required),
+                                        ],
+                                      ),
+                                      style: CoconutTypography.body2_14_Bold.setColor(
+                                        context.coconutColors.appLockWarningBackground,
+                                      ),
+                                      textAlign: TextAlign.end,
+                                    ),
+                                  ),
+                                ] else if (widget.backupVerifiedAt != null) ...[
+                                  Text(
+                                    _formatBackupVerifiedAt(widget.backupVerifiedAt!),
+                                    style: CoconutTypography.body2_14.setColor(context.coconutColors.tertiaryText),
+                                    textAlign: TextAlign.end,
+                                  ),
+                                ] else if (widget.isBackupVerified) ...[
+                                  Text(
+                                    t.wallet_info_screen.backup_completed,
+                                    style: CoconutTypography.body2_14.setColor(context.coconutColors.tertiaryText),
+                                    textAlign: TextAlign.end,
+                                  ),
+                                ],
+                              ],
                             ),
-                          ),
-                          CoconutLayout.spacing_50w,
-                          Text(
-                            t.wallet_info_screen.backup_required,
-                            style: CoconutTypography.body2_14_Bold.setColor(
-                              context.coconutColors.appLockWarningBackground,
-                            ),
-                            textAlign: TextAlign.end,
-                          ),
-                        ] else if (widget.backupVerifiedAt != null) ...[
-                          Text(
-                            _formatBackupVerifiedAt(widget.backupVerifiedAt!),
-                            style: CoconutTypography.body2_14.setColor(context.coconutColors.tertiaryText),
-                            textAlign: TextAlign.end,
-                          ),
-                        ] else if (widget.isBackupVerified) ...[
-                          Text(
-                            t.wallet_info_screen.backup_completed,
-                            style: CoconutTypography.body2_14.setColor(context.coconutColors.tertiaryText),
-                            textAlign: TextAlign.end,
                           ),
                         ],
-                      ],
-                    ),
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(width: _WalletInfoScreenState._trailingGap),

@@ -115,7 +115,7 @@ class _ArkSendViewState extends State<_ArkSendView> {
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, FixedBottomButton.scrollBottomPadding(context)),
             children: [
               Text(t.ark_wallet.send_to, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
               CoconutLayout.spacing_200h,
