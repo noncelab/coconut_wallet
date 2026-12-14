@@ -36,7 +36,7 @@ class GoalReminderSync with WidgetsBindingObserver {
        _ownsReminder = reminder == null {
     _dataChanges.addListener(_request);
     WidgetsBinding.instance.addObserver(this);
-    _request(); // 앱 시작
+    _request(verifyReservation: true); // 앱 시작
   }
 
   /// 앱 시작 때 만드는 갱신자. 앱 provider가 쓰는 연결을 한곳에 두어 테스트할 수 있게 한다.
@@ -83,25 +83,33 @@ class GoalReminderSync with WidgetsBindingObserver {
   final GoalReminderController _reminder;
   final bool _ownsReminder;
   bool _requested = false;
+  bool _verifyRequested = false;
   bool _disposed = false;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _request();
+    // 재개 때는 같은 내용이어도 OS에 예약이 남아 있는지 확인한다(그 사이 OS가 예약을 지웠을 수 있다)
+    if (state == AppLifecycleState.resumed) _request(verifyReservation: true);
   }
 
   /// 같은 이벤트 루프 안의 여러 변경(동기화 중 연속 알림)은 한 번으로 모은다.
-  void _request() {
-    if (_disposed || _requested) return;
+  /// 모은 요청 중 하나라도 [verifyReservation]이면 그 한 번은 OS 예약 존재를 확인한다.
+  void _request({bool verifyReservation = false}) {
+    if (_disposed) return;
+    _verifyRequested = _verifyRequested || verifyReservation;
+    if (_requested) return;
     _requested = true;
     scheduleMicrotask(() {
       _requested = false;
-      if (!_disposed) sync();
+      final verify = _verifyRequested;
+      _verifyRequested = false;
+      if (!_disposed) sync(verifyReservation: verify);
     });
   }
 
   /// 지금 저장된 설정·목표·계획·잔액으로 예약을 맞춘다. 내용이 같으면 컨트롤러가 다시 예약하지 않는다.
-  void sync() {
+  /// [verifyReservation]이면 같은 내용이어도 OS에 예약이 남아 있는지 확인해 없으면 다시 예약한다(앱 시작·재개).
+  void sync({bool verifyReservation = false}) {
     if (_disposed || !_isReady()) return;
     _reminder.reloadSettings();
     final totals = GoalReminderAmount.totals(walletIds: _walletIds(), targetOf: _targetSatsOf, balanceOf: _balanceOf);
@@ -117,7 +125,7 @@ class GoalReminderSync with WidgetsBindingObserver {
         plan.cycle,
         amount: _reminder.settings.showAmount && amountSats != null ? _amountText(amountSats) : null,
       );
-      unawaited(_reminder.sync(plan.cycle, content));
+      unawaited(_reminder.sync(plan.cycle, content, verifyReservation: verifyReservation));
     } finally {
       plan.dispose();
     }

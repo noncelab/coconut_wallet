@@ -350,6 +350,41 @@ void main() {
     expect(scheduler.cancels, 1);
   });
 
+  test('H-03: 같은 컨트롤러에서 OS가 예약을 잃었으면 앱이 다시 앞으로 올 때 복구한다', () async {
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
+    create();
+    await pumpEventQueue();
+    expect(scheduler.scheduled, hasLength(1));
+
+    scheduler.pending = false; // OS가 예약을 지웠다(앱 안의 적용 기록은 그대로)
+    final binding = TestWidgetsFlutterBinding.instance;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpEventQueue();
+    expect(scheduler.pending, isTrue);
+    expect(scheduler.scheduled, hasLength(2));
+
+    // 예약이 남아 있으면 재개해도 다시 예약하지 않는다
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpEventQueue();
+    expect(scheduler.scheduled, hasLength(2));
+  });
+
+  test('H-03: 예약이 예외로 실패하면 적용 완료로 남기지 않아 같은 요청을 다시 동기화할 때 재시도한다', () async {
+    await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":true,"showAmount":true}'});
+    scheduler.failSchedules = 1;
+    create();
+    await pumpEventQueue();
+    expect(scheduler.scheduled, isEmpty);
+    expect(scheduler.pending, isFalse);
+
+    notify(); // 내용은 같다
+    await pumpEventQueue();
+    expect(scheduler.scheduled, hasLength(1));
+    expect(scheduler.pending, isTrue);
+  });
+
   test('F-03: 목표가 없어 새 예약을 만들지 않아도 남은 취소 표식이 있으면 시작 때 취소한다', () async {
     await prefs({SharedPrefKeys.kGoalReminder: '{"enabled":false}', SharedPrefKeys.kGoalReminderCancelPending: true});
     targets = {1: null};

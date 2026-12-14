@@ -95,8 +95,18 @@ void main() {
       expect(scheduler.calls, 0);
     });
 
-    test('does not retry on every redraw after a failure', () async {
+    test('retries the same request after a failed schedule instead of recording it as applied', () async {
       final scheduler = _CountingScheduler(fail: true);
+      final controller = GoalReminderController(scheduler: scheduler);
+      await controller.setEnabled(true);
+      const content = GoalReminderContent('t', 'b');
+      await controller.sync(GoalPlanCycle.weekly, content);
+      await controller.sync(GoalPlanCycle.weekly, content);
+      expect(scheduler.calls, 2);
+    });
+
+    test('does not repeat a successful schedule for the same content', () async {
+      final scheduler = _CountingScheduler();
       final controller = GoalReminderController(scheduler: scheduler);
       await controller.setEnabled(true);
       const content = GoalReminderContent('t', 'b');

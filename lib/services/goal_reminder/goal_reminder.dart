@@ -333,7 +333,7 @@ class GoalReminderController extends ChangeNotifier {
   bool _busy = false;
   bool _disposed = false;
 
-  /// 마지막으로 맞춘 내용. 같으면 다시 예약하지 않는다. 실패해도 남겨 두어 다시 그릴 때마다 재시도하지 않는다.
+  /// 마지막으로 맞춘 내용. 같으면 다시 예약하지 않는다. 예약이 실패하면 비워 같은 요청을 다시 맞출 때 재시도한다.
   Object? _lastSync;
 
   /// 기기에 예약된 알림이 있을 수 있는지. 한 번도 켜지 않았으면 지울 것이 없으니 플러그인을 부르지 않는다.
@@ -585,10 +585,13 @@ class GoalReminderController extends ChangeNotifier {
   }
 
   /// 지금 설정과 계획으로 예약을 맞춘다. 꺼져 있으면 지운다.
-  Future<void> sync(GoalPlanCycle cycle, GoalReminderContent content) async {
+  /// 같은 내용을 반복해 맞추는 호출(화면 다시 그리기 등)은 다시 예약하지 않는다. 다만 [verifyReservation]이면(앱 시작·재개)
+  /// 같은 내용이어도 OS에 예약이 실제로 남아 있는지 확인하고, 없으면 다시 예약한다. 예약이 예외로 실패하면 적용한 것으로
+  /// 남기지 않아 같은 요청을 다시 맞출 때 재시도한다.
+  Future<void> sync(GoalPlanCycle cycle, GoalReminderContent content, {bool verifyReservation = false}) async {
     if (_resetting) return;
     final key = (_settings, cycle, content);
-    if (key == _lastSync) return;
+    if (key == _lastSync && !verifyReservation) return;
     _lastSync = key;
     if (!_settings.enabled && !_mayHaveScheduled) return;
     final settings = _settings;
@@ -609,6 +612,8 @@ class GoalReminderController extends ChangeNotifier {
         }
       } catch (error) {
         Logger.error('Failed to schedule goal reminder: $error');
+        // 적용 완료로 남기지 않는다(더 새 요청이 이미 들어왔으면 그 요청의 기록을 건드리지 않는다)
+        if (_lastSync == key) _lastSync = null;
       }
     });
   }
