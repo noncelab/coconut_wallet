@@ -3546,14 +3546,10 @@ passphrase_hint:
     meta: "${date}に保存、バージョン${revision}"
   manage:
     title: "パスフレーズのヒントを保管"
-    copy_line: "このスマートフォンにヒントのコピーがあります"
-    checked_line: "サーバーで確認しました"
     server_missing_line: "サーバーにヒントがありません。別のスマートフォンで削除された可能性があります。"
     unchecked_line: "サーバーを確認できませんでした"
     save_again: "再保存"
-    care_off_title: "Care+は無効です"
-    care_off_body: "再登録すると引き続き使えます。"
-    care_view: "Care+を見る"
+    care_view: "Care+でヒントを見る"
     care_verifying: "Care+の登録状況を確認中"
     edit: "ヒントを編集"
     delete: "ヒントを削除"
@@ -3564,10 +3560,6 @@ passphrase_hint:
   find:
     path: "ヒントを保存したウォレットのパス：${path}"
     checking: "確認中"
-    found_locked_title: "保管したヒントが見つかりました"
-    found_locked_body: "Care+に登録すると内容を確認できます。"
-    care_view: "Care+を見る"
-    close: "閉じる"
   read:
     scan: "QRをスキャン"
     connect: "端末を接続"
@@ -3606,7 +3598,6 @@ passphrase_hint:
   other_owner:
     heading: "このニーモニックにはすでにヒントがあります"
     body: "保管できるヒントはニーモニックごとに1つです。同じニーモニックを使う別のパスフレーズ付きウォレットのヒントなので、上書きしません。"
-    care_note: "Care+に登録するとヒントを読めます。"
   notice:
     unavailable_title: "今は確認できません"
     unavailable_body: "ヒントがないという意味ではありません。しばらくしてからもう一度お試しください。"

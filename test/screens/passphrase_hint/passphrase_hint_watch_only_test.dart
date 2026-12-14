@@ -538,7 +538,7 @@ void main() {
     await f.tap(copy.read.scan);
     await f.tapUntil(copy.base.check_confirm, () => f.shows(copy.other_owner.heading));
     expect(f.shows(_hint), isFalse);
-    expect(f.shows(copy.other_owner.care_note), isTrue);
+    expect(f.button.text, copy.manage.care_view);
     f.premium.emit(const PremiumState(PremiumStatus.active));
     await f.settle();
     expect(f.shows(_hint), isTrue);
@@ -693,21 +693,22 @@ void main() {
     await f.drain();
   });
 
-  testWidgets('찾기: Care+가 꺼져 있으면 힌트를 보여 주지 않고 기기도 읽지 않는다', (tester) async {
+  testWidgets('찾기: Care+가 꺼져 있으면 가린 카드만 보여 주고 기기는 읽지 않는다', (tester) async {
     final f = _Flow(tester);
     await f.start();
     await f.seed();
     f.premium.emit(const PremiumState(PremiumStatus.none));
     await f.open(_item(f.base), find: true);
-    expect(f.popup.title, copy.find.found_locked_title);
+    expect(find.byType(CoconutPopup), findsNothing);
     expect(f.shows(_hint), isFalse);
-    await f.tap(copy.find.close);
-    expect(f.shows(_hint), isFalse);
+    expect(f.shows(copy.card.label), isTrue);
+    expect(f.button.text, copy.manage.care_view);
+    expect(f.shows(copy.read.step_export), isFalse);
     expect(f.reads, isEmpty);
     await f.drain();
   });
 
-  testWidgets('찾기: 화면을 연 뒤 Care+가 꺼지면 힌트를 걷고 확인 버튼을 막는다', (tester) async {
+  testWidgets('찾기: 화면을 연 뒤 Care+가 꺼지면 힌트를 걷고 확인 버튼이 Care+ 버튼으로 바뀐다', (tester) async {
     final f = _Flow(tester);
     await f.start();
     await f.seed();
@@ -716,7 +717,9 @@ void main() {
     f.premium.emit(const PremiumState(PremiumStatus.none));
     await f.settle();
     expect(f.shows(_hint), isFalse);
-    expect(f.button.isActive, isFalse);
+    expect(f.button.text, copy.manage.care_view);
+    await f.tap(copy.manage.care_view);
+    expect(find.byType(PremiumPaywallScreen), findsOneWidget);
     expect(f.reads, isEmpty);
     await f.drain();
   });

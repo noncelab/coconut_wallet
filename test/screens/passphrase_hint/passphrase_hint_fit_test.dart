@@ -386,6 +386,7 @@ class _Fit {
     }
     expect(tester.takeException(), isNull, reason: where);
     await _capture(name);
+    _expectWholeWords(findText(t.passphrase_hint.card.label), where);
 
     final scroll = find.descendant(
       of: find.byType(SafetyFooterScope).last,
@@ -414,6 +415,20 @@ class _Fit {
     if (link != null) expect(findText(link).hitTestable(), findsOneWidget, reason: '$where: 보조 줄에 탭이 닿지 않는다');
     position.jumpTo(0);
     await tester.pump();
+  }
+
+  /// [texts]의 글은 낱말 중간에서 줄이 바뀌지 않는다(일본어와 태국어는 낱말 사이를 띄우지 않아 보지 않는다)
+  void _expectWholeWords(Finder texts, String where) {
+    if (locale == AppLocale.ja || locale == AppLocale.th) return;
+    for (final paragraph in tester.renderObjectList<RenderParagraph>(
+      find.descendant(of: texts, matching: find.byType(RichText)),
+    )) {
+      final text = paragraph.text.toPlainText(includeSemanticsLabels: false);
+      for (final word in RegExp(r'\S+').allMatches(text)) {
+        final boxes = paragraph.getBoxesForSelection(TextSelection(baseOffset: word.start, extentOffset: word.end));
+        expect(boxes.map((box) => box.top).toSet(), hasLength(1), reason: '$where: "${word.group(0)}"가 낱말 중간에서 줄이 바뀐다');
+      }
+    }
   }
 
   // 제목은 낱말마다 Text라 버튼과 같은 글이 있을 수 있다(en "Discard"). 버튼이 뒤에 온다.
@@ -498,7 +513,6 @@ Future<void> _walk(_Fit f) async {
   await f.save();
 
   // 관리
-  expect(f.shows(manage.checked_line), isTrue);
   await f.page('30-manage-checked', link: manage.delete, toast: true);
   await f.tap(findText(manage.delete));
   await f.popup('35-popup-delete');
@@ -516,7 +530,7 @@ Future<void> _walk(_Fit f) async {
   await f.open(f.wallet, ready: () => f.shows(manage.server_missing_line));
   await f.page('31-manage-server-missing', link: manage.delete);
   await f.tap(f.primary, wait: false);
-  await f.until(() => f.shows(manage.checked_line));
+  await f.until(() => f.shows(manage.edit));
   await f.close();
 
   f.server.readFails = true;
@@ -538,14 +552,15 @@ Future<void> _walk(_Fit f) async {
   await f.until(() => f.returned);
   await f.settle();
 
-  // 찾기: Care+가 꺼져 있을 때
+  // 찾기: Care+가 꺼져 있으면 같은 잠긴 카드 화면, 구독하면 그 화면에서 이어서 확인한다
   await f.seed(f.mine);
   f.status(PremiumStatus.none);
-  await f.open(f.base, find: true, ready: () => f.hasPopup);
-  await f.popup('40-popup-find-locked');
-  await f.answer(hint.find.close);
-  await f.until(() => f.returned);
+  await f.open(f.base, find: true, ready: () => f.shows(manage.care_view));
+  await f.page('40-find-locked');
   f.status(PremiumStatus.active);
+  await f.settle();
+  await f.page('41-find-unlocked');
+  await f.close();
 
   // 안내
   f.server.put(

@@ -189,30 +189,6 @@ void main() {
     expect(settled, 1);
   });
 
-  testWidgets('지갑에서 찾기: 찾았다는 팝업이 떠 있는 동안 무효가 되면 Care+가 켜져도 힌트 화면을 열지 않는다', (tester) async {
-    final h = _Home(tester);
-    await h.start();
-    await h.seed();
-    h.premium.emit(const PremiumState(PremiumStatus.none));
-    var valid = true;
-    var done = false;
-    unawaited(
-      PassphraseHintFlows.instance
-          .openFind(h.context, wallet: h.base, stillValid: () => valid)
-          .then((_) => done = true),
-    );
-    await h.until(() => done || h.popup.evaluate().isNotEmpty);
-    expect(tester.widget<CoconutPopup>(h.popup).title, t.passphrase_hint.find.found_locked_title);
-
-    valid = false;
-    h.premium.emit(const PremiumState(PremiumStatus.active));
-    await tester.tap(find.text(t.passphrase_hint.find.care_view));
-    await h.until(() => done || h.pushed.count > 1);
-
-    expect(done, isTrue);
-    expect(h.pushed.count, 1, reason: '팝업 하나뿐이다');
-  });
-
   for (final valid in [true, false]) {
     testWidgets('지갑에서 찾기: 조회가 예외로 끝났을 때 알림은 아직 유효할 때만 띄운다 (유효 $valid)', (tester) async {
       final h = _Home(tester);

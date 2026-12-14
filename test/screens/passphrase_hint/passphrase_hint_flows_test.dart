@@ -22,10 +22,12 @@ import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
 import 'package:coconut_wallet/utils/nfkd_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../services/passphrase_hint/fake_passphrase_hint_api.dart';
@@ -157,7 +159,11 @@ class _Flow {
       NetworkType.setNetworkType(network);
       PassphraseHintFlows.readWallet = reader;
       premium.dispose();
-      expect(routes.names.where((name) => name != AppRouteNames.premiumPaywall), everyElement('/passphrase-hint'));
+      // 결제 화면과 그 화면이 띄우는 구독 완료 화면만 다른 이름을 쓴다
+      expect(
+        routes.names.where((name) => name != AppRouteNames.premiumPaywall && name != '/premium/purchased'),
+        everyElement('/passphrase-hint'),
+      );
     });
     await tester.pumpWidget(
       MultiProvider(
@@ -290,6 +296,58 @@ class _Flow {
   CoconutTextField get field => tester.widget<CoconutTextField>(find.byType(CoconutTextField));
   String get text => field.controller.text;
 
+  /// 누를 수 있는 힌트 카드. 잠겨 있고 서버 일이 없을 때만 있다
+  Finder get card =>
+      find.ancestor(of: findText(t.passphrase_hint.card.label), matching: find.byType(ShrinkAnimationButton));
+
+  /// 진짜 힌트 글은 화면 구성 어디에도 없다(가려진 채로도, 아래 화면에도)
+  void expectHidden(String hint, {String? reason}) {
+    expect(findText(hint, skipOffstage: false), findsNothing, reason: reason);
+    expect(find.textContaining(hint.substring(0, 4), skipOffstage: false), findsNothing, reason: reason);
+  }
+
+  Future<void> press(Finder target) async {
+    await tester.runAsync(() => tester.tap(target));
+    await tester.pump();
+    await settle();
+  }
+
+  /// [target]을 누르면 힌트에서 온 Care+ 결제 화면이 열린다. 사지 않고 닫는다
+  Future<void> expectPaywall(Finder target) async {
+    await press(target);
+    expect(tester.widget<PremiumPaywallScreen>(find.byType(PremiumPaywallScreen)).source, PaywallSource.passphraseHint);
+    Navigator.pop(tester.element(find.byType(PremiumPaywallScreen)), false);
+    await settle();
+    expect(find.byType(PremiumPaywallScreen), findsNothing);
+  }
+
+  /// 결제 화면에서 구독을 마치고 구독 완료 화면까지 닫는다. 그 아래에서는 힌트 [hidden]이 미리 풀리지 않는다
+  Future<void> subscribe({required String hidden}) async {
+    status(PremiumStatus.active);
+    final welcome = find.byKey(const Key('premium-result-purchased'));
+    await until(() => welcome.evaluate().isNotEmpty);
+    await tester.pump(const Duration(seconds: 2));
+    expectHidden(hidden, reason: '결제 화면 아래에서 먼저 풀렸다');
+    Navigator.of(tester.element(welcome)).pop();
+    await until(() => findText(hidden).evaluate().isNotEmpty);
+    await settle();
+    expect(find.byType(PremiumPaywallScreen), findsNothing);
+  }
+
+  /// 서버 확인이 끝났고 알림이 없다
+  void expectChecked() {
+    expect(find.byType(SafetyStatusBanner), findsNothing);
+    expect(button.isActive, isTrue);
+  }
+
+  /// 알림 [title]은 카드 위 같은 자리의 노란 박스다
+  void expectNotice(String title) {
+    final banner = find.byType(SafetyStatusBanner);
+    expect(tester.widget<SafetyStatusBanner>(banner).title, title);
+    expect(tester.widget<SafetyStatusBanner>(banner).background, home.coconutColors.warningSurface);
+    expect(tester.getBottomLeft(banner).dy, lessThan(tester.getTopLeft(findText(t.passphrase_hint.card.label)).dy));
+  }
+
   void expectManageIdle(String label) {
     expect(findText(t.passphrase_hint.intro.checking, skipOffstage: false), findsNothing);
     expect(findText(t.passphrase_hint.editor.saving, skipOffstage: false), findsNothing);
@@ -344,7 +402,7 @@ void main() {
     await f.save();
     expect(findText(_draft), findsOneWidget);
     expect(findText(editor.edited_toast), findsOneWidget);
-    expect(findText(manage.checked_line), findsOneWidget);
+    f.expectChecked();
   });
 
   scenario('구독 전 새 힌트만 페이월', (f) async {
@@ -389,8 +447,8 @@ void main() {
     await f.seed(local: false);
     await f.write();
     expect(findText(intro.found_mine_toast), findsOneWidget);
-    expect(findText(manage.care_off_title), findsOneWidget);
-    expect(findText(_hint), findsNothing);
+    expect(f.button.text, manage.care_view);
+    f.expectHidden(_hint);
     expect(f.routes.names, ['/passphrase-hint']);
     await f.tap(manage.delete);
     await f.tap(manage.delete_action);
@@ -405,18 +463,23 @@ void main() {
     await f.seed(local: false, owner: _wallet('other'));
     await f.write();
     expect(findText(hint.other_owner.heading), findsOneWidget);
-    expect(findText(hint.other_owner.care_note), findsOneWidget);
-    expect(findText(manage.care_view), findsOneWidget);
-    expect(f.button.text, t.confirm);
+    expect(f.button.text, manage.care_view);
     expect(find.byType(PremiumPaywallScreen), findsNothing);
-    expect(findText(_hint), findsNothing);
+    f.expectHidden(_hint);
+    await f.expectPaywall(f.card);
+    await f.expectPaywall(findText(manage.care_view));
     f.status(PremiumStatus.active);
     await f.tester.pump();
     expect(findText(_hint), findsOneWidget);
+    expect(f.button.text, t.confirm);
+    // 확인 중에는 같은 카드가 반짝이고 큰 버튼은 꺼진다
     f.status(PremiumStatus.verifying);
     await f.tester.pump();
-    expect(findText(_hint), findsNothing);
-    expect(findText(manage.care_verifying), findsOneWidget);
+    f.expectHidden(_hint);
+    expect(find.byType(Shimmer), findsOneWidget);
+    expect(f.button.isActive, isFalse);
+    f.status(PremiumStatus.active);
+    await f.settle();
     await f.tap(t.confirm);
     await f.until(() => f.returned);
   });
@@ -606,13 +669,18 @@ void main() {
     f.status(PremiumStatus.verifying);
     press();
     await f.tester.pump();
-    expect(findText(manage.care_verifying), findsOneWidget);
+    expect(find.byType(Shimmer), findsOneWidget);
     expect(find.byType(CoconutTextField), findsNothing);
-    expect(findText(manage.care_off_title), findsNothing);
+    expect(f.button.isActive, isFalse);
+    f.expectHidden(_hint);
+    f.expectHidden(_draft);
     f.status(PremiumStatus.expired);
     await f.tester.pump();
-    expect(findText(manage.care_off_title), findsOneWidget);
-    expect(f.button.isActive, isFalse);
+    f.expectHidden(_hint);
+    f.expectHidden(_draft);
+    expect(f.button.text, manage.care_view);
+    await f.expectPaywall(f.card);
+    await f.expectPaywall(findText(manage.care_view));
     f.status(PremiumStatus.active);
     await f.tester.pump();
     expect(f.text, _draft);
@@ -726,7 +794,7 @@ void main() {
       expect(f.returned, isFalse);
       expect(findText(manage.delete), findsOneWidget);
       hold.complete();
-      await f.until(() => deleting ? f.returned : findText(manage.checked_line).evaluate().isNotEmpty);
+      await f.until(() => deleting ? f.returned : findText(manage.edit).evaluate().isNotEmpty);
       expect(f.server.calls, deleting ? ['GET', 'DELETE'] : ['GET', 'PUT create', 'GET']);
     });
   }
@@ -787,14 +855,14 @@ void main() {
     f.server.hold = Completer<void>();
     await f.open();
     expect(findText(_hint), findsOneWidget);
-    expect(findText(manage.copy_line), findsOneWidget);
+    expect(find.byType(SafetyStatusBanner), findsNothing);
     expect(f.button.isActive, isFalse);
     f.server.hold!.complete();
     await f.until(() => f.button.isActive);
     await f.settle();
     expect(findText(_hint), findsNothing);
     expect(findText(_remote), findsOneWidget);
-    expect(findText(manage.checked_line), findsOneWidget);
+    f.expectChecked();
     expect(findText(hint.card.meta(date: '2025.12.12', revision: 2)), findsOneWidget);
     expect(f.server.calls, ['GET']);
     expect(f.deviceReads, 0);
@@ -832,7 +900,11 @@ void main() {
         expect(f.popup.title, notice.update_title);
         await f.tap(t.close);
       }
-      expect(findText(update ? manage.copy_line : manage.unchecked_line), findsOneWidget);
+      if (update) {
+        f.expectChecked();
+      } else {
+        f.expectNotice(manage.unchecked_line);
+      }
       expect(findText(_hint), findsOneWidget);
       expect(f.storage.values, isNotEmpty);
     });
@@ -842,20 +914,31 @@ void main() {
     await f.seed();
     await f.open();
     expect(findText(_hint), findsOneWidget);
+    final place = f.tester.getTopLeft(findText(hint.card.label));
+    // 확인 중: 같은 카드가 반짝이고 큰 버튼은 꺼진다. 카드를 눌러도 결제 화면으로 가지 않는다
     f.status(PremiumStatus.verifying);
     await f.tester.pump();
-    expect(findText(_hint), findsNothing);
-    expect(findText(manage.care_verifying), findsOneWidget);
-    expect(findText(manage.care_off_title), findsNothing);
+    f.expectHidden(_hint);
+    expect(find.byType(Shimmer), findsOneWidget);
     expect(f.button.isActive, isFalse);
+    expect(f.card, findsNothing);
+    // 동작 줄이기 설정이면 반짝이지 않는다
+    f.tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(f.tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await f.tester.pump();
+    expect(find.byType(Shimmer), findsNothing);
+    f.expectHidden(_hint);
+    f.tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    await f.tester.pump();
     f.status(PremiumStatus.expired);
     await f.tester.pump();
-    expect(findText(manage.care_off_body), findsOneWidget);
+    f.expectHidden(_hint);
     expect(f.button.text, manage.care_view);
-    expect(findText(manage.care_view), findsOneWidget);
-    expect(findText(_hint), findsNothing);
-    await f.tap(manage.care_view);
-    expect(find.byType(PremiumPaywallScreen), findsOneWidget);
+    expect(f.tester.getTopLeft(findText(hint.card.label)), place, reason: '카드 자리가 달라졌다');
+    await f.expectPaywall(f.card);
+    await f.expectPaywall(findText(manage.care_view));
     expect(f.server.calls, ['GET']);
   });
 
@@ -863,14 +946,12 @@ void main() {
     await f.seed();
     f.server.lockers.clear();
     await f.open();
-    final warning = f.tester.widget<SafetyStatusBanner>(find.byType(SafetyStatusBanner));
-    expect(warning.title, manage.server_missing_line);
-    expect(warning.background, f.home.coconutColors.warningSurface);
+    f.expectNotice(manage.server_missing_line);
     expect(f.button.text, manage.save_again);
     await f.tap(manage.save_again);
-    await f.until(() => findText(manage.checked_line).evaluate().isNotEmpty);
+    await f.until(() => findText(manage.edit).evaluate().isNotEmpty);
     await f.settle();
-    expect(findText(manage.edit), findsOneWidget);
+    f.expectChecked();
     expect(findText(_hint), findsOneWidget);
     expect(f.server.calls, ['GET', 'PUT create', 'GET']);
   });
@@ -939,38 +1020,66 @@ void main() {
     expect(f.server.lockers, isNotEmpty);
   });
 
-  scenario('미구독 찾기는 먼저 안내한 뒤 구매에 성공하면 힌트를 보여준다', (f) async {
+  scenario('미구독 찾기는 팝업 없이 가린 카드 화면을 열고, 구독하면 그 화면에서 이어서 확인한다', (f) async {
     await f.seed(local: false);
     f.status(PremiumStatus.none);
     await f.open(findWallet: true);
-    expect(f.popup.title, lookup.found_locked_title);
-    expect(f.popup.description, lookup.found_locked_body);
-    expect(findText(_hint), findsNothing);
-    await f.tap(lookup.care_view);
-    await f.until(() => find.byType(PremiumPaywallScreen).evaluate().isNotEmpty);
-    await f.settle();
-    expect(
-      f.tester.widget<PremiumPaywallScreen>(find.byType(PremiumPaywallScreen)).source,
-      PaywallSource.passphraseHint,
-    );
-    f.status(PremiumStatus.active);
-    Navigator.pop(f.tester.element(find.byType(PremiumPaywallScreen)), true);
-    await f.until(() => findText(_hint).evaluate().isNotEmpty);
-    await f.settle();
-    expect(findText(hint.scan.check_scan), findsOneWidget);
+    expect(find.byType(CoconutPopup), findsNothing);
+    f.expectHidden(_hint);
+    expect(f.button.text, manage.care_view);
+    expect(findText(lookup.path(path: PassphraseHintService.pathText(f.path))), findsNothing);
+    await f.expectPaywall(f.card);
+    await f.tap(manage.care_view);
+    expect(find.byType(PremiumPaywallScreen), findsOneWidget);
+    await f.subscribe(hidden: _hint);
+    expect(findText(lookup.path(path: PassphraseHintService.pathText(f.path))), findsOneWidget);
+    expect(f.button.text, hint.scan.check_scan);
+    expect(f.button.isActive, isTrue);
     expect(f.server.calls, ['GET']);
+    expect(f.deviceReads, 0);
   });
 
-  scenario('구독 확인 중 찾으면 잠금 안내 없이 중립 문구를 보인다', (f) async {
+  scenario('구독 확인 중 찾으면 같은 카드가 반짝이며 기다리고, 확인되면 글을 보인다', (f) async {
     await f.seed(local: false);
     f.status(PremiumStatus.verifying);
     await f.open(findWallet: true);
     expect(find.byType(CoconutPopup), findsNothing);
-    expect(findText(manage.care_verifying), findsOneWidget);
-    expect(findText(_hint), findsNothing);
+    expect(find.byType(Shimmer), findsOneWidget);
+    expect(f.button.isActive, isFalse);
+    f.expectHidden(_hint);
     f.status(PremiumStatus.active);
     await f.tester.pump();
     expect(findText(_hint), findsOneWidget);
+  });
+
+  scenario('잠긴 관리 화면에서 구독하면 결제 화면이 걷힐 때 글이 풀리고, 구독이 끝나면 그 프레임에 가린다', (f) async {
+    await f.seed();
+    f.status(PremiumStatus.none);
+    // 서버 확인이 끝나기 전에는 카드를 눌러도 결제 화면으로 가지 않는다(확인 결과를 잃지 않는다)
+    final hold = f.server.holdNextRead = Completer<void>();
+    await f.open();
+    expect(f.card, findsNothing);
+    expect(f.button.isActive, isFalse);
+    hold.complete();
+    await f.until(() => f.button.isActive);
+    await f.settle();
+    f.expectHidden(_hint);
+    await f.press(f.card);
+    expect(find.byType(PremiumPaywallScreen), findsOneWidget);
+    await f.subscribe(hidden: _hint);
+    expect(f.button.text, manage.edit);
+    expect(f.card, findsNothing);
+    // 풀린 직후든 풀리는 도중이든, 구독이 끝난 프레임에 글이 남지 않는다
+    f.status(PremiumStatus.none);
+    await f.tester.pump();
+    f.expectHidden(_hint, reason: '구독이 끝난 프레임에 힌트 글이 남았다');
+    f.status(PremiumStatus.active);
+    await f.tester.pump();
+    await f.tester.pump(const Duration(milliseconds: 100));
+    f.status(PremiumStatus.none);
+    await f.tester.pump();
+    f.expectHidden(_hint, reason: '풀리는 도중 구독이 끝났는데 힌트 글이 남았다');
+    expect(f.server.calls, ['GET']);
   });
 
   for (final update in [true, false]) {
@@ -1005,7 +1114,7 @@ void main() {
     await f.seed(day: 100000001);
     await f.open();
     expect(findText(_hint), findsOneWidget);
-    expect(findText(manage.checked_line), findsOneWidget);
+    f.expectChecked();
   });
 
   scenario('디버그 구독 우회는 실제 구독이 없어도 확인한다', (f) async {

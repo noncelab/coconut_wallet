@@ -100,7 +100,7 @@ class _VaultState extends State<_Vault> {
 
   Future<void> _manage(HintCache copy, _Care displayedCare) async {
     if (_task != null || !_current(context)) return;
-    // 'Care+ 보기'에서 구독해도 사본을 자동으로 다시 저장하지 않는다.
+    // 'Care+로 힌트 보기'에서 구독해도 사본을 자동으로 다시 저장하지 않는다.
     if (displayedCare != _Care.active || _care(context) != _Care.active) {
       await _requireCare(context);
       return;
@@ -156,11 +156,9 @@ class _VaultState extends State<_Vault> {
   Widget build(BuildContext context) => _listen(context, (care) {
     final other = _other;
     final copy = _copy;
-    // 구독이 끝나는 프레임에 이전 카드까지 걷는다. 전환 애니메이션에 남기지 않는다.
     return PopScope(
       canPop: _task == null || _task == _VaultTask.checking,
       child: AnimatedSwitcher(
-        key: ValueKey(care),
         duration: safetyReduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300),
         child:
             other != null
@@ -202,12 +200,12 @@ class _VaultState extends State<_Vault> {
   Widget _managePage(HintCache cache, _Care care) {
     final copy = t.passphrase_hint.manage;
     final missing = _check is HintSetupNew;
-    final status = switch (_check) {
-      HintSetupMine() => copy.checked_line,
-      HintSetupNew() => copy.server_missing_line,
-      HintSetupUnavailable() => copy.unchecked_line,
-      HintSetupNeedsUpdate() || HintSetupOtherOwner() || null => copy.copy_line,
-    };
+    final notice =
+        missing
+            ? copy.server_missing_line
+            : _check is HintSetupUnavailable
+            ? copy.unchecked_line
+            : null;
     return _HintPage(
       key: const ValueKey('manage'),
       title: copy.title,
@@ -222,12 +220,23 @@ class _VaultState extends State<_Vault> {
         onTap: _delete,
       ),
       children: [
-        if (care == _Care.active)
-          _switch(context, _HintCard(cache.record, key: ValueKey(cache.etag)))
-        else
-          _locked(context, care, busy: _task != null, showCareLink: false),
-        CoconutLayout.spacing_400h,
-        _switch(context, missing ? _banner(context, status) : _line(context, status, key: ValueKey(status))),
+        // 알림은 늘 카드 위 같은 자리에 뜨고, 카드는 그만큼 부드럽게 내려간다
+        AnimatedSize(
+          duration: safetyReduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+          alignment: Alignment.topCenter,
+          child: _switch(
+            context,
+            notice == null
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                  key: ValueKey(notice),
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: _banner(context, notice),
+                ),
+          ),
+        ),
+        _HintCard(cache.record, busy: _task != null),
       ],
     );
   }
@@ -237,27 +246,18 @@ class _VaultState extends State<_Vault> {
     return _HintPage(
       key: const ValueKey('other'),
       title: t.passphrase_hint.intro.title,
-      button: t.confirm,
-      onPressed: () => Navigator.pop(context),
+      button: care == _Care.off ? t.passphrase_hint.manage.care_view : t.confirm,
+      onPressed: switch (care) {
+        _Care.active => () => Navigator.pop(context),
+        _Care.verifying => null,
+        _Care.off => () => _requireCare(context),
+      },
       children: [
         _heading(context, copy.heading),
         CoconutLayout.spacing_300h,
         _line(context, copy.body),
         CoconutLayout.spacing_600h,
-        if (care == _Care.active)
-          _HintCard(record)
-        else if (care == _Care.verifying)
-          _line(context, t.passphrase_hint.manage.care_verifying)
-        else ...[
-          _line(context, copy.care_note),
-          CoconutUnderlinedButton(
-            text: safetyKoText(t.passphrase_hint.manage.care_view),
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            flushStart: true,
-            wrapLabel: true,
-            onTap: () => _requireCare(context),
-          ),
-        ],
+        _HintCard(record),
       ],
     );
   }
@@ -444,12 +444,24 @@ class _EditorState extends State<_Editor> {
       },
       child: _HintPage(
         title: _version == null ? copy.title_new : copy.title_edit,
-        button: _saving ? copy.saving : copy.save,
+        button:
+            _saving
+                ? copy.saving
+                : care == _Care.off
+                ? t.passphrase_hint.manage.care_view
+                : copy.save,
         onBack: _back,
-        onPressed: active && !_saving && room >= 0 && _text.text.trim().isNotEmpty ? _save : null,
+        onPressed:
+            _saving
+                ? null
+                : care == _Care.off
+                ? () => _requireCare(context)
+                : active && room >= 0 && _text.text.trim().isNotEmpty
+                ? _save
+                : null,
         children: [
           if (!active)
-            _locked(context, care, busy: _saving)
+            _HintCard(_version?.record, busy: _saving)
           else ...[
             _switch(
               context,

@@ -3564,14 +3564,10 @@ passphrase_hint:
     meta: "บันทึกเมื่อ ${date} เวอร์ชัน ${revision}"
   manage:
     title: "คำใบ้ช่วยจำพาสเฟรส"
-    copy_line: "โทรศัพท์เครื่องนี้มีสำเนาคำใบ้"
-    checked_line: "ตรวจสอบบนเซิร์ฟเวอร์แล้ว"
     server_missing_line: "ไม่มีคำใบ้บนเซิร์ฟเวอร์ อาจถูกลบจากโทรศัพท์เครื่องอื่น"
     unchecked_line: "ตรวจสอบเซิร์ฟเวอร์ไม่ได้"
     save_again: "บันทึกอีกครั้ง"
-    care_off_title: "Care+ ไม่ได้ใช้งาน"
-    care_off_body: "สมัครสมาชิกอีกครั้งเพื่อใช้ต่อ"
-    care_view: "ดู Care+"
+    care_view: "ดูคำใบ้ด้วย Care+"
     care_verifying: "กำลังตรวจสอบสถานะ Care+"
     edit: "แก้ไขคำใบ้"
     delete: "ลบคำใบ้"
@@ -3582,10 +3578,6 @@ passphrase_hint:
   find:
     path: "เส้นทางของกระเป๋าที่บันทึกคำใบ้: ${path}"
     checking: "กำลังตรวจสอบ"
-    found_locked_title: "พบคำใบ้ที่บันทึกไว้"
-    found_locked_body: "สมัคร Care+ เพื่อดูเนื้อหา"
-    care_view: "ดู Care+"
-    close: "ปิด"
   read:
     scan: "สแกน QR"
     connect: "เชื่อมต่ออุปกรณ์"
@@ -3624,7 +3616,6 @@ passphrase_hint:
   other_owner:
     heading: "วลีกู้คืนนี้มีคำใบ้อยู่แล้ว"
     body: "เก็บคำใบ้ได้หนึ่งข้อต่อวลีกู้คืน คำใบ้เดิมเป็นของกระเป๋าแบบใช้พาสเฟรสอีกใบที่สร้างจากวลีกู้คืนเดียวกัน จึงไม่เขียนทับ"
-    care_note: "สมัคร Care+ เพื่อดูคำใบ้"
   notice:
     unavailable_title: "ตอนนี้ยังตรวจสอบไม่ได้"
     unavailable_body: "ไม่ได้หมายความว่าไม่มีคำใบ้ โปรดลองใหม่ในอีกสักครู่"

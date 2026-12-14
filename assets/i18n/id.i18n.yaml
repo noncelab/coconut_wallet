@@ -3579,14 +3579,10 @@ passphrase_hint:
     meta: "Disimpan ${date}, versi ${revision}"
   manage:
     title: "Petunjuk passphrase"
-    copy_line: "Ada salinan petunjuk di ponsel ini"
-    checked_line: "Sudah diperiksa di server"
     server_missing_line: "Petunjuk tidak ada di server. Mungkin dihapus dari ponsel lain."
     unchecked_line: "Gagal memeriksa server"
     save_again: "Simpan lagi"
-    care_off_title: "Care+ tidak aktif"
-    care_off_body: "Berlangganan lagi untuk terus menggunakan Care+."
-    care_view: "Lihat Care+"
+    care_view: "Lihat petunjuk dengan Care+"
     care_verifying: "Memeriksa status Care+"
     edit: "Edit petunjuk"
     delete: "Hapus petunjuk"
@@ -3597,10 +3593,6 @@ passphrase_hint:
   find:
     path: "Jalur dompet yang menyimpan petunjuk: ${path}"
     checking: "Memeriksa"
-    found_locked_title: "Petunjuk ditemukan"
-    found_locked_body: "Berlangganan Care+ untuk melihatnya."
-    care_view: "Lihat Care+"
-    close: "Tutup"
   read:
     scan: "Pindai QR"
     connect: "Hubungkan perangkat"
@@ -3639,7 +3631,6 @@ passphrase_hint:
   other_owner:
     heading: "Seed phrase ini sudah punya petunjuk"
     body: "Satu petunjuk per seed phrase. Petunjuk ini milik dompet lain yang memakai passphrase dan berasal dari seed phrase yang sama, jadi tidak akan ditimpa."
-    care_note: "Berlangganan Care+ untuk melihat petunjuk."
   notice:
     unavailable_title: "Belum bisa memeriksa"
     unavailable_body: "Ini bukan berarti tidak ada petunjuk. Tunggu sebentar, lalu coba lagi."

@@ -3548,14 +3548,10 @@ passphrase_hint:
     meta: "Saved ${date}, version ${revision}"
   manage:
     title: "Passphrase hint"
-    copy_line: "This phone has a copy of the hint"
-    checked_line: "Checked with the server"
     server_missing_line: "The hint isn't on the server. Another phone may have deleted it."
     unchecked_line: "Couldn't check the server"
     save_again: "Save again"
-    care_off_title: "Care+ is off"
-    care_off_body: "Subscribe again to keep using Care+."
-    care_view: "See Care+"
+    care_view: "See hint with Care+"
     care_verifying: "Checking your Care+ status"
     edit: "Edit hint"
     delete: "Delete hint"
@@ -3566,10 +3562,6 @@ passphrase_hint:
   find:
     path: "Path of the wallet that saved it: ${path}"
     checking: "Checking"
-    found_locked_title: "Found a saved hint"
-    found_locked_body: "Subscribe to Care+ to see it."
-    care_view: "See Care+"
-    close: "Close"
   read:
     scan: "Scan QR"
     connect: "Connect device"
@@ -3608,7 +3600,6 @@ passphrase_hint:
   other_owner:
     heading: "This mnemonic already has a hint"
     body: "You can save one hint per mnemonic. The existing one belongs to another passphrase wallet on the same mnemonic, so it won't be overwritten."
-    care_note: "Subscribe to Care+ to see the hint."
   notice:
     unavailable_title: "Can't check right now"
     unavailable_body: "This doesn't mean there's no hint. Please try again shortly."

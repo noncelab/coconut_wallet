@@ -3548,14 +3548,10 @@ passphrase_hint:
     meta: "${date} 저장, ${revision}번째 버전"
   manage:
     title: "패스프레이즈 힌트 보관"
-    copy_line: "이 휴대폰에 힌트 사본이 있어요"
-    checked_line: "서버에서 확인했어요"
     server_missing_line: "서버에 힌트가 없어요. 다른 휴대폰에서 지웠을 수 있어요."
     unchecked_line: "서버를 확인하지 못했어요"
     save_again: "다시 저장"
-    care_off_title: "Care+가 꺼져 있어요"
-    care_off_body: "다시 구독하면 이어서 써요."
-    care_view: "Care+ 보기"
+    care_view: "Care+로 힌트 보기"
     care_verifying: "Care+ 상태를 확인하는 중이에요"
     edit: "힌트 고치기"
     delete: "힌트 지우기"
@@ -3566,10 +3562,6 @@ passphrase_hint:
   find:
     path: "힌트를 저장한 지갑의 경로: ${path}"
     checking: "확인하는 중"
-    found_locked_title: "보관한 힌트를 찾았어요"
-    found_locked_body: "내용은 Care+를 구독하면 볼 수 있어요."
-    care_view: "Care+ 보기"
-    close: "닫기"
   read:
     scan: "QR 스캔"
     connect: "기기 연결"
@@ -3608,7 +3600,6 @@ passphrase_hint:
   other_owner:
     heading: "이 니모닉에는 이미 힌트가 있어요"
     body: "니모닉 하나에 힌트는 하나만 보관해요. 이미 있는 힌트는 같은 니모닉의 다른 패스프레이즈 지갑 것이라 덮어쓰지 않아요."
-    care_note: "힌트 내용은 Care+를 구독하면 볼 수 있어요."
   notice:
     unavailable_title: "지금은 확인할 수 없어요"
     unavailable_body: "힌트가 없다는 뜻은 아니에요. 잠시 뒤 다시 해 주세요."

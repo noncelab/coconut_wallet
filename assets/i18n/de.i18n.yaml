@@ -3547,14 +3547,10 @@ passphrase_hint:
     meta: "Gespeichert am ${date}, Version ${revision}"
   manage:
     title: "Hinweis zur Passphrase"
-    copy_line: "Dieses Smartphone hat eine Kopie des Hinweises"
-    checked_line: "Auf dem Server geprüft"
     server_missing_line: "Kein Hinweis auf dem Server. Vielleicht auf einem anderen Smartphone gelöscht."
     unchecked_line: "Serverprüfung fehlgeschlagen"
     save_again: "Erneut speichern"
-    care_off_title: "Care+ ist inaktiv"
-    care_off_body: "Mit einem neuen Abo kannst du Care+ weiter nutzen."
-    care_view: "Care+ ansehen"
+    care_view: "Hinweis mit Care+ ansehen"
     care_verifying: "Status von Care+ wird geprüft"
     edit: "Hinweis bearbeiten"
     delete: "Hinweis löschen"
@@ -3565,10 +3561,6 @@ passphrase_hint:
   find:
     path: "Pfad der zugehörigen Wallet: ${path}"
     checking: "Wird geprüft"
-    found_locked_title: "Gespeicherter Hinweis gefunden"
-    found_locked_body: "Abonniere Care+, um ihn zu lesen."
-    care_view: "Care+ ansehen"
-    close: "Schließen"
   read:
     scan: "QR scannen"
     connect: "Gerät verbinden"
@@ -3607,7 +3599,6 @@ passphrase_hint:
   other_owner:
     heading: "Für diese Mnemonik gibt es schon einen Hinweis"
     body: "Nur ein Hinweis pro Mnemonik. Er gehört zu einer anderen Passphrase-Wallet derselben Mnemonik und wird daher nicht überschrieben."
-    care_note: "Abonniere Care+, um den Hinweis zu lesen."
   notice:
     unavailable_title: "Prüfung gerade nicht möglich"
     unavailable_body: "Das heißt nicht, dass es keinen Hinweis gibt. Versuch es gleich noch mal."

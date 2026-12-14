@@ -3549,14 +3549,10 @@ passphrase_hint:
     meta: "Guardada el ${date}, versión ${revision}"
   manage:
     title: "Pista para tu frase"
-    copy_line: "Hay una copia de la pista en este teléfono"
-    checked_line: "Verificada en el servidor"
     server_missing_line: "No está en el servidor. Quizá se eliminó desde otro teléfono."
     unchecked_line: "No se pudo consultar el servidor"
     save_again: "Volver a guardar"
-    care_off_title: "Care+ inactivo"
-    care_off_body: "Vuelve a suscribirte para seguir usando Care+."
-    care_view: "Ver Care+"
+    care_view: "Ver la pista con Care+"
     care_verifying: "Comprobando tu suscripción a Care+"
     edit: "Editar pista"
     delete: "Eliminar pista"
@@ -3567,10 +3563,6 @@ passphrase_hint:
   find:
     path: "Ruta de la billetera que la guardó: ${path}"
     checking: "Comprobando"
-    found_locked_title: "Encontramos una pista guardada"
-    found_locked_body: "Suscríbete a Care+ para verla."
-    care_view: "Ver Care+"
-    close: "Cerrar"
   read:
     scan: "Escanear QR"
     connect: "Conectar dispositivo"
@@ -3609,7 +3601,6 @@ passphrase_hint:
   other_owner:
     heading: "Este mnemónico ya tiene una pista"
     body: "Solo una pista por mnemónico. No se sobrescribe la que ya guardó otra billetera con frase de contraseña del mismo mnemónico."
-    care_note: "Suscríbete a Care+ para ver la pista."
   notice:
     unavailable_title: "No se puede comprobar ahora"
     unavailable_body: "Eso no significa que no haya una pista. Inténtalo en unos momentos."

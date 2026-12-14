@@ -20,18 +20,6 @@ Future<void> _lookup(
     case HintUnavailable():
       await _unavailable(context);
     case HintFound(:final record):
-      if (_care(context) == _Care.off) {
-        final copy = t.passphrase_hint.find;
-        final view = await _popup(
-          context,
-          copy.found_locked_title,
-          copy.found_locked_body,
-          action: copy.care_view,
-          cancel: copy.close,
-        );
-        if (!view || !context.mounted || !await _requireCare(context)) return;
-      }
-      if (!context.mounted || !_current(context) || stillValid?.call() == false) return;
       await _push<void>(context, _Found(record: record, keys: keys, source: source));
   }
 }
@@ -148,14 +136,24 @@ class _FoundState extends State<_Found> {
       child: _HintPage(
         title: t.passphrase_hint.row_find,
         button:
-            active && _match == true ? scan.add_wallet : (_connected(source) ? scan.check_connect : scan.check_scan),
-        onPressed: !active || _checking ? null : (_match == true ? _add : _readCheck),
+            care == _Care.off
+                ? t.passphrase_hint.manage.care_view
+                : active && _match == true
+                ? scan.add_wallet
+                : (_connected(source) ? scan.check_connect : scan.check_scan),
+        onPressed:
+            _checking
+                ? null
+                : switch (care) {
+                  _Care.active => _match == true ? _add : _readCheck,
+                  _Care.verifying => null,
+                  _Care.off => () => _requireCare(context),
+                },
         progress: _checking && active ? copy.checking : null,
         children: [
-          if (!active)
-            _locked(context, care, busy: _checking)
-          else ...[
-            _HintCard(widget.record),
+          // Care+가 없어도 같은 화면에서 가린 카드를 보여 주고, 구독하면 여기서 이어서 확인한다
+          _HintCard(widget.record, busy: _checking),
+          if (active) ...[
             CoconutLayout.spacing_300h,
             _line(context, copy.path(path: path)),
             CoconutLayout.spacing_600h,
