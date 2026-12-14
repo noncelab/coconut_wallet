@@ -699,17 +699,36 @@ Future<ArkExitProgress> readArkExitProgress(
           if (state case final bark.ProcessingExitState processing)
             for (final tx in processing.transactions) tx.txid: tx,
       }.values;
+  bool isLost(bark.ExitState? state) =>
+      state is bark.VtxoSweptExitState || state is bark.VtxoAlreadySpentExitState || state is bark.CanceledExitState;
+  final lost = [
+    for (final (index, id) in vtxoIds.indexed)
+      if (isLost(states[index])) id,
+  ];
+  final allLost = vtxoIds.isNotEmpty && lost.length == vtxoIds.length;
+  final alive = [
+    for (final state in states)
+      if (!isLost(state)) state,
+  ];
   return ArkExitProgress(
-    spent: states.any((state) => state is bark.VtxoAlreadySpentExitState || state is bark.CanceledExitState),
-    swept: states.any((state) => state is bark.VtxoSweptExitState),
-    onChain: states.every(
-      (state) =>
-          state is bark.AwaitingDeltaExitState ||
-          state is bark.ClaimableExitState ||
-          state is bark.ClaimInProgressExitState ||
-          state is bark.ClaimedExitState,
-    ),
-    allClaimable: states.every((state) => state is bark.ClaimableExitState),
+    spent: allLost && !states.any((state) => state is bark.VtxoSweptExitState),
+    swept: allLost && states.any((state) => state is bark.VtxoSweptExitState),
+    lostVtxoIds: allLost ? const [] : lost,
+    spentVtxoIds: [
+      for (final (index, id) in vtxoIds.indexed)
+        if (!allLost && (states[index] is bark.VtxoAlreadySpentExitState || states[index] is bark.CanceledExitState))
+          id,
+    ],
+    onChain:
+        alive.isNotEmpty &&
+        alive.every(
+          (state) =>
+              state is bark.AwaitingDeltaExitState ||
+              state is bark.ClaimableExitState ||
+              state is bark.ClaimInProgressExitState ||
+              state is bark.ClaimedExitState,
+        ),
+    allClaimable: alive.isNotEmpty && alive.every((state) => state is bark.ClaimableExitState),
     claimableHeight: await wallet.allExitsClaimableAtHeight(),
     txDone: txs.where((tx) => tx.status is bark.ConfirmedExitTxStatus).length,
     txTotal: txs.length,

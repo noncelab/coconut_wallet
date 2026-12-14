@@ -376,6 +376,10 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
           ArkExitSession(
             vtxoIds: quote.vtxoIds,
             amountSats: quote.amountSats,
+            vtxoSats: {
+              for (final vtxo in wallet.vtxos)
+                if (quote.vtxoIds.contains(vtxo.id)) vtxo.id: vtxo.amountSats,
+            },
             destination: receive.address,
             destinationPath: receive.derivationPath,
             feeWalletId: feeWalletId,
@@ -973,9 +977,23 @@ class _ArkExitDoneView extends StatelessWidget {
                   key: const Key('ark-exit-done-box'),
                   children: [
                     ArkInfoRow(label: t.ark_wallet.exit_amount_done, value: sats(session.amountSats), isNumber: true),
+                    if (session.reclaimedSats > 0)
+                      ArkInfoRow(
+                        key: const Key('ark-exit-lost'),
+                        label: t.ark_wallet.exit_lost_vtxos,
+                        value: sats(session.reclaimedSats),
+                        isNumber: true,
+                      ),
+                    if (session.spentSats > 0)
+                      ArkInfoRow(
+                        key: const Key('ark-exit-spent'),
+                        label: t.ark_wallet.exit_spent_vtxos,
+                        value: sats(session.spentSats),
+                        isNumber: true,
+                      ),
                     ArkInfoRow(
                       label: t.fee,
-                      value: sats(session.exitFeeSats ?? session.amountSats - received),
+                      value: sats(session.exitFeeSats ?? session.amountSats - session.lostSats - received),
                       isNumber: true,
                     ),
                     ArkCopyRow(

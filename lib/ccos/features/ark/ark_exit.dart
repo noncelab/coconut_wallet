@@ -134,16 +134,24 @@ class ArkExitProgress {
     required this.txDone,
     required this.txTotal,
     this.feeShortSats,
+    this.lostVtxoIds = const [],
+    this.spentVtxoIds = const [],
   });
 
   /// 수수료 지갑 잔액이 모자라 다음 출금 거래를 못 올림. 모자란 금액, 알 수 없으면 0
   final int? feeShortSats;
 
-  /// 이미 다른 데 쓰였거나 취소됨
+  /// 모든 VTXO가 이미 다른 데 쓰였거나 취소됨
   final bool spent;
 
-  /// 출금 경로의 입력을 서버가 회수함
+  /// 모든 VTXO가 빠졌고 그중 서버가 회수한 것이 있음
   final bool swept;
+
+  /// 회수됐거나 다른 데 쓰여 빠진 VTXO. 나머지는 출금을 이어 감
+  final List<String> lostVtxoIds;
+
+  /// 빠진 VTXO 중 다른 거래에 쓰인 것
+  final List<String> spentVtxoIds;
 
   /// 모든 출금 거래가 체인에 올라 대기·회수 단계
   final bool onChain;
@@ -201,6 +209,9 @@ class ArkExitSession {
     this.feeLeftSats,
     this.feeReturnPath,
     this.acknowledged = false,
+    this.vtxoSats = const {},
+    this.lostVtxoIds = const [],
+    this.spentVtxoIds = const [],
   });
 
   /// 수수료 지갑 잔액이 모자라 출금이 멈춤. 모자란 금액, 알 수 없으면 0
@@ -262,10 +273,25 @@ class ArkExitSession {
   /// 사용자가 결과를 확인함. 반환이 끝나면 지난 출금으로 넘김
   final bool acknowledged;
 
+  /// 출금을 시작할 때 VTXO별 금액
+  final Map<String, int> vtxoSats;
+
+  /// 서버가 회수했거나 다른 곳에 쓰여 이 출금에서 빠진 VTXO
+  final List<String> lostVtxoIds;
+
+  int get lostSats => lostVtxoIds.fold(0, (sum, id) => sum + (vtxoSats[id] ?? 0));
+
+  /// 빠진 VTXO 중 다른 거래에 쓰인 것. 나머지는 서버가 회수함
+  final List<String> spentVtxoIds;
+
+  int get spentSats => spentVtxoIds.fold(0, (sum, id) => sum + (vtxoSats[id] ?? 0));
+
+  int get reclaimedSats => lostSats - spentSats;
+
   /// 실제로 낸 수수료. 남은 수수료 정리까지 끝나야 알 수 있음
   int? get paidFeeSats {
     if (!isSettled) return null;
-    final claimFee = receivedSats == null ? 0 : amountSats - receivedSats!;
+    final claimFee = receivedSats == null ? 0 : amountSats - lostSats - receivedSats!;
     return fundingFeeSats + fundingSats - (returnedSats ?? 0) + claimFee;
   }
 
@@ -274,12 +300,12 @@ class ArkExitSession {
     if (isActive) return null;
     final left = feeLeftSats ?? (feeReturned ? returnedSats ?? 0 : null);
     if (left == null) return null;
-    final claimFee = receivedSats == null ? 0 : amountSats - receivedSats!;
+    final claimFee = receivedSats == null ? 0 : amountSats - lostSats - receivedSats!;
     return fundingFeeSats + fundingSats - left + claimFee;
   }
 
   /// 받은 금액, 아직 못 받았으면 예상
-  int get receiveSats => receivedSats ?? amountSats - claimFeeSats;
+  int get receiveSats => receivedSats ?? amountSats - lostSats - claimFeeSats;
 
   bool get isActive => phase != ArkExitPhase.done && phase != ArkExitPhase.failed;
 
@@ -312,11 +338,15 @@ class ArkExitSession {
     bool? feeReturnDelayed,
     Object? feeLeftSats = _keep,
     bool? acknowledged,
+    List<String>? vtxoIds,
+    int? amountSats,
+    List<String>? lostVtxoIds,
+    List<String>? spentVtxoIds,
     int? fundingSats,
     int? fundingFeeSats,
   }) => ArkExitSession(
-    vtxoIds: vtxoIds,
-    amountSats: amountSats,
+    vtxoIds: vtxoIds ?? this.vtxoIds,
+    amountSats: amountSats ?? this.amountSats,
     destination: destination,
     fundingSats: fundingSats ?? this.fundingSats,
     feeRateSatPerVb: feeRateSatPerVb,
@@ -343,6 +373,9 @@ class ArkExitSession {
     feeLeftSats: identical(feeLeftSats, _keep) ? this.feeLeftSats : feeLeftSats as int?,
     feeReturnPath: feeReturnPath,
     acknowledged: acknowledged ?? this.acknowledged,
+    vtxoSats: vtxoSats,
+    lostVtxoIds: lostVtxoIds ?? this.lostVtxoIds,
+    spentVtxoIds: spentVtxoIds ?? this.spentVtxoIds,
   );
 
   static const _keep = Object();
@@ -376,6 +409,9 @@ class ArkExitSession {
     if (feeLeftSats != null) 'feeLeftSats': feeLeftSats,
     if (feeReturnPath != null) 'feeReturnPath': feeReturnPath,
     if (acknowledged) 'acknowledged': true,
+    if (vtxoSats.isNotEmpty) 'vtxoSats': vtxoSats,
+    if (lostVtxoIds.isNotEmpty) 'lostVtxoIds': lostVtxoIds,
+    if (spentVtxoIds.isNotEmpty) 'spentVtxoIds': spentVtxoIds,
     'destinationPath': destinationPath,
     'feeWalletId': feeWalletId,
     'feeReturnAddress': feeReturnAddress,
@@ -417,6 +453,9 @@ class ArkExitSession {
     feeLeftSats: json['feeLeftSats'] as int?,
     feeReturnPath: json['feeReturnPath'] as String?,
     acknowledged: json['acknowledged'] as bool? ?? false,
+    vtxoSats: (json['vtxoSats'] as Map?)?.cast<String, int>() ?? const {},
+    lostVtxoIds: (json['lostVtxoIds'] as List?)?.cast<String>() ?? const [],
+    spentVtxoIds: (json['spentVtxoIds'] as List?)?.cast<String>() ?? const [],
   );
 }
 
@@ -478,7 +517,28 @@ Future<ArkExitSession> _progress(ArkExitSteps steps, ArkExitSession session, {bo
   final remaining = progress.txTotal - progress.txDone;
   final txTotal = progress.txTotal > 0 ? (starting ? remaining : max(session.txTotal, remaining)) : session.txTotal;
   final txDone = progress.txTotal > 0 ? txTotal - remaining : (progress.onChain ? txTotal : session.txDone);
-  final counted = session.copyWith(txDone: txDone, txTotal: txTotal, feeShortSats: progress.feeShortSats);
+  final newlyLost = [
+    for (final id in progress.lostVtxoIds)
+      if (!session.lostVtxoIds.contains(id)) id,
+  ];
+  final counted = session.copyWith(
+    txDone: txDone,
+    txTotal: txTotal,
+    feeShortSats: progress.feeShortSats,
+    vtxoIds:
+        progress.swept || progress.spent
+            ? null
+            : [
+              for (final id in session.vtxoIds)
+                if (!newlyLost.contains(id)) id,
+            ],
+    lostVtxoIds: [...session.lostVtxoIds, ...newlyLost],
+    spentVtxoIds: [
+      ...session.spentVtxoIds,
+      for (final id in newlyLost)
+        if (progress.spentVtxoIds.contains(id)) id,
+    ],
+  );
   if (progress.swept || progress.spent) {
     return _settle(
       steps,
@@ -502,7 +562,7 @@ Future<ArkExitSession> _claim(ArkExitSteps steps, ArkExitSession session) async 
     session.copyWith(
       phase: ArkExitPhase.done,
       claimTxid: claim.txid,
-      receivedSats: session.amountSats - claim.feeSats,
+      receivedSats: session.amountSats - session.lostSats - claim.feeSats,
       finishedAt: DateTime.now(),
     ),
   );

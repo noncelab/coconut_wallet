@@ -267,8 +267,11 @@ class ArkWalletProvider extends ChangeNotifier {
   /// 하루 안에 만료되는데 아직 갱신되지 않은 VTXO. 이미 만료된 것도 넣음(서버가 받아 주면 갱신으로 되찾음)
   List<ArkVtxo> get vtxosToRenew => [
     for (final vtxo in _vtxos)
-      if (_expiringIds.contains(vtxo.id) && !vtxo.isLocked && !isRenewing(vtxo.id)) vtxo,
+      if (_expiringIds.contains(vtxo.id) && !vtxo.isLocked && !isRenewing(vtxo.id) && !isExiting(vtxo.id)) vtxo,
   ];
+
+  /// 진행 중인 서버 없이 출금에 들어간 VTXO. 갱신하면 출금이 깨짐
+  bool isExiting(String vtxoId) => (_exit?.isActive ?? false) && _exit!.vtxoIds.contains(vtxoId);
   bool get hasExpiredToRenew => vtxosToRenew.any((vtxo) => (vtxo.blocksLeft(_tipHeight) ?? 1) <= 0);
 
   /// 서버가 새 VTXO에 주는 수명(블록), 수명 막대에 씀
@@ -518,7 +521,12 @@ class ArkWalletProvider extends ChangeNotifier {
 
   Future<void> renew(List<String> vtxoIds) => _serial(() async {
     final fingerprint = _info!.fingerprint;
-    await _server(() => _backend.renew(fingerprint, vtxoIds));
+    final renewable = [
+      for (final id in vtxoIds)
+        if (!isExiting(id)) id,
+    ];
+    if (renewable.isEmpty) return;
+    await _server(() => _backend.renew(fingerprint, renewable));
     await _loadVtxos(fingerprint);
   });
 

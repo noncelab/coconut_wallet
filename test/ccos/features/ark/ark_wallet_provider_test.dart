@@ -1091,6 +1091,15 @@ void main() {
       expect(provider.exit, isNull);
     });
 
+    test('VTXOs in a running exit are left out of renewal', () async {
+      final provider = create();
+      await provider.createNew();
+      await provider.beginExit(session().copyWith(phase: ArkExitPhase.exiting));
+      expect(provider.isExiting('a'), isTrue);
+      await provider.beginExit(session().copyWith(phase: ArkExitPhase.done, feeReturned: true));
+      expect(provider.isExiting('a'), isFalse);
+    });
+
     test('a finished exit stays findable by its VTXOs after it is cleared', () async {
       final provider = create();
       await provider.createNew();

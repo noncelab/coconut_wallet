@@ -27,6 +27,28 @@ class _BarkExits extends Fake implements bark.WalletInterface {
   Future<int?> allExitsClaimableAtHeight() async => null;
 }
 
+/// VTXO마다 다른 상태를 가진 bark 출금
+class _BarkExitsByVtxo extends Fake implements bark.WalletInterface {
+  _BarkExitsByVtxo(this.states);
+  final Map<String, (bark.ExitState, int)> states;
+
+  @override
+  Future<List<bark.ExitVtxo>> getExitVtxos() async => [
+    for (final MapEntry(key: id, value: (state, sats)) in states.entries)
+      bark.ExitVtxo(vtxoId: id, amountSats: sats, state: state, isClaimable: false),
+  ];
+
+  @override
+  Future<bark.ExitTransactionStatus?> getExitStatus({
+    required String vtxoId,
+    required bool includeHistory,
+    required bool includeTransactions,
+  }) async => null;
+
+  @override
+  Future<int?> allExitsClaimableAtHeight() async => 1150;
+}
+
 class _Steps implements ArkExitSteps {
   int confirmed = 0;
   bool hasUnconfirmedTransaction = false;
@@ -130,13 +152,80 @@ void main() {
   for (final archived in [false, true]) {
     test('a bark sweep ends the session and returns fees (archived: $archived)', () async {
       final wallet = _BarkExits(bark.VtxoSweptExitState(tipHeight: 1000, spentInputs: []), archived: archived);
-      steps.progress = await readArkExitProgress(wallet, ['a', 'b'], feeRate: 2, confirmedSats: 0, pendingSats: 0);
+      steps.progress = await readArkExitProgress(wallet, ['a'], feeRate: 2, confirmedSats: 0, pendingSats: 0);
       final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: null);
       expect(session.failure, ArkExitFailure.expired);
       expect(session.isSettled, isTrue);
       expect(steps.calls, ['progress', 'return bcrt1qmine']);
     });
   }
+
+  test('a sweep of one VTXO drops it and the rest of the exit carries on', () async {
+    final wallet = _BarkExitsByVtxo({
+      'a': (bark.VtxoSweptExitState(tipHeight: 1000, spentInputs: []), 20000),
+      'b': (
+        bark.AwaitingDeltaExitState(
+          tipHeight: 1000,
+          confirmedBlock: bark.BlockRef(height: 990, hash: '00'),
+          claimableHeight: 1150,
+        ),
+        30000,
+      ),
+    });
+    steps.progress = await readArkExitProgress(wallet, ['a', 'b'], feeRate: 2, confirmedSats: 0, pendingSats: 0);
+    final start = ArkExitSession.fromJson({
+      ..._session(phase: ArkExitPhase.exiting).toJson(),
+      'vtxoSats': {'a': 20000, 'b': 30000},
+    });
+    final session = await nextArkExitState(steps, start, tipHeight: 1000);
+    expect(session.phase, ArkExitPhase.waiting);
+    expect(session.failure, isNull);
+    expect(session.vtxoIds, ['b']);
+    expect(session.lostVtxoIds, ['a']);
+    expect(session.lostSats, 20000);
+    expect(session.amountSats, 50000);
+    expect(session.receiveSats, 30000);
+    expect(steps.calls, ['progress']);
+  });
+
+  test('a VTXO spent elsewhere is told apart from one the server reclaimed', () async {
+    final wallet = _BarkExitsByVtxo({
+      'a': (bark.VtxoSweptExitState(tipHeight: 1000, spentInputs: []), 20000),
+      'b': (bark.VtxoAlreadySpentExitState(1000), 10000),
+      'c': (
+        bark.AwaitingDeltaExitState(
+          tipHeight: 1000,
+          confirmedBlock: bark.BlockRef(height: 990, hash: '00'),
+          claimableHeight: 1150,
+        ),
+        30000,
+      ),
+    });
+    steps.progress = await readArkExitProgress(wallet, ['a', 'b', 'c'], feeRate: 2, confirmedSats: 0, pendingSats: 0);
+    final start = ArkExitSession.fromJson({
+      ..._session(phase: ArkExitPhase.exiting).toJson(),
+      'vtxoIds': ['a', 'b', 'c'],
+      'amountSats': 60000,
+      'vtxoSats': {'a': 20000, 'b': 10000, 'c': 30000},
+    });
+    final session = await nextArkExitState(steps, start, tipHeight: 1000);
+    expect(session.vtxoIds, ['c']);
+    expect(session.reclaimedSats, 20000);
+    expect(session.spentSats, 10000);
+    expect(session.receiveSats, 30000);
+  });
+
+  test('the exit fails only when every VTXO is lost', () async {
+    final wallet = _BarkExitsByVtxo({
+      'a': (bark.VtxoSweptExitState(tipHeight: 1000, spentInputs: []), 20000),
+      'b': (bark.VtxoSweptExitState(tipHeight: 1000, spentInputs: []), 30000),
+    });
+    steps.progress = await readArkExitProgress(wallet, ['a', 'b'], feeRate: 2, confirmedSats: 0, pendingSats: 0);
+    expect(steps.progress.swept, isTrue);
+    expect(steps.progress.lostVtxoIds, isEmpty);
+    final session = await nextArkExitState(steps, _session(phase: ArkExitPhase.exiting), tipHeight: 1000);
+    expect(session.failure, ArkExitFailure.expired);
+  });
 
   test('waits for the fee funding to confirm, then starts the exit', () async {
     var session = await nextArkExitState(steps, _session(), tipHeight: 1000);
