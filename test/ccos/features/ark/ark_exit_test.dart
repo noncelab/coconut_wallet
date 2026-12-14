@@ -146,6 +146,42 @@ void main() {
     expect(quote.withLeftover(280).leftoverSats, 280);
   });
 
+  group('exit fee', () {
+    final base = _session(phase: ArkExitPhase.done).copyWith(receivedSats: 49700);
+
+    test('is unknown while the exit runs, and before the leftover is known', () {
+      expect(_session(phase: ArkExitPhase.waiting).copyWith(feeLeftSats: 2710).exitFeeSats, isNull);
+      expect(base.exitFeeSats, isNull);
+    });
+
+    test('counts the funding fee, what the exit used and the claim fee, not the return fee', () {
+      final returning = base.copyWith(feeLeftSats: 2710, returnedSats: 2690);
+      expect(returning.exitFeeSats, 200 + (3000 - 2710) + 300);
+      expect(returning.copyWith(feeReturned: true).exitFeeSats, 200 + (3000 - 2710) + 300);
+    });
+
+    test('a failed exit has no claim fee', () {
+      final failed = _session(phase: ArkExitPhase.failed).copyWith(feeLeftSats: 2710);
+      expect(failed.exitFeeSats, 200 + (3000 - 2710));
+    });
+
+    test('an older settled exit without a stored leftover falls back to what came back', () {
+      final settled = base.copyWith(feeReturned: true, returnedSats: 2690);
+      expect(settled.exitFeeSats, 200 + (3000 - 2690) + 300);
+    });
+
+    test('reclaimed VTXOs are not counted as a fee', () {
+      final partial = ArkExitSession.fromJson({
+        ...base.copyWith(feeLeftSats: 2710).toJson(),
+        'amountSats': 70000,
+        'receivedSats': 49700,
+        'vtxoSats': {'a': 50000, 'b': 20000},
+        'lostVtxoIds': ['b'],
+      });
+      expect(partial.exitFeeSats, 200 + (3000 - 2710) + 300);
+    });
+  });
+
   late _Steps steps;
   setUp(() => steps = _Steps());
 
