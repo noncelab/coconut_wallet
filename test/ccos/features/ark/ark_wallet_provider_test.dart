@@ -63,6 +63,7 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
   int sendFee = 0;
   ArkPaymentException? sendError;
   bool sendTimesOut = false;
+  Object? sendStartError;
   int syncCount = 0;
   Object? syncError;
   final List<(ArkPaymentRail, String, int)> sent = [];
@@ -110,6 +111,7 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
     bool invoiceHasAmount = false,
   }) async {
     if (sendTimesOut) throw const ArkServerTimeoutException();
+    if (sendStartError case final error?) throw error;
     if (sendError case final error?) throw error;
     sent.add((rail, destination, amountSats));
     return 99;
@@ -421,6 +423,40 @@ void main() {
 
       expect(result.outcome, ArkSendOutcome.pending);
     });
+
+    test('a send that stops before paying ends as failed instead of staying in progress', () async {
+      final provider = create();
+      await provider.createNew();
+      backend.sendStartError = const ArkServerDownException();
+
+      final result = await provider.send(ArkPaymentRail.ark, 'tark1someone', 1000);
+
+      expect(result.outcome, ArkSendOutcome.failed);
+      expect(result.error, isA<ArkServerDownException>());
+    });
+  });
+
+  test('an exit whose fee could not be sent is undone, a funded one is kept', () async {
+    final provider = create();
+    await provider.createNew();
+    ArkExitSession session(ArkExitPhase phase) => ArkExitSession(
+      vtxoIds: const ['a'],
+      amountSats: 30000,
+      destination: 'bcrt1qmine',
+      fundingSats: 3000,
+      feeRateSatPerVb: 2,
+      firstExpiryHeight: 5000,
+      startedAt: DateTime(2026, 12, 14),
+      phase: phase,
+    );
+
+    await provider.beginExit(session(ArkExitPhase.funding));
+    await provider.cancelUnfundedExit();
+    expect(provider.exit, isNull);
+
+    await provider.beginExit(session(ArkExitPhase.exiting));
+    await provider.cancelUnfundedExit();
+    expect(provider.exit?.phase, ArkExitPhase.exiting);
   });
 
   test('wiping removes the wallet everywhere', () async {

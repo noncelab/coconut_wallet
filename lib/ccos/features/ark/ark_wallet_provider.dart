@@ -659,6 +659,10 @@ class ArkWalletProvider extends ChangeNotifier {
       Logger.error('ArkWalletProvider: send failed: ${error.cause}');
       movementId = error.movementId;
       exceptionResult = ArkSendResult(ArkSendOutcome.failed, movementId: movementId, error: error.cause);
+    } catch (error) {
+      // 결제 오류는 위에서 처리하므로 여기는 보내기 전에 멈춘 경우
+      Logger.error('ArkWalletProvider: send did not start: $error');
+      exceptionResult = ArkSendResult(ArkSendOutcome.failed, error: error);
     }
     if (movementId != null && memo != null) {
       try {
