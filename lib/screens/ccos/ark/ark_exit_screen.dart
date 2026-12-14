@@ -365,12 +365,6 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
         );
         final feeAddress = _feeAddress ?? await wallet.exitFeeAddress();
         final signed = await source.sign(feeAddress, quote.fundingSats, quote.feeRateSatPerVb.toDouble());
-        final broadcast = await source.broadcast(signed).catchError((Object error) async {
-          await releaseUnstartedArkExitAddresses([receive.address, feeReturn.address]);
-          throw error;
-        });
-        if (!broadcast) await wallet.broadcastTx(signed.signedTxHex);
-        await source.markSpent(signed);
         await ArkExitFeeTxids().add(signed.txid);
         await wallet.beginExit(
           ArkExitSession(
@@ -394,6 +388,18 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
             fundingFeeSats: signed.feeSats,
           ),
         );
+        try {
+          if (!await source.broadcast(signed)) await wallet.broadcastTx(signed.signedTxHex);
+        } catch (_) {
+          await wallet.cancelUnfundedExit();
+          await releaseUnstartedArkExitAddresses([receive.address, feeReturn.address]);
+          rethrow;
+        }
+        try {
+          await source.markSpent(signed);
+        } catch (error) {
+          Logger.error('ArkExitScreen: could not mark the fee inputs spent: $error');
+        }
       },
       doneMessage: (_) => t.ark_wallet.exit_started,
       failedMessage: t.ark_wallet.exit_start_failed,

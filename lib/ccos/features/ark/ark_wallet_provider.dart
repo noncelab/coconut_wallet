@@ -786,6 +786,15 @@ class ArkWalletProvider extends ChangeNotifier {
   /// 수수료 준비 거래를 보낸 뒤 부름. 그 거래가 확정되면 동기화 때 출금을 시작함
   Future<void> beginExit(ArkExitSession session) => _updateExit(session);
 
+  /// 수수료 거래를 보내지 못해 시작 전 출금을 되돌림
+  Future<void> cancelUnfundedExit() async {
+    if (_exit?.phase != ArkExitPhase.funding) return;
+    _exit = null;
+    await _store.saveExit(null);
+    await _updateExitReminder();
+    notifyListeners();
+  }
+
   /// 출금 중 모자란 수수료를 수수료 지갑으로 더 옮긴 뒤 부름
   Future<void> addExitFunding({required int sats, required int feeSats}) async {
     final session = _exit;
