@@ -292,6 +292,7 @@ Map<String, WidgetBuilder> buildAppRoutes() {
             walletId: args.walletId,
             continueToAppLockGuide: args.continueToAppLockGuide,
             notice: args.notice,
+            allowSkip: args.allowSkip,
           ),
         ),
     AppRouteNames.mnemonicBackupConfirm:

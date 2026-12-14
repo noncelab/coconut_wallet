@@ -10,7 +10,7 @@ import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.d
 import 'package:flutter/widgets.dart';
 
 /// 인증 뒤 코코넛 니모닉 백업 화면(단어 보기 → 확인 퀴즈)을 열고, 확인을 마치면 백업 완료로 기록
-Future<void> startArkWalletBackup(BuildContext context, ArkWalletProvider wallet) async {
+Future<void> startArkWalletBackup(BuildContext context, ArkWalletProvider wallet, {bool allowSkip = false}) async {
   final viewModel = ArkWalletHomeViewModel(wallet, FlutterHotWalletAuthenticator(context));
   final mnemonic = await AppGuard.runWithoutPrivacyScreen(viewModel.unlockForBackup);
   if (mnemonic == null || !context.mounted) {
@@ -25,6 +25,7 @@ Future<void> startArkWalletBackup(BuildContext context, ArkWalletProvider wallet
         mnemonic: mnemonic,
         passphrase: Uint8List(0),
         notice: t.ark_wallet.backup_one_wallet,
+        allowSkip: allowSkip,
       ),
     );
     await viewModel.finishBackup(confirmed: confirmed == true);

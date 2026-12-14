@@ -20,7 +20,7 @@ import 'package:flutter/widgets.dart';
 
 enum ArkWalletState { none, opening, open, failed }
 
-enum ArkCreateStep { keys, connecting, restoring, findingFunds, ready }
+enum ArkCreateStep { creating, restoring, findingFunds, ready }
 
 enum ArkSendOutcome { sent, pending, failed }
 
@@ -290,7 +290,7 @@ class ArkWalletProvider extends ChangeNotifier {
   }
 
   Future<void> createNew() => _serial(() async {
-    _setStep(ArkCreateStep.keys);
+    _setStep(ArkCreateStep.creating);
     final mnemonic = await _generateMnemonic();
     await _create(mnemonic, ArkSeedSource.created);
   });
@@ -302,7 +302,6 @@ class ArkWalletProvider extends ChangeNotifier {
     try {
       if (restore) _setStep(ArkCreateStep.restoring);
       final fingerprint = await _backend.fingerprintOf(mnemonic);
-      if (!restore) _setStep(ArkCreateStep.connecting);
       await _backend.create(fingerprint, mnemonic, restore: restore);
       if (restore) _setStep(ArkCreateStep.findingFunds);
       _balance = await _backend.balance(fingerprint);

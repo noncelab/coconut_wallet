@@ -221,7 +221,7 @@ void main() {
 
     expect(provider.state, ArkWalletState.open);
     expect(provider.needsBackup, isTrue);
-    expect(steps, [ArkCreateStep.keys, ArkCreateStep.connecting, ArkCreateStep.ready]);
+    expect(steps, [ArkCreateStep.creating, ArkCreateStep.ready]);
   });
 
   test('a restored wallet needs no backup', () async {

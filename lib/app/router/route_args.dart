@@ -181,6 +181,7 @@ class HotWalletMnemonicBackupRouteArgs {
   final int? walletId;
   final bool continueToAppLockGuide;
   final String? notice;
+  final bool allowSkip;
 
   const HotWalletMnemonicBackupRouteArgs({
     required this.mnemonic,
@@ -189,6 +190,7 @@ class HotWalletMnemonicBackupRouteArgs {
     this.walletId,
     this.continueToAppLockGuide = false,
     this.notice,
+    this.allowSkip = false,
   });
 }
 
