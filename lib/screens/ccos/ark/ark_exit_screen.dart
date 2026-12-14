@@ -506,7 +506,7 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                                       alignment: PlaceholderAlignment.middle,
                                       child: ArkInfoTooltip(
                                         message: t.ark_wallet.exit_funding_detail(
-                                          funding: sats(quote.fundingSats),
+                                          funding: sats(quote.fundingTargetSats),
                                           fee: sats(_transferFeeSats ?? 0),
                                         ),
                                         iconSize: 14,

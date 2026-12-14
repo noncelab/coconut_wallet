@@ -5,8 +5,10 @@ import 'package:coconut_wallet/utils/logger.dart';
 /// 출금 거래 하나와 그 수수료 자식 거래를 합친 대략의 크기(vB)
 const exitPackageVbytes = 350;
 
-/// 수수료 지갑이 모자란 금액. bark는 모자라면 오류 없이 자식 거래를 건너뛰어, 자식 거래를 기다리는 출금 거래가 남는지로 판단.
-/// bark처럼 크기 추정의 두 배를 필요 금액으로 봄
+/// 수수료 지갑 주소(P2TR)로 보낼 수 있는 가장 작은 금액
+const kArkExitMinFundingSats = 330;
+
+/// 수수료 지갑이 모자란 금액. bark는 모자라면 오류 없이 자식 거래를 건너뛰어, 자식 거래를 기다리는 출금 거래가 남는지로 판단
 /// 가진 돈(미확정 포함)으로 남은 거래를 감당할 수 있으면 확정을 기다리는 중이라 null
 int? exitFeeShortSats({
   required int awaitingFee,
@@ -16,7 +18,7 @@ int? exitFeeShortSats({
   required int pendingSats,
 }) {
   if (awaitingFee == 0) return null;
-  final need = remaining * feeRateSatPerVb * exitPackageVbytes * 2;
+  final need = remaining * feeRateSatPerVb * exitPackageVbytes;
   final short = need - confirmedSats - pendingSats;
   return short > 0 ? short : null;
 }
@@ -103,8 +105,11 @@ class ArkExitQuote {
   /// 지난 출금에서 돌려받지 못하고 수수료 지갑에 남은 금액. 이번 수수료에 먼저 씀
   final int leftoverSats;
 
-  /// 수수료 지갑으로 옮길 금액, 수수료가 오를 때를 대비해 여유를 두고 남은 금액은 뺌
-  int get fundingSats => max((feeSats * 3 / 2).ceil() - leftoverSats, 0);
+  /// 수수료 지갑에 마련해 둘 금액. 출금 거래 수수료의 1.5배, 받는 거래 수수료는 받을 금액에서 빠져 넣지 않음
+  int get fundingTargetSats => (broadcastFeeSats * 3 / 2).ceil();
+
+  /// 수수료 지갑으로 옮길 금액. 지난 출금 잔액을 빼되 보낼 수 있는 가장 작은 금액 이상
+  int get fundingSats => max(fundingTargetSats - leftoverSats, kArkExitMinFundingSats);
 
   ArkExitQuote withLeftover(int sats) => ArkExitQuote(
     vtxoIds: vtxoIds,

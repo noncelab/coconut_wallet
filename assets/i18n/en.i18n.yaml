@@ -2555,7 +2555,7 @@ ark_wallet:
   exit_expiry(time): "Your earliest VTXO expires $time."
   exit_receive: "You get"
   exit_step_fund: "Move fees"
-  exit_funding_detail(funding, fee): "To cover rising fees, ${funding} (1.5× the estimate) is moved ahead. The transfer itself costs about ${fee}. Whatever is left comes back to the fee wallet when the exit ends."
+  exit_funding_detail(funding, fee): "To cover rising fees, ${funding} (1.5× the network fee) is set aside. The transfer itself costs about ${fee}. What's left comes back to the paying wallet when the exit ends. If it's too small to send, the next exit uses it first."
   exit_fee_out(wallet, amount): "${amount} leaves ${wallet}"
   exit_step_fund_detail(wallet, amount): "${amount} from ${wallet}"
   exit_step_send: "Send exit transactions"

@@ -182,7 +182,7 @@ void main() {
       fees = rate == null ? null : RecommendedFee(null, rate, null, null, 1);
       final progress = await steps.progressExit(['v'], saved);
       expect(wallet.cpfpRate, expected);
-      expect(progress.feeShortSats, expected * exitPackageVbytes * 2 - 1000);
+      expect(progress.feeShortSats, expected * exitPackageVbytes - 1000);
     }
   });
 

@@ -2554,7 +2554,7 @@ ark_wallet:
   exit_expiry(time): "Dein frühestes VTXO läuft $time ab."
   exit_receive: "Du erhältst"
   exit_step_fund: "Gebühren überweisen"
-  exit_funding_detail(funding, fee): "Für steigende Gebühren werden ${funding} (1,5× der Schätzung) vorab überwiesen. Die Überweisung selbst kostet etwa ${fee}. Der Rest geht nach der Auszahlung an die Gebühren-Wallet zurück."
+  exit_funding_detail(funding, fee): "Für steigende Gebühren werden ${funding} (1,5× der Netzwerkgebühr) bereitgehalten. Die Überweisung selbst kostet etwa ${fee}. Der Rest geht nach der Auszahlung an die zahlende Wallet zurück. Ist er zu klein zum Senden, wird er bei der nächsten Auszahlung zuerst genutzt."
   exit_fee_out(wallet, amount): "${amount} gehen von ${wallet} ab"
   exit_step_fund_detail(wallet, amount): "${amount} aus ${wallet}"
   exit_step_send: "Auszahlungen senden"

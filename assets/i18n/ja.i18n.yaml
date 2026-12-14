@@ -2553,7 +2553,7 @@ ark_wallet:
   exit_expiry(time): "最初に期限が切れるVTXOは$timeに期限切れになります。"
   exit_receive: "受け取る金額"
   exit_step_fund: "手数料を移す"
-  exit_funding_detail(funding, fee): "手数料の上昇に備えて、見積もりの1.5倍の${funding}を先に移します。移す取引の手数料として約${fee}もかかります。残った分は出金完了後、手数料を払ったウォレットに戻ります。"
+  exit_funding_detail(funding, fee): "手数料の上昇に備えて、ネットワーク手数料の1.5倍の${funding}を用意しておきます。移す取引の手数料として約${fee}もかかります。残った分は出金完了後、手数料を払ったウォレットに戻ります。送れないほど少ない場合は次の出金で先に使います。"
   exit_fee_out(wallet, amount): "${wallet}から${amount}が出ます"
   exit_step_fund_detail(wallet, amount): "${wallet}から${amount}"
   exit_step_send: "出金取引を送る"

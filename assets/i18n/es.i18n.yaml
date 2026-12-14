@@ -2556,7 +2556,7 @@ ark_wallet:
   exit_expiry(time): "Tu primer VTXO caduca $time."
   exit_receive: "Recibirás"
   exit_step_fund: "Mover comisiones"
-  exit_funding_detail(funding, fee): "Para cubrir subidas de comisión, se mueven antes ${funding} (1,5× lo estimado). La transferencia cuesta unos ${fee}. Lo que sobre vuelve a la billetera que pagó al terminar el retiro."
+  exit_funding_detail(funding, fee): "Para cubrir subidas de comisión, se reservan ${funding} (1,5× la comisión de red). La transferencia cuesta unos ${fee}. Lo que sobre vuelve a la billetera que pagó al terminar el retiro. Si es muy poco para enviarlo, se usa primero en el siguiente retiro."
   exit_fee_out(wallet, amount): "Salen ${amount} de ${wallet}"
   exit_step_fund_detail(wallet, amount): "${amount} de ${wallet}"
   exit_step_send: "Enviar transacciones"

@@ -363,6 +363,7 @@ mixin FakeArkExit implements ArkWalletBackend {
     vtxoIds: ['a'],
     amountSats: 30000,
     feeSats: 2000,
+    broadcastFeeSats: 2000,
     txCount: 2,
     feeRateSatPerVb: 2,
     firstExpiryHeight: 5000,

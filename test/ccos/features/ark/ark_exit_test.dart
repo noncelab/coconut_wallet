@@ -150,14 +150,18 @@ void main() {
     const quote = ArkExitQuote(
       vtxoIds: ['a'],
       amountSats: 30000,
-      feeSats: 2000,
+      feeSats: 2300,
+      broadcastFeeSats: 2000,
+      claimFeeSats: 300,
       txCount: 1,
       feeRateSatPerVb: 2,
       firstExpiryHeight: 5000,
     );
+    expect(quote.fundingTargetSats, 3000);
     expect(quote.fundingSats, 3000);
     expect(quote.withLeftover(280).fundingSats, 2720);
     expect(quote.withLeftover(280).leftoverSats, 280);
+    expect(quote.withLeftover(2900).fundingSats, kArkExitMinFundingSats);
   });
 
   group('exit fee', () {
@@ -613,10 +617,10 @@ void main() {
         pendingSats: pending,
       );
 
-      expect(short(), 4 * 2 * exitPackageVbytes * 2);
-      expect(short(confirmed: 1000), 4 * 2 * exitPackageVbytes * 2 - 1000);
+      expect(short(), 4 * 2 * exitPackageVbytes);
+      expect(short(confirmed: 1000), 4 * 2 * exitPackageVbytes - 1000);
       expect(short(confirmed: 1000, pending: 5000), isNull);
-      expect(short(confirmed: 0, pending: 0), 4 * 2 * exitPackageVbytes * 2);
+      expect(short(confirmed: 0, pending: 0), 4 * 2 * exitPackageVbytes);
       expect(short(awaiting: 0), isNull);
     });
 
