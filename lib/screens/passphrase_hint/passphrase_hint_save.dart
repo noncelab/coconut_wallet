@@ -49,15 +49,7 @@ class _VaultState extends State<_Vault> {
   Future<void> _prepare() async {
     final managing = _copy != null;
     final setup = await _run(_VaultTask.checking, () async {
-      final keys =
-          _copy?.keys ??
-          widget.carriedKeys ??
-          await HotWalletSecretView.open(
-            context,
-            authScreenName: PassphraseHintFlows.routeName,
-            storageKey: account.storageKey!,
-            show: (plain) => _baseKeys(account.service, Uint8List.fromList(plain.mnemonic)),
-          );
+      final keys = _copy?.keys ?? widget.carriedKeys;
       if (!mounted || keys == null || (!managing && !_current(context))) return null;
       final result = await account.service.prepare(
         walletId: account.id,

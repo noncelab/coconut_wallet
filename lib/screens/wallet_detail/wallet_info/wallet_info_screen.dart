@@ -379,7 +379,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
                       onPressed: () => _showPassphraseCheck(viewModel),
                     ),
                   ),
-                if (_buildHintRow(wallet, needsPassphrase) case final row?) row,
+                if (_buildHintRow(wallet) case final row?) row,
               ]),
             _section(t.wallet_info_screen.section_details, _buildDetailRows(context, viewModel)),
             if (viewModel.isBitBox02Wallet || viewModel.isTrezorWallet)
@@ -785,7 +785,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
   /// 이 지갑의 패스프레이즈 힌트 사본이 휴대폰에 있는지. null은 아직 읽는 중
   bool? _hintSaved;
 
-  /// 힌트 행은 싱글시그 지갑에만 둔다(멀티시그 없음). 보기 전용은 계정 키가 분명한 지갑만
+  /// 힌트 행은 계정 키가 분명한 보기 전용 싱글시그 지갑에만 둔다(핫월렛, 멀티시그 없음)
   bool _hasHintRow(WalletItemBase wallet) =>
       widget.walletType == WalletType.singleSignature &&
       PassphraseHintFlows.canSave(wallet) &&
@@ -836,9 +836,9 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
     if (mounted) await _loadHint();
   }
 
-  /// 행 S(힌트 보관) 또는 행 F(힌트 찾기). 될 수 있는 행을 보이지 않게 함께 깔아 가장 큰 높이를 늘 잡는다.
+  /// 행 S(힌트 보관)와 행 F(힌트 찾기). 될 수 있는 행을 보이지 않게 함께 깔아 가장 큰 높이를 늘 잡는다.
   /// 사본을 읽은 뒤에도, 저장·삭제로 행이 바뀐 뒤에도, 찾는 중 문구가 붙어도 아래 행이 밀리지 않는다
-  Widget? _buildHintRow(WalletItemBase wallet, bool needsPassphrase) {
+  Widget? _buildHintRow(WalletItemBase wallet) {
     if (!_hasHintRow(wallet)) return null;
     final saved = _hintSaved;
     Widget save({required bool saved}) => PremiumChip.builder(
@@ -860,34 +860,22 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
     Widget room(Widget row) =>
         Visibility(visible: false, maintainSize: true, maintainAnimation: true, maintainState: true, child: row);
     // 보기 전용 지갑은 패스프레이즈를 썼는지 앱이 알 수 없어 두 행을 함께 둔다
-    if (!wallet.hasLocalKey) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Stack(
+          children: [
+            room(save(saved: true)),
+            KeyedSubtree(key: const Key('wallet-info-hint-save'), child: save(saved: saved == true)),
+          ],
+        ),
+        if (PassphraseHintFlows.canFind(wallet))
           Stack(
             children: [
-              room(save(saved: true)),
-              KeyedSubtree(key: const Key('wallet-info-hint-save'), child: save(saved: saved == true)),
+              room(find(busy: true)),
+              KeyedSubtree(key: const Key('wallet-info-hint-find'), child: find(busy: _findingHint)),
             ],
           ),
-          if (PassphraseHintFlows.canFind(wallet))
-            Stack(
-              children: [
-                room(find(busy: true)),
-                KeyedSubtree(key: const Key('wallet-info-hint-find'), child: find(busy: _findingHint)),
-              ],
-            ),
-        ],
-      );
-    }
-    return Stack(
-      children: [
-        room(save(saved: true)),
-        if (!needsPassphrase) room(find(busy: true)),
-        if (needsPassphrase || saved == true)
-          KeyedSubtree(key: const Key('wallet-info-hint-save'), child: save(saved: saved == true))
-        else if (saved == false)
-          KeyedSubtree(key: const Key('wallet-info-hint-find'), child: find(busy: _findingHint)),
       ],
     );
   }

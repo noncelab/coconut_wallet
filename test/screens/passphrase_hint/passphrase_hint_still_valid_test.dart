@@ -4,23 +4,16 @@ import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
+import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
-import 'package:coconut_wallet/model/security/yubikey_lock_state.dart';
-import 'package:coconut_wallet/model/wallet/hot_wallet_metadata.dart';
-import 'package:coconut_wallet/model/wallet/hot_wallet_secret.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
-import 'package:coconut_wallet/providers/auth_provider.dart';
-import 'package:coconut_wallet/repository/secure_storage/hot_wallet_secret_repository.dart';
 import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
-import 'package:coconut_wallet/screens/common/hot_wallet_secret_view.dart';
-import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/passphrase_hint/passphrase_hint_flows.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_api.dart';
 import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_crypto.dart';
 import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
-import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/utils/nfkd_util.dart';
 import 'package:flutter/material.dart';
@@ -41,29 +34,6 @@ class _Api extends FakePassphraseHintApi {
   }
 }
 
-class _Auth extends Fake with ChangeNotifier implements AuthProvider {
-  @override
-  bool get isAuthEnabled => false;
-}
-
-class _Lock extends Fake implements YubikeyLockService {
-  @override
-  Future<YubikeyLockState> read() async => const YubikeyLockState.disabled();
-}
-
-class _Secrets extends Fake implements HotWalletSecretRepository {
-  String passphrase = '';
-  bool broken = false;
-  VoidCallback? onUnlock;
-
-  @override
-  Future<HotWalletPlaintext> unlockAfterAuthentication(String storageKey) async {
-    onUnlock?.call();
-    if (broken) throw StateError('locked');
-    return HotWalletPlaintext(mnemonic: utf8.encode(_words), passphrase: utf8.encode(passphrase));
-  }
-}
-
 /// 팝업과 힌트 보관 화면은 모두 이 이름으로 올라온다
 class _Pushed extends NavigatorObserver {
   int count = 0;
@@ -73,40 +43,32 @@ class _Pushed extends NavigatorObserver {
   }
 }
 
+/// 기기에서 가져온 보기 전용 지갑
 SinglesigWalletItem _wallet(String passphrase) {
   final seed = Seed.fromMnemonic(utf8.encode(_words), passphrase: NfkdUtil.encodeNfkd(passphrase));
   try {
-    final vault = SingleSignatureVault.fromSeed(seed, accountIndex: 0);
     return SinglesigWalletItem(
       id: 1,
       name: 'test',
       colorIndex: 0,
       iconIndex: 0,
-      descriptor: vault.descriptor,
-      hotWalletMetadata: HotWalletMetadata(
-        walletId: 1,
-        secureStorageKey: 'hot',
-        masterFingerprint: vault.keyStore.masterFingerprint,
-        derivationPath: vault.derivationPath,
-        accountIndex: 0,
-        backupVerified: false,
-        enterPassphraseWhenSigning: passphrase.isNotEmpty,
-        createdAt: DateTime(2026),
-      ),
+      descriptor: SingleSignatureVault.fromSeed(seed, accountIndex: 0).descriptor,
+      walletImportSource: WalletImportSource.keystone,
     );
   } finally {
     seed.wipe();
   }
 }
 
+SingleSignatureWallet _single(SinglesigWalletItem wallet) => wallet.walletBase as SingleSignatureWallet;
+
 Uint8List _key(SinglesigWalletItem wallet) =>
-    PassphraseHintCrypto.accountKey((wallet.walletBase as SingleSignatureWallet).keyStore.extendedPublicKey);
+    PassphraseHintCrypto.accountKey(_single(wallet).keyStore.extendedPublicKey);
 
 class _Home {
   _Home(this.tester);
   final WidgetTester tester;
   final api = _Api();
-  final secrets = _Secrets();
   final pushed = _Pushed();
   final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
   late final service = PassphraseHintService(
@@ -120,21 +82,12 @@ class _Home {
   Future<void> start() async {
     LocaleSettings.setLocaleSync(AppLocale.ko);
     NetworkType.setNetworkType(NetworkType.testnet);
-    final lock = YubikeyGate.service;
-    final repository = HotWalletSecretView.repository;
-    YubikeyGate.service = _Lock();
-    HotWalletSecretView.repository = secrets;
-    addTearDown(() {
-      YubikeyGate.service = lock;
-      HotWalletSecretView.repository = repository;
-      premium.dispose();
-    });
+    addTearDown(premium.dispose);
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           Provider<PassphraseHintService?>.value(value: service),
           Provider<EntitlementService>.value(value: premium),
-          ChangeNotifierProvider<AuthProvider>.value(value: _Auth()),
           Provider<AnalyticsService>(create: (_) => AnalyticsService(null, true)),
         ],
         child: MaterialApp(
@@ -160,7 +113,7 @@ class _Home {
       keys,
       PassphraseHintRecord(
         hint: '우리만 아는 힌트',
-        path: PassphraseHintService.pathOf(owner.hotWalletMetadata!.derivationPath),
+        path: PassphraseHintService.pathOf(_single(owner).derivationPath),
         checkHex: proof.checkHex,
         day: 20434,
         revision: 1,
@@ -169,7 +122,7 @@ class _Home {
     api.put(keys.lockerIdHex, box, proof.token);
   });
 
-  /// 키 계산은 isolate에서 끝난다. 시간이 아니라 결과가 나올 때까지 돈다
+  /// 암호 계산은 실제 비동기로 끝난다. 시간이 아니라 결과가 나올 때까지 돈다
   Future<void> until(bool Function() ready) async {
     for (var turn = 0; turn < 1000 && !ready(); turn++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
@@ -180,64 +133,38 @@ class _Home {
   }
 }
 
-/// 부른 화면이 더는 같은 결과를 원하지 않으면(단어를 바꿈, 복구 시작, 지갑 삭제) 늦게 온 조회 결과를 띄우지 않는다
+/// 부른 화면이 더는 같은 결과를 원하지 않으면(지갑 삭제) 늦게 온 조회 결과를 띄우지 않는다
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final changesAt in ['never', 'derive', 'server']) {
-    testWidgets('조회 결과 팝업: 입력이 바뀌는 때 = $changesAt', (tester) async {
+  for (final changesAt in ['never', 'server']) {
+    testWidgets('조회 결과 팝업: 무효가 되는 때 = $changesAt', (tester) async {
       final h = _Home(tester);
       await h.start();
-      var valid = changesAt != 'derive';
+      var valid = true;
       h.api.onRead = () => valid = changesAt == 'never';
       var done = false;
       var settledBeforePopup = 0;
-      String? result = 'unset';
       unawaited(
         PassphraseHintFlows.instance
-            .findForRestore(
+            .openFind(
               h.context,
-              mnemonic: _words,
+              wallet: h.base,
               stillValid: () => valid,
               onSettled: () => settledBeforePopup += h.pushed.count == 0 ? 1 : 0,
             )
-            .then((value) {
-              result = value;
-              done = true;
-            }),
+            .then((_) => done = true),
       );
       await h.until(() => done || h.popup.evaluate().isNotEmpty);
 
       if (changesAt == 'never') {
-        expect(tester.widget<CoconutPopup>(h.popup).title, t.passphrase_hint.notice.not_found_title);
+        expect(tester.widget<CoconutPopup>(h.popup).title, t.passphrase_hint.scan.not_found_title);
         expect(settledBeforePopup, 1, reason: '팝업보다 먼저 부른 화면의 진행 문구를 내린다');
         return;
       }
       expect(done, isTrue);
-      expect(result, isNull);
       expect(h.popup, findsNothing);
-      expect(h.api.calls, changesAt == 'derive' ? isEmpty : ['GET']);
-    });
-  }
-
-  for (final stored in [true, false]) {
-    testWidgets('지갑에서 찾기: 인증 뒤에 무효가 되면 아무것도 열지 않는다 (저장된 패스프레이즈 $stored)', (tester) async {
-      final h = _Home(tester);
-      await h.start();
-      h.secrets.passphrase = stored ? '바다' : '';
-      var valid = true;
-      h.secrets.onUnlock = () => valid = false;
-      var done = false;
-      unawaited(
-        PassphraseHintFlows.instance
-            .openFind(h.context, wallet: stored ? _wallet('바다') : h.base, stillValid: () => valid)
-            .then((_) => done = true),
-      );
-      await h.until(() => done || h.pushed.count > 0);
-
-      expect(done, isTrue);
-      expect(h.pushed.count, 0);
-      expect(h.api.calls, isEmpty);
+      expect(h.api.calls, ['GET']);
     });
   }
 
@@ -262,19 +189,17 @@ void main() {
     expect(settled, 1);
   });
 
-  testWidgets('복구에서 찾기: 찾았다는 팝업이 떠 있는 동안 무효가 되면 Care+가 켜져도 힌트 화면을 열지 않는다', (tester) async {
+  testWidgets('지갑에서 찾기: 찾았다는 팝업이 떠 있는 동안 무효가 되면 Care+가 켜져도 힌트 화면을 열지 않는다', (tester) async {
     final h = _Home(tester);
     await h.start();
     await h.seed();
     h.premium.emit(const PremiumState(PremiumStatus.none));
     var valid = true;
     var done = false;
-    String? result = 'unset';
     unawaited(
-      PassphraseHintFlows.instance.findForRestore(h.context, mnemonic: _words, stillValid: () => valid).then((value) {
-        result = value;
-        done = true;
-      }),
+      PassphraseHintFlows.instance
+          .openFind(h.context, wallet: h.base, stillValid: () => valid)
+          .then((_) => done = true),
     );
     await h.until(() => done || h.popup.evaluate().isNotEmpty);
     expect(tester.widget<CoconutPopup>(h.popup).title, t.passphrase_hint.find.found_locked_title);
@@ -285,15 +210,14 @@ void main() {
     await h.until(() => done || h.pushed.count > 1);
 
     expect(done, isTrue);
-    expect(result, isNull);
     expect(h.pushed.count, 1, reason: '팝업 하나뿐이다');
   });
 
   for (final valid in [true, false]) {
-    testWidgets('지갑에서 찾기: 읽다가 실패했을 때 알림은 아직 유효할 때만 띄운다 (유효 $valid)', (tester) async {
+    testWidgets('지갑에서 찾기: 조회가 예외로 끝났을 때 알림은 아직 유효할 때만 띄운다 (유효 $valid)', (tester) async {
       final h = _Home(tester);
       await h.start();
-      h.secrets.broken = true;
+      h.api.onRead = () => throw StateError('read failed');
       var done = false;
       var settledBeforePopup = 0;
       unawaited(

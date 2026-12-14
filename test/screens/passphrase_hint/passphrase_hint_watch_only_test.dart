@@ -365,8 +365,22 @@ void main() {
       final asXpub = _item(_legacy(_descriptor('', account: account)), source: WalletImportSource.extendedPublicKey);
       expect([PassphraseHintFlows.canSave(asXpub), PassphraseHintFlows.canFind(asXpub)], [false, false]);
     }
+    // 핫월렛에는 힌트 보관이 없다
     final hot = _item(_descriptor(''), hot: true);
-    expect([PassphraseHintFlows.canSave(hot), PassphraseHintFlows.canFind(hot)], [true, true]);
+    expect([PassphraseHintFlows.canSave(hot), PassphraseHintFlows.canFind(hot)], [false, false]);
+  });
+
+  testWidgets('핫월렛에서는 보관도 찾기도 열리지 않는다', (tester) async {
+    final f = _Flow(tester);
+    await f.start();
+    await f.seed();
+    final hot = _item(f.base, hot: true);
+    final routes = [...f.routes.live];
+    await f.open(hot);
+    await f.open(hot, find: true);
+    expect(f.routes.live, routes);
+    expect(f.server.calls, isEmpty);
+    expect(f.reads, isEmpty);
   });
 
   testWidgets('저장: 같은 지갑과 다른 계정은 거절, 기본 지갑을 읽고 확인하면 소개 → 저장 → 관리, 다음부터는 기기 없이', (tester) async {

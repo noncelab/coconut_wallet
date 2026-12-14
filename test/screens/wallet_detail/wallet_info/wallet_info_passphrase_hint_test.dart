@@ -144,6 +144,16 @@ SinglesigWalletItem _hotWallet({required bool enterPassphraseWhenSigning}) => Si
   ),
 );
 
+/// 같은 계정 키를 기기(Keystone)에서 가져온 보기 전용 지갑. 힌트 행은 보기 전용 지갑에만 있다
+SinglesigWalletItem _watchOnly() => SinglesigWalletItem(
+  id: 1,
+  name: 'Keystone',
+  colorIndex: 0,
+  iconIndex: 0,
+  descriptor: _hotWallet(enterPassphraseWhenSigning: false).descriptor,
+  walletImportSource: WalletImportSource.keystone,
+);
+
 /// 사본 읽기만 쥔 서비스. 암호 연산도 실제 시간 대기도 없다
 class _Service extends PassphraseHintService {
   _Service({this.saved = false})
@@ -239,23 +249,25 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('서버 주소가 없으면(서비스 null) 핫월렛에도 행이 없다', (tester) async {
-    await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: true));
-    expect(find.text(t.passphrase_hint.row_save), findsNothing);
-    expect(find.text(t.passphrase_hint.row_find), findsNothing);
+  testWidgets('핫월렛에는 힌트 행이 없다(서명할 때 패스프레이즈를 넣는 지갑도, 휴대폰에 사본이 남아 있어도)', (tester) async {
+    for (final (needsPassphrase, saved) in [(true, false), (false, false), (true, true), (false, true)]) {
+      await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: needsPassphrase), service: _Service(saved: saved));
+      // 보안 섹션의 다른 행(니모닉 백업, 패스프레이즈 확인)은 그대로다
+      expect(find.text(t.wallet_info_screen.section_security), findsOneWidget);
+      expect(
+        find.text(t.wallet_home_screen.hot_wallet_setup.passphrase_check_title),
+        needsPassphrase ? findsOneWidget : findsNothing,
+      );
+      // 높이를 잡는 보이지 않는 행도 없다
+      expect(find.text(t.passphrase_hint.row_save), findsNothing);
+      expect(find.text(t.passphrase_hint.row_find), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('보기 전용 싱글시그는 두 행을 함께 보이고(패스프레이즈를 썼는지 앱이 모른다), 멀티시그에는 행이 없다', (tester) async {
-    final hot = _hotWallet(enterPassphraseWhenSigning: false);
-    final watchOnly = SinglesigWalletItem(
-      id: 1,
-      name: 'Keystone',
-      colorIndex: 0,
-      iconIndex: 0,
-      descriptor: hot.descriptor,
-      walletImportSource: WalletImportSource.keystone,
-    );
+    final watchOnly = _watchOnly();
     await pumpInfo(tester, watchOnly, service: _Service());
     expect(find.text(t.wallet_info_screen.section_security), findsOneWidget);
     expect(rowSave, findsOneWidget);
@@ -287,50 +299,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('서명할 때 패스프레이즈를 넣는 지갑은 행 S를 보이고, 저장하고 돌아오면 보관 중이 된다', (tester) async {
+  testWidgets('저장하고 돌아오면 행 S가 보관 중이 되고, 힌트를 지우고 돌아오면 다시 사라진다', (tester) async {
     final service = _Service();
-    await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: true), service: service);
-    expect(rowSave, findsOneWidget);
-    expect(rowFind, findsNothing);
+    await pumpInfo(tester, _watchOnly(), service: service);
     expect(savedStatus, findsNothing);
 
     flows.onOpen = () async => service.saved = true;
     await tester.tap(rowSave);
     await tester.pumpAndSettle();
-    expect(flows.calls, ['save:1']);
     expect(savedStatus, findsOneWidget);
-  });
-
-  testWidgets('그 밖의 핫월렛은 행 F를 보이고, 찾기에서 힌트를 저장하고 돌아오면 행 S로 바뀐다', (tester) async {
-    final service = _Service();
-    await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: false), service: service);
-    expect(rowFind, findsOneWidget);
-    expect(rowSave, findsNothing);
-
-    flows.onOpen = () async => service.saved = true;
-    await tester.tap(rowFind);
-    await tester.pumpAndSettle();
-    expect(flows.calls, ['find:1']);
-    expect(rowFind, findsNothing);
-    expect(savedStatus, findsOneWidget);
-  });
-
-  testWidgets('사본이 있으면 처음부터 행 S이고, 힌트를 지우고 돌아오면 행 F로 돌아간다', (tester) async {
-    final service = _Service(saved: true);
-    await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: false), service: service);
-    expect(savedStatus, findsOneWidget);
-    expect(rowFind, findsNothing);
 
     flows.onOpen = () async => service.saved = false;
     await tester.tap(rowSave);
     await tester.pumpAndSettle();
-    expect(flows.calls, ['save:1']);
-    expect(rowSave, findsNothing);
+    expect(flows.calls, ['save:1', 'save:1']);
+    expect(savedStatus, findsNothing);
     expect(rowFind, findsOneWidget);
   });
 
   testWidgets('행 F는 찾는 동안 진행 문구를 보이고 다시 눌리지 않는다', (tester) async {
-    await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: false), service: _Service());
+    await pumpInfo(tester, _watchOnly(), service: _Service());
     final checking = find.descendant(of: rowFind, matching: find.text(t.passphrase_hint.find.checking));
     expect(checking, findsNothing);
     flows.findGate = Completer<void>();
@@ -357,7 +345,7 @@ void main() {
   });
 
   testWidgets('행 F는 조회가 끝나면 결과 팝업이나 다음 화면이 떠 있어도 진행 문구를 내린다', (tester) async {
-    await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: false), service: _Service());
+    await pumpInfo(tester, _watchOnly(), service: _Service());
     final checking = find.descendant(of: rowFind, matching: find.text(t.passphrase_hint.find.checking));
     flows.findGate = Completer<void>();
     await tester.tap(rowFind);
@@ -376,7 +364,7 @@ void main() {
 
   testWidgets('지갑을 지우면 돌고 있던 확인 뒤에 사본을 지우도록 서비스에 알린다', (tester) async {
     final service = _Service(saved: true);
-    await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: true), service: service);
+    await pumpInfo(tester, _watchOnly(), service: service);
     final delete = find.text(t.wallet_info_screen.delete_wallet);
     await tester.ensureVisible(delete);
     await tester.pumpAndSettle();
@@ -391,7 +379,7 @@ void main() {
   });
 
   testWidgets('찾는 중에 지갑이 지워지면 늦은 결과를 열지 않고, 돌아와서도 던지지 않는다', (tester) async {
-    await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: false), service: _Service());
+    await pumpInfo(tester, _watchOnly(), service: _Service());
     flows.onOpen = () async => walletProvider.gone = true;
 
     await tester.tap(rowFind);
@@ -402,19 +390,23 @@ void main() {
   });
 
   testWidgets('높이만 잡는 보이지 않는 행은 포커스를 받지 않는다', (tester) async {
-    await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: false), service: _Service());
-    // 행 F가 보이는 지갑에서 "힌트 보관" 글은 숨은 행에만 있다
-    final hidden = find.text(t.passphrase_hint.row_save);
-    expect(hidden, findsOneWidget);
-    expect(
-      find.ancestor(of: hidden, matching: find.byWidgetPredicate((w) => w is ExcludeFocus && w.excluding)),
-      findsWidgets,
-    );
+    await pumpInfo(tester, _watchOnly(), service: _Service());
+    // 두 행 모두 보이는 행 밑에 같은 글의 숨은 행이 하나씩 깔려 있다
+    final room = find.byWidgetPredicate((w) => w is Visibility && !w.visible && w.maintainSize);
+    for (final label in [t.passphrase_hint.row_save, t.passphrase_hint.row_find]) {
+      expect(find.text(label), findsNWidgets(2));
+      final hidden = find.descendant(of: room, matching: find.text(label));
+      expect(hidden, findsOneWidget);
+      expect(
+        find.ancestor(of: hidden, matching: find.byWidgetPredicate((w) => w is ExcludeFocus && w.excluding)),
+        findsWidgets,
+      );
+    }
   });
 
   testWidgets('행 S의 Care+ 배지는 구독 전에만 보인다', (tester) async {
     final premium = FakeEntitlementService();
-    await pumpInfo(tester, _hotWallet(enterPassphraseWhenSigning: true), service: _Service(), entitlement: premium);
+    await pumpInfo(tester, _watchOnly(), service: _Service(), entitlement: premium);
     final badge = find.descendant(of: rowSave, matching: find.byType(CarePlusBadge));
     final title = find.descendant(of: rowSave, matching: find.text(t.passphrase_hint.row_save));
     expect(badge, findsOneWidget);
@@ -433,7 +425,7 @@ void main() {
       api: api,
       storage: SecureStorageRepository.withStorage(MemorySecureStorage()),
     );
-    final wallet = _hotWallet(enterPassphraseWhenSigning: false);
+    final wallet = _watchOnly();
     await tester.runAsync(() async {
       final result = await service.create(
         walletId: wallet.id,
@@ -460,15 +452,15 @@ void main() {
 
   // 320×568, 글자 2배, 실제 글꼴: 사본을 읽기 전과 후에 다음 섹션의 자리가 같다
   for (final locale in [AppLocale.ko, AppLocale.en]) {
-    for (final (needsPassphrase, saved) in [(true, true), (true, false), (false, true), (false, false)]) {
-      testWidgets('사본을 읽은 뒤에도 아래 섹션이 밀리지 않는다 ($locale, 서명 때 입력 $needsPassphrase, 사본 $saved)', (tester) async {
+    for (final saved in [true, false]) {
+      testWidgets('사본을 읽은 뒤에도 아래 섹션이 밀리지 않는다 ($locale, 사본 $saved)', (tester) async {
         await tester.runAsync(loadYubikeyRenderFonts);
         LocaleSettings.setLocaleSync(locale);
         savedStatus = find.descendant(of: rowSave, matching: find.text(t.passphrase_hint.row_saved_status));
         final service = _Service(saved: saved)..gate = Completer<void>();
         await pumpInfo(
           tester,
-          _hotWallet(enterPassphraseWhenSigning: needsPassphrase),
+          _watchOnly(),
           service: service,
           entitlement: FakeEntitlementService(),
           viewport: const Size(320, 568),
@@ -476,39 +468,40 @@ void main() {
         );
         final nextSection = find.text(t.wallet_info_screen.section_details);
         final before = tester.getTopLeft(nextSection).dy;
-        expect(needsPassphrase ? rowSave : rowFind, needsPassphrase ? findsOneWidget : findsNothing);
+        expect(rowSave, findsOneWidget);
+        expect(rowFind, findsOneWidget);
 
         service.gate!.complete();
         await tester.pumpAndSettle();
-        expect(saved || needsPassphrase ? rowSave : rowFind, findsOneWidget);
         expect(savedStatus, saved ? findsOneWidget : findsNothing);
         expect(tester.getTopLeft(nextSection).dy, before);
 
-        // 돌아와 행이 바뀌어도 그대로다
+        // 저장하거나 지우고 돌아와 행 S가 바뀌어도 그대로다
         flows.onOpen = () async => service.saved = !saved;
-        await tester.ensureVisible(saved || needsPassphrase ? rowSave : rowFind);
-        final scrolled = tester.getTopLeft(nextSection).dy;
-        if (!saved && !needsPassphrase) {
-          // 찾는 중 문구가 붙어도 그대로다
-          flows.findGate = Completer<void>();
-          await tester.tap(rowFind);
-          await tester.pump();
-          expect(find.descendant(of: rowFind, matching: find.text(t.passphrase_hint.find.checking)), findsOneWidget);
-          expect(tester.getTopLeft(nextSection).dy, scrolled);
-          flows.findGate!.complete();
-          await tester.pumpAndSettle();
-          expect(flows.calls, ['find:1']);
-          expect(savedStatus, findsOneWidget);
-          expect(tester.getTopLeft(nextSection).dy, scrolled);
-          return;
-        }
-        await tester.tap(saved || needsPassphrase ? rowSave : rowFind);
+        await tester.ensureVisible(rowSave);
+        var scrolled = tester.getTopLeft(nextSection).dy;
+        await tester.tap(rowSave);
         await tester.pumpAndSettle();
         expect(savedStatus, saved ? findsNothing : findsOneWidget);
         expect(tester.getTopLeft(nextSection).dy, scrolled);
+
+        // 행 F에 찾는 중 문구가 붙어도 그대로다
+        flows.onOpen = null;
+        flows.findGate = Completer<void>();
+        await tester.ensureVisible(rowFind);
+        scrolled = tester.getTopLeft(nextSection).dy;
+        await tester.tap(rowFind);
+        await tester.pump();
+        expect(find.descendant(of: rowFind, matching: find.text(t.passphrase_hint.find.checking)), findsOneWidget);
+        expect(tester.getTopLeft(nextSection).dy, scrolled);
+        flows.findGate!.complete();
+        await tester.pumpAndSettle();
+        expect(flows.calls, ['save:1', 'find:1']);
+        expect(tester.getTopLeft(nextSection).dy, scrolled);
         // 이 크기에서 행은 52보다 높다(52로 고정한 자리로는 이 테스트가 통과하지 못한다)
-        final shown = rowSave.evaluate().isNotEmpty ? rowSave : rowFind;
-        expect(tester.getSize(find.ancestor(of: shown, matching: find.byType(Stack)).first).height, greaterThan(52));
+        for (final row in [rowSave, rowFind]) {
+          expect(tester.getSize(find.ancestor(of: row, matching: find.byType(Stack)).first).height, greaterThan(52));
+        }
         expect(tester.takeException(), isNull);
       });
     }
@@ -532,7 +525,7 @@ void main() {
       }
       await pumpInfo(
         tester,
-        _hotWallet(enterPassphraseWhenSigning: true),
+        _watchOnly(),
         service: _Service(saved: true),
         entitlement: FakeEntitlementService(initial: subscribed ? const PremiumState(PremiumStatus.active) : null),
         viewport: const Size(320, 568),

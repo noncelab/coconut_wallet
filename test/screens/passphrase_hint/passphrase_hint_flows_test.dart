@@ -6,17 +6,11 @@ import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
+import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
-import 'package:coconut_wallet/model/security/yubikey_lock_state.dart';
-import 'package:coconut_wallet/model/wallet/hot_wallet_metadata.dart';
-import 'package:coconut_wallet/model/wallet/hot_wallet_secret.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
-import 'package:coconut_wallet/providers/auth_provider.dart';
-import 'package:coconut_wallet/repository/secure_storage/hot_wallet_secret_repository.dart';
+import 'package:coconut_wallet/model/wallet/watch_only_wallet.dart';
 import 'package:coconut_wallet/repository/secure_storage/secure_storage_repository.dart';
-import 'package:coconut_wallet/screens/common/hot_wallet_secret_view.dart';
-import 'package:coconut_wallet/screens/common/pin_check_screen.dart';
-import 'package:coconut_wallet/screens/common/yubikey_gate.dart';
 import 'package:coconut_wallet/screens/passphrase_hint/passphrase_hint_flows.dart';
 import 'package:coconut_wallet/screens/premium/premium_paywall_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
@@ -24,14 +18,12 @@ import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_api.dart
 import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_crypto.dart';
 import 'package:coconut_wallet/services/passphrase_hint/passphrase_hint_service.dart';
 import 'package:coconut_wallet/services/premium/entitlement_service.dart';
-import 'package:coconut_wallet/services/security/yubikey_lock_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
 import 'package:coconut_wallet/utils/nfkd_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/features/safety/safety_common_widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -45,41 +37,6 @@ const _hint = '우리만 아는 힌트';
 const _draft = '작성하던 힌트';
 const _remote = '다른 휴대폰의 힌트';
 const _flows = PassphraseHintFlows();
-
-class _Auth extends Fake with ChangeNotifier implements AuthProvider {
-  @override
-  bool isAuthEnabled = false;
-  @override
-  int get pinLength => 4;
-  @override
-  List<String> getShuffledNumberPad({bool isSettings = false}) => [
-    ...List.generate(9, (i) => '${i + 1}'),
-    'bio',
-    '0',
-    '<',
-  ];
-  @override
-  Future<bool> isBiometricsAuthValid() async => false;
-}
-
-class _Lock extends Fake implements YubikeyLockService {
-  @override
-  Future<YubikeyLockState> read() async => const YubikeyLockState.disabled();
-}
-
-class _Secrets extends Fake implements HotWalletSecretRepository {
-  String passphrase = '';
-  bool broken = false;
-  final reads = <HotWalletPlaintext>[];
-  @override
-  Future<HotWalletPlaintext> unlockAfterAuthentication(String storageKey) async {
-    expect(storageKey, 'hot');
-    if (broken) throw StateError('locked');
-    final plain = HotWalletPlaintext(mnemonic: utf8.encode(_words), passphrase: utf8.encode(passphrase));
-    reads.add(plain);
-    return plain;
-  }
-}
 
 class _Server extends FakePassphraseHintApi {
   Completer<void>? hold;
@@ -139,52 +96,47 @@ class _Routes extends NavigatorObserver {
   }
 }
 
-SinglesigWalletItem _wallet(String passphrase, {int account = 0}) {
+/// 기기에서 가져온 보기 전용 지갑. 힌트 보관은 보기 전용 지갑에만 있다
+SinglesigWalletItem _wallet(String passphrase) {
   final seed = Seed.fromMnemonic(utf8.encode(_words), passphrase: NfkdUtil.encodeNfkd(passphrase));
   try {
-    final vault = SingleSignatureVault.fromSeed(seed, accountIndex: account);
     return SinglesigWalletItem(
       id: 1,
       name: 'test',
       colorIndex: 0,
       iconIndex: 0,
-      descriptor: vault.descriptor,
-      hotWalletMetadata: HotWalletMetadata(
-        walletId: 1,
-        secureStorageKey: 'hot',
-        masterFingerprint: vault.keyStore.masterFingerprint,
-        derivationPath: vault.derivationPath,
-        accountIndex: account,
-        backupVerified: false,
-        enterPassphraseWhenSigning: passphrase.isNotEmpty,
-        createdAt: DateTime(2026),
-      ),
+      descriptor: SingleSignatureVault.fromSeed(seed, accountIndex: 0).descriptor,
+      walletImportSource: WalletImportSource.keystone,
     );
   } finally {
     seed.wipe();
   }
 }
 
+SingleSignatureWallet _single(SinglesigWalletItem wallet) => wallet.walletBase as SingleSignatureWallet;
+
 Uint8List _key(SinglesigWalletItem wallet) =>
-    PassphraseHintCrypto.accountKey((wallet.walletBase as SingleSignatureWallet).keyStore.extendedPublicKey);
+    PassphraseHintCrypto.accountKey(_single(wallet).keyStore.extendedPublicKey);
+
+List<int> _path(SinglesigWalletItem wallet) => PassphraseHintService.pathOf(_single(wallet).derivationPath);
 
 class _Flow {
   _Flow(this.tester);
   final WidgetTester tester;
   final server = _Server();
   final storage = MemorySecureStorage();
-  final secrets = _Secrets();
-  final auth = _Auth();
   final premium = FakeEntitlementService(initial: const PremiumState(PremiumStatus.active));
   final routes = _Routes();
   late final service = _Service(api: server, storage: SecureStorageRepository.withStorage(storage));
   late final base = _wallet('');
   late final wallet = _wallet(_answer);
   late final keys = service.keysFor(_key(base));
-  late final path = PassphraseHintService.pathOf(wallet.hotWalletMetadata!.derivationPath);
+  late final path = _path(wallet);
   late BuildContext home;
-  String? restored;
   bool returned = false;
+
+  /// 기기를 읽은 횟수. 읽으면 늘 패스프레이즈 없이 연 기본 지갑이 나온다
+  int deviceReads = 0;
 
   Future<void> start({bool enabled = true}) async {
     useLocale(AppLocale.ko);
@@ -193,30 +145,25 @@ class _Flow {
     addTearDown(() => EditableText.debugDeterministicCursor = cursor);
     final network = NetworkType.currentNetworkType;
     NetworkType.setNetworkType(NetworkType.regtest);
-    final lock = YubikeyGate.service;
-    final repository = HotWalletSecretView.repository;
-    YubikeyGate.service = _Lock();
-    HotWalletSecretView.repository = secrets;
+    final reader = PassphraseHintFlows.readWallet;
+    PassphraseHintFlows.readWallet = (context, source, {required base}) async {
+      deviceReads++;
+      return WatchOnlyWallet('scanned', 0, 0, this.base.descriptor, null, null, source.name);
+    };
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(() {
       tester.view.reset();
       NetworkType.setNetworkType(network);
-      HotWalletSecretView.repository = repository;
-      YubikeyGate.service = lock;
+      PassphraseHintFlows.readWallet = reader;
       premium.dispose();
       expect(routes.names.where((name) => name != AppRouteNames.premiumPaywall), everyElement('/passphrase-hint'));
-      for (final read in secrets.reads) {
-        expect(read.mnemonic, everyElement(0));
-        expect(read.passphrase, everyElement(0));
-      }
     });
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           Provider<PassphraseHintService?>.value(value: enabled ? service : null),
           Provider<EntitlementService>.value(value: premium),
-          ChangeNotifierProvider<AuthProvider>.value(value: auth),
           Provider<AnalyticsService>(create: (_) => AnalyticsService(null, true)),
         ],
         child: MaterialApp(
@@ -244,7 +191,7 @@ class _Flow {
     final proof = PassphraseHintCrypto.proof(keys, _key(target));
     final record = PassphraseHintRecord(
       hint: hint,
-      path: PassphraseHintService.pathOf(target.hotWalletMetadata!.derivationPath),
+      path: _path(target),
       checkHex: proof.checkHex,
       day: day,
       revision: revision,
@@ -266,20 +213,23 @@ class _Flow {
 
   void status(PremiumStatus status) => premium.emit(PremiumState(status));
 
-  Future<void> open({bool findWallet = false, bool restore = false, SinglesigWalletItem? from}) async {
+  /// 보관은 [wallet]에서, 찾기([findWallet])는 기본 지갑 [base]에서 연다.
+  /// 사본이 없는 첫 보관은 기본 지갑을 읽고 확인해 소개까지 간다. [link]가 false면 그 앞 화면에서 멈춘다
+  Future<void> open({bool findWallet = false, bool link = true}) async {
     await tester.runAsync(() async {
-      final future =
-          restore
-              ? _flows.findForRestore(home, mnemonic: _words).then((s) {
-                restored = s;
-              })
-              : findWallet
-              ? _flows.openFind(home, wallet: from ?? base)
-              : _flows.openSave(home, wallet: wallet);
+      final future = findWallet ? _flows.openFind(home, wallet: base) : _flows.openSave(home, wallet: wallet);
       unawaited(future.then((_) => returned = true));
     });
     await until(() => routes.names.isNotEmpty || returned);
     await settle();
+    final copy = t.passphrase_hint;
+    if (findWallet || !link || findText(copy.base.title).evaluate().isEmpty) return;
+    await tap(copy.read.scan);
+    await tap(copy.base.check_confirm, wait: false);
+    await until(() => findText(copy.base.check_title).evaluate().isEmpty);
+    await settle();
+    // 시나리오는 소개부터의 서버 호출만 센다
+    server.calls.clear();
   }
 
   Future<void> until(bool Function() ready) async {
@@ -340,31 +290,11 @@ class _Flow {
   CoconutTextField get field => tester.widget<CoconutTextField>(find.byType(CoconutTextField));
   String get text => field.controller.text;
 
-  void enablePin() {
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('plugins.flutter.io/local_auth'),
-      (_) async => <String>[],
-    );
-    auth.isAuthEnabled = true;
-  }
-
   void expectManageIdle(String label) {
     expect(findText(t.passphrase_hint.intro.checking, skipOffstage: false), findsNothing);
     expect(findText(t.passphrase_hint.editor.saving, skipOffstage: false), findsNothing);
     final buttons = tester.widgetList<FixedBottomButton>(find.byType(FixedBottomButton, skipOffstage: false));
     expect(buttons.singleWhere((button) => button.text == label).isActive, isTrue);
-  }
-
-  Future<void> check(String guess) async {
-    await type(guess);
-    await tap(t.passphrase_hint.find.check, wait: false);
-    // 진행 문구가 틀려도 비밀 사본을 정리하는 확인 절차가 끝난 뒤에 실패시킨다.
-    final checking = findText(t.passphrase_hint.find.checking).evaluate().length;
-    expect(field.enabled, isFalse);
-    expect(button.isActive, isFalse);
-    await until(() => field.enabled);
-    expect(checking, 1, reason: t.passphrase_hint.find.checking);
-    await settle();
   }
 }
 
@@ -417,27 +347,6 @@ void main() {
     expect(findText(manage.checked_line), findsOneWidget);
   });
 
-  scenario('복구 → 일치 → 원문 반환', (f) async {
-    await f.seed(local: false);
-    await f.open(restore: true);
-    await f.check(_answer);
-    expect(findText(lookup.match_restore), findsOneWidget);
-    await f.tap(lookup.restore_with);
-    expect(f.restored, _answer);
-  });
-
-  scenario('지갑 정보에서 일치 후 확인은 재인증 없이 찾기를 닫는다', (f) async {
-    await f.seed(local: false);
-    await f.open(findWallet: true);
-    await f.check(_answer);
-    expect(f.button.text, t.confirm);
-    final reads = f.secrets.reads.length;
-    await f.tap(t.confirm);
-    expect(f.returned, isTrue);
-    expect(f.secrets.reads, hasLength(reads));
-    expect(find.text('home'), findsOneWidget);
-  });
-
   scenario('구독 전 새 힌트만 페이월', (f) async {
     f.status(PremiumStatus.none);
     await f.open();
@@ -454,22 +363,7 @@ void main() {
     await f.until(() => find.byType(CoconutTextField).evaluate().isNotEmpty);
     await f.settle();
     expect(findText(editor.title_new), findsOneWidget);
-    expect(f.secrets.reads, hasLength(1));
-  });
-
-  scenario('PIN 취소는 오류 안내와 읽기 없이 소개로 돌아간다', (f) async {
-    f.enablePin();
-    await f.open();
-    await f.write();
-    expect(find.byType(PinCheckScreen), findsOneWidget);
-    await f.tester.binding.handlePopRoute();
-    await f.until(() => findText(intro.checking).evaluate().isEmpty);
-    await f.settle();
-    expect(f.routes.names, ['/passphrase-hint', '/passphrase-hint'], reason: 'PIN 시트도 힌트 화면 이름으로 남는다');
-    expect(f.server.calls, isEmpty);
-    expect(f.secrets.reads, isEmpty);
-    expect(f.button.isActive, isTrue);
-    expect(findText(intro.heading), findsOneWidget);
+    expect(f.deviceReads, 1, reason: '구독한 뒤 기기를 다시 읽지 않는다');
   });
 
   scenario('iOS에서 초안이 있으면 가장자리 스와이프를 차단하고 편집기를 유지한다', (f) async {
@@ -483,15 +377,16 @@ void main() {
 
   scenario('조회 실패', (f) async {
     f.server.readFails = true;
-    await f.open(restore: true);
+    await f.open(findWallet: true);
     expect(f.popup.title, notice.unavailable_title);
   });
 
   scenario('미구독 소개에서 내 힌트를 찾으면 결제 없이 관리하고 삭제한다', (f) async {
-    await f.seed(local: false);
     f.status(PremiumStatus.expired);
     await f.open();
     expect(find.byType(PremiumChip), findsOneWidget);
+    // 소개를 연 뒤 다른 휴대폰에서 이 지갑의 힌트를 저장했다
+    await f.seed(local: false);
     await f.write();
     expect(findText(intro.found_mine_toast), findsOneWidget);
     expect(findText(manage.care_off_title), findsOneWidget);
@@ -504,9 +399,10 @@ void main() {
   });
 
   scenario('소개에서 다른 지갑의 힌트는 덮어쓰지 않고 구독 상태에 따라 가린다', (f) async {
-    await f.seed(local: false, owner: _wallet('other'));
     f.status(PremiumStatus.none);
     await f.open();
+    // 소개를 연 뒤 같은 니모닉의 다른 패스프레이즈 지갑이 먼저 저장했다
+    await f.seed(local: false, owner: _wallet('other'));
     await f.write();
     expect(findText(hint.other_owner.heading), findsOneWidget);
     expect(findText(hint.other_owner.care_note), findsOneWidget);
@@ -527,12 +423,12 @@ void main() {
 
   for (final update in [false, true]) {
     scenario('소개 조회 오류 후 소개 유지 (새 버전 $update)', (f) async {
+      await f.open();
       if (update) {
         f.newer();
       } else {
         f.server.readFails = true;
       }
-      await f.open();
       await f.write();
       expect(f.popup.title, update ? notice.update_title : notice.unavailable_title);
       expect(f.popup.rightButtonText, update ? notice.update_action : t.confirm);
@@ -543,23 +439,6 @@ void main() {
       expect(f.button.isActive, isTrue);
     });
   }
-
-  scenario('저장된 패스프레이즈가 있으면 찾기에서 소개로 이동하고 재인증하지 않는다', (f) async {
-    f.secrets.passphrase = _answer;
-    await f.open(findWallet: true, from: f.wallet);
-    expect(f.server.calls, isEmpty);
-    expect(findText(intro.heading), findsOneWidget);
-    await f.write();
-    expect(find.byType(CoconutTextField), findsOneWidget);
-    expect(f.secrets.reads, hasLength(1));
-  });
-
-  scenario('보안 저장소 예외는 확인 불가 안내, 서버 요청 없음', (f) async {
-    f.secrets.broken = true;
-    await f.open(findWallet: true);
-    expect(f.popup.title, notice.unavailable_title);
-    expect(f.server.calls, isEmpty);
-  });
 
   scenario('확인·수정 키를 읽지 않고 실제 레코드 기준 UTF-8, JSON 이스케이프, 공백과 바이트 경계 계산', (f) async {
     final keys = f.service.trackedKeys = _TrackedKeys(f.keys);
@@ -801,36 +680,32 @@ void main() {
     await f.settle();
   });
 
-  for (final findWallet in [false, true]) {
-    scenario('실행 대기 중인 조회를 두고 나가도 내 힌트의 사본을 갱신한다 (찾기 진입 $findWallet)', (f) async {
-      await f.seed();
-      // 첫 요청은 기존 버전으로 멈추고, 화면에서 시작한 두 번째 요청만 새 버전을 읽는다.
-      final hold = f.server.holdNextRead = Completer<void>();
-      final first = f.service.prepare(walletId: 1, keys: f.keys, protectedKey: _key(f.wallet));
-      await f.until(() => f.server.calls.isNotEmpty);
-      await f.seed(local: false, hint: _remote, revision: 2);
-      if (findWallet) f.secrets.passphrase = _answer;
-      await f.open(findWallet: findWallet, from: f.wallet);
-      if (findWallet) await f.tap(intro.write);
-      expect(findText(intro.checking), findsOneWidget);
-      final queued = f.service.lastPrepare!;
-      expect(queued, isNot(same(first)));
-      expect(f.server.calls, ['GET']);
-      await f.tester.tapAt(const Offset(26, 28));
-      await f.settle();
-      expect(find.text('home'), findsOneWidget);
-      await f.until(() => f.returned);
-      HintSetup? result;
-      unawaited(queued.then((value) => result = value));
-      hold.complete();
-      await f.until(() => result != null);
-      expect(result, isA<HintSetupMine>());
-      expect(f.server.calls, ['GET', 'GET']);
-      final saved = await f.tester.runAsync(() => f.service.load(1, protectedKey: _key(f.wallet)));
-      expect(saved?.record.hint, _remote);
-      expect(find.text('home'), findsOneWidget);
-    });
-  }
+  scenario('실행 대기 중인 조회를 두고 나가도 내 힌트의 사본을 갱신한다', (f) async {
+    await f.seed();
+    // 첫 요청은 기존 버전으로 멈추고, 화면에서 시작한 두 번째 요청만 새 버전을 읽는다.
+    final hold = f.server.holdNextRead = Completer<void>();
+    final first = f.service.prepare(walletId: 1, keys: f.keys, protectedKey: _key(f.wallet));
+    await f.until(() => f.server.calls.isNotEmpty);
+    await f.seed(local: false, hint: _remote, revision: 2);
+    await f.open();
+    expect(findText(intro.checking), findsOneWidget);
+    final queued = f.service.lastPrepare!;
+    expect(queued, isNot(same(first)));
+    expect(f.server.calls, ['GET']);
+    await f.tester.tapAt(const Offset(26, 28));
+    await f.settle();
+    expect(find.text('home'), findsOneWidget);
+    await f.until(() => f.returned);
+    HintSetup? result;
+    unawaited(queued.then((value) => result = value));
+    hold.complete();
+    await f.until(() => result != null);
+    expect(result, isA<HintSetupMine>());
+    expect(f.server.calls, ['GET', 'GET']);
+    final saved = await f.tester.runAsync(() => f.service.load(1, protectedKey: _key(f.wallet)));
+    expect(saved?.record.hint, _remote);
+    expect(find.text('home'), findsOneWidget);
+  });
 
   for (final deleting in [true, false]) {
     scenario('관리 쓰기 중에는 뒤로 가기를 막는다 (삭제 $deleting)', (f) async {
@@ -906,7 +781,7 @@ void main() {
     expect(f.server.calls, ['GET']);
   });
 
-  scenario('관리에서 휴대폰 사본을 먼저 보이고 인증 없이 서버의 새 버전으로 한 번 갱신', (f) async {
+  scenario('관리에서 휴대폰 사본을 먼저 보이고 기기 없이 서버의 새 버전으로 한 번 갱신', (f) async {
     await f.seed();
     await f.seed(local: false, hint: _remote, revision: 2);
     f.server.hold = Completer<void>();
@@ -922,7 +797,7 @@ void main() {
     expect(findText(manage.checked_line), findsOneWidget);
     expect(findText(hint.card.meta(date: '2025.12.12', revision: 2)), findsOneWidget);
     expect(f.server.calls, ['GET']);
-    expect(f.secrets.reads, isEmpty);
+    expect(f.deviceReads, 0);
   });
 
   scenario('관리에서 다른 소유자로 바뀌면 오래된 사본을 걷고 안내로 교체', (f) async {
@@ -933,13 +808,13 @@ void main() {
     expect(findText(_remote), findsOneWidget);
     expect(findText(manage.delete), findsNothing);
     expect(f.storage.values, isEmpty);
-    expect(f.secrets.reads, isEmpty);
+    expect(f.deviceReads, 0);
   });
 
-  scenario('지갑 ID가 재사용되어 사본의 키가 다르면 소개로 시작', (f) async {
+  scenario('지갑 ID가 재사용되어 사본의 키가 다르면 기본 지갑 연결부터 시작', (f) async {
     await f.seed(owner: _wallet('old wallet'));
-    await f.open();
-    expect(findText(intro.heading), findsOneWidget);
+    await f.open(link: false);
+    expect(findText(hint.base.title), findsOneWidget);
     expect(findText(_hint), findsNothing);
     expect(f.server.calls, isEmpty);
   });
@@ -1064,158 +939,10 @@ void main() {
     expect(f.server.lockers, isNotEmpty);
   });
 
-  scenario('지갑 정보에서 찾기를 열 때의 PIN 시트도 힌트 화면 이름으로 남는다', (f) async {
-    await f.seed(local: false);
-    f.enablePin();
-    await f.open(findWallet: true);
-    expect(find.byType(PinCheckScreen), findsOneWidget);
-    expect(f.routes.names, [PassphraseHintFlows.routeName]);
-    await f.tester.binding.handlePopRoute();
-    await f.until(() => f.returned);
-    expect(f.secrets.reads, isEmpty);
-  });
-
-  scenario('지갑 정보에서 찾기 확인 중 PIN 취소는 결과와 오류 없이 입력으로 돌아간다', (f) async {
-    await f.seed(local: false);
-    await f.open(findWallet: true);
-    f.enablePin();
-    await f.type(_answer);
-    await f.tap(lookup.check);
-    expect(find.byType(PinCheckScreen), findsOneWidget);
-    await f.tester.binding.handlePopRoute();
-    await f.settle();
-    await f.until(
-      () => findText(lookup.checking).evaluate().isEmpty || find.byType(CoconutPopup).evaluate().isNotEmpty,
-    );
-    await f.settle();
-    expect(f.routes.names, [PassphraseHintFlows.routeName, PassphraseHintFlows.routeName]);
-    expect(f.secrets.reads, hasLength(1));
-    expect(find.byType(CoconutPopup), findsNothing);
-    expect(findText(lookup.miss), findsNothing);
-    expect(findText(lookup.match_wallet), findsNothing);
-    expect(f.text, _answer);
-    expect(f.button.isActive, isTrue);
-  });
-
-  scenario('지갑 정보에서 찾기 확인 중 보안 저장소 예외는 확인 불가 팝업을 보인다', (f) async {
-    await f.seed(local: false);
-    await f.open(findWallet: true);
-    f.secrets.broken = true;
-    await f.type(_answer);
-    await f.tap(lookup.check);
-    expect(find.byType(CoconutPopup), findsOneWidget);
-    expect(f.popup.title, notice.unavailable_title);
-    expect(f.popup.description, notice.unavailable_body);
-    // 팝업 뒤 찾기 화면은 이미 진행 상태를 풀었다
-    expect(f.field.enabled, isTrue);
-    expect(findText(lookup.checking), findsNothing);
-    await f.tap(t.confirm);
-    expect(findText(lookup.miss), findsNothing);
-    expect(findText(lookup.match_wallet), findsNothing);
-    expect(f.text, _answer);
-    expect(f.button.isActive, isTrue);
-  });
-
-  for (final restore in [true, false]) {
-    scenario('답 확인 중 구독이 만료된 채 확인이 끝나면 재구독해도 일치를 표시하지 않는다 (복구 $restore)', (f) async {
-      await f.seed(local: false);
-      final keys = f.service.trackedKeys = _TrackedKeys(f.keys);
-      await f.open(restore: restore, findWallet: !restore);
-      await f.type(_answer);
-      final reads = keys.reads;
-      await f.tester.runAsync(() async {
-        // 첫 await에서 지갑 정보는 인증을, 복구는 답 비교를 기다린다.
-        final checking = f.button.onButtonClicked() as Future<void>;
-        f.status(PremiumStatus.expired);
-        await checking;
-      });
-      await f.tester.pump();
-      expect(findText(manage.care_off_title), findsOneWidget);
-      expect(keys.reads, restore ? greaterThan(reads) : equals(reads));
-      f.status(PremiumStatus.active);
-      await f.settle();
-      expect(find.byType(CoconutPopup), findsNothing);
-      expect(f.text, _answer);
-      expect(findText(restore ? lookup.match_restore : lookup.match_wallet), findsNothing);
-      expect(f.button.text, lookup.check);
-      expect(f.button.isActive, isTrue);
-    });
-
-    scenario('찾기 오답, 다시 입력, 일치와 구독 변경 (복구 $restore)', (f) async {
-      await f.seed(local: false);
-      await f.open(restore: restore, findWallet: !restore);
-      expect(f.field.obscureText, isTrue);
-      expect(f.field.autocorrect, isFalse);
-      expect(f.field.enableIMEPersonalizedLearning, isFalse);
-      expect(f.field.maxLines, 1);
-      expect(f.button.isActive, isFalse);
-      f.field.onSuffixPressed!();
-      await f.tester.pump();
-      expect(f.field.obscureText, isFalse);
-      await f.type('a' * 110);
-      expect(f.text.length, 100);
-      await f.check('wrong');
-      expect(findText(lookup.miss), findsOneWidget);
-      expect(f.text, 'wrong');
-      await f.type('again');
-      await f.settle();
-      expect(findText(lookup.miss), findsNothing);
-      await f.check(_answer);
-      final match = restore ? lookup.match_restore : lookup.match_wallet;
-      expect(findText(match), findsOneWidget);
-      expect(f.button.text, restore ? lookup.restore_with : t.confirm);
-      expect(findText(lookup.restore_with), restore ? findsOneWidget : findsNothing);
-      expect(findText(lookup.match_note_wallet), restore ? findsNothing : findsOneWidget);
-      expect(f.secrets.reads, hasLength(restore ? 0 : 3));
-      final press = f.button.onButtonClicked;
-      f.status(PremiumStatus.verifying);
-      press();
-      await f.tester.pump();
-      expect(f.returned, isFalse);
-      expect(findText(manage.care_verifying), findsOneWidget);
-      expect(findText(_hint), findsNothing);
-      expect(findText(match), findsNothing);
-      expect(find.byType(CoconutTextField), findsNothing);
-      f.status(PremiumStatus.expired);
-      await f.tester.pump();
-      expect(findText(manage.care_off_title), findsOneWidget);
-      f.status(PremiumStatus.active);
-      await f.tester.pump();
-      expect(f.text, _answer);
-      await f.type('edited');
-      await f.settle();
-      expect(findText(match), findsNothing);
-      expect(f.button.text, lookup.check);
-      expect(findText(lookup.restore_with), findsNothing);
-      expect(f.restored, isNull);
-    });
-
-    scenario('기본 계정이 아닌 경로에서 맞혀도 직접 복구를 제공하지 않는다 (복구 $restore)', (f) async {
-      final other = _wallet(_answer, account: 2);
-      await f.seed(local: false, owner: other);
-      await f.open(restore: restore, findWallet: !restore, from: restore ? null : _wallet('', account: 1));
-      final path = other.hotWalletMetadata!.derivationPath;
-      expect(findText(lookup.path(path: path)), findsOneWidget);
-      await f.check(_answer);
-      expect(findText(lookup.other_account_note(path: path)), findsOneWidget);
-      expect(f.button.text, t.confirm);
-      await f.type('edited');
-      await f.settle();
-      expect(findText(lookup.other_account_note(path: path)), findsNothing);
-      expect(f.button.text, lookup.check);
-      await f.check(_answer);
-      final reads = f.secrets.reads.length;
-      await f.tap(t.confirm);
-      expect(f.returned, isTrue);
-      expect(f.secrets.reads, hasLength(reads));
-      expect(f.restored, isNull);
-    });
-  }
-
   scenario('미구독 찾기는 먼저 안내한 뒤 구매에 성공하면 힌트를 보여준다', (f) async {
     await f.seed(local: false);
     f.status(PremiumStatus.none);
-    await f.open(restore: true);
+    await f.open(findWallet: true);
     expect(f.popup.title, lookup.found_locked_title);
     expect(f.popup.description, lookup.found_locked_body);
     expect(findText(_hint), findsNothing);
@@ -1230,14 +957,14 @@ void main() {
     Navigator.pop(f.tester.element(find.byType(PremiumPaywallScreen)), true);
     await f.until(() => findText(_hint).evaluate().isNotEmpty);
     await f.settle();
-    expect(findText(lookup.check), findsOneWidget);
+    expect(findText(hint.scan.check_scan), findsOneWidget);
     expect(f.server.calls, ['GET']);
   });
 
   scenario('구독 확인 중 찾으면 잠금 안내 없이 중립 문구를 보인다', (f) async {
     await f.seed(local: false);
     f.status(PremiumStatus.verifying);
-    await f.open(restore: true);
+    await f.open(findWallet: true);
     expect(find.byType(CoconutPopup), findsNothing);
     expect(findText(manage.care_verifying), findsOneWidget);
     expect(findText(_hint), findsNothing);
@@ -1250,26 +977,24 @@ void main() {
     scenario('기본 지갑 찾기 안내에서 닫으면 원래 화면으로 돌아간다 (새 버전 $update)', (f) async {
       if (update) f.newer();
       await f.open(findWallet: true);
-      expect(f.popup.title, update ? notice.update_title : notice.not_found_title);
+      expect(f.popup.title, update ? notice.update_title : hint.scan.not_found_title);
       await f.tap(update ? t.close : t.confirm);
       await f.until(() => f.returned);
       expect(find.text('home'), findsOneWidget);
-      expect(f.restored, isNull);
     });
   }
 
-  scenario('서버 조회 대기 중 다시 눌러도 인증과 서버 호출은 한 번뿐이다', (f) async {
-    f.server.hold = Completer<void>();
+  scenario('서버 조회 대기 중 다시 눌러도 서버 호출은 한 번뿐이다', (f) async {
+    final hold = f.server.holdNextRead = Completer<void>();
     await f.tester.runAsync(() async {
       unawaited(_flows.openFind(f.home, wallet: f.base).then((_) => f.returned = true));
     });
-    await f.until(() => f.secrets.reads.isNotEmpty);
+    await f.until(() => f.server.calls.isNotEmpty);
     await _flows.openFind(f.home, wallet: f.base);
     expect(f.returned, isFalse);
-    f.server.hold!.complete();
+    hold.complete();
     await f.until(() => find.byType(CoconutPopup).evaluate().isNotEmpty);
     await f.settle();
-    expect(f.secrets.reads, hasLength(1));
     expect(f.server.calls, ['GET']);
     await f.tap(t.confirm);
     await f.until(() => f.returned);
@@ -1294,14 +1019,13 @@ void main() {
     expect(find.byType(PremiumPaywallScreen), findsNothing);
   });
 
-  testWidgets('서비스가 없으면 세 진입점 모두 인증과 화면 전환 없이 종료', (tester) async {
+  testWidgets('서비스가 없으면 두 진입점 모두 기기 읽기와 화면 전환 없이 종료', (tester) async {
     final f = _Flow(tester);
     await f.start(enabled: false);
     await _flows.openSave(f.home, wallet: f.wallet);
     await _flows.openFind(f.home, wallet: f.base);
-    expect(await _flows.findForRestore(f.home, mnemonic: _words), isNull);
     expect(f.routes.names, isEmpty);
-    expect(f.secrets.reads, isEmpty);
+    expect(f.deviceReads, 0);
     expect(f.server.calls, isEmpty);
   });
 }
