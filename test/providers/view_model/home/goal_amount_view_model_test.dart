@@ -1,6 +1,7 @@
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
+import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/view_model/home/goal_amount_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/home_widgets_view_model.dart';
@@ -11,7 +12,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _Item extends Fake implements WalletItemBase {
+  _Item(this.id);
+
+  @override
+  final int id;
+}
+
 class _Data extends Fake implements HomeWidgetsViewModel {
+  _Data(this._shares);
+
+  final List<HomeGoalShare> Function() _shares;
+
+  @override
+  List<WalletItemBase> get wallets => [for (final share in _shares()) _Item(share.walletId)];
+
+  @override
+  List<HomeGoalShare> savingsGoalShares({List<int>? walletIds}) => [
+    for (final share in _shares())
+      if (walletIds == null || walletIds.contains(share.walletId)) share,
+  ];
+
   @override
   DateTime get now => DateTime(2026, 6, 15);
 
@@ -31,7 +52,7 @@ class _Source extends Fake with ChangeNotifier implements HodlInsightsViewModel 
   @override
   List<HomeGoalShare> goalShares;
 
-  final _data = _Data();
+  late final _data = _Data(() => goalShares);
 
   @override
   HomeWidgetsViewModel get data => _data;

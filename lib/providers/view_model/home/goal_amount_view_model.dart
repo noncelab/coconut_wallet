@@ -2,7 +2,9 @@ import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/providers/view_model/home/goal_plan_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
+import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
+import 'package:coconut_wallet/services/goal_reminder/goal_reminder_amount.dart';
 import 'package:flutter/foundation.dart';
 
 /// 목표 수량 화면의 상태·집계. 칩으로 뺀 지갑, 목표 합계, 모으기 계획 수량과 모으기 알림 예약 동기화를 맡는다.
@@ -13,16 +15,23 @@ class GoalAmountViewModel extends ChangeNotifier {
   final GoalReminderController reminder;
   final bool _ownsPlan;
   final bool _ownsReminder;
+  final List<int>? Function() _savedWalletSelection;
   bool _disposed = false;
 
   /// 칩을 눌러 합산에서 뺀 지갑. 이 모델이 살아 있는 동안만 유지한다.
   final Set<int> _excluded = {};
 
-  GoalAmountViewModel(this._source, {GoalPlanViewModel? plan, GoalReminderController? reminder})
-    : plan = plan ?? GoalPlanViewModel(today: _source.data.now),
-      reminder = reminder ?? GoalReminderController(),
-      _ownsPlan = plan == null,
-      _ownsReminder = reminder == null {
+  /// [savedWalletSelection]은 저장된 HODL 지갑 선택(알림 수량의 지갑 범위). 기본은 인사이트 화면이 저장한 값이다.
+  GoalAmountViewModel(
+    this._source, {
+    GoalPlanViewModel? plan,
+    GoalReminderController? reminder,
+    List<int>? Function()? savedWalletSelection,
+  }) : plan = plan ?? GoalPlanViewModel(today: _source.data.now),
+       reminder = reminder ?? GoalReminderController(),
+       _savedWalletSelection = savedWalletSelection ?? (() => SharedPrefsRepository().getHodlInsightsWalletIds()),
+       _ownsPlan = plan == null,
+       _ownsReminder = reminder == null {
     _source.addListener(_onSourceChanged);
     this.plan.addListener(_onSettingsChanged);
     this.reminder.addListener(_onSettingsChanged);
@@ -59,11 +68,22 @@ class GoalAmountViewModel extends ChangeNotifier {
     );
   }
 
-  /// 알림에 쓰는 이번에 모을 수량. 칩(이 화면에서만 유지)과 분리해 목표가 있는 모든 지갑 기준으로 계산한다.
+  /// 알림에 쓰는 이번에 모을 수량. 앱 수준 갱신자(GoalReminderSync)와 같은 [GoalReminderAmount] 규칙으로 계산한다:
+  /// 실제 잔액, 저장된 HODL 지갑 선택 범위(없으면 모든 지갑). 칩(이 화면에서만 유지)이나 진입한 위젯의 범위와는 무관하다.
   /// 모으기 계획이 없으면(목표 없음·이미 달성) null
   int? get reminderAmountSats {
-    final remaining = targeted.fold(0, (sum, share) => sum + (share.target! - share.balance));
-    return remaining > 0 ? plan.perInstallment(remaining) : null;
+    final data = _source.data;
+    final scope = GoalReminderAmount.scope(
+      saved: _savedWalletSelection(),
+      existingIds: [for (final wallet in data.wallets) wallet.id],
+    );
+    final shares = {for (final share in data.savingsGoalShares(walletIds: scope)) share.walletId: share};
+    final totals = GoalReminderAmount.totals(
+      walletIds: scope,
+      targetOf: (id) => shares[id]?.target,
+      balanceOf: (id) => shares[id]?.balance ?? 0,
+    );
+    return totals?.amountSats(plan.perInstallment);
   }
 
   DateTime get today => _source.data.now;

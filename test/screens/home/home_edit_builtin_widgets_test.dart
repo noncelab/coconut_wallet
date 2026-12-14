@@ -2867,6 +2867,8 @@ void main() {
         tester,
         fake: false,
         disableAnimations: true,
+        // 알림 수량의 범위는 저장된 선택이 없으면 모든 지갑이다. 어느 지갑에도 목표가 없어야 '계획 없음'이다.
+        targetSatsOf: (_) => null,
         screen: (_) => GoalAmountScreen(viewModel: HodlInsightsViewModel(_widgetsViewModel!, walletIds: const [2])),
       );
       await tester.pump(const Duration(milliseconds: 300));

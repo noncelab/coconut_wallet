@@ -1,8 +1,13 @@
 import 'dart:async';
 
+import 'package:coconut_wallet/enums/wallet_enums.dart';
+import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
+import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/view_model/home/goal_plan_view_model.dart';
+import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/goal_reminder/goal_reminder.dart';
+import 'package:coconut_wallet/services/goal_reminder/goal_reminder_amount.dart';
 import 'package:flutter/widgets.dart';
 
 /// 앱이 켜져 있는 동안 잔액·목표·계획이 바뀌면 OS에 예약된 모으기 알림 본문(이번에 모을 수량)을 다시 맞춘다.
@@ -34,18 +39,39 @@ class GoalReminderSync with WidgetsBindingObserver {
     _request(); // 앱 시작
   }
 
-  /// 알림 수량의 입력 범위. 화면(HODL 인사이트)과 같은 저장된 지갑 선택을 쓰고, 선택이 없으면 모든 지갑이다.
-  static List<int> scopedWalletIds(SharedPrefsRepository preferences, List<int> existingIds) {
-    final selected = preferences.getHodlInsightsWalletIds();
-    if (selected == null) return existingIds;
-    final existing = existingIds.toSet();
-    final scoped = [
-      for (final id in selected)
-        if (existing.contains(id)) id,
-    ];
-    // 화면과 같다: 선택한 지갑이 모두 사라졌으면 모든 지갑으로 돌아간다
-    return scoped.isEmpty ? existingIds : scoped;
+  /// 앱 시작 때 만드는 갱신자. 앱 provider가 쓰는 연결을 한곳에 두어 테스트할 수 있게 한다.
+  static GoalReminderSync forApp({
+    required WalletProvider walletProvider,
+    required PreferenceProvider preferences,
+    required NodeProvider nodeProvider,
+    SharedPrefsRepository? sharedPrefs,
+    GoalReminderController? reminder,
+  }) {
+    final prefs = sharedPrefs ?? SharedPrefsRepository();
+    return GoalReminderSync(
+      dataChanges: Listenable.merge([
+        walletProvider,
+        walletProvider.walletLoadStateNotifier,
+        walletProvider.walletItemListNotifier,
+        preferences,
+        nodeProvider,
+        nodeProvider.currentBlockNotifier,
+        prefs.targetChanges,
+        prefs.hodlSelectionChanges,
+      ]),
+      isReady: () => walletProvider.walletLoadState == WalletLoadState.loadCompleted,
+      walletIds: () => scopedWalletIds(prefs, [for (final wallet in walletProvider.walletItemList) wallet.id]),
+      // 홈의 가짜 잔액은 알림 계산에 쓰지 않는다. 화면(목표 수량)도 실제 잔액으로 계산한다.
+      balanceOf: (id) => walletProvider.getWalletBalance(id).total,
+      targetSatsOf: prefs.getWalletTargetSats,
+      amountText: (sats) => preferences.currentUnit.displayBitcoinAmount(sats, withUnit: true),
+      reminder: reminder,
+    );
   }
+
+  /// 알림 수량의 입력 범위. 화면(HODL 인사이트)과 같은 [GoalReminderAmount.scope]를 쓴다.
+  static List<int> scopedWalletIds(SharedPrefsRepository preferences, List<int> existingIds) =>
+      GoalReminderAmount.scope(saved: preferences.getHodlInsightsWalletIds(), existingIds: existingIds);
 
   final Listenable _dataChanges;
   final bool Function() _isReady;
@@ -78,19 +104,15 @@ class GoalReminderSync with WidgetsBindingObserver {
   void sync() {
     if (_disposed || !_isReady()) return;
     _reminder.reloadSettings();
-    final targeted = [
-      for (final id in _walletIds())
-        if ((_targetSatsOf(id) ?? 0) > 0) id,
-    ];
+    final totals = GoalReminderAmount.totals(walletIds: _walletIds(), targetOf: _targetSatsOf, balanceOf: _balanceOf);
     // 유효한 목표 범위가 없으면 예약하지 않고, 앞서 예약한 이전 수량 알림은 지운다(목표를 지운 경로와 무관하게 여기서 한 번에).
-    if (targeted.isEmpty) {
+    if (totals == null) {
       unawaited(_reminder.cancelForNoGoal());
       return;
     }
-    final remaining = targeted.fold(0, (sum, id) => sum + (_targetSatsOf(id)! - _balanceOf(id)));
     final plan = GoalPlanViewModel(today: _now());
     try {
-      final amountSats = remaining > 0 ? plan.perInstallment(remaining) : null;
+      final amountSats = totals.amountSats(plan.perInstallment);
       final content = GoalReminderContent.of(
         plan.cycle,
         amount: _reminder.settings.showAmount && amountSats != null ? _amountText(amountSats) : null,
