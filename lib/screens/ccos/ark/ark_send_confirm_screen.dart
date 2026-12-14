@@ -53,16 +53,6 @@ class _ArkSendConfirmScreenState extends State<ArkSendConfirmScreen> {
     });
   }
 
-  /// 보류되거나 오류가 난 보내기도 bark가 거래를 남겼으면 그 상태를 따라감
-  static ArkSendOutcome? _settled(ArkSendOutcome? outcome, ArkMovementStatus? status) {
-    if (outcome == null || outcome == ArkSendOutcome.sent || status == null) return outcome;
-    return switch (status) {
-      ArkMovementStatus.pending => ArkSendOutcome.pending,
-      ArkMovementStatus.failed || ArkMovementStatus.canceled => ArkSendOutcome.failed,
-      ArkMovementStatus.successful => ArkSendOutcome.sent,
-    };
-  }
-
   void _done() => Navigator.of(
     context,
   ).popUntil((route) => route.settings.name == AnalyticsScreenNames.ccosArkWalletHome || route.isFirst);
@@ -78,7 +68,7 @@ class _ArkSendConfirmScreenState extends State<ArkSendConfirmScreen> {
     String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
     final movementId = _result?.movementId;
     final status = context.select<ArkWalletProvider, ArkMovementStatus?>((wallet) => wallet.statusOf(movementId));
-    final outcome = _sending ? ArkSendOutcome.pending : _settled(_result?.outcome, status);
+    final outcome = _sending ? ArkSendOutcome.pending : ArkSendViewModel.settledOutcome(_result?.outcome, status);
     final failed = outcome == ArkSendOutcome.failed;
     final (title, description) = switch (outcome) {
       null => (isArk ? t.ark_wallet.confirm_ark : t.ark_wallet.confirm_lightning, null),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
@@ -37,6 +38,17 @@ class _DelayedFees extends Fake implements ArkWalletProvider {
 }
 
 void main() {
+  test('a send that bark kept follows its movement status; a sent result stays sent', () {
+    const settle = ArkSendViewModel.settledOutcome;
+    expect(settle(null, ArkMovementStatus.successful), isNull);
+    expect(settle(ArkSendOutcome.sent, ArkMovementStatus.failed), ArkSendOutcome.sent);
+    expect(settle(ArkSendOutcome.failed, null), ArkSendOutcome.failed);
+    expect(settle(ArkSendOutcome.failed, ArkMovementStatus.pending), ArkSendOutcome.pending);
+    expect(settle(ArkSendOutcome.pending, ArkMovementStatus.successful), ArkSendOutcome.sent);
+    expect(settle(ArkSendOutcome.pending, ArkMovementStatus.canceled), ArkSendOutcome.failed);
+    expect(settle(ArkSendOutcome.pending, ArkMovementStatus.failed), ArkSendOutcome.failed);
+  });
+
   setUp(() => ArkPaymentRequest.clock = () => DateTime.utc(2026, 10, 19, 12));
   tearDown(() => ArkPaymentRequest.clock = DateTime.now);
   TestWidgetsFlutterBinding.ensureInitialized();

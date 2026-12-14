@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/utils/logger.dart';
@@ -10,6 +11,16 @@ enum ArkSendProblem { unknown, onchainNotYet, wrongNetwork, expiredInvoice, unsu
 
 /// 아크 지갑 보내기. 받는 곳 → (필요하면) 금액 → 최종 확인
 class ArkSendViewModel extends ChangeNotifier {
+  /// 보류되거나 오류가 난 보내기도 bark가 거래를 남겼으면 그 상태를 따라감
+  static ArkSendOutcome? settledOutcome(ArkSendOutcome? outcome, ArkMovementStatus? status) {
+    if (outcome == null || outcome == ArkSendOutcome.sent || status == null) return outcome;
+    return switch (status) {
+      ArkMovementStatus.pending => ArkSendOutcome.pending,
+      ArkMovementStatus.failed || ArkMovementStatus.canceled => ArkSendOutcome.failed,
+      ArkMovementStatus.successful => ArkSendOutcome.sent,
+    };
+  }
+
   ArkSendViewModel(this._wallet, {required NetworkType network, Duration feeDelay = const Duration(milliseconds: 300)})
     : _network = network,
       _feeDelay = feeDelay;
