@@ -35,19 +35,26 @@ ArkBalance _balance({required int spendable, required int inRound}) => ArkBalanc
 );
 
 void main() {
-  test('a renewal waiting for the server counts its VTXOs once, not as spendable and in round', () async {
+  test('bark balance is shown as is while one renewal waits and another holds its inputs', () async {
     final backend =
         FakeArkBackend()
-          ..vtxoList = [fakeVtxo('a:0', sats: 7500), fakeVtxo('b:0', sats: 3240), fakeVtxo('c:0', sats: 3240)]
-          ..currentBalance = _balance(spendable: 13980, inRound: 13980)
+          ..vtxoList = [
+            fakeVtxo('a:0', sats: 50000),
+            fakeVtxo('b:0', sats: 100000, locked: true),
+            fakeVtxo('c:0', sats: 20000),
+          ]
+          ..currentBalance = _balance(spendable: 70000, inRound: 100000)
           ..movements = [
-            _round(status: 'pending', inputs: ['a:0', 'b:0', 'c:0']),
+            _round(status: 'pending', inputs: ['a:0']),
+            _round(status: 'pending', inputs: ['b:0']),
           ];
     final wallet = await fakeArkWalletProvider(backend: backend);
     await wallet.createNew();
     await wallet.syncNow();
 
-    expect(wallet.balance.total, 13980);
+    expect(wallet.balance.spendable, 70000);
+    expect(wallet.balance.pendingInRound, 100000);
+    expect(wallet.balance.total, 170000);
   });
 
   test('once the server holds the inputs, they count only in round', () async {

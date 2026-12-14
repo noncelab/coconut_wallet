@@ -59,21 +59,4 @@ class ArkBalance {
 
   /// Ark 지갑에 속한 전부, bark `Balance::total()`과 같음
   int get total => spendable + needsRefresh + pending;
-
-  /// bark 0.7.1 counts the inputs of a delegated round the server hasn't picked up yet both as
-  /// spendable and as pending in round. Takes those [sats] out of pending in round once.
-  ArkBalance withoutRoundInputsStillSpendable(int sats) =>
-      sats <= 0
-          ? this
-          : ArkBalance(
-            spendable: spendable,
-            pendingInRound: pendingInRound > sats ? pendingInRound - sats : 0,
-            pendingBoard: pendingBoard,
-            pendingExit: pendingExit,
-            pendingLightningSend: pendingLightningSend,
-            claimableLightningReceive: claimableLightningReceive,
-            needsRefresh: needsRefresh,
-            pendingArkoorSend: pendingArkoorSend,
-            pendingOffboard: pendingOffboard,
-          );
 }
