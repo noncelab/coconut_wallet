@@ -1,5 +1,5 @@
 import 'package:coconut_wallet/enums/fiat_enums.dart';
-import 'package:coconut_wallet/widgets/common/amount/last_price_fiat_text.dart';
+import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:coconut_wallet/widgets/features/send/send_amount_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,7 +30,7 @@ void main() {
           ),
         ),
       );
-      expect(find.descendant(of: find.byType(LastPriceFiatText), matching: find.text(expected)), findsOneWidget);
+      expect(find.descendant(of: find.byType(FiatPrice), matching: find.text(expected)), findsOneWidget);
       connectivity.setOnline(false);
       await tester.pump();
       expect(find.text(expected), findsNothing);

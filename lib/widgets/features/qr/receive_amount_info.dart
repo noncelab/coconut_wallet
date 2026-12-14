@@ -2,7 +2,7 @@ import 'package:coconut_design_system/coconut_design_system.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
-import 'package:coconut_wallet/widgets/common/amount/last_price_fiat_text.dart';
+import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -34,9 +34,10 @@ class ReceiveAmountInfo extends StatelessWidget {
               style: CoconutTypography.heading4_18_NumberBold.setColor(colors.primaryText),
             ),
           ),
-          LastPriceFiatText(
-            amountSats: amountSats,
-            style: CoconutTypography.body2_14_Number.setColor(colors.secondaryText),
+          FiatPrice(
+            satoshiAmount: amountSats,
+            textStyle: CoconutTypography.body2_14_Number.setColor(colors.secondaryText),
+            roundToMinorUnit: true,
             showApproximationSign: true,
             topSpacing: 4,
           ),

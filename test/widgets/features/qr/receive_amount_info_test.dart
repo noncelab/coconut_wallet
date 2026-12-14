@@ -5,7 +5,7 @@ import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/common/qr_with_copy_text_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/wallet_detail_receive_address_screen.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_swap_line.dart';
-import 'package:coconut_wallet/widgets/common/amount/last_price_fiat_text.dart';
+import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:coconut_wallet/widgets/common/buttons/copy_text_container.dart';
 import 'package:coconut_wallet/widgets/features/qr/adaptive_qr_image.dart';
 import 'package:coconut_wallet/widgets/features/qr/qrcode_info.dart';
@@ -43,8 +43,8 @@ void main() {
     expect(find.text('받을 금액'), findsOneWidget);
     final bitcoin = find.text('0.0010 3448 BTC');
     final fiat = find.text('≈ ₩ 150,000');
-    final lastPrice = find.byType(LastPriceFiatText);
-    expect(find.descendant(of: lastPrice, matching: fiat), findsOneWidget);
+    final fiatPrice = find.byType(FiatPrice);
+    expect(find.descendant(of: fiatPrice, matching: fiat), findsOneWidget);
     expect(tester.getTopLeft(fiat).dy - tester.getBottomLeft(bitcoin).dy, 4);
   });
 
