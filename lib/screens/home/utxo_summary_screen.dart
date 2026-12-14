@@ -61,10 +61,7 @@ class UtxoSummaryScreen extends StatefulWidget {
 }
 
 class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
-  late final UtxoSummaryViewModel _model = UtxoSummaryViewModel(
-    insights: widget.viewModel,
-    fees: widget.feeViewModel,
-  );
+  late final UtxoSummaryViewModel _model = UtxoSummaryViewModel(insights: widget.viewModel, fees: widget.feeViewModel);
 
   @override
   void initState() {

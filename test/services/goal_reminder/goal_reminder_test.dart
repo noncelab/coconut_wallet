@@ -257,8 +257,14 @@ void _resetTests() {
       await GoalReminderController.cancelIfNoGoal([2], scheduler: scheduler);
       expect(scheduler.cancels, 1);
       expect(live.settings.enabled, isFalse, reason: '열려 있는 컨트롤러도 꺼진 설정을 본다');
-      expect(GoalReminderSettings.fromJsonString(SharedPrefsRepository().getString(SharedPrefKeys.kGoalReminder)).enabled, isFalse);
-      expect(GoalReminderSettings.fromJsonString(SharedPrefsRepository().getString(SharedPrefKeys.kGoalReminder)).hour, 8);
+      expect(
+        GoalReminderSettings.fromJsonString(SharedPrefsRepository().getString(SharedPrefKeys.kGoalReminder)).enabled,
+        isFalse,
+      );
+      expect(
+        GoalReminderSettings.fromJsonString(SharedPrefsRepository().getString(SharedPrefKeys.kGoalReminder)).hour,
+        8,
+      );
 
       // 화면을 다시 열어도(새 컨트롤러) 목표가 없는 알림을 다시 예약하지 않는다
       final reopened = GoalReminderController(scheduler: scheduler);

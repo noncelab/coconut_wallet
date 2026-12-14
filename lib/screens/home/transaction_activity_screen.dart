@@ -289,7 +289,8 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
         final totals = state.totals;
         final visible = state.visible;
 
-        final scope = '${_scopeLabel(wallets, state.totalWalletCount)} · ${formatHomeShortDate(start)} ~ ${formatHomeShortDate(now)}';
+        final scope =
+            '${_scopeLabel(wallets, state.totalWalletCount)} · ${formatHomeShortDate(start)} ~ ${formatHomeShortDate(now)}';
         // 화면 밖 행은 만들지 않도록 항목을 빌더 목록으로 둔다. 거래 목록 카드는 항목마다 카드 조각을 그려 이어 붙인다.
         _headerItemIndex.clear();
         _rowItemIndex.clear();

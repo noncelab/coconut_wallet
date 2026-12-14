@@ -82,7 +82,6 @@ UtxoState _utxo(int wallet, int n, int amount, {UtxoStatus status = UtxoStatus.u
       blockHeight: height,
     );
 
-
 HodlInsightsViewModel _insights(List<WalletItemBase> wallets, Map<int, List<UtxoState>> utxos, {List<int>? walletIds}) {
   final data = HomeWidgetsViewModel(
     walletProvider: _Wallets(wallets, utxos),

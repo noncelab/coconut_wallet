@@ -275,7 +275,12 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> with WidgetsBinding
                 ),
                 if (multiple) ...[
                   CoconutLayout.spacing_400h,
-                  _WalletGoalList(shares: targeted, excluded: _model.excluded, amountNumber: _model.number, amountText: _model.text),
+                  _WalletGoalList(
+                    shares: targeted,
+                    excluded: _model.excluded,
+                    amountNumber: _model.number,
+                    amountText: _model.text,
+                  ),
                 ],
                 if (goal != null) ...[
                   CoconutLayout.spacing_400h,

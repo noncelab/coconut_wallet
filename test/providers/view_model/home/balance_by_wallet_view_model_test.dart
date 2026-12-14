@@ -69,7 +69,6 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
 
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {}
 
-
 HodlInsightsViewModel _insights(List<WalletItemBase> wallets, {List<int>? walletIds}) {
   final data = HomeWidgetsViewModel(
     walletProvider: _Wallets(wallets, const {}),

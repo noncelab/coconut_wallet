@@ -97,7 +97,6 @@ TransactionRecord _tx(
   List<TransactionAddress> outputs = const [],
 }) => TransactionRecord(hash, at, blockHeight, type, memo, amount, fee, [], outputs, vSize, at);
 
-
 (TransactionActivityViewModel, HodlInsightsViewModel) _make(
   List<WalletItemBase> wallets,
   Map<int, List<TransactionRecord>> records, {
