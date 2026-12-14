@@ -340,6 +340,11 @@ mixin FakeArkExit implements ArkWalletBackend {
   Future<bool> hasUnconfirmedExitFeeTransactions(String fingerprint, {required bool syncFirst}) async =>
       unconfirmedFeeTransactions ?? (throw StateError('fee wallet history unavailable'));
 
+  int feeWalletBalanceSats = 0;
+
+  @override
+  Future<int> exitFeeBalanceSats(String fingerprint) async => feeWalletBalanceSats;
+
   Completer<ArkExitQuote>? quoteGate;
   ArkExitQuote quote = const ArkExitQuote(
     vtxoIds: ['a'],

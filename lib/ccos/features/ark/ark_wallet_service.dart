@@ -499,6 +499,10 @@ class ArkWalletService implements ArkWalletBackend {
   );
 
   @override
+  Future<int> exitFeeBalanceSats(String fingerprint) =>
+      withWallet(fingerprint, (_) async => (await _exitFeeWallet(fingerprint).balance()).totalSats);
+
+  @override
   ArkExitSteps exitSteps(String fingerprint) => _BarkExitSteps(this, fingerprint);
 
   @override

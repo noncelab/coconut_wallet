@@ -867,6 +867,11 @@ class ArkWalletProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  int _feeWalletLeftoverSats = 0;
+
+  /// 지갑과 함께 지워질 출금 수수료 지갑 잔액. 삭제 확인 전 [requestDeletion]이 채움
+  int get deletionLeftoverSats => max(_feeWalletLeftoverSats, exitLeftoverSats);
+
   Future<void> wipe() => _serial(_wipe);
 
   /// 확인창을 열기 전에 동기화하고, 인증 후에는 현재 로컬 상태를 다시 확인한 뒤 같은 작업 안에서 지운다.
@@ -879,6 +884,7 @@ class ArkWalletProvider extends ChangeNotifier {
       if (await _backend.hasUnconfirmedExitFeeTransactions(_info!.fingerprint, syncFirst: !confirmed)) {
         return ArkDeletionBlock.feeReturn;
       }
+      _feeWalletLeftoverSats = await _backend.exitFeeBalanceSats(_info!.fingerprint);
     } catch (error) {
       Logger.error('ArkWalletProvider: could not read exit fee wallet history: $error');
       return ArkDeletionBlock.notReady;

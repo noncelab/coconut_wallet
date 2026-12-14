@@ -362,6 +362,14 @@ void main() {
     expect(dialog.description, contains(t.ark_wallet.delete_leftover(amount: '280 sats')));
   });
 
+  testWidgets('deleting names what is still in the exit fee wallet, even without a saved leftover', (tester) async {
+    final wallet = await walletWith(restored: true, setup: (backend) => backend.feeWalletBalanceSats = 2500);
+    await pump(tester, wallet);
+    await requestDeletion(tester);
+    final dialog = tester.widget<CoconutPopup>(find.byType(CoconutPopup));
+    expect(dialog.description, contains(t.ark_wallet.delete_leftover(amount: '2,500 sats')));
+  });
+
   testWidgets('deletion explains a return held back by high network fees', (tester) async {
     final dialog = await deletionDialogForExit(tester, ArkExitPhase.done, feeReturnDelayed: true);
     expect(dialog.title, t.ark_wallet.delete_wait_title);

@@ -201,8 +201,8 @@ class ArkWalletSettingsScreen extends StatelessWidget {
             languageCode: language,
             title: t.alert.wallet_delete.confirm_delete,
             description:
-                wallet.exitLeftoverSats > 0
-                    ? '${t.ark_wallet.delete_description}\n${t.ark_wallet.delete_leftover(amount: wallet.unit.displayBitcoinAmount(wallet.exitLeftoverSats, withUnit: true))}'
+                wallet.deletionLeftoverSats > 0
+                    ? '${t.ark_wallet.delete_description}\n${t.ark_wallet.delete_leftover(amount: wallet.unit.displayBitcoinAmount(wallet.deletionLeftoverSats, withUnit: true))}'
                     : t.ark_wallet.delete_description,
             onTapRight: () => Navigator.of(dialogContext).pop(true),
             onTapLeft: () => Navigator.of(dialogContext).pop(false),

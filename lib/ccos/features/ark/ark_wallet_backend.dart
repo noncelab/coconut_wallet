@@ -128,5 +128,8 @@ abstract interface class ArkWalletBackend {
   /// 출금 수수료 지갑으로 수수료를 보낼 주소
   Future<String> exitFeeAddress(String fingerprint);
   Future<bool> hasUnconfirmedExitFeeTransactions(String fingerprint, {required bool syncFirst});
+
+  /// 출금 수수료 지갑에 남은 잔액
+  Future<int> exitFeeBalanceSats(String fingerprint);
   ArkExitSteps exitSteps(String fingerprint);
 }
