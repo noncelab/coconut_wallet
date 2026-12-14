@@ -250,43 +250,45 @@ class _WayRow extends StatelessWidget {
     final value = this.value;
     return Opacity(
       opacity: value == null ? 0.4 : 1,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            Icon(
-              selected ? CupertinoIcons.largecircle_fill_circle : CupertinoIcons.circle,
-              size: 20,
-              color: colors.primaryText,
-            ),
-            CoconutLayout.spacing_300w,
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: value == null ? null : onTap,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
-                    if (value == null)
-                      Text(emptyText, style: CoconutTypography.body3_12.setColor(colors.secondaryText))
-                    else ...[
-                      CoconutLayout.spacing_100h,
-                      DefaultTextHeightBehavior(
-                        textHeightBehavior: arkBoxTextHeight,
-                        child: CopyTextContainer(
-                          text: displayValue ?? value,
-                          copyText: value,
-                          padding: const EdgeInsets.all(20),
-                          textStyle: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: value == null ? null : onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                selected ? CupertinoIcons.largecircle_fill_circle : CupertinoIcons.circle,
+                size: 20,
+                color: colors.primaryText,
+              ),
+              CoconutLayout.spacing_300w,
+              Expanded(
+                child: IgnorePointer(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
+                      if (value == null)
+                        Text(emptyText, style: CoconutTypography.body3_12.setColor(colors.secondaryText))
+                      else ...[
+                        CoconutLayout.spacing_100h,
+                        DefaultTextHeightBehavior(
+                          textHeightBehavior: arkBoxTextHeight,
+                          child: CopyTextContainer(
+                            text: displayValue ?? value,
+                            copyText: value,
+                            padding: const EdgeInsets.all(20),
+                            textStyle: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -135,6 +135,27 @@ void main() {
     expect(find.byKey(const ValueKey('ark-receive-way-arkAddress')), findsOneWidget);
   });
 
+  testWidgets('with an invoice, tapping anywhere on a way picks it, the value box too', (tester) async {
+    await pump(tester, size: const Size(402, 874));
+    final viewModel = Provider.of<ArkReceiveViewModel>(tester.element(find.byType(QrCodeInfo)), listen: false);
+    await viewModel.setAmount(2100);
+    await tester.pumpAndSettle();
+    expect(viewModel.format, ArkReceiveFormat.paymentRequest);
+
+    for (final (format, part) in [
+      (ArkReceiveFormat.lightningInvoice, find.byType(CopyTextContainer)),
+      (ArkReceiveFormat.arkAddress, find.byType(Icon)),
+    ]) {
+      await tester.tap(find.byKey(const Key('ark-receive-ways')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: find.byKey(ValueKey('ark-receive-way-${format.name}')), matching: part).first,
+      );
+      await tester.pumpAndSettle();
+      expect(viewModel.format, format);
+    }
+  });
+
   testWidgets('a long payment request stays clear of the bottom buttons and the ways sheet fits', (tester) async {
     final backend = FakeArkBackend()..invoiceBody = 'q' * 300;
     await pump(tester, backend: backend, size: const Size(402, 874));
