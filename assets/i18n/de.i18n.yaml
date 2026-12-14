@@ -2533,6 +2533,7 @@ ark_wallet:
   exit_phase_done_unknown: "Auszahlung abgeschlossen"
   exit_phase_expired: "Vor Ablauf nicht on-chain"
   exit_phase_spent: "VTXOs schon ausgegeben oder storniert"
+  exit_phase_funding_rejected: "Gebühr konnte nicht übertragen werden"
   exit_phase_kept: "Nicht ausgezahlt. Dein Guthaben bleibt in Bark Wallet."
   exit_running: "Läuft"
   delete_exit_running: "Löschen geht nach der Auszahlung."

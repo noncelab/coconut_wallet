@@ -386,11 +386,17 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
             claimFeeSats: quote.claimFeeSats,
             txTotal: quote.txCount,
             fundingFeeSats: signed.feeSats,
+            fundingTxid: signed.txid,
+            fundingTxHex: signed.signedTxHex,
           ),
         );
         try {
           if (!await source.broadcast(signed)) await wallet.broadcastTx(signed.signedTxHex);
-        } catch (_) {
+        } catch (error) {
+          if (!isArkFundingRejected(error)) {
+            Logger.error('ArkExitScreen: fee transaction not sent yet, retrying with the exit: $error');
+            return;
+          }
           await wallet.cancelUnfundedExit();
           await releaseUnstartedArkExitAddresses([receive.address, feeReturn.address]);
           rethrow;
@@ -726,6 +732,8 @@ class _ArkExitProgressView extends StatelessWidget {
                               ? t.ark_wallet.exit_phase_kept
                               : session.failure == ArkExitFailure.spent
                               ? t.ark_wallet.exit_phase_spent
+                              : session.failure == ArkExitFailure.funding
+                              ? t.ark_wallet.exit_phase_funding_rejected
                               : t.ark_wallet.exit_phase_expired,
                           key: const Key('ark-exit-failed'),
                           style: CoconutTypography.body2_14_Bold.setColor(

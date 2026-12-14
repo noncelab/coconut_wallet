@@ -163,7 +163,26 @@ class ArkExitProgress {
 
 enum ArkExitPhase { funding, exiting, waiting, claiming, done, failed }
 
-enum ArkExitFailure { expired, spent }
+enum ArkExitFailure { expired, spent, funding }
+
+/// 노드가 거래를 받지 않기로 한 오류. 연결 오류처럼 다시 보내면 될 수 있는 것은 false
+bool isArkFundingRejected(Object error) {
+  final text = error.toString().toLowerCase();
+  if (text.contains('already in') || text.contains('already known') || text.contains('txn-already')) return false;
+  return const [
+    'missingorspent',
+    'missing-inputs',
+    'missing inputs',
+    'mempool-conflict',
+    'bad-txns',
+    'insufficient fee',
+    'min relay fee',
+    'script-verify',
+    'dust',
+    'non-final',
+    'decode failed',
+  ].any(text.contains);
+}
 
 /// 시작한 출금 하나. 앱을 다시 켜도 이어 가도록 기기에 저장
 /// 이 주소로 보낼 수 있는 가장 작은 금액. 이보다 작은 출력은 노드가 전달하지 않음
@@ -199,6 +218,8 @@ class ArkExitSession {
     this.claimFeeSats = 0,
     this.finishedAt,
     this.fundingFeeSats = 0,
+    this.fundingTxid,
+    this.fundingTxHex,
     this.returnedSats,
     this.feeReturnAttempts = const {},
     this.destinationPath,
@@ -255,6 +276,10 @@ class ArkExitSession {
   /// 수수료 지갑으로 옮긴 거래의 수수료, 고른 지갑에서 냄
   final int fundingFeeSats;
 
+  /// 수수료 지갑으로 옮기는 서명된 거래. 전송 전에 앱이 꺼져도 다시 보냄
+  final String? fundingTxid;
+  final String? fundingTxHex;
+
   /// 반환을 기다리는 동안은 시도한 금액, 정산 뒤에는 확정된 금액
   final int? returnedSats;
 
@@ -291,6 +316,7 @@ class ArkExitSession {
   /// 실제로 낸 수수료. 남은 수수료 정리까지 끝나야 알 수 있음
   int? get paidFeeSats {
     if (!isSettled) return null;
+    if (failure == ArkExitFailure.funding) return 0;
     final claimFee = receivedSats == null ? 0 : amountSats - lostSats - receivedSats!;
     return fundingFeeSats + fundingSats - (returnedSats ?? 0) + claimFee;
   }
@@ -298,6 +324,7 @@ class ArkExitSession {
   /// 출금에 쓴 수수료. 반환 거래의 수수료는 반환 수수료로 따로 보여 줌
   int? get exitFeeSats {
     if (isActive) return null;
+    if (failure == ArkExitFailure.funding) return 0;
     final left = feeLeftSats ?? (feeReturned ? returnedSats ?? 0 : null);
     if (left == null) return null;
     final claimFee = receivedSats == null ? 0 : amountSats - lostSats - receivedSats!;
@@ -363,6 +390,8 @@ class ArkExitSession {
     claimFeeSats: claimFeeSats,
     finishedAt: finishedAt ?? this.finishedAt,
     fundingFeeSats: fundingFeeSats ?? this.fundingFeeSats,
+    fundingTxid: fundingTxid,
+    fundingTxHex: phase == null || phase == ArkExitPhase.funding ? fundingTxHex : null,
     returnedSats: identical(returnedSats, _keep) ? this.returnedSats : returnedSats as int?,
     feeReturnAttempts: feeReturnAttempts ?? this.feeReturnAttempts,
     destinationPath: destinationPath,
@@ -403,6 +432,8 @@ class ArkExitSession {
     'claimFeeSats': claimFeeSats,
     'finishedAt': finishedAt?.toIso8601String(),
     'fundingFeeSats': fundingFeeSats,
+    if (fundingTxid != null) 'fundingTxid': fundingTxid,
+    if (fundingTxHex != null) 'fundingTxHex': fundingTxHex,
     'returnedSats': returnedSats,
     if (feeReturnAttempts.isNotEmpty) 'feeReturnAttempts': feeReturnAttempts,
     if (feeReturnDelayed) 'feeReturnDelayed': true,
@@ -443,6 +474,8 @@ class ArkExitSession {
       _ => null,
     },
     fundingFeeSats: json['fundingFeeSats'] as int? ?? 0,
+    fundingTxid: json['fundingTxid'] as String?,
+    fundingTxHex: json['fundingTxHex'] as String?,
     returnedSats: json['returnedSats'] as int?,
     feeReturnAttempts: (json['feeReturnAttempts'] as Map?)?.cast<String, int>() ?? const {},
     destinationPath: json['destinationPath'] as String?,
@@ -462,6 +495,10 @@ class ArkExitSession {
 /// 출금 단계를 넘기는 데 쓰는 bark 쪽 일
 abstract interface class ArkExitSteps {
   Future<int> exitFeeConfirmedSats();
+
+  /// 수수료 지갑이 이 거래를 봤는지
+  Future<bool> fundingSeen(String txid);
+  Future<void> broadcastFunding(String txHex);
   Future<void> startExit(List<String> vtxoIds);
   Future<ArkExitProgress> progressExit(List<String> vtxoIds, int feeRateSatPerVb);
   Future<({String txid, int feeSats})> claimExit(String address, int feeRateSatPerVb);
@@ -487,6 +524,20 @@ Future<ArkExitSession> nextArkExitState(ArkExitSteps steps, ArkExitSession sessi
           return _settle(
             steps,
             session.copyWith(phase: ArkExitPhase.failed, failure: ArkExitFailure.expired, finishedAt: DateTime.now()),
+          );
+        }
+      }
+      if (session.fundingTxHex case final hex? when !await steps.fundingSeen(session.fundingTxid!)) {
+        try {
+          await steps.broadcastFunding(hex);
+        } catch (error) {
+          if (!isArkFundingRejected(error)) return session;
+          return session.copyWith(
+            phase: ArkExitPhase.failed,
+            failure: ArkExitFailure.funding,
+            finishedAt: DateTime.now(),
+            feeReturned: true,
+            feeLeftSats: await steps.exitFeeConfirmedSats(),
           );
         }
       }

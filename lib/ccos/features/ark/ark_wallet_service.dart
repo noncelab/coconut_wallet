@@ -781,6 +781,15 @@ class _BarkExitSteps implements ArkExitSteps {
   });
 
   @override
+  Future<bool> fundingSeen(String txid) => _withFeeWallet((_, feeWallet) async {
+    await feeWallet.sync_();
+    return (await feeWallet.transactions()).any((tx) => tx.txid == txid);
+  });
+
+  @override
+  Future<void> broadcastFunding(String txHex) => _withFeeWallet((wallet, _) => wallet.broadcastTx(txHex: txHex));
+
+  @override
   Future<void> startExit(List<String> vtxoIds) =>
       _withFeeWallet((wallet, _) => wallet.startExitForVtxos(vtxoIds: vtxoIds));
 

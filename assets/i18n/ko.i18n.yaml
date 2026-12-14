@@ -2534,6 +2534,7 @@ ark_wallet:
   exit_phase_done_unknown: "출금했어요"
   exit_phase_expired: "만료되기 전에 체인에 올리지 못했어요"
   exit_phase_spent: "이미 쓰였거나 취소된 VTXO예요"
+  exit_phase_funding_rejected: "수수료를 옮기지 못했어요"
   exit_phase_kept: "출금하지 않았어요. 잔액은 Bark Wallet에 그대로 있어요."
   exit_running: "진행 중"
   delete_exit_running: "서버 없이 출금이 끝난 뒤에 지울 수 있어요."

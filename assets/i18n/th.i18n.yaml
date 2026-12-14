@@ -2534,6 +2534,7 @@ ark_wallet:
   exit_phase_done_unknown: "ถอนเงินแล้ว"
   exit_phase_expired: "นำธุรกรรมขึ้นเชนไม่ทันก่อนหมดอายุ"
   exit_phase_spent: "มี VTXO ที่ถูกใช้ไปแล้วหรือถูกยกเลิก"
+  exit_phase_funding_rejected: "โอนเงินค่าธรรมเนียมไม่สำเร็จ"
   exit_phase_kept: "ไม่ได้ถอนเงิน ยอดคงเหลือยังอยู่ใน Bark Wallet"
   exit_running: "กำลังดำเนินการ"
   delete_exit_running: "ลบกระเป๋าได้เมื่อการถอนโดยไม่ใช้เซิร์ฟเวอร์เสร็จสิ้นแล้ว"

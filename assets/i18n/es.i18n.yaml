@@ -2535,6 +2535,7 @@ ark_wallet:
   exit_phase_done_unknown: "Retiro completado"
   exit_phase_expired: "No llegó on-chain antes de caducar"
   exit_phase_spent: "Los VTXO ya se gastaron o cancelaron"
+  exit_phase_funding_rejected: "No se pudo mover la comisión"
   exit_phase_kept: "No se retiró. Tu saldo sigue en Bark Wallet."
   exit_running: "En curso"
   delete_exit_running: "Podrás borrarla cuando termine el retiro."

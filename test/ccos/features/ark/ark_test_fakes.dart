@@ -286,6 +286,19 @@ mixin FakeArkMoves implements ArkWalletBackend {
 
 /// 서버 없이 출금 쪽 가짜 bark
 class FakeArkExitSteps implements ArkExitSteps {
+  final fundingBroadcasts = <String>[];
+  Set<String> seenFunding = {};
+  Object? fundingBroadcastError;
+
+  @override
+  Future<bool> fundingSeen(String txid) async => seenFunding.contains(txid);
+
+  @override
+  Future<void> broadcastFunding(String txHex) async {
+    fundingBroadcasts.add(txHex);
+    if (fundingBroadcastError case final error?) throw error;
+  }
+
   int confirmed = 0;
   bool hasUnconfirmedTransaction = false;
   ArkExitProgress progress = const ArkExitProgress(

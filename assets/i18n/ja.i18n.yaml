@@ -2532,6 +2532,7 @@ ark_wallet:
   exit_phase_done_unknown: "出金しました"
   exit_phase_expired: "期限前にチェーンに載せられませんでした"
   exit_phase_spent: "すでに使われたか取り消されたVTXOです"
+  exit_phase_funding_rejected: "手数料を移せませんでした"
   exit_phase_kept: "出金していません。残高はBark Walletにそのままあります。"
   exit_running: "進行中"
   delete_exit_running: "出金が終わった後に削除できます。"

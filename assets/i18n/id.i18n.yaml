@@ -2549,6 +2549,7 @@ ark_wallet:
   exit_phase_done_unknown: "Penarikan selesai"
   exit_phase_expired: "Transaksi tidak tercatat on-chain sebelum VTXO kedaluwarsa."
   exit_phase_spent: "VTXO sudah dibelanjakan atau dibatalkan"
+  exit_phase_funding_rejected: "Gagal memindahkan biaya"
   exit_phase_kept: "Tidak ditarik. Saldo tetap ada di Bark Wallet."
   exit_running: "Dalam proses"
   delete_exit_running: "Dompet bisa dihapus setelah penarikan tanpa server selesai."

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:bark_bitcoin/bark_bitcoin.dart' as bark;
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_service.dart';
@@ -50,6 +51,19 @@ class _BarkExitsByVtxo extends Fake implements bark.WalletInterface {
 }
 
 class _Steps implements ArkExitSteps {
+  final fundingBroadcasts = <String>[];
+  Set<String> seenFunding = {};
+  Object? fundingBroadcastError;
+
+  @override
+  Future<bool> fundingSeen(String txid) async => seenFunding.contains(txid);
+
+  @override
+  Future<void> broadcastFunding(String txHex) async {
+    fundingBroadcasts.add(txHex);
+    if (fundingBroadcastError case final error?) throw error;
+  }
+
   int confirmed = 0;
   bool hasUnconfirmedTransaction = false;
   ArkExitProgress progress = const ArkExitProgress(
@@ -184,6 +198,48 @@ void main() {
 
   late _Steps steps;
   setUp(() => steps = _Steps());
+
+  group('fee transaction left unsent', () {
+    final unsent = ArkExitSession.fromJson({..._session().toJson(), 'fundingTxid': 'f1', 'fundingTxHex': 'hex'});
+
+    test('is sent again until the fee wallet sees it', () async {
+      steps.confirmed = 0;
+      expect((await nextArkExitState(steps, unsent, tipHeight: 1000)).phase, ArkExitPhase.funding);
+      expect(steps.fundingBroadcasts, ['hex']);
+
+      steps.seenFunding = {'f1'};
+      await nextArkExitState(steps, unsent, tipHeight: 1000);
+      expect(steps.fundingBroadcasts, ['hex']);
+    });
+
+    test('a connection error keeps waiting, a rejection ends the exit', () async {
+      steps.confirmed = 0;
+      steps.fundingBroadcastError = StateError('connection reset');
+      expect((await nextArkExitState(steps, unsent, tipHeight: 1000)).phase, ArkExitPhase.funding);
+
+      steps.fundingBroadcastError = StateError('bad-txns-inputs-missingorspent');
+      final rejected = await nextArkExitState(steps, unsent, tipHeight: 1000);
+      expect(rejected.phase, ArkExitPhase.failed);
+      expect(rejected.failure, ArkExitFailure.funding);
+      expect(rejected.isSettled, isTrue);
+      expect(rejected.exitFeeSats, 0);
+      expect(rejected.paidFeeSats, 0);
+    });
+
+    test('is dropped once the exit moves on', () {
+      final next = unsent.copyWith(phase: ArkExitPhase.exiting);
+      expect(next.fundingTxHex, isNull);
+      expect(next.fundingTxid, 'f1');
+      expect(ArkExitSession.fromJson(unsent.toJson()).fundingTxHex, 'hex');
+    });
+  });
+
+  test('only node refusals count as a rejected fee transaction', () {
+    expect(isArkFundingRejected(StateError('txn-mempool-conflict')), isTrue);
+    expect(isArkFundingRejected(StateError('min relay fee not met')), isTrue);
+    expect(isArkFundingRejected(StateError('txn-already-in-mempool')), isFalse);
+    expect(isArkFundingRejected(const SocketException('timed out')), isFalse);
+  });
 
   for (final archived in [false, true]) {
     test('a bark sweep ends the session and returns fees (archived: $archived)', () async {
