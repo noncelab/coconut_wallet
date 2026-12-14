@@ -67,8 +67,9 @@ class ActivityEntry {
   /// 정리한 금액(전부 내 지갑으로 돌아온 출력의 합)을 쓴다. 낸 수수료는 [ActivityEntry.tx]의 fee로 따로 센다.
   int get sats {
     if (kind == ActivityKind.organized) return tx.outputAddressList.fold(0, (sum, output) => sum + output.amount);
-    // 외부 지급과 내 지갑 간 이동이 섞인 보내기는 외부로 나간 금액만 센다(수수료는 따로 센다).
-    if (kind == ActivityKind.sent && internalShare > 0) return tx.amount.abs() - internalShare - tx.fee;
+    // 외부 지급과 내 지갑 간 이동이 섞인 보내기는 내 지갑으로 간 몫만 뺀다. 보낸 거래의 amount는 수수료가 이미 들어 있어
+    // 일반 보내기(tx.amount.abs())와 같은 기준이다(수수료를 한 번 더 빼지 않는다). 수수료는 [ActivityEntry.tx]의 fee로 따로 센다.
+    if (kind == ActivityKind.sent && internalShare > 0) return tx.amount.abs() - internalShare;
     return tx.amount.abs();
   }
 

@@ -232,13 +232,14 @@ void main() {
       2: [_tx('batch', TransactionType.received, amount: 10000000, fee: 100000)],
     };
 
-    test('외부 지급이 있으면 보내기 한 번, 금액은 외부 지급 합이다', () {
+    test('외부 지급이 있으면 보내기 한 번, 금액은 일반 보내기와 같은 기준(수수료 포함)으로 내 지갑에 간 몫만 뺀 값이다', () {
       final entries = _entries(mixed);
       expect(entries.length, 1);
       final totals = ActivityDetailMath.totals(entries);
       expect(totals.sentCount, 1);
       expect(totals.internalCount, 0);
-      expect(totals.sentSats, 20000000);
+      // 보낸 거래의 amount는 수수료가 이미 들어 있다(-0.301). 내 지갑 몫 0.1을 빼면 외부 0.2 + 수수료 0.001
+      expect(totals.sentSats, 20100000);
       expect(totals.receivedCount, 0);
       expect(totals.feeSats, 100000);
     });
@@ -265,6 +266,16 @@ void main() {
       expect(totals.sentCount, 1);
       expect(totals.sentSats, 30100000);
       expect(totals.internalCount, 0);
+    });
+
+    test('같은 0.2 BTC 외부 지급은 단독이든 섞였든 같은 기준(수수료 포함)으로 센다', () {
+      final alone = _entries({
+        1: [_tx('alone', TransactionType.sent, amount: -20100000, fee: 100000)],
+      });
+      final aloneSats = ActivityDetailMath.totals(alone).sentSats;
+      final mixedSats = ActivityDetailMath.totals(_entries(mixed)).sentSats;
+      expect(aloneSats, 20100000);
+      expect(mixedSats, aloneSats);
     });
   });
 
