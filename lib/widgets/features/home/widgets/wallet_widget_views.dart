@@ -488,7 +488,7 @@ class BalanceByWalletView extends StatelessWidget {
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxDonutDiameter ?? double.infinity),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
+              padding: const EdgeInsets.symmetric(vertical: 12),
               child: AspectRatio(
                 aspectRatio: 1,
                 child: CustomPaint(

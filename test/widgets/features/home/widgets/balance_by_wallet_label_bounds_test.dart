@@ -80,7 +80,7 @@ void main() {
                                     : diameter > 168
                                     ? 540
                                     : 358,
-                            height: diameter + 52,
+                            height: diameter + 56,
                             child: BalanceByWalletView(
                               shares: [HomeBalanceShare(walletId: 11, name: 'Scope A', balance: sats, colorIndex: 0)],
                               total: HomeAmount(number, unit.symbol, unitFirst: unit.isPrefixSymbol),
@@ -143,7 +143,7 @@ void main() {
                       'captured_at_utc': DateTime.now().toUtc().toIso8601String(),
                       'diameter': diameter,
                       'viewport': [diameter == 94 ? 320 : 390, 844],
-                      'widget': [diameter == 94 ? 288 : 358, diameter + 52],
+                      'widget': [diameter == 94 ? 288 : 358, diameter + 56],
                       'dpr': 1,
                       'text_scale': textScale,
                       'sats': sats,
