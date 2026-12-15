@@ -34,12 +34,10 @@ class _FakeSecureStorage extends Fake implements SecureStorageRepository {
 void main() {
   late _FakeSecureStorage secureStorage;
   late int photoDeleteCount;
-  late List<String> goalReminderCalls;
 
   setUp(() {
     secureStorage = _FakeSecureStorage();
     photoDeleteCount = 0;
-    goalReminderCalls = [];
   });
 
   MigratedInstallCleanup build({required bool hasLaunchedBefore, required bool realmExists, _FakeSharedPrefs? prefs}) {
@@ -48,8 +46,6 @@ void main() {
       secureStorage: secureStorage,
       realmFileExists: () async => realmExists,
       deleteWalletBackgroundPhotos: () async => photoDeleteCount++,
-      beginGoalReminderReset: () async => goalReminderCalls.add('begin'),
-      resetGoalReminders: () async => goalReminderCalls.add('reset'),
     );
   }
 
@@ -62,8 +58,6 @@ void main() {
     expect(secureStorage.calls, ['wait', 'deleteAll']);
     expect(photoDeleteCount, 1);
     expect(prefs.deletedKeys, SharedPrefKeys.keysToReset);
-    // 옮겨 온 모으기 알림 예약도 지운다(키를 지우기 전에 표시, 지운 뒤에 예약 취소)
-    expect(goalReminderCalls, ['begin', 'reset']);
     expect(prefs.deletedKeys, isNot(contains(SharedPrefKeys.kHasLaunchedBefore)));
   });
 

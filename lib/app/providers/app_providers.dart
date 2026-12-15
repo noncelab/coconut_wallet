@@ -8,7 +8,6 @@ import 'package:coconut_wallet/providers/preferences/electrum_server_provider.da
 import 'package:coconut_wallet/providers/preferences/feature_settings_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/price_provider.dart';
-import 'package:coconut_wallet/providers/goal_reminder_sync.dart';
 import 'package:coconut_wallet/providers/send_info_provider.dart';
 import 'package:coconut_wallet/providers/transaction_provider.dart';
 import 'package:coconut_wallet/providers/utxo_tag_provider.dart';
@@ -120,17 +119,6 @@ List<SingleChildWidget> buildAppProviders({
           });
           return nodeProvider;
         },
-      ),
-      // 모으기 알림: 목표 수량 화면이 닫혀 있어도 잔액·목표가 바뀌면 예약 본문의 수량을 맞춘다
-      Provider<GoalReminderSync>(
-        lazy: false,
-        create:
-            (context) => GoalReminderSync.forApp(
-              walletProvider: context.read<WalletProvider>(),
-              preferences: context.read<PreferenceProvider>(),
-              nodeProvider: context.read<NodeProvider>(),
-            ),
-        dispose: (_, sync) => sync.dispose(),
       ),
       if (isFirebaseAnalyticsUsed)
         Provider<HotWalletUsageTracker>(
