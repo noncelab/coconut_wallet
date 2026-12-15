@@ -10,9 +10,9 @@ import '../../../fixtures/receive_amount_app.dart';
 void main() {
   for (final (fiat, price, sats, expected) in [
     (FiatCode.KRW, 150000000, 1, '₩ 2'),
-    (FiatCode.USD, 100000, 1550, r'$ 2'),
+    (FiatCode.USD, 100000, 1235, r'$ 1.24'),
   ]) {
-    testWidgets('header rounds ${fiat.code} to whole units', (tester) async {
+    testWidgets('header rounds ${fiat.code} at the minor-unit boundary', (tester) async {
       final prices = QuotePrices(fiat: fiat, price: price)..stale = true;
       final connectivity = QuoteConnectivity();
       await tester.pumpWidget(

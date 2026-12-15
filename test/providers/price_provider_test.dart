@@ -380,12 +380,15 @@ void main() {
     });
   });
 
-  testWidgets('FiatPrice rounds to whole currency units', (tester) async {
+  testWidgets('FiatPrice rounds to whole units by default and to minor units when asked', (tester) async {
     await withHarness(tester, (harness) async {
       await tester.pumpWidget(
         harness.priceApp(
           const Column(
-            children: [FiatPrice(satoshiAmount: 103448), FiatPrice(satoshiAmount: 103448, showApproximationSign: true)],
+            children: [
+              FiatPrice(satoshiAmount: 103448),
+              FiatPrice(satoshiAmount: 103448, roundToMinorUnit: true, showApproximationSign: true),
+            ],
           ),
         ),
       );
@@ -400,7 +403,7 @@ void main() {
       await tester.idle();
       await tester.pump();
       expect(find.text(r'$ 103'), findsOneWidget);
-      expect(find.text(r'≈ $ 103'), findsOneWidget);
+      expect(find.text(r'≈ $ 103.45'), findsOneWidget);
 
       harness.emit(FiatCode.USD, 0);
       await tester.idle();

@@ -37,6 +37,7 @@ class ReceiveAmountInfo extends StatelessWidget {
           FiatPrice(
             satoshiAmount: amountSats,
             textStyle: CoconutTypography.body2_14_Number.setColor(colors.secondaryText),
+            roundToMinorUnit: true,
             showApproximationSign: true,
             topSpacing: 4,
           ),

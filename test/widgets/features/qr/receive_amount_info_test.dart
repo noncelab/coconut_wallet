@@ -4,6 +4,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/common/qr_with_copy_text_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/wallet_detail_receive_address_screen.dart';
+import 'package:coconut_wallet/utils/fiat_input_quote.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_swap_line.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:coconut_wallet/widgets/common/buttons/copy_text_container.dart';
@@ -46,6 +47,20 @@ void main() {
     final fiatPrice = find.byType(FiatPrice);
     expect(find.descendant(of: fiatPrice, matching: fiat), findsOneWidget);
     expect(tester.getTopLeft(fiat).dy - tester.getBottomLeft(bitcoin).dy, 4);
+  });
+
+  testWidgets('typed 10.50 USD shows cents, same as the amount input line', (tester) async {
+    const quote = FiatInputQuote(FiatCode.USD, 100000);
+    final sats = quote.satsFromFiatText('10.50')!;
+    await tester.pumpWidget(
+      receiveAmountApp(
+        home: Scaffold(body: ReceiveAmountInfo(amountSats: sats)),
+        prices: QuotePrices(fiat: FiatCode.USD, price: 100000),
+        fiat: FiatCode.USD,
+      ),
+    );
+    expect('≈ ${quote.formatFiat(sats)}', r'≈ $ 10.50');
+    expect(find.descendant(of: find.byType(FiatPrice), matching: find.text(r'≈ $ 10.50')), findsOneWidget);
   });
 
   testWidgets('stale price keeps the fiat line; offline or no price hides it', (tester) async {
