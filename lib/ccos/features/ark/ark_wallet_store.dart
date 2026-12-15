@@ -5,6 +5,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/repository/secure_storage/hot_wallet_secret_repository.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 
 enum ArkSeedSource { created, restored }
@@ -173,12 +174,24 @@ class ArkWalletStore {
   }
 
   /// 정보와 이 저장소의 시드를 모두 지움. 정보 없이 남은 시드도 함께
+  List<ArkMovement> readRejectedSends() {
+    final encoded = _prefs.getStringOrNull(SharedPrefKeys.kArkWalletRejectedSends);
+    if (encoded == null) return const [];
+    return [for (final json in jsonDecode(encoded) as List) ArkMovement.fromRejectedJson(json as Map<String, dynamic>)];
+  }
+
+  Future<void> addRejectedSend(ArkMovement movement) => _prefs.setStringAndConfirm(
+    SharedPrefKeys.kArkWalletRejectedSends,
+    jsonEncode([for (final sent in readRejectedSends()) sent.toRejectedJson(), movement.toRejectedJson()]),
+  );
+
   Future<void> clear() async {
     for (final key in await _secrets.getSecretStorageKeys()) {
       await _secrets.delete(key);
     }
     await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWallet);
     await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletMemos);
+    await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletRejectedSends);
     await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletExit);
     await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletExitHistory);
   }

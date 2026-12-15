@@ -18,7 +18,7 @@ class ArkOnboardingFlow {
 
   Future<void> createNew() async {
     if (!await showArkConsentSheet(context) || !context.mounted) return;
-    _run((wallet) => wallet.createNew(), backUp: true);
+    _run((wallet) => wallet.createNew(holdForBackup: true), backUp: true);
   }
 
   Future<void> restore() {
@@ -60,7 +60,13 @@ class ArkOnboardingFlow {
       CoconutToast.showToast(context: context, text: t.ark_wallet.create_failed, isVisibleIcon: true);
       return;
     }
-    if (backUp && context.mounted) await startArkWalletBackup(context, wallet, allowSkip: true);
+    if (backUp) {
+      try {
+        if (context.mounted) await startArkWalletBackup(context, wallet, allowSkip: true);
+      } finally {
+        wallet.finishCreateBackup();
+      }
+    }
     await LocalNotificationService.instance.requestPermission();
   }
 }

@@ -170,6 +170,9 @@ enum ArkExitPhase { funding, exiting, waiting, claiming, done, failed }
 
 enum ArkExitFailure { expired, spent, funding }
 
+/// 서버 없이 출금을 끝내는 데 드는 대략의 블록. 서버를 기다리는 시간을 모르면 하루로 봄
+int arkExitBlocksNeeded(ArkExitQuote quote) => quote.waitBlocks ?? quote.txCount + 144;
+
 /// 노드가 거래를 받지 않기로 한 오류. 연결 오류처럼 다시 보내면 될 수 있는 것은 false
 bool isArkFundingRejected(Object error) {
   final text = error.toString().toLowerCase();

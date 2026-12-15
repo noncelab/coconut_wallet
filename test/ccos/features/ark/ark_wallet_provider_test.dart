@@ -69,9 +69,13 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
   final List<(ArkPaymentRail, String, int)> sent = [];
   final List<int> invoiceAmounts = [];
 
+  Completer<void>? syncGate;
+  bool recoveryPending = false;
+
   @override
   Future<void> sync(String fingerprint) async {
     syncCount++;
+    await syncGate?.future;
     throwIfServerTimesOut();
     if (syncError case final error?) throw error;
   }
@@ -153,7 +157,7 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
   }
 
   @override
-  Future<bool> isRecoveryPending(String fingerprint) async => false;
+  Future<bool> isRecoveryPending(String fingerprint) async => recoveryPending;
 
   @override
   Future<List<String>> listFingerprints() async => wallets.toList();
@@ -222,6 +226,19 @@ void main() {
     expect(provider.state, ArkWalletState.open);
     expect(provider.needsBackup, isTrue);
     expect(steps, [ArkCreateStep.creating, ArkCreateStep.ready]);
+  });
+
+  test('a wallet created from the start view stays in progress until its first backup screen closes', () async {
+    final provider = create();
+    final steps = <ArkCreateStep?>[];
+    provider.addListener(() => steps.add(provider.step));
+
+    await provider.createNew(holdForBackup: true);
+    expect(provider.step, ArkCreateStep.backingUp);
+    expect(provider.hasWallet, isTrue);
+
+    provider.finishCreateBackup();
+    expect(provider.step, ArkCreateStep.ready);
   });
 
   test('a restored wallet needs no backup', () async {
@@ -592,6 +609,21 @@ void main() {
       expect(provider.syncInterval, const Duration(seconds: 30));
     });
 
+    test('a Lightning send that is still on its way keeps syncing fast until it settles', () async {
+      final provider = create();
+      await provider.createNew();
+
+      backend.movements = [movement(7, subsystem: 'bark.lightning_send', kind: 'send', status: 'pending', sats: -2000)];
+      await provider.syncNow();
+      expect(provider.syncInterval, const Duration(seconds: 3));
+
+      backend.movements = [
+        movement(7, subsystem: 'bark.lightning_send', kind: 'send', status: 'successful', sats: -2000),
+      ];
+      await provider.syncNow();
+      expect(provider.syncInterval, const Duration(seconds: 30));
+    });
+
     test('a failed invoice stops the fast sync, though failed receives are hidden from history', () async {
       final provider = create();
       await provider.createNew();
@@ -676,18 +708,30 @@ void main() {
     expect(provider.movements.single.status, ArkMovementStatus.successful);
   });
 
-  test('the receive address is taken only after the first sync with the server', () async {
+  test('the receive address is taken once, right after opening, without waiting for a sync', () async {
+    backend.syncGate = Completer<void>();
     final provider = create();
     await provider.createNew();
+    await Future<void>.delayed(Duration.zero);
 
-    expect(provider.arkAddress, isNull);
-    expect(backend.addressCalls, 0);
-
-    await provider.syncNow();
     expect(provider.arkAddress, backend.address);
-
+    backend.syncGate!.complete();
     await provider.syncNow();
     expect(backend.addressCalls, 1);
+  });
+
+  test('while recovery is pending, the receive address waits for a sync', () async {
+    backend
+      ..recoveryPending = true
+      ..syncGate = Completer<void>();
+    final provider = create();
+    await provider.createNew();
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.arkAddress, isNull);
+
+    backend.syncGate!.complete();
+    await provider.syncNow();
+    expect(provider.arkAddress, backend.address);
   });
 
   group('renew', () {
@@ -770,21 +814,25 @@ void main() {
       expect(provider.memoOf(99), 'Coffee');
     });
 
-    test('a payment error without a movement or a memo does not write to storage', () async {
-      final store = _UnavailableMemoStore(prefs, secrets);
-      final provider = create(store: store);
-      await provider.createNew();
-      final cause = StateError('interrupted');
-      backend.sendError = ArkPaymentException(cause);
-      final result = await provider.send(ArkPaymentRail.ark, 'tark1to', 500, memo: 'Coffee');
-      expect(result.movementId, isNull);
-      expect(result.outcome, ArkSendOutcome.failed);
-      expect(store.attemptedMovementId, isNull);
+    test(
+      'a payment refused without a movement keeps its memo on the recorded attempt, no memo writes nothing',
+      () async {
+        final store = _UnavailableMemoStore(prefs, secrets);
+        final provider = create(store: store);
+        await provider.createNew();
+        final cause = StateError('interrupted');
+        backend.sendError = ArkPaymentException(cause);
+        final result = await provider.send(ArkPaymentRail.ark, 'tark1to', 500, memo: 'Coffee');
+        expect(result.movementId, isNull);
+        expect(result.outcome, ArkSendOutcome.failed);
+        expect(store.attemptedMovementId, isNegative);
+        store.attemptedMovementId = null;
 
-      backend.sendError = ArkPaymentException(cause, movementId: 5);
-      await provider.send(ArkPaymentRail.ark, 'tark1to', 500);
-      expect(store.attemptedMovementId, isNull);
-    });
+        backend.sendError = ArkPaymentException(cause, movementId: 5);
+        await provider.send(ArkPaymentRail.ark, 'tark1to', 500);
+        expect(store.attemptedMovementId, isNull);
+      },
+    );
 
     for (final paymentFailed in [false, true]) {
       test('a memo write failure preserves the send result when paymentFailed is $paymentFailed', () async {

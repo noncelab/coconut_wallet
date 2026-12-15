@@ -55,6 +55,7 @@ class ArkMovement {
     required this.subsystemKind,
     required this.metadataJson,
     required this.effectiveBalanceSats,
+    this.intendedBalanceSats = 0,
     required this.offchainFeeSats,
     required this.sentTo,
     required this.receivedOn,
@@ -66,6 +67,47 @@ class ArkMovement {
     this.lightningInvoice,
   });
 
+  /// bark가 기록을 남기지 않고 거절한 보내기. 앱이 직접 남김, ID는 음수
+  factory ArkMovement.rejectedSend({
+    required int id,
+    required bool lightning,
+    required String destination,
+    required int amountSats,
+    required DateTime at,
+  }) => ArkMovement(
+    id: id,
+    status: ArkMovementStatus.failed,
+    subsystemName: lightning ? 'bark.lightning_send' : 'bark.arkoor',
+    subsystemKind: 'send',
+    metadataJson: '{}',
+    effectiveBalanceSats: 0,
+    intendedBalanceSats: -amountSats,
+    offchainFeeSats: 0,
+    sentTo: [destination],
+    receivedOn: const [],
+    inputVtxoIds: const [],
+    outputVtxoIds: const [],
+    createdAt: at,
+    completedAt: at,
+    lightningInvoice: destination.toLowerCase().startsWith('ln') ? destination : null,
+  );
+
+  Map<String, Object> toRejectedJson() => {
+    'id': id,
+    'lightning': kind == ArkMovementKind.lightningSend,
+    'destination': sentTo.isEmpty ? '' : sentTo.first,
+    'sats': -intendedBalanceSats,
+    'at': createdAt.toIso8601String(),
+  };
+
+  static ArkMovement fromRejectedJson(Map<String, dynamic> json) => ArkMovement.rejectedSend(
+    id: json['id'] as int,
+    lightning: json['lightning'] as bool,
+    destination: json['destination'] as String,
+    amountSats: json['sats'] as int,
+    at: DateTime.parse(json['at'] as String),
+  );
+
   factory ArkMovement.fromBark(bark.Movement movement) => ArkMovement(
     id: movement.id,
     status: ArkMovementStatus.fromName(movement.status),
@@ -73,6 +115,7 @@ class ArkMovement {
     subsystemKind: movement.subsystemKind,
     metadataJson: movement.metadataJson,
     effectiveBalanceSats: movement.effectiveBalanceSats,
+    intendedBalanceSats: movement.intendedBalanceSats,
     offchainFeeSats: movement.offchainFeeSats,
     sentTo: movement.sentToAddresses,
     receivedOn: movement.receivedOnAddresses,
@@ -92,6 +135,9 @@ class ArkMovement {
   final String subsystemKind;
   final String metadataJson;
   final int effectiveBalanceSats;
+
+  /// 보내려던 금액. 실패하면 [effectiveBalanceSats]는 0
+  final int intendedBalanceSats;
   final int offchainFeeSats;
   final List<String> sentTo;
   final List<String> receivedOn;
@@ -128,7 +174,14 @@ class ArkMovement {
 
   bool get isFailed => status == ArkMovementStatus.failed || status == ArkMovementStatus.canceled;
 
-  bool get isSend => effectiveBalanceSats < 0;
+  /// 아크·라이트닝으로 보내다 실패함. 잔액은 그대로
+  bool get isFailedSend =>
+      isFailed && (kind == ArkMovementKind.arkSend || kind == ArkMovementKind.lightningSend) && intendedBalanceSats < 0;
+
+  bool get isSend => effectiveBalanceSats < 0 || isFailedSend;
+
+  /// 목록·상세에 보일 금액. 실패한 보내기는 보내려던 금액
+  int get displaySats => isFailedSend ? intendedBalanceSats : effectiveBalanceSats;
 
   bool get isLightning => kind == ArkMovementKind.lightningSend || kind == ArkMovementKind.lightningReceive;
 
@@ -158,7 +211,7 @@ class ArkMovement {
 
   /// 바뀐 것이 없는 실패·취소, 서버가 시작조차 하지 않은 라이트닝 보내기(bark 0.7.1은 계속 대기로 둠)는 숨김
   bool get isVisibleInHistory {
-    if (effectiveBalanceSats != 0) return true;
+    if (effectiveBalanceSats != 0 || isFailedSend) return true;
     if (isFailed) return false;
     return !(kind == ArkMovementKind.lightningSend && isPending);
   }

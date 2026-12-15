@@ -200,6 +200,32 @@ void main() {
     });
   });
 
+  test('the time an exit takes counts each transaction and the wait, a day when the wait is unknown', () {
+    const quote = ArkExitQuote(
+      vtxoIds: ['a'],
+      amountSats: 1,
+      feeSats: 0,
+      txCount: 3,
+      feeRateSatPerVb: 1,
+      firstExpiryHeight: 1,
+    );
+    expect(arkExitBlocksNeeded(quote), 3 + 144);
+    expect(
+      arkExitBlocksNeeded(
+        const ArkExitQuote(
+          vtxoIds: ['a'],
+          amountSats: 1,
+          feeSats: 0,
+          txCount: 3,
+          feeRateSatPerVb: 1,
+          firstExpiryHeight: 1,
+          exitDelta: 12,
+        ),
+      ),
+      15,
+    );
+  });
+
   late _Steps steps;
   setUp(() => steps = _Steps());
 

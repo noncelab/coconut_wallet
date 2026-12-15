@@ -11,6 +11,7 @@ enum ArkReceiveFormat { paymentRequest, lightningInvoice, arkAddress }
 
 class ArkReceiveViewModel extends ChangeNotifier {
   ArkReceiveViewModel(this._wallet) {
+    _seenAddress = _wallet.arkAddress;
     _wallet.addListener(_onWalletChanged);
     _wallet.showReceiveScreen();
     _arkReceived = _wallet.received.listen(_onReceived);
@@ -115,7 +116,14 @@ class ArkReceiveViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? _seenAddress;
+
   void _onWalletChanged() {
+    final address = arkAddress;
+    if (address != _seenAddress) {
+      _seenAddress = address;
+      notifyListeners();
+    }
     final invoice = _invoice;
     if (invoice == null) return;
     final received = _wallet.receivedInvoiceSats(invoice);

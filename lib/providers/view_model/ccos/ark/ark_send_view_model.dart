@@ -5,12 +5,29 @@ import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/utils/logger.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
 import 'package:flutter/foundation.dart';
 
 enum ArkSendProblem { unknown, onchainNotYet, wrongNetwork, expiredInvoice, unsupported, notEnoughBalance, feeFailed }
 
 /// 아크 지갑 보내기. 받는 곳 → (필요하면) 금액 → 최종 확인
+enum ArkSendFailure { alreadyPaid, expired, insufficientFunds, noRoute, serverDown }
+
 class ArkSendViewModel extends ChangeNotifier {
+  /// bark·서버 오류에서 사용자에게 알릴 실패 이유, 알 수 없으면 null
+  static ArkSendFailure? failureOf(Object? error) {
+    if (error == null) return null;
+    if (error is ArkServerDownException || error is ArkServerTimeoutException) return ArkSendFailure.serverDown;
+    final text = error.toString().toLowerCase();
+    if (text.contains('already been paid') || text.contains('already paid')) return ArkSendFailure.alreadyPaid;
+    if (text.contains('invoice expired') || text.contains('invoice has expired')) return ArkSendFailure.expired;
+    if (text.contains('insufficient money') || text.contains('insufficient funds')) {
+      return ArkSendFailure.insufficientFunds;
+    }
+    if (text.contains('no route')) return ArkSendFailure.noRoute;
+    return null;
+  }
+
   /// 보류되거나 오류가 난 보내기도 bark가 거래를 남겼으면 그 상태를 따라감
   static ArkSendOutcome? settledOutcome(ArkSendOutcome? outcome, ArkMovementStatus? status) {
     if (outcome == null || outcome == ArkSendOutcome.sent || status == null) return outcome;

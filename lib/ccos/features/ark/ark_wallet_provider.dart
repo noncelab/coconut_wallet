@@ -20,7 +20,7 @@ import 'package:flutter/widgets.dart';
 
 enum ArkWalletState { none, opening, open, failed }
 
-enum ArkCreateStep { creating, restoring, findingFunds, ready }
+enum ArkCreateStep { creating, backingUp, restoring, findingFunds, ready }
 
 enum ArkSendOutcome { sent, pending, failed }
 
@@ -99,7 +99,12 @@ class ArkWalletProvider extends ChangeNotifier {
 
   /// 받기 화면이 떠 있으면 아크로 받은 결제는 그 화면의 완료 화면이 알림
   int _receiveScreens = 0;
-  void showReceiveScreen() => _receiveScreens++;
+  void showReceiveScreen() {
+    _receiveScreens++;
+    final info = _info;
+    if (_arkAddress == null && info != null) unawaited(_prepareAddress(info.fingerprint).catchError((Object _) {}));
+  }
+
   void hideReceiveScreen() => _receiveScreens = _receiveScreens > 0 ? _receiveScreens - 1 : 0;
   bool get isReceiveScreenOpen => _receiveScreens > 0;
 
@@ -275,7 +280,16 @@ class ArkWalletProvider extends ChangeNotifier {
   bool get canRenewDue => vtxosToRenew.isNotEmpty && renewAmount >= ArkVtxo.minRenewSats;
 
   /// 인보이스를 보여 주는 동안은 받은 결제를 빨리 수령하도록 짧게
-  Duration get syncInterval => _awaitedInvoices.isEmpty ? _normalSync : _invoiceSync;
+  Duration get syncInterval => _awaitedInvoices.isEmpty && !_hasPendingLightningSend ? _normalSync : _invoiceSync;
+
+  bool get _hasPendingLightningSend =>
+      _movements.any((movement) => movement.kind == ArkMovementKind.lightningSend && movement.isPending);
+
+  Duration? _syncPace;
+
+  void _keepSyncPace() {
+    if (_syncTimer != null && _syncPace != syncInterval) _startSync();
+  }
 
   /// 지갑이 열려 잔액을 읽은 상태
   bool get isBalanceKnown => _state == ArkWalletState.open;
@@ -289,15 +303,21 @@ class ArkWalletProvider extends ChangeNotifier {
     return result;
   }
 
-  Future<void> createNew() => _serial(() async {
+  /// [holdForBackup]이면 [finishCreateBackup]까지 만드는 중으로 둠
+  Future<void> createNew({bool holdForBackup = false}) => _serial(() async {
     _setStep(ArkCreateStep.creating);
     final mnemonic = await _generateMnemonic();
-    await _create(mnemonic, ArkSeedSource.created);
+    await _create(mnemonic, ArkSeedSource.created, holdForBackup: holdForBackup);
   });
+
+  /// 만든 직후 백업 화면을 마침
+  void finishCreateBackup() {
+    if (_step == ArkCreateStep.backingUp) _setStep(ArkCreateStep.ready);
+  }
 
   Future<void> restore(Uint8List mnemonic) => _serial(() => _create(mnemonic, ArkSeedSource.restored));
 
-  Future<void> _create(Uint8List mnemonic, ArkSeedSource source) async {
+  Future<void> _create(Uint8List mnemonic, ArkSeedSource source, {bool holdForBackup = false}) async {
     final restore = source == ArkSeedSource.restored;
     try {
       if (restore) _setStep(ArkCreateStep.restoring);
@@ -309,10 +329,11 @@ class ArkWalletProvider extends ChangeNotifier {
       _info = await _store.save(mnemonic: mnemonic, fingerprint: fingerprint, source: source);
       await _readServerInfo(fingerprint);
       _state = ArkWalletState.open;
-      _setStep(ArkCreateStep.ready);
+      _setStep(holdForBackup ? ArkCreateStep.backingUp : ArkCreateStep.ready);
       await _loadActivity(fingerprint);
       await _readRemindersAllowed();
       _startSync();
+      unawaited(_prepareAddress(fingerprint).catchError((Object _) {}));
       unawaited(syncNow());
     } catch (_) {
       await _backend.wipeAll();
@@ -371,6 +392,8 @@ class ArkWalletProvider extends ChangeNotifier {
     notifyListeners();
     if (!await _checkServer()) await _checkServer();
     _startSync();
+    final opened = _info;
+    if (opened != null) unawaited(_prepareAddress(opened.fingerprint).catchError((Object _) {}));
     unawaited(syncNow());
   }
 
@@ -522,17 +545,38 @@ class ArkWalletProvider extends ChangeNotifier {
   Future<void> _loadActivity(String fingerprint, {bool afterSync = false}) async {
     final history = await _backend.history(fingerprint);
     _statuses = {for (final movement in history) movement.id: movement.status};
+    final rejected = _store.readRejectedSends().where(
+      (sent) =>
+          !history.any(
+            (movement) =>
+                movement.sentTo.contains(sent.sentTo.first) &&
+                movement.createdAt.difference(sent.createdAt).abs() < const Duration(minutes: 2),
+          ),
+    );
     _movements = mergeArkExits(
-      history.where((movement) => movement.isVisibleInHistory).toList()
+      [...history.where((movement) => movement.isVisibleInHistory), ...rejected]
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp)),
     );
     _announceReceived();
     await _pruneAwaitedInvoices(fingerprint, history);
-    if (afterSync && _arkAddress == null && _serverStatus != ArkServerStatus.down) {
-      _arkAddress = await _server(() => _backend.newArkAddress(fingerprint));
-    }
+    if (afterSync) await _prepareAddress(fingerprint, afterSync: true);
+    _keepSyncPace();
     notifyListeners();
   }
+
+  /// 받기 화면을 열자마자 보이도록 동기화를 기다리지 않고 미리 만듦. 복구가 남은 지갑은 쓴 주소를 다시 줄 수 있어 동기화 뒤에
+  Future<void> _prepareAddress(String fingerprint, {bool afterSync = false}) {
+    if (_arkAddress != null || _serverStatus == ArkServerStatus.down) return Future.value();
+    if (_isRecoveryPending && !afterSync) return Future.value();
+    return _addressRequest ??= _server(() => _backend.newArkAddress(fingerprint))
+        .then((address) {
+          _arkAddress = address;
+          notifyListeners();
+        })
+        .whenComplete(() => _addressRequest = null);
+  }
+
+  Future<void>? _addressRequest;
 
   void _announceReceived() {
     final settled = [
@@ -551,7 +595,8 @@ class ArkWalletProvider extends ChangeNotifier {
   void _startSync() {
     if (!_autoSync) return;
     _syncTimer?.cancel();
-    _syncTimer = Timer.periodic(syncInterval, (_) => syncNow());
+    _syncPace = syncInterval;
+    _syncTimer = Timer.periodic(_syncPace!, (_) => syncNow());
     _lifecycle ??= AppLifecycleListener(
       onPause: () {
         _syncTimer?.cancel();
@@ -652,6 +697,9 @@ class ArkWalletProvider extends ChangeNotifier {
       Logger.error('ArkWalletProvider: send did not start: $error');
       exceptionResult = ArkSendResult(ArkSendOutcome.failed, error: error);
     }
+    if (exceptionResult?.outcome == ArkSendOutcome.failed && movementId == null) {
+      movementId = await _recordRejectedSend(rail, destination, amountSats);
+    }
     if (movementId != null && memo != null) {
       try {
         await _setMemo(movementId, memo);
@@ -668,6 +716,25 @@ class ArkWalletProvider extends ChangeNotifier {
     };
     return ArkSendResult(outcome, movementId: movementId);
   });
+
+  /// 사용자가 보냈지만 bark가 기록 없이 거절한 보내기를 내역에 남김
+  Future<int?> _recordRejectedSend(ArkPaymentRail rail, String destination, int amountSats) async {
+    final now = _now();
+    final movement = ArkMovement.rejectedSend(
+      id: -now.microsecondsSinceEpoch,
+      lightning: rail == ArkPaymentRail.lightningInvoice || rail == ArkPaymentRail.lightningAddress,
+      destination: destination,
+      amountSats: amountSats,
+      at: now,
+    );
+    try {
+      await _store.addRejectedSend(movement);
+      return movement.id;
+    } catch (error) {
+      Logger.error('ArkWalletProvider: could not record a rejected send (${error.runtimeType})');
+      return null;
+    }
+  }
 
   Future<void> _refreshAfterSend(String fingerprint) async {
     try {

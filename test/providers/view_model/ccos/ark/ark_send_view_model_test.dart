@@ -7,6 +7,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/providers/view_model/ccos/ark/ark_send_view_model.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../ccos/features/ark/ark_test_fakes.dart';
@@ -282,5 +283,18 @@ void main() {
       expect(viewModel.invoiceMinutesLeft, isNull);
       expect(viewModel.canContinue, isFalse);
     });
+  });
+
+  test('known bark and server errors become reasons the user can read, the rest none', () {
+    expect(ArkSendViewModel.failureOf(StateError('Invoice has already been paid')), ArkSendFailure.alreadyPaid);
+    expect(ArkSendViewModel.failureOf('bad user input: invoice expired'), ArkSendFailure.expired);
+    expect(
+      ArkSendViewModel.failureOf('Insufficient money available. Needed 0.00002 BTC but 0 BTC is available'),
+      ArkSendFailure.insufficientFunds,
+    );
+    expect(ArkSendViewModel.failureOf('payment failed: no route'), ArkSendFailure.noRoute);
+    expect(ArkSendViewModel.failureOf(const ArkServerDownException()), ArkSendFailure.serverDown);
+    expect(ArkSendViewModel.failureOf('boom'), isNull);
+    expect(ArkSendViewModel.failureOf(null), isNull);
   });
 }

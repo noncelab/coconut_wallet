@@ -13,7 +13,7 @@ class ArkWalletProgressView extends StatelessWidget {
   static bool isInProgress(ArkCreateStep? step) => step != null && step != ArkCreateStep.ready;
 
   String get _label => switch (step) {
-    ArkCreateStep.creating => t.ark_wallet.step_creating,
+    ArkCreateStep.creating || ArkCreateStep.backingUp => t.ark_wallet.step_creating,
     ArkCreateStep.restoring => t.ark_wallet.step_restoring,
     ArkCreateStep.findingFunds => t.ark_wallet.step_finding_funds,
     ArkCreateStep.ready => '',

@@ -143,6 +143,7 @@ class SharedPrefKeys {
     kWalletIdsWithUnacknowledgedOlderToAfterBackupUpdate,
     kArkWallet,
     kArkWalletMemos,
+    kArkWalletRejectedSends,
     kArkWalletUnit,
     kArkWalletExit,
     kArkWalletExitHistory,
@@ -161,6 +162,7 @@ class SharedPrefKeys {
 
   /// 아크 거래 메모, 거래 id → 메모
   static const String kArkWalletMemos = 'ark_wallet_memos_v1';
+  static const String kArkWalletRejectedSends = 'ark_wallet_rejected_sends_v1';
 
   /// 아크 지갑 금액 단위(sats 또는 ₿), 코코넛 단위 설정과 따로
   static const String kArkWalletUnit = 'ark_wallet_unit_v1';
