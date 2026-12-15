@@ -373,14 +373,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(focusOf(addressField).hasFocus, isTrue);
 
-    final page = tester.getRect(find.byType(PageView).first);
-    await tester.tapAt(Offset(page.center.dx, page.top + 60));
+    // 짧은 금액은 행 중앙에 단위 버튼이 놓일 수 있어 실제 숫자 위치를 누른다.
+    final number = find.descendant(of: find.byType(PageView).first, matching: find.text('0'));
+    await tester.tapAt(tester.getCenter(number));
     await tester.pump(const Duration(milliseconds: 300));
     expect(focusOf(addressField).hasFocus, isFalse);
     expect(focusOf(amountField).hasFocus, isTrue, reason: '한 번 누르면 바로 금액 키보드가 떠야 한다');
 
     // 금액 키보드가 떠 있을 때 금액 영역을 다시 누르면 지금처럼 키보드를 닫는다.
-    await tester.tapAt(Offset(page.center.dx, page.top + 60));
+    await tester.tapAt(tester.getCenter(number));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(focusOf(amountField).hasFocus, isFalse);
+
+    // 숫자 아랫부분은 환산 줄과 겹친다. 그곳을 눌러도 금액 영역처럼 키보드를 열고 닫는다.
+    final numberBottom = Offset(tester.getCenter(number).dx, tester.getRect(number).bottom - 4);
+    await tester.tap(addressField.first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tapAt(numberBottom);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(focusOf(addressField).hasFocus, isFalse);
+    expect(focusOf(amountField).hasFocus, isTrue, reason: '숫자 아랫부분도 금액 영역이다');
+    await tester.tapAt(numberBottom);
     await tester.pump(const Duration(milliseconds: 300));
     expect(focusOf(amountField).hasFocus, isFalse);
     // 주소 포커스 때 예약된 1초 뒤 확인 타이머를 끝낸다.

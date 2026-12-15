@@ -39,11 +39,15 @@ class SingleTextFieldBottomSheet extends StatefulWidget {
     this.controller,
     this.onChanged,
     this.belowField,
+    this.textOverlayBuilder,
+    this.textColor,
   });
 
   final TextEditingController? controller;
   final ValueChanged<String>? onChanged;
   final Widget? belowField;
+  final CoconutTextOverlayBuilder? textOverlayBuilder;
+  final Color? textColor;
   final String? originalText;
   final void Function(String) onComplete;
   final String placeholder;
@@ -327,6 +331,8 @@ class _SingleTextFieldBottomSheetState extends State<SingleTextFieldBottomSheet>
       controller: _controller,
       focusNode: _focusNode,
       onChanged: _onChanged,
+      textColor: widget.textColor,
+      textOverlayBuilder: widget.textOverlayBuilder,
       height: 54,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       textInputType: widget.keyboardType,

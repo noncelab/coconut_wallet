@@ -125,7 +125,10 @@ class SendScreen extends StatefulWidget {
 
 class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   /// 수신자 카드의 `모두 보내기` 버튼 중앙과 맞춘 안내 말풍선의 y 좌표.
-  double get _addRecipientHintCenterY => 95 + _recipientLineHeight;
+  double get _addRecipientHintCenterY => 95 + _recipientLineHeight - _conversionLift;
+
+  /// The conversion line sits this much into the amount row's bottom space.
+  static const double _conversionLift = 8;
   double get _recipientLineHeight => _viewModel.recipientList.isEmpty ? 0 : FiatSwapLine.height;
 
   final GlobalKey _viewMoreButtonKey = GlobalKey();
@@ -1384,7 +1387,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
             color: Colors.transparent,
             padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
             child: Selector<SendViewModel, String>(
-              selector: (_, vm) => vm.isFiatMode ? vm.fiat.code : vm.currentUnit.symbol,
+              selector: (_, vm) => vm.currentUnit.symbol,
               builder: (context, unitLabel, child) {
                 return Row(
                   children: [
@@ -1983,6 +1986,118 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
     );
   }
 
+  /// 모두 보내기 금액에는 단위 버튼이 없으므로 숫자 옆에 비트코인 단위를 그대로 보여 준다.
+  Widget _amountWithUnit(String value, BitcoinUnit unit, Color color) {
+    final number = Text(value, style: CoconutTypography.heading2_28_NumberBold.setColor(color));
+    final symbol = Text(unit.symbol, style: CoconutTypography.heading4_18_Number.setColor(color));
+    final prefix = unit.isPrefixSymbol;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: prefix ? CrossAxisAlignment.center : CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: prefix ? [symbol, CoconutLayout.spacing_100w, number] : [number, CoconutLayout.spacing_100w, symbol],
+    );
+  }
+
+  Widget _buildRecipientAmount({
+    required String amountText,
+    required BitcoinUnit unit,
+    required FiatSwapLine line,
+    required Color color,
+    required bool readOnly,
+    required bool insufficient,
+  }) {
+    final fiat = line.fiatMode;
+    final value =
+        amountText.isEmpty
+            ? '0'
+            : fiat
+            ? amountText
+            : amountText.toBtcDisplayString();
+    final number = SizedBox(
+      height: kAmountHeight,
+      child: FittedBox(
+        child:
+            insufficient
+                ? Text(
+                  t.send_screen.max_mode_insufficient_balance,
+                  style: CoconutTypography.heading3_21_Bold.setColor(context.coconutColors.danger),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                )
+                : readOnly
+                ? _amountWithUnit(value, unit, color)
+                : Text(value, style: CoconutTypography.heading2_28_NumberBold.setColor(color)),
+      ),
+    );
+    final idle = _hotWalletSigningStage == _SendHotWalletSigningStage.idle;
+    // The tap target extends into the space above the conversion without pushing the text down.
+    final lineTop = kAmountHeight - _conversionLift;
+    return AbsorbPointer(
+      absorbing: !idle,
+      child: SizedBox(
+        height: lineTop + FiatSwapLine.height,
+        child: Stack(
+          children: [
+            // The conversion is drawn from lineTop, under the number's bottom space, but only takes taps below
+            // the number. Taps on the number itself reach the amount panel behind it.
+            Positioned.fill(top: lineTop, child: IgnorePointer(child: line)),
+            Positioned.fill(
+              top: kAmountHeight,
+              child: TextFieldTapRegion(
+                child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: () {}),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 44,
+              child: Opacity(
+                opacity: idle ? 1 : 0,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Flexible(
+                        child: IgnorePointer(
+                          child:
+                              readOnly
+                                  ? number
+                                  : LayoutBuilder(
+                                    builder:
+                                        (_, constraints) => FiatSwapGlide(
+                                          text: value,
+                                          fiatMode: fiat,
+                                          maxWidth: constraints.maxWidth,
+                                          child: number,
+                                        ),
+                                  ),
+                        ),
+                      ),
+                      if (!readOnly)
+                        FiatSwapButton(
+                          label: fiat ? _viewModel.fiat.code : unit.symbol,
+                          fiatMode: fiat,
+                          enabled: line.canSwap,
+                          onSwap: _swapAmountUnit,
+                          height: 44,
+                          contentHeight: kAmountHeight,
+                          spacing: 8,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildRecipientPage(BuildContext context, int index) {
     return Stack(
       children: [
@@ -2031,8 +2146,6 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                 },
                 builder: (context, data, child) {
                   final (amountText, line, unit, fiat, error, readOnly, insufficient) = data;
-                  final prefix = fiat || unit.isPrefixSymbol;
-                  final symbol = fiat ? _viewModel.fiat.symbol : unit.symbol;
                   final colors = context.coconutColors;
                   final amountTextColor =
                       error
@@ -2052,64 +2165,13 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
 
                   return Column(
                     children: [
-                      Opacity(
-                        opacity: _hotWalletSigningStage == _SendHotWalletSigningStage.idle ? 1 : 0,
-                        child: IgnorePointer(
-                          child: SizedBox(
-                            height: kAmountHeight,
-                            child: FiatSwapTransition(
-                              fiatMode: fiat,
-                              child: FittedBox(
-                                child:
-                                    insufficient
-                                        ? Text(
-                                          t.send_screen.max_mode_insufficient_balance,
-                                          style: CoconutTypography.heading3_21_Bold.setColor(
-                                            context.coconutColors.danger,
-                                          ),
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 1,
-                                        )
-                                        : Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment:
-                                              prefix ? CrossAxisAlignment.center : CrossAxisAlignment.baseline,
-                                          textBaseline: TextBaseline.alphabetic,
-                                          children: [
-                                            if (prefix) ...[
-                                              Text(
-                                                symbol,
-                                                style: CoconutTypography.heading4_18_Number.setColor(amountTextColor),
-                                              ),
-                                              CoconutLayout.spacing_100w,
-                                            ],
-                                            Text(
-                                              amountText.isEmpty
-                                                  ? '0'
-                                                  : fiat
-                                                  ? amountText
-                                                  : amountText.toBtcDisplayString(),
-                                              style: CoconutTypography.heading2_28_NumberBold.setColor(amountTextColor),
-                                            ),
-                                            if (!prefix) ...[
-                                              CoconutLayout.spacing_100w,
-                                              Text(
-                                                symbol,
-                                                style: CoconutTypography.heading4_18_Number.setColor(amountTextColor),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      AbsorbPointer(
-                        absorbing: _hotWalletSigningStage != _SendHotWalletSigningStage.idle,
-                        child: TextFieldTapRegion(
-                          child: FiatSwapLine(fiatMode: fiat, text: line, onSwap: readOnly ? null : _swapAmountUnit),
-                        ),
+                      _buildRecipientAmount(
+                        amountText: amountText,
+                        unit: unit,
+                        color: amountTextColor,
+                        line: FiatSwapLine(fiatMode: fiat, text: line),
+                        readOnly: readOnly,
+                        insufficient: insufficient,
                       ),
                       CoconutLayout.spacing_200h,
                       Selector<SendViewModel, Tuple3<int, bool, bool>>(

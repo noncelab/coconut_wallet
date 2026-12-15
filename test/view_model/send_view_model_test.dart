@@ -350,6 +350,38 @@ void main() {
       });
     }
 
+    test('toggleUnit changes the bitcoin display without re-quoting fiat or leaving fiat mode', () {
+      vm.setAmountText(99, 0);
+      vm.addRecipient();
+      vm.setCurrentPage(1);
+      vm.setAmountText(103448, 1);
+      prices.publish(145000000);
+      expect(vm.swapAmountUnit(), isTrue);
+      vm.editAmount('150,000');
+      final inputs = [vm.amountInputText(0), vm.amountInputText(1)];
+      prices.publish(290000000);
+
+      vm.toggleUnit();
+      expect(vm.currentUnit, BitcoinUnit.sats);
+      expect(vm.isFiatMode, isTrue);
+      expect([vm.amountInputText(0), vm.amountInputText(1)], inputs);
+      expect(vm.recipientList.map((r) => r.amount), ['99', '103448']);
+      expect(vm.amountLineText(1), '≈ 103,448 sats');
+
+      vm.toggleUnit();
+      expect(vm.currentUnit, BitcoinUnit.bip177);
+      expect(vm.isFiatMode, isTrue);
+      expect([vm.amountInputText(0), vm.amountInputText(1)], inputs);
+      expect(vm.recipientList.map((r) => r.amount), ['99', '103448']);
+      expect(vm.amountLineText(1), allOf(contains(BitcoinUnit.bip177.symbol), contains('103,448')));
+
+      vm.toggleUnit();
+      expect(vm.currentUnit, BitcoinUnit.btc);
+      expect(vm.isFiatMode, isTrue);
+      expect(vm.amountInputText(1), '150,000');
+      expect(vm.recipientList.map((r) => r.amount), ['0.00000099', '0.00103448']);
+    });
+
     test('ticks and lossy round trips preserve each canonical bitcoin amount', () {
       vm.setAmountText(99, 0);
       vm.addRecipient();

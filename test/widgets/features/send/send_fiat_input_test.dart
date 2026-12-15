@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
@@ -28,7 +29,8 @@ import '../../../fixtures/send_fiat_amount_app.dart';
 
 Finder get _amount => find.byWidgetPredicate((w) => w is TextField && w.showCursor == false);
 TextEditingController _controller(WidgetTester t) => t.widget<TextField>(_amount).controller!;
-Finder get _line => find.byType(FiatSwapLine).hitTestable();
+Finder get _line => find.byType(FiatSwapLine);
+Finder get _button => find.byType(FiatSwapButton).hitTestable();
 Finder get _addressField => find.byWidgetPredicate((w) => w is EditableText && w.keyboardType == TextInputType.text);
 Finder get _draftMenuButton => find.byType(CoconutAppBarActionButton).last;
 
@@ -54,7 +56,7 @@ Future<CoconutPulldownMenuItem> _openDraftMenu(WidgetTester tester, String title
 }
 
 Future<void> _swap(WidgetTester tester) async {
-  await tester.tap(_line);
+  await tester.tap(_button);
   await pumpSendTransition(tester);
 }
 
@@ -76,6 +78,110 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 2));
     }
+  });
+
+  sendTest('one unit button stays anchored to the fading numbers and follows typing on the first frame', (
+    tester,
+  ) async {
+    final app = SendFiatFixture(unit: BitcoinUnit.btc, preselected: false);
+    await app.open(tester);
+    await _edit(tester, '0.001');
+    await pumpSendTransition(tester);
+    final button = find.byType(FiatSwapButton);
+    final chip = find.descendant(of: button, matching: find.byType(ShrinkAnimationButton));
+    final number = find.descendant(of: find.byType(PageView), matching: find.text('0.001'));
+    final before = tester.getTopLeft(button).dx;
+    final state = tester.state(chip);
+    final semantics = tester.getSemantics(find.bySemanticsLabel(t.swap_input_unit)).getSemanticsData();
+    expect(semantics.value, 'BTC');
+    expect(semantics.flagsCollection.isEnabled, isTrue);
+    expect(semantics.hasAction(SemanticsAction.tap), isTrue);
+    await tester.tapAt(tester.getCenter(find.text('≈ ₩ 145,000')));
+    await tester.pump();
+    expect(app.vm(tester).isFiatMode, isFalse);
+
+    await tester.tap(find.descendant(of: button, matching: find.text('BTC')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(button, findsOneWidget);
+    expect(tester.state(chip), same(state));
+    expect(find.bySemanticsLabel(t.swap_input_unit), findsOneWidget);
+    expect(find.descendant(of: button, matching: find.text('BTC')), findsOneWidget);
+    expect(find.descendant(of: button, matching: find.text('KRW')), findsOneWidget);
+    final during = tester.getTopLeft(button).dx;
+    expect(tester.getTopRight(number).dx, closeTo(during, 0.01));
+    expect(find.text('≈ ₩ 145,000'), findsOneWidget);
+    expect(find.text('≈ 0.001 BTC'), findsOneWidget);
+    await pumpSendTransition(tester);
+    final after = tester.getTopLeft(button).dx;
+    expect(during, greaterThan(before));
+    expect(during, lessThan(after));
+    expect(find.text('₩'), findsNothing);
+    expect(tester.widget<TextField>(_amount).focusNode!.hasFocus, isTrue);
+
+    await _edit(tester, '15000000');
+    final firstFrame = tester.getRect(button);
+    expect(firstFrame.left, greaterThan(after));
+    final typed = find.descendant(of: find.byType(PageView), matching: find.text('15,000,000'));
+    expect(
+      (tester.getTopLeft(typed).dx + firstFrame.right) / 2,
+      closeTo(tester.getCenter(find.byType(PageView)).dx, 0.01),
+    );
+    await pumpSendTransition(tester);
+    expect(tester.getRect(button), firstFrame);
+  });
+
+  sendTest('the toolbar cycles the bitcoin unit while the input stays in KRW', (tester) async {
+    final app = SendFiatFixture(unit: BitcoinUnit.btc, preselected: false);
+    await app.open(tester);
+    await _swap(tester);
+    await _edit(tester, '150000');
+    tester.view.viewInsets = FakeViewPadding(bottom: 240 * tester.view.devicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    await pumpSendTransition(tester);
+    final toolbar = find.byKey(const ValueKey('send-keyboard-toolbar'));
+    for (final unit in [BitcoinUnit.btc, BitcoinUnit.sats, BitcoinUnit.bip177]) {
+      await tester.tap(find.descendant(of: toolbar, matching: find.text(unit.symbol)));
+      await pumpSendTransition(tester);
+      final next = unit.next;
+      expect(app.vm(tester).currentUnit, next);
+      expect(app.vm(tester).isFiatMode, isTrue);
+      expect(_controller(tester).text, '150,000');
+      expect(find.descendant(of: _button, matching: find.text('KRW')), findsOneWidget);
+      if (!next.isBip177Unit) {
+        expect(find.text(next.isBtcUnit ? '≈ 0.0010 3448 BTC' : '≈ 103,448 sats'), findsOneWidget);
+      }
+      expect(tester.widget<TextField>(_amount).focusNode!.hasFocus, isTrue);
+    }
+  });
+
+  sendTest('the incoming fiat amount rises into place like the conversion line', (tester) async {
+    final app = SendFiatFixture(unit: BitcoinUnit.btc, preselected: false);
+    await app.open(tester);
+    await _edit(tester, '0.001');
+    await tester.tap(_button);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    final incoming = find.descendant(of: find.byType(PageView), matching: find.text('145,000'));
+    final during = tester.getTopLeft(incoming).dy;
+    await pumpSendTransition(tester);
+    expect(during, greaterThan(tester.getTopLeft(incoming).dy));
+  });
+
+  sendTest('a toolbar unit change switches the button label on the same frame as the number', (tester) async {
+    final app = SendFiatFixture(unit: BitcoinUnit.btc, preselected: false);
+    await app.open(tester);
+    await _edit(tester, '0.001');
+    tester.view.viewInsets = FakeViewPadding(bottom: 240 * tester.view.devicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    await pumpSendTransition(tester);
+    final toolbar = find.byKey(const ValueKey('send-keyboard-toolbar'));
+    await tester.tap(find.descendant(of: toolbar, matching: find.text(BitcoinUnit.btc.symbol)));
+    await tester.pump();
+    expect(find.descendant(of: find.byType(PageView), matching: find.text('100,000')), findsOneWidget);
+    expect(find.descendant(of: _button, matching: find.text(BitcoinUnit.sats.symbol)), findsOneWidget);
+    expect(find.descendant(of: _button, matching: find.text(BitcoinUnit.btc.symbol)), findsNothing);
+    await pumpSendTransition(tester);
   });
 
   sendTest('P2P prefill, fiat typing and a draft round trip preserve integer sats and unit', (tester) async {
@@ -389,6 +495,9 @@ void main() {
     expect(vm.isMaxMode, isTrue);
     expect(tester.widget<FiatSwapLine>(_line).fiatMode, isFalse);
     expect(find.bySemanticsLabel(t.swap_input_unit).hitTestable(), findsNothing);
+    expect(_button, findsNothing);
+    // Without the unit button the read-only amount still names its unit.
+    expect(find.descendant(of: find.byType(PageView), matching: find.text(vm.currentUnit.symbol)), findsOneWidget);
     final maxAmount = vm.recipientList.last.amount;
     pages.jumpToPage(0);
     await pumpSendTransition(tester);
@@ -446,7 +555,9 @@ void main() {
     }
   }
 
-  sendTest('taps on the faded swap line keep the amount keyboard closed during hot-wallet signing', (tester) async {
+  sendTest('taps on the hidden button and conversion keep the amount keyboard closed during hot-wallet signing', (
+    tester,
+  ) async {
     final sink = _analyticsSink();
     final app = SendFiatFixture(
       hotWallet: true,
@@ -468,7 +579,7 @@ void main() {
     expect((vm.isFiatMode, swaps.length), (false, 2));
     final amountBeforeSigning = vm.recipientList.single.amount;
     final line = find.byType(FiatSwapLine);
-    final button = find.descendant(of: line, matching: find.byType(ShrinkAnimationButton));
+    final button = find.byType(FiatSwapButton);
     final centre = tester.getCenter(button.hitTestable());
     final nearBottom = Offset(centre.dx, tester.getRect(line).bottom - 2);
     await tester.tap(find.text(t.sign));
@@ -492,7 +603,7 @@ void main() {
     }
   });
 
-  sendTest('enabled and refused swaps preserve focus, and only successful line taps log', (tester) async {
+  sendTest('enabled and refused swaps preserve focus, and only successful button taps log', (tester) async {
     NetworkType.setNetworkType(NetworkType.regtest);
     final sink = _analyticsSink();
     final app = SendFiatFixture(analytics: AnalyticsService(sink, false));
@@ -508,15 +619,17 @@ void main() {
     await _swap(tester);
     expect(focused(), isTrue);
     await _swap(tester);
-    await tester.tap(find.text('KRW').hitTestable());
-    await pumpSendTransition(tester);
-    expect(tester.widget<FiatSwapLine>(_line).fiatMode, isFalse);
-    expect(app.vm(tester).currentUnit, BitcoinUnit.sats);
-    expect(focused(), isTrue);
+    expect(tester.widget<FiatSwapLine>(_line).fiatMode, isTrue);
     app.connectivity.setOnline(false);
     await pumpSendTransition(tester);
     await _swap(tester);
-    await tester.tap(find.text(t.utility.p2p_calculator.offline_price_unavailable));
+    expect(tester.widget<FiatSwapLine>(_line).fiatMode, isFalse);
+    expect(focused(), isTrue);
+    final disabled = tester.getSemantics(find.bySemanticsLabel(t.swap_input_unit)).getSemanticsData();
+    expect(disabled.flagsCollection.isEnabled, isFalse);
+    expect(disabled.hasAction(SemanticsAction.tap), isFalse);
+    await _swap(tester);
+    await tester.tapAt(tester.getCenter(find.text(t.utility.p2p_calculator.offline_price_unavailable)));
     await tester.pump();
     expect(focused(), isTrue);
     expect(tester.widget<FiatSwapLine>(_line).fiatMode, isFalse);
@@ -530,7 +643,7 @@ void main() {
     await pumpSendTransition(tester);
     final events = sink.calls.where((call) => call.namedArguments[#name] == 'amount_input_unit_swapped');
     expect(events.map((call) => call.namedArguments[#parameters]), [
-      for (final mode in ['fiat', 'bitcoin', 'fiat', 'fiat']) {'source': 'send', 'input_mode': mode},
+      for (final mode in ['fiat', 'bitcoin', 'fiat', 'bitcoin', 'fiat']) {'source': 'send', 'input_mode': mode},
     ]);
   });
 
@@ -549,6 +662,8 @@ void main() {
           final app = SendFiatFixture(unit: unit, fiat: fiat, locale: AppLocale.de);
           await app.open(tester);
           await _edit(tester, '12');
+          expect(find.descendant(of: _button, matching: find.text(unit.symbol)), findsOneWidget);
+          expect(find.descendant(of: find.byType(PageView), matching: find.text(unit.symbol)), findsOneWidget);
           final channel = tester.testTextInput;
           expect(channel.setClientArgs!['inputType']['decimal'], decimal);
           Future<void> checkKeys() async {
@@ -570,6 +685,8 @@ void main() {
           if (unit.isBasedOnSatoshi) await checkKeys();
           final previousClients = channel.log.where((m) => m.method == 'TextInput.setClient').length;
           await _swap(tester);
+          expect(find.descendant(of: _button, matching: find.text(fiat.code)), findsOneWidget);
+          expect(find.text(fiat.symbol), findsNothing);
           expect(channel.setClientArgs!['inputType']['decimal'], decimal);
           expect(channel.log.where((m) => m.method == 'TextInput.setClient'), hasLength(previousClients));
           if (fiat == FiatCode.KRW) {

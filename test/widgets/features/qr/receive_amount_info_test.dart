@@ -116,7 +116,7 @@ void main() {
       }
       await tester.tap(find.text(t.address_list_screen.set_amount));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(FiatSwapLine));
+      await tester.tap(find.byType(FiatSwapButton));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(EditableText), '150000');
       await tester.pump();

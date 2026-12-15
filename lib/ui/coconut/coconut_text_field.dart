@@ -75,6 +75,8 @@ enum CoconutTextFieldSize { standard, compact, search }
 
 enum CoconutTextFieldUnderlineSpacing { standard, compact }
 
+typedef CoconutTextOverlayBuilder = Widget? Function(TextStyle style, StrutStyle strutStyle);
+
 class CoconutTextField extends StatefulWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -92,6 +94,7 @@ class CoconutTextField extends StatefulWidget {
   final Color? borderColor;
   final Color? backgroundColor;
   final Color? textColor;
+  final CoconutTextOverlayBuilder? textOverlayBuilder;
   final int? maxLength;
   final int? maxLines;
   final Widget? prefix;
@@ -155,6 +158,7 @@ class CoconutTextField extends StatefulWidget {
     this.borderColor,
     this.backgroundColor,
     this.textColor,
+    this.textOverlayBuilder,
     this.maxLength,
     this.maxLines,
     this.prefix,
@@ -653,7 +657,27 @@ class _CoconutTextFieldState extends State<CoconutTextField> {
     final suffixBackgroundWidth = _resolvedSuffixBackgroundWidth(resolvedSuffixEdgePadding);
     final showClearFade = resolvedSuffix != null && clearFadeWidth > 0;
 
-    return Column(
+    final inputStyle = CoconutTextField.withDefaultFontFeatures(
+      CoconutTypography.body2_14.copyWith(
+        color: resolvedTextColor,
+        fontSize: widget.fontSize,
+        fontFamily: widget.fontFamily,
+        letterSpacing: widget.letterSpacing,
+        fontWeight: widget.fontWeight,
+        height: resolvedTextHeight,
+      ),
+      fontFeatures: widget.fontFeatures,
+    );
+    final inputStrut = StrutStyle(
+      fontSize: widget.fontSize,
+      // Use the existing field's inner space without increasing its height.
+      height: thaiStrutHeight ?? resolvedTextHeight,
+      leadingDistribution: useThaiLineMetrics ? TextLeadingDistribution.even : null,
+      fontFamily: widget.fontFamily,
+      fontWeight: widget.fontWeight,
+      forceStrutHeight: true,
+    );
+    final field = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -689,26 +713,8 @@ class _CoconutTextFieldState extends State<CoconutTextField> {
                     obscureText: widget.obscureText,
                     textAlign: widget.textAlign ?? TextAlign.start,
                     padding: inputPadding.copyWith(right: inputPadding.right + _suffixSize.width),
-                    style: CoconutTextField.withDefaultFontFeatures(
-                      CoconutTypography.body2_14.copyWith(
-                        color: resolvedTextColor,
-                        fontSize: widget.fontSize,
-                        fontFamily: widget.fontFamily,
-                        letterSpacing: widget.letterSpacing,
-                        fontWeight: widget.fontWeight,
-                        height: resolvedTextHeight,
-                      ),
-                      fontFeatures: widget.fontFeatures,
-                    ),
-                    strutStyle: StrutStyle(
-                      fontSize: widget.fontSize,
-                      // Use the existing field's inner space without increasing its height.
-                      height: thaiStrutHeight ?? resolvedTextHeight,
-                      leadingDistribution: useThaiLineMetrics ? TextLeadingDistribution.even : null,
-                      fontFamily: widget.fontFamily,
-                      fontWeight: widget.fontWeight,
-                      forceStrutHeight: true,
-                    ),
+                    style: inputStyle,
+                    strutStyle: inputStrut,
                     cursorColor: _cursorColor,
                     cursorHeight: useThaiLineMetrics ? scaledFontSize.roundToDouble() : null,
                     decoration: const BoxDecoration(color: Colors.transparent),
@@ -851,6 +857,26 @@ class _CoconutTextFieldState extends State<CoconutTextField> {
             ],
           ],
         ),
+      ],
+    );
+    final buildOverlay = widget.textOverlayBuilder;
+    if (buildOverlay == null) return field;
+
+    // Keep the editor mounted while the overlay appears and disappears. Reserve the measured affixes.
+    final overlay = buildOverlay(CupertinoTheme.of(context).textTheme.textStyle.merge(inputStyle), inputStrut);
+    return Stack(
+      children: [
+        field,
+        if (overlay != null)
+          Positioned(
+            left: placeholderLeftInset,
+            right: placeholderRightInset,
+            top: 0,
+            height: resolvedHeight,
+            child: ExcludeSemantics(
+              child: IgnorePointer(child: Align(alignment: Alignment.centerLeft, child: overlay)),
+            ),
+          ),
       ],
     );
   }

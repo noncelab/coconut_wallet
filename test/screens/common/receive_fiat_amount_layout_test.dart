@@ -4,6 +4,7 @@ import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/number_format_preset.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_swap_line.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
@@ -11,6 +12,7 @@ import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.da
 import 'package:coconut_wallet/widgets/features/qr/input_and_share_overlay.dart';
 import 'package:coconut_wallet/widgets/features/qr/qrcode_info.dart';
 import 'package:coconut_wallet/widgets/features/qr/receive_amount_info.dart';
+import 'package:flutter/cupertino.dart' show CupertinoButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -62,7 +64,10 @@ void main() {
       );
 
       final line = find.byType(FiatSwapLine);
-      final swap = find.descendant(of: line, matching: find.byType(ShrinkAnimationButton));
+      final field = find.byType(CoconutTextField);
+      final target = find.byType(FiatSwapButton);
+      final swap = find.descendant(of: target, matching: find.byType(ShrinkAnimationButton));
+      final clear = find.descendant(of: field, matching: find.byType(CupertinoButton));
       final done = find.descendant(of: find.byType(FixedBottomButton), matching: find.byType(ShrinkAnimationButton));
       void checkLine({required bool fiat, required bool fresh}) {
         final widget = tester.widget<FiatSwapLine>(line);
@@ -72,14 +77,24 @@ void main() {
         expect(tester.getBottomLeft(line).dy, lessThanOrEqualTo(tester.getTopLeft(done).dy));
         expect(tester.getBottomLeft(done).dy, lessThanOrEqualTo(size.height - inset));
         expect(swap.hitTestable(), findsOneWidget);
-        if (fiat) {
-          final symbol = find.text(FiatCode.IDR.symbol);
-          final prefix = tester.element(symbol).findAncestorWidgetOfExactType<Padding>()!;
-          final padding = tester.getRect(find.byWidget(prefix));
-          final glyph = tester.getRect(symbol);
-          expect(glyph.left - padding.left, 12);
-          expect(padding.right - glyph.right, 8);
-        }
+        final input = tester.getRect(field);
+        final hit = tester.getRect(target);
+        final converted = tester.getRect(line);
+        expect(converted.top, input.bottom);
+        expect(converted.height, 36);
+        expect(hit.intersect(input), hit);
+        expect(hit.height, greaterThanOrEqualTo(44));
+        expect(tester.getSize(swap).height, 32);
+        expect(tester.getRect(clear).right, lessThanOrEqualTo(hit.left));
+        expect(clear.hitTestable(), findsOneWidget);
+        expect(tester.widget<CoconutTextField>(field).prefix, isNull);
+        final code = fiat ? FiatCode.IDR.code : BitcoinUnit.sats.symbol;
+        expect(find.descendant(of: target, matching: find.text(code)), findsOneWidget);
+        final label = find.text(widget.text ?? t.utility.p2p_calculator.offline_price_unavailable);
+        expect(tester.getTopLeft(label).dx, closeTo(input.left + 16, 0.1));
+        expect(tester.getTopLeft(label).dy, greaterThanOrEqualTo(input.bottom - 0.1));
+        expect(tester.getBottomRight(label).dy, lessThanOrEqualTo(converted.bottom - 8 + 0.1));
+        expect(tester.getBottomRight(label).dx, lessThanOrEqualTo(input.right + 0.1));
         expect(tester.takeException(), isNull);
       }
 
@@ -101,7 +116,11 @@ void main() {
         prices.publish(price, isStale: true);
         await tester.pumpAndSettle();
         checkLine(fiat: true, fresh: false);
+        final previous = tester.widget<EditableText>(find.byType(EditableText)).controller.text;
         await tester.tap(swap);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.getTopRight(find.text(previous)).dx, lessThanOrEqualTo(tester.getTopLeft(clear).dx));
         await tester.pumpAndSettle();
         checkLine(fiat: false, fresh: false);
       } finally {

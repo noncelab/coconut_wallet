@@ -16,7 +16,6 @@ import 'package:coconut_wallet/utils/integer_amount_edit_guard.dart';
 import 'package:coconut_wallet/utils/numeric_input_formatters.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_swap_line.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
-import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -93,8 +92,10 @@ void main() {
     await tester.pump();
   }
 
+  final button = find.byType(FiatSwapButton);
+
   Future<void> swap(WidgetTester tester) async {
-    await tester.tap(find.descendant(of: find.byType(FiatSwapLine), matching: find.byType(ShrinkAnimationButton)));
+    await tester.tap(button);
     await tester.pumpAndSettle();
   }
 
@@ -250,10 +251,7 @@ void main() {
     final semantics = tester.getSemantics(find.bySemanticsLabel(t.swap_input_unit)).getSemanticsData();
     expect(semantics.flagsCollection.isEnabled, isFalse);
     expect(semantics.hasAction(SemanticsAction.tap), isFalse);
-    for (final target in [
-      find.descendant(of: line, matching: find.byType(ShrinkAnimationButton)),
-      find.text(t.utility.p2p_calculator.offline_price_unavailable),
-    ]) {
+    for (final target in [button, find.text(t.utility.p2p_calculator.offline_price_unavailable)]) {
       await tester.tap(target);
       await tester.pumpAndSettle();
       expect(field(tester).focusNode.hasFocus, isTrue);
@@ -299,6 +297,43 @@ void main() {
     });
   }
 
+  sheetTest('the suffix swaps in place with one focused editor throughout the fade', (tester) async {
+    await open(tester, initial: 100000);
+    final editor = tester.state<EditableTextState>(find.byType(EditableText));
+    final focus = editor.widget.focusNode;
+    final controller = editor.widget.controller;
+    final clear = find.descendant(of: find.byType(CoconutTextField), matching: find.byType(CupertinoButton));
+    expect(tester.getRect(clear).right, lessThanOrEqualTo(tester.getRect(button).left));
+    expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+    expect(find.descendant(of: button, matching: find.text('BTC')), findsOneWidget);
+    await tester.tap(find.text('≈ ₩ 145,000'));
+    await tester.pumpAndSettle();
+    expect(controller.text, '0.001');
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(button, findsOneWidget);
+    expect(find.bySemanticsLabel(t.swap_input_unit), findsOneWidget);
+    expect(find.text('0.001'), findsOneWidget);
+    expect(find.text('0.001').hitTestable(), findsNothing);
+    expect(find.bySemanticsLabel('0.001'), findsNothing);
+    expect(tester.state<EditableTextState>(find.byType(EditableText)), same(editor));
+    expect(editor.widget.controller, same(controller));
+    expect(editor.widget.focusNode, same(focus));
+    expect(focus.hasFocus && tester.testTextInput.isVisible, isTrue);
+    expect(controller.text, '145,000');
+    expect(controller.selection, const TextSelection.collapsed(offset: 7));
+    expect(tester.widget<CoconutTextField>(find.byType(CoconutTextField)).prefix, isNull);
+    expect(find.text('₩'), findsNothing);
+    final composing = controller.value.copyWith(composing: const TextRange(start: 4, end: 7));
+    tester.testTextInput.updateEditingValue(composing);
+    await tester.pumpAndSettle();
+    expect(controller.value, composing);
+    expect(find.descendant(of: button, matching: find.text('KRW')), findsOneWidget);
+    expect(tester.state<EditableTextState>(find.byType(EditableText)), same(editor));
+    expect(focus.hasFocus && tester.testTextInput.isVisible, isTrue);
+  });
+
   sheetTest('starts in bitcoin; "0.001" shows ≈ ₩ 145,000', (tester) async {
     await open(tester);
     expect(find.text('BTC'), findsOneWidget);
@@ -341,6 +376,8 @@ void main() {
     await tester.tap(clear);
     await tester.pump();
     expect(field(tester).controller.text, isEmpty);
+    expect(field(tester).focusNode.hasFocus, isTrue);
+    expect(button, findsOneWidget);
     expect(done(tester), isTrue);
     await tester.tap(find.text(t.done));
     await tester.pumpAndSettle();
@@ -349,16 +386,19 @@ void main() {
   });
 
   for (final fiat in [FiatCode.KRW, FiatCode.USD]) {
-    sheetTest('${fiat.code} prefix and formatters follow the mode; BIP-177 prefix is restored', (tester) async {
+    sheetTest('${fiat.code} button and formatters follow the mode and restore the BIP-177 label', (tester) async {
       final prices = QuotePrices(fiat: fiat, price: 1000);
       await open(tester, initial: 100001, unit: BitcoinUnit.bip177, fiat: fiat, prices: prices);
-      expect(find.text('₿'), findsOneWidget);
+      expect(find.descendant(of: button, matching: find.text('₿')), findsOneWidget);
+      expect(tester.widget<CoconutTextField>(find.byType(CoconutTextField)).prefix, isNull);
       expect(
         field(tester).inputFormatters!.whereType<IntegerAmountEditGuard>().single.inner,
         isA<SatoshiAmountInputFormatter>(),
       );
       await swap(tester);
-      expect(find.text(fiat.symbol), findsOneWidget);
+      expect(find.text(fiat.symbol), findsNothing);
+      expect(find.descendant(of: button, matching: find.text(fiat.code)), findsOneWidget);
+      expect(tester.widget<CoconutTextField>(find.byType(CoconutTextField)).prefix, isNull);
       expect(find.text('₿'), findsNothing);
       expect(field(tester).keyboardType.decimal, fiat == FiatCode.USD);
       expect(
@@ -368,7 +408,8 @@ void main() {
       expect(field(tester).inputFormatters!.whereType<FiatSupplyCapFormatter>(), hasLength(1));
       expect(done(tester), isFalse);
       await swap(tester);
-      expect(find.text('₿'), findsOneWidget);
+      expect(find.descendant(of: button, matching: find.text('₿')), findsOneWidget);
+      expect(tester.widget<CoconutTextField>(find.byType(CoconutTextField)).prefix, isNull);
       expect(field(tester).controller.text, '100,001'); // Rounded fiat text would yield 100,000.
       expect(done(tester), isFalse);
     });

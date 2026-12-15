@@ -1032,11 +1032,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   }
 
   void toggleUnit() {
-    if (_isFiatMode) {
-      _leaveFiatMode();
-      notifyListeners();
-      return;
-    }
+    // The toolbar cycles the bitcoin unit, also in fiat mode. Only swapAmountUnit changes the input currency.
     try {
       final prevUnit = _currentUnit;
       _currentUnit = _currentUnit.next;

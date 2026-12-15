@@ -1,4 +1,3 @@
-import 'package:coconut_design_system/coconut_design_system.dart';
 import 'package:coconut_wallet/analytics/amount_input_analytics.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
@@ -51,8 +50,12 @@ class _Bip21AmountInput extends StatefulWidget {
   State<_Bip21AmountInput> createState() => _Bip21AmountInputState();
 }
 
-class _Bip21AmountInputState extends State<_Bip21AmountInput> {
+class _Bip21AmountInputState extends State<_Bip21AmountInput> with SingleTickerProviderStateMixin {
   late final Bip21AmountInputViewModel _vm;
+  late final _swapAnimation = AnimationController(vsync: this, duration: FiatSwapTransition.duration, value: 1);
+  late final _progress = _swapAnimation.drive(CurveTween(curve: FiatSwapTransition.curve));
+  late final _changes = Listenable.merge([_vm, _progress]);
+  String _previousInput = '';
 
   @override
   void initState() {
@@ -68,14 +71,18 @@ class _Bip21AmountInputState extends State<_Bip21AmountInput> {
 
   @override
   void dispose() {
+    _swapAnimation.dispose();
     _vm.dispose();
     super.dispose();
   }
 
   void _swap() {
     final wasFiat = _vm.isFiatMode;
+    final input = _vm.amountController.text;
     _vm.swap();
     if (_vm.isFiatMode != wasFiat) {
+      _previousInput = input;
+      _swapAnimation.forward(from: 0);
       context.read<AnalyticsService>().logAmountInputUnitSwapped(
         screen: AmountInputScreen.receive,
         toFiat: _vm.isFiatMode,
@@ -83,14 +90,34 @@ class _Bip21AmountInputState extends State<_Bip21AmountInput> {
     }
   }
 
+  Widget? _buildPreviousValue(TextStyle style, StrutStyle strutStyle) {
+    if (_swapAnimation.isCompleted || _previousInput.isEmpty) return null;
+    return FiatSwapTransition.slideFade(
+      Text(
+        _previousInput,
+        maxLines: 1,
+        overflow: TextOverflow.clip,
+        strutStyle: strutStyle,
+        style: style.copyWith(color: context.coconutColors.primaryText),
+      ),
+      ReverseAnimation(_progress),
+      fiat: !_vm.isFiatMode,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _vm,
+    listenable: _changes,
     builder: (context, _) {
       final fiat = _vm.isFiatMode;
       final unit = _vm.unit;
-      final style = CoconutTypography.body2_14_Bold.setColor(context.coconutColors.primaryText);
-      final prefix = fiat || unit.isBip177Unit;
+      final line = FiatSwapLine(
+        fiatMode: fiat,
+        text: _vm.lineText,
+        alignment: Alignment.centerLeft,
+        lineHeight: 36,
+        padding: const EdgeInsets.only(left: 16, bottom: 8),
+      );
       return SingleTextFieldBottomSheet(
         controller: _vm.amountController,
         onChanged: _vm.onTextChanged,
@@ -107,15 +134,18 @@ class _Bip21AmountInputState extends State<_Bip21AmountInput> {
                 ? [const BtcAmountInputFormatter()]
                 : [const IntegerAmountEditGuard(inner: SatoshiAmountInputFormatter())],
         completeEnabledWhen: (current, original) => _vm.canComplete,
-        prefix:
-            prefix
-                ? Padding(
-                  padding: const EdgeInsets.only(left: 12, right: 8),
-                  child: Text(fiat ? _vm.fiat.symbol : unit.symbol, style: style),
-                )
-                : null,
-        suffix: prefix ? null : Text(unit.symbol, style: style),
-        belowField: TextFieldTapRegion(child: FiatSwapLine(fiatMode: fiat, text: _vm.lineText, onSwap: _swap)),
+        textOverlayBuilder: _buildPreviousValue,
+        textColor:
+            _swapAnimation.isCompleted ? null : context.coconutColors.primaryText.withValues(alpha: _progress.value),
+        suffix: FiatSwapButton(
+          label: fiat ? _vm.fiat.code : unit.symbol,
+          fiatMode: fiat,
+          enabled: line.canSwap,
+          onSwap: _swap,
+          height: 52,
+          spacing: 4,
+        ),
+        belowField: line,
         onComplete: (_) {},
         resultBuilder: (_) => Bip21AmountBottomSheetResult(didEdit: _vm.didEdit, amountInSats: _vm.sats),
       );

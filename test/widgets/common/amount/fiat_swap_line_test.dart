@@ -11,26 +11,48 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   setUp(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
-  Future<void> pumpLine(WidgetTester tester, {bool fiat = false, String? text, VoidCallback? onSwap}) =>
-      tester.pumpWidget(
-        MaterialApp(
-          theme: buildCoconutThemeData(),
-          home: Scaffold(body: Center(child: FiatSwapLine(fiatMode: fiat, text: text, onSwap: onSwap ?? () {}))),
+  Future<void> pumpLine(WidgetTester tester, {bool fiat = false, String? text, VoidCallback? onSwap}) {
+    final line = FiatSwapLine(fiatMode: fiat, text: text);
+    return tester.pumpWidget(
+      MaterialApp(
+        theme: buildCoconutThemeData(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              FiatSwapButton(
+                label: fiat ? 'KRW' : 'BTC',
+                fiatMode: fiat,
+                enabled: line.canSwap,
+                onSwap: onSwap ?? () {},
+                height: 44,
+                spacing: 8,
+              ),
+              line,
+            ],
+          ),
         ),
-      );
+      ),
+    );
+  }
 
-  testWidgets('text, a 28×28 button, a 44 px row; tapping the text or the button calls onSwap once each', (
-    tester,
-  ) async {
+  testWidgets('only the unit button and its larger touch area swap', (tester) async {
     var swaps = 0;
     await pumpLine(tester, text: '≈ ₩ 145,000', onSwap: () => swaps++);
     expect(tester.getSize(find.byType(FiatSwapLine)).height, 44);
     final button = find.byType(ShrinkAnimationButton);
-    expect(tester.getSize(button), const Size.square(28));
+    final target = tester.getRect(find.byType(FiatSwapButton));
+    expect(target.height, 44);
+    expect(tester.getSize(button).height, 32);
+    expect(tester.widget<ShrinkAnimationButton>(button).borderRadius, 12);
+    final label = tester.getRect(find.text('BTC'));
+    expect(label.left - tester.getRect(button).left, 12);
+    expect(tester.getRect(button).right - label.right, 12);
     await tester.tap(find.text('≈ ₩ 145,000'));
-    expect(swaps, 1);
+    expect(swaps, 0);
+    await tester.tapAt(target.topLeft + const Offset(1, 1));
     await tester.tap(button);
-    expect(swaps, 2);
+    await tester.tapAt(target.bottomRight - const Offset(1, 1));
+    expect(swaps, 3);
   });
 
   testWidgets('bitcoin mode without a price: gray message, dimmed disabled button, taps do nothing', (tester) async {
@@ -58,14 +80,14 @@ void main() {
     expect(swaps, 1);
   });
 
-  testWidgets('semantics: one enabled button labelled 입력 단위 바꾸기 with the line as value', (tester) async {
+  testWidgets('one accessible button announces the active unit', (tester) async {
     await pumpLine(tester, text: '≈ ₩ 145,000');
-    final node = tester.getSemantics(find.bySemanticsLabel('입력 단위 바꾸기'));
+    final node = tester.getSemantics(find.bySemanticsLabel(t.swap_input_unit));
     final data = node.getSemanticsData();
     expect(data.flagsCollection.isButton, isTrue);
     expect(data.flagsCollection.isEnabled, isTrue);
     expect(data.hasAction(SemanticsAction.tap), isTrue);
-    expect(data.value, '≈ ₩ 145,000');
+    expect(data.value, 'BTC');
     expect(node.childrenCount, 0);
   });
 
@@ -103,7 +125,7 @@ void main() {
     const longText = '≈ Rp 33,600,000,000,000,000.00';
     await pumpLine(tester, text: longText);
     expect(find.text(longText), findsOneWidget);
-    expect(tester.getTopRight(find.byType(ShrinkAnimationButton)).dx, lessThanOrEqualTo(320));
+    expect(tester.getTopRight(find.text(longText)).dx, lessThanOrEqualTo(320));
     expect(tester.takeException(), isNull);
   });
 }

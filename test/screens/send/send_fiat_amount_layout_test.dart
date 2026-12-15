@@ -9,6 +9,7 @@ import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
 import 'package:coconut_wallet/utils/fiat_input_quote.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_swap_line.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
+import 'package:coconut_wallet/widgets/features/home/all_features_hint.dart';
 import 'package:coconut_wallet/widgets/features/send/send_amount_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -125,6 +126,22 @@ void main() {
     }
   }
 
+  testWidgets('the add-recipient hint stays centered on the send-max button', (tester) async {
+    try {
+      await openReadyRecipient(tester, SendFiatFixture(preselected: false, seenAddRecipientCard: false));
+      await tester.pump(const Duration(milliseconds: 400)); // The hint appears 300 ms after the first frame.
+      await tester.pump(const Duration(milliseconds: 600));
+      final maxButton =
+          find
+              .ancestor(of: find.text(t.send_screen.input_maximum_amount), matching: find.byType(ShrinkAnimationButton))
+              .first;
+      // PR head already sat 2.5 px above the button center; moving the conversion up must not add to it.
+      expect(tester.getCenter(find.byType(AllFeaturesHint)).dy, closeTo(tester.getCenter(maxButton).dy, 4));
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('recipient, send-max and fee board keep their height during a swipe to the add card', (tester) async {
     try {
       await openReadyRecipient(tester, SendFiatFixture(preselected: false));
@@ -192,7 +209,8 @@ void main() {
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
           await loadReceiveAmountFonts(tester);
           final line = find.byType(FiatSwapLine);
-          final swap = find.descendant(of: line, matching: find.byType(ShrinkAnimationButton));
+          final target = find.byType(FiatSwapButton);
+          final swap = find.descendant(of: target, matching: find.byType(ShrinkAnimationButton));
           final max = find.text(t.send_screen.input_maximum_amount);
           final maxButton = find.ancestor(of: max, matching: find.byType(ShrinkAnimationButton)).first;
           final toolbar = find.byKey(const ValueKey('send-keyboard-toolbar'));
@@ -242,13 +260,24 @@ void main() {
             await tester.tap(swap);
             await pumpSendTransition(tester);
             final card = bounds(find.byType(PageView));
-            final bigAmountBounds = Rect.fromLTRB(card.left + 16, card.top, card.right - 16, bounds(line).top);
+            final bigAmountBounds = Rect.fromLTRB(card.left + 16, card.top, card.right - 16, bounds(line).top + 8);
             final fiatAmount = find.byWidgetPredicate((w) => w is Text && w.data == quote.fiatInputText(sats));
-            final symbol = find.text(FiatCode.KRW.symbol);
+            final code = find.descendant(of: target, matching: find.text('KRW'));
             fits(fiatAmount, bigAmountBounds);
-            fits(symbol, bigAmountBounds);
-            expect(bounds(symbol).right, lessThan(bounds(fiatAmount).left));
-            final chip = find.text('KRW');
+            fits(code, bigAmountBounds);
+            expect(find.text(FiatCode.KRW.symbol), findsNothing);
+            expect(bounds(swap).height, 32);
+            expect(bounds(target).height, greaterThanOrEqualTo(44));
+            expect(bounds(target).top, greaterThanOrEqualTo(bounds(find.byType(AppBar)).bottom));
+            expect(bounds(target).right, lessThanOrEqualTo(bigAmountBounds.right));
+            expect(bounds(swap).left - bounds(fiatAmount).right, closeTo(8, 0.01));
+            expect(bounds(line).top - bounds(target).top, 26);
+            final converted = find.text('≈ ${BitcoinUnit.sats.displayBitcoinAmount(sats, withUnit: true)}');
+            // At 2× the line's leading extends above the glyphs. Check the scaled em against the button.
+            final fontSize = tester.widget<Text>(converted).style!.fontSize!;
+            final em = MediaQuery.textScalerOf(tester.element(converted)).scale(fontSize);
+            expect(bounds(converted).center.dy - em / 2, greaterThanOrEqualTo(bounds(swap).bottom));
+            final chip = find.descendant(of: toolbar, matching: find.text(BitcoinUnit.sats.symbol));
             final row = find.ancestor(of: chip, matching: find.byType(Row)).first;
             final check = find.descendant(of: row, matching: find.byType(SvgPicture));
             final toolbarBounds = bounds(toolbar);
@@ -259,7 +288,7 @@ void main() {
             expect(visibleToolbar.contains(bounds(check).topLeft), isTrue);
             expect(visibleToolbar.contains(bounds(check).bottomRight), isTrue);
             expect(chip.hitTestable(), findsOneWidget);
-            fits(find.text('≈ ${BitcoinUnit.sats.displayBitcoinAmount(sats, withUnit: true)}'), bounds(line));
+            fits(converted, bounds(line));
             visibleMaxButton();
             app.connectivity.setOnline(false);
             await pumpSendTransition(tester);
