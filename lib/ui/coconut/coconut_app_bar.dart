@@ -13,6 +13,9 @@ import 'package:coconut_wallet/utils/system_chrome_util.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class CoconutAppBar {
+  /// 앱바 기본 높이
+  static const double defaultHeight = 56;
+
   static Widget _title(String title, TextStyle style, {VoidCallback? onPressed, EdgeInsets padding = EdgeInsets.zero}) {
     final fitted = LayoutBuilder(
       builder: (context, constraints) {
@@ -106,7 +109,7 @@ class CoconutAppBar {
       key: entireWidgetKey,
       systemOverlayStyle:
           systemOverlayStyle ?? buildSystemBarStyle(backgroundColor: colors.background, brightness: brightness),
-      toolbarHeight: height ?? (isBottom ? 60 : 56),
+      toolbarHeight: height ?? (isBottom ? 60 : defaultHeight),
       title: titleWidget,
       scrolledUnderElevation: 0,
       centerTitle: true,

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:coconut_design_system/coconut_design_system.dart'
@@ -5,12 +6,15 @@ import 'package:coconut_design_system/coconut_design_system.dart'
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
+import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/common/clipper/bubble_clipper.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
-/// 인포 아이콘, 누르면 지갑 정보 화면과 같은 말풍선(아이콘이 오른쪽 절반이면 UTXO 상세처럼 꼭지점이 오른쪽). 5초 뒤, 바깥을 누르거나 스크롤하면 닫힘
+/// 인포 아이콘, 누르면 지갑 정보 화면과 같은 말풍선(아이콘이 오른쪽 절반이면 UTXO 상세처럼 꼭지점이 오른쪽). 5초 뒤, 바깥을 누르거나 스크롤하면 닫힘.
+/// [closable]이면 저절로 닫히지 않고 닫기 버튼, 바깥, 아이콘으로만 닫힘
 class ArkInfoTooltip extends StatefulWidget {
-  const ArkInfoTooltip({super.key, required this.message, this.iconKey, this.iconSize = 18});
+  const ArkInfoTooltip({super.key, required this.message, this.iconKey, this.iconSize = 18, this.closable = false});
 
   final String message;
 
@@ -20,6 +24,8 @@ class ArkInfoTooltip extends StatefulWidget {
   /// 테스트에서 아이콘을 찾는 키
   final Key? iconKey;
 
+  final bool closable;
+
   @override
   State<ArkInfoTooltip> createState() => _ArkInfoTooltipState();
 }
@@ -27,6 +33,10 @@ class ArkInfoTooltip extends StatefulWidget {
 class _ArkInfoTooltipState extends State<ArkInfoTooltip> {
   static const Duration _tooltipDuration = Duration(seconds: 5);
   static const double _tooltipPadding = 16;
+
+  /// 닫기 버튼 자리. X가 첫 줄과 같은 높이에서 시작하고 위·오른쪽 여백이 같음
+  static const double _closeTop = 2;
+  static const double _closeRight = 3;
 
   final GlobalKey _iconKey = GlobalKey();
   final OverlayPortalController _portal = OverlayPortalController();
@@ -59,7 +69,7 @@ class _ArkInfoTooltipState extends State<ArkInfoTooltip> {
     setState(() => _anchor = box.localToGlobal(Offset.zero) & box.size);
     _portal.show();
     _timer?.cancel();
-    _timer = Timer(_tooltipDuration, _hide);
+    if (!widget.closable) _timer = Timer(_tooltipDuration, _hide);
   }
 
   void _hide() {
@@ -85,40 +95,61 @@ class _ArkInfoTooltipState extends State<ArkInfoTooltip> {
     final pointsLeft = anchor.center.dx <= screenWidth / 2;
     final left = anchor.center.dx - LeftTriangleBubbleClipper.arrowTip.dx;
     final right = RightTriangleBubbleClipper.rightOffsetForAnchor(viewportWidth: screenWidth, anchor: anchor);
-    final width = ((painter.width + 36) * 1.1).clamp(0.0, screenWidth - 16 - (pointsLeft ? left : right));
+    final closeSpace = widget.closable ? 24.0 : 0.0;
+    final textWidth = (painter.width + 36 + closeSpace) * 1.1;
+    final wanted = widget.closable ? math.min(textWidth, screenWidth * 0.75) : textWidth;
+    final width =
+        pointsLeft || !widget.closable
+            ? wanted.clamp(0.0, screenWidth - 16 - (pointsLeft ? left : right))
+            : wanted.clamp(0.0, screenWidth - 32);
+    final bubbleRight = pointsLeft ? right : math.min(right, screenWidth - 16 - width);
+    final arrowPosition =
+        !pointsLeft && bubbleRight != right ? anchor.center.dx - (screenWidth - bubbleRight - width) : null;
     painter.dispose();
     final arrowHeight = LeftTriangleBubbleClipper.arrowTip.dy + 10;
     return Stack(
       children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTapDown: (details) {
-              if (anchor.inflate(8).contains(details.globalPosition)) return;
-              _hide();
-            },
-          ),
-        ),
+        Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.translucent, onTapDown: (_) => _hide())),
         Positioned(
           top: anchor.bottom - LeftTriangleBubbleClipper.arrowTip.dy + 2,
           left: pointsLeft ? left : null,
-          right: pointsLeft ? null : right,
+          right: pointsLeft ? null : bubbleRight,
           child: SizedBox(
             width: width,
-            child: CoconutToolTip(
-              width: width,
-              isBubbleClipperSideLeft: pointsLeft,
-              tooltipType: CoconutTooltipType.placement,
-              backgroundColor: context.coconutColors.popoverBackground,
-              padding: EdgeInsets.fromLTRB(
-                _tooltipPadding,
-                arrowHeight + _tooltipPadding,
-                _tooltipPadding,
-                _tooltipPadding,
-              ),
-              richText: RichText(text: TextSpan(text: text, style: style)),
-              onTapRemove: _hide,
-              isPlacementTooltipVisible: true,
+            child: Stack(
+              children: [
+                CoconutToolTip(
+                  width: width,
+                  isBubbleClipperSideLeft: pointsLeft,
+                  bubbleArrowPosition: arrowPosition,
+                  tooltipType: CoconutTooltipType.placement,
+                  backgroundColor: context.coconutColors.popoverBackground,
+                  padding: EdgeInsets.fromLTRB(
+                    _tooltipPadding,
+                    arrowHeight + _tooltipPadding,
+                    _tooltipPadding + closeSpace,
+                    _tooltipPadding,
+                  ),
+                  richText: RichText(text: TextSpan(text: text, style: style)),
+                  onTapRemove: widget.closable ? () {} : _hide,
+                  isPlacementTooltipVisible: true,
+                ),
+                if (widget.closable)
+                  Positioned(
+                    top: arrowHeight + _closeTop,
+                    right: _closeRight,
+                    child: CoconutIconButton(
+                      key: const Key('ark-info-tooltip-close'),
+                      iconSize: 16,
+                      padding: const EdgeInsets.all(8),
+                      onPressed: _hide,
+                      icon: SvgPicture.asset(
+                        'packages/coconut_design_system/assets/svg/close.svg',
+                        colorFilter: ColorFilter.mode(context.coconutColors.popoverText, BlendMode.srcIn),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

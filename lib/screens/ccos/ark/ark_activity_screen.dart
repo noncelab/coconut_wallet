@@ -11,6 +11,7 @@ import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/utils/datetime_util.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
 import 'package:coconut_wallet/screens/wallet_detail/utxo_overview/utxo_overview_filter_widgets.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_activity_transition.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -77,48 +78,57 @@ class _ArkActivityScreenState extends State<ArkActivityScreen> {
                 const SliverToBoxAdapter(child: SizedBox(height: _ArkFilterBar.chipsHeight)),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
-                  sliver: SliverList.list(
-                    children: [
-                      if (groups.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 80),
-                          child: Center(
-                            child: Text(
-                              t.ark_wallet.no_activity,
-                              style: CoconutTypography.body2_14.setColor(colors.secondaryText),
+                  sliver: SliverToBoxAdapter(
+                    child: ArkActivityTransition(
+                      ids: [for (final group in groups) ...group.movements.map((movement) => movement.id)],
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (groups.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 80),
+                              child: Center(
+                                child: Text(
+                                  t.ark_wallet.no_activity,
+                                  style: CoconutTypography.body2_14.setColor(colors.secondaryText),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      for (final group in groups) ...[
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 16, 0, 8),
-                          child: Text(
-                            _title(context, group),
-                            style: CoconutTypography.body2_14_Bold.setColor(colors.secondaryText),
-                          ),
-                        ),
-                        RecentTransactionsView(
-                          key: ValueKey('ark-activity-${group.kind.name}-${group.day}'),
-                          transactions:
-                              group.movements
-                                  .map((movement) => arkMovementAsRecent(movement, memo: wallet.memoOf(movement.id)))
-                                  .toList(),
-                          amountText: (sats) => unit.displayBitcoinAmount(sats, withUnit: true),
-                          now: now,
-                          showAllTransactions: true,
-                          monochrome: true,
-                          iconKeepsColor: true,
-                          iconPathOf: (tx) => arkMovementIconPath(group.movements, tx),
-                          timeDetailOf: (tx) => arkMovementTimeDetail(group.movements, tx),
-                          statusTextOf: (tx) => arkMovementStatusTextOf(group.movements, tx),
-                          onTransactionSelected: (tx) {
-                            final movement =
-                                group.movements.where((movement) => '${movement.id}' == tx.txHash).firstOrNull;
-                            if (movement != null) ArkMovementDetailScreen.open(context, movement);
-                          },
-                        ),
-                      ],
-                    ],
+                          for (final group in groups) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 16, 0, 8),
+                              child: Text(
+                                _title(context, group),
+                                style: CoconutTypography.body2_14_Bold.setColor(colors.secondaryText),
+                              ),
+                            ),
+                            RecentTransactionsView(
+                              key: ValueKey('ark-activity-${group.kind.name}-${group.day}'),
+                              transactions:
+                                  group.movements
+                                      .map(
+                                        (movement) => arkMovementAsRecent(movement, memo: wallet.memoOf(movement.id)),
+                                      )
+                                      .toList(),
+                              amountText: (sats) => unit.displayBitcoinAmount(sats, withUnit: true),
+                              now: now,
+                              showAllTransactions: true,
+                              monochrome: true,
+                              iconKeepsColor: true,
+                              iconPathOf: (tx) => arkMovementIconPath(group.movements, tx),
+                              iconColorOf: (context, tx) => arkMovementIconColor(context, group.movements, tx),
+                              timeDetailOf: (tx) => arkMovementTimeDetail(group.movements, tx),
+                              statusTextOf: (tx) => arkMovementStatusTextOf(group.movements, tx),
+                              onTransactionSelected: (tx) {
+                                final movement =
+                                    group.movements.where((movement) => '${movement.id}' == tx.txHash).firstOrNull;
+                                if (movement != null) ArkMovementDetailScreen.open(context, movement);
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -190,9 +200,9 @@ class _ArkFilterBar extends StatelessWidget {
               ),
             ),
           ),
-          SizedBox(
-            height: chipsHeight,
-            child: Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 12), child: child),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Align(alignment: Alignment.topLeft, child: child),
           ),
         ],
       ),

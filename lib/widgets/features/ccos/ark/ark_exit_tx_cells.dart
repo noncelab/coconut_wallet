@@ -34,6 +34,7 @@ class ArkExitTxCells extends StatelessWidget {
                 child: LinearProgressIndicator(
                   value: total == 0 ? 0 : done / total,
                   minHeight: 4,
+                  borderRadius: BorderRadius.circular(2),
                   backgroundColor: colors.divider,
                   color: colors.primaryText,
                 ),

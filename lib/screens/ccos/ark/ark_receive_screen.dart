@@ -4,20 +4,17 @@ import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
-import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/view_model/ccos/ark/ark_receive_view_model.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_receive_amount_sheet.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
-import 'package:coconut_wallet/widgets/common/amount/bitcoin_amount_unit.dart';
-import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:coconut_wallet/widgets/common/buttons/copy_text_container.dart';
-import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_box_text.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:coconut_wallet/widgets/features/qr/input_and_share_overlay.dart';
 import 'package:coconut_wallet/widgets/features/qr/qrcode_info.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_result_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
@@ -52,6 +49,9 @@ class _ArkReceiveView extends StatefulWidget {
 
 class _ArkReceiveViewState extends State<_ArkReceiveView> {
   final GlobalKey _shareButtonKey = GlobalKey();
+
+  /// 새 인보이스를 만드는 동안 그대로 보여 줄 마지막 QR
+  ({String data, String? display, ArkReceiveFormat format})? _shown;
 
   String _title(ArkReceiveFormat format) => switch (format) {
     ArkReceiveFormat.paymentRequest => t.ark_wallet.format_payment_request,
@@ -134,6 +134,10 @@ class _ArkReceiveViewState extends State<_ArkReceiveView> {
     final received = viewModel.receivedSats;
     if (received != null) return _ArkReceivedView(amountSats: received, overArk: viewModel.receivedOverArk);
     final qrData = viewModel.qrData;
+    if (qrData != null && !viewModel.isCreatingInvoice) {
+      _shown = (data: qrData, display: viewModel.displayOf(viewModel.format), format: viewModel.format);
+    }
+    final shown = _shown;
     return Scaffold(
       backgroundColor: colors.background,
       appBar: CoconutAppBar.build(
@@ -159,31 +163,27 @@ class _ArkReceiveViewState extends State<_ArkReceiveView> {
             padding: const EdgeInsets.fromLTRB(10, 20, 10, 160),
             child: Column(
               children: [
-                if (viewModel.isCreatingInvoice || qrData == null)
-                  SizedBox(
-                    height: 320,
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(color: colors.primaryText),
-                          if (viewModel.isCreatingInvoice) ...[
-                            CoconutLayout.spacing_300h,
-                            Text(
-                              t.ark_wallet.invoice_creating,
-                              style: CoconutTypography.body2_14.setColor(colors.secondaryText),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  )
+                if (shown == null)
+                  SizedBox(height: 320, child: Center(child: CircularProgressIndicator(color: colors.primaryText)))
                 else
                   QrCodeInfo(
-                    key: ValueKey('ark-receive-qr-${viewModel.format.name}'),
-                    qrData: qrData,
-                    isAddress: viewModel.format == ArkReceiveFormat.arkAddress,
-                    displayText: viewModel.displayOf(viewModel.format),
+                    key: ValueKey('ark-receive-qr-${shown.format.name}'),
+                    qrData: shown.data,
+                    isAddress: shown.format == ArkReceiveFormat.arkAddress,
+                    displayText: shown.display,
+                    qrOverlay:
+                        viewModel.isCreatingInvoice
+                            ? Container(
+                              key: const ValueKey('ark-receive-qr-pending'),
+                              color: colors.background.withValues(alpha: 0.92),
+                              alignment: Alignment.center,
+                              child: const SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            )
+                            : null,
                     qrcodeTopWidget: Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -304,54 +304,17 @@ class _ArkReceivedView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.coconutColors;
-    final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: CoconutAppBar.build(context: context, backgroundColor: colors.background, title: ''),
-      body: Stack(
-        children: [
-          ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
-            children: [
-              CoconutLayout.spacing_400h,
-              Center(
-                child: SizedBox.square(
-                  dimension: 56,
-                  child: Center(
-                    child: SvgPicture.asset(
-                      overArk ? FeatureArkIconPath.txReceived : FeatureArkIconPath.txLightningReceived,
-                      key: const Key('ark-receive-received'),
-                      width: 48,
-                      height: 48,
-                    ),
-                  ),
-                ),
-              ),
-              CoconutLayout.spacing_400h,
-              Text(
-                t.ark_wallet.result_received,
-                textAlign: TextAlign.center,
-                style: CoconutTypography.body1_16_Bold.setColor(colors.primaryText),
-              ),
-              CoconutLayout.spacing_200h,
-              Center(
-                child: BitcoinAmountUnit(
-                  currentUnit: unit,
-                  unitStyle: CoconutTypography.heading4_18_Number.setColor(colors.primaryText),
-                  spacing: CoconutLayout.spacing_100w,
-                  child: Text(
-                    unit.displayBitcoinAmount(amountSats),
-                    style: CoconutTypography.heading2_28_NumberBold.setColor(colors.primaryText),
-                  ),
-                ),
-              ),
-              Center(child: FiatPrice(satoshiAmount: amountSats, textColor: colors.secondaryText)),
-            ],
-          ),
-          FixedBottomButton(text: t.done, onButtonClicked: () => Navigator.of(context).pop()),
-        ],
+    return ArkResultLayout(
+      icon: SvgPicture.asset(
+        overArk ? FeatureArkIconPath.txReceived : FeatureArkIconPath.txLightningReceived,
+        key: const Key('ark-receive-received'),
+        width: 48,
+        height: 48,
       ),
+      title: t.ark_wallet.result_received,
+      amountSats: amountSats,
+      buttonText: t.done,
+      onButtonClicked: () => Navigator.of(context).pop(),
     );
   }
 }

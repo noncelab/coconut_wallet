@@ -909,12 +909,18 @@ void main() {
   });
 
   group('exit without the server', () {
+    Future<void> frames(WidgetTester tester) async {
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
     Future<void> openExit(WidgetTester tester, ArkWalletProvider wallet) async {
       await pump(tester, wallet);
       await tester.tap(find.byKey(const Key('ark-wallet-settings')));
-      await tester.pumpAndSettle();
+      await frames(tester);
       await tester.tap(find.byKey(const Key('ark-settings-exit')));
-      await tester.pumpAndSettle();
+      await frames(tester);
     }
 
     ArkExitQuote exitQuote({int? delay}) => ArkExitQuote(
@@ -955,7 +961,7 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('0블록|144')), findsNothing);
 
       gate.complete(exitQuote(delay: 72));
-      await tester.pumpAndSettle();
+      await frames(tester);
       expect(followingFactPositions(tester), initialPositions);
       expect(tester.renderObject(timeRow), paintsExactlyCountTimes(#drawParagraph, 2));
       final actualTime = t.ark_wallet.exit_fact_time_line(time: arkBlocksText(72));
@@ -1000,9 +1006,17 @@ void main() {
       );
       await openExit(tester, wallet);
       final initial = followingFactPositions(tester);
+      final skeleton = find.byKey(const Key('ark-exit-time-skeleton'));
+      expect(skeleton, findsOneWidget);
+      final skeletonHeight = tester.getSize(skeleton).height;
       gate.complete(exitQuote(delay: 72));
-      await tester.pumpAndSettle();
+      await frames(tester);
       expect(followingFactPositions(tester), initial);
+      expect(skeleton, findsNothing);
+      expect(
+        tester.getSize(find.text(t.ark_wallet.exit_fact_time_line(time: arkBlocksText(72)))).height,
+        lessThanOrEqualTo(skeletonHeight),
+      );
       expect(find.text(t.ark_wallet.exit_fact_time_line(time: arkBlocksText(72))), findsOneWidget);
     });
 
@@ -1033,7 +1047,7 @@ void main() {
           previous = current;
         }
         expect(previous.first, lessThan(initial.first));
-        await tester.pumpAndSettle();
+        await frames(tester);
         expect(followingFactPositions(tester), previous);
       });
     }
@@ -1044,7 +1058,7 @@ void main() {
       final heading = find.text(t.ark_wallet.exit_fact_time);
       expect(heading, findsOneWidget);
       gate.complete(exitQuote());
-      await tester.pumpAndSettle();
+      await frames(tester);
       expect(heading, findsOneWidget);
       final timeRow = find.ancestor(of: heading, matching: find.byType(Row)).first;
       expect(find.descendant(of: timeRow, matching: find.byType(Text)), findsOneWidget);
@@ -1055,7 +1069,7 @@ void main() {
     ) async {
       await openExit(tester, await walletWith(restored: true, setup: (backend) => backend.quote = exitQuote()));
       await tester.tap(find.byKey(const Key('ark-exit-next')));
-      await tester.pumpAndSettle();
+      await frames(tester);
       expect(tester.widget<ArkMoveRoute>(find.byType(ArkMoveRoute)).arrivalDetail, '수수료 350 sats 제외');
     });
 
@@ -1067,7 +1081,7 @@ void main() {
         expect(find.text(t.ark_wallet.exit_fact_time), findsOneWidget);
         expect(find.text(t.ark_wallet.exit_fact_ark), findsOneWidget);
         await tester.tap(find.byKey(const Key('ark-exit-next')));
-        await tester.pumpAndSettle();
+        await frames(tester);
 
         final from = tester.getTopLeft(find.text(arkWrapWords(t.ark_wallet.wallet_name))).dy;
         final arrival = tester.getTopLeft(find.byKey(const Key('ark-move-arrival'))).dy;
@@ -1126,11 +1140,11 @@ void main() {
         ),
       );
       await tester.tap(find.byKey(const Key('ark-exit-next')));
-      await tester.pumpAndSettle();
+      await frames(tester);
 
       expect(find.text(t.ark_wallet.exit_vtxo_summary(n: 5, excluded: 4)), findsOneWidget);
       await tester.tap(find.byKey(const Key('ark-exit-vtxos')));
-      await tester.pumpAndSettle();
+      await frames(tester);
 
       expect(find.byType(ArkExitVtxoList), findsOneWidget);
       expect(
@@ -1168,12 +1182,15 @@ void main() {
       final wallet = await walletWith(restored: true, setup: (backend) => fake = backend..tip = 4999);
       await openExit(tester, wallet);
       final line = find.byKey(const Key('ark-exit-expiry'));
-      expect(tester.widget<Text>(line).data, t.ark_wallet.exit_expiry(time: t.ark_wallet.expiry_within_hour));
+      expect(
+        tester.widget<Text>(line).data,
+        TextUtils.preventLineBreakInsideWords(t.ark_wallet.exit_expiry(time: t.ark_wallet.expiry_within_hour)),
+      );
 
       for (final tip in [null, 5000, 5001]) {
         fake.tip = tip;
         await wallet.syncNow();
-        await tester.pumpAndSettle();
+        await frames(tester);
         expect(line, findsNothing, reason: 'tip $tip');
       }
     });
@@ -1189,16 +1206,16 @@ void main() {
       );
       await openExit(tester, wallet);
       await tester.tap(find.byKey(const Key('ark-exit-next')));
-      await tester.pumpAndSettle();
+      await frames(tester);
       await tester.tap(find.byKey(const Key('ark-exit-vtxos')));
-      await tester.pumpAndSettle();
+      await frames(tester);
       final row = find.byKey(const ValueKey('ark-vtxo-a'));
       final future = t.ark_wallet.expires(time: t.ark_wallet.expiry_hours(n: 2));
       expect(find.descendant(of: row, matching: find.text(future)), findsOneWidget);
 
       fake.tip = null;
       await wallet.syncNow();
-      await tester.pumpAndSettle();
+      await frames(tester);
       expect(find.descendant(of: row, matching: find.text('-')), findsOneWidget);
     });
 
@@ -1219,7 +1236,7 @@ void main() {
       );
       await pump(tester, wallet);
       await tester.tap(find.byKey(const Key('ark-wallet-settings')));
-      await tester.pumpAndSettle();
+      await frames(tester);
 
       expect(find.text(t.ark_wallet.exit_running), findsOneWidget);
       await tester.tap(find.byKey(const Key('ark-settings-exit')));
@@ -1277,7 +1294,7 @@ void main() {
         );
         await pump(tester, wallet);
         await tester.tap(find.byKey(const Key('ark-wallet-settings')));
-        await tester.pumpAndSettle();
+        await frames(tester);
         await tester.tap(find.byKey(const Key('ark-settings-exit')));
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
@@ -1323,7 +1340,7 @@ void main() {
       );
       await pump(tester, wallet);
       await tester.tap(find.byKey(const Key('ark-wallet-settings')));
-      await tester.pumpAndSettle();
+      await frames(tester);
       await tester.tap(find.byKey(const Key('ark-settings-exit')));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -1373,7 +1390,7 @@ void main() {
       );
       await pump(tester, wallet, wallets: FakeArkWallets()..wallets = [FakeArkWalletItem(1, '내 지갑')]);
       await tester.tap(find.byKey(const Key('ark-wallet-settings')));
-      await tester.pumpAndSettle();
+      await frames(tester);
       await tester.tap(find.byKey(const Key('ark-settings-exit')));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -1425,7 +1442,7 @@ void main() {
         findsOneWidget,
       );
       await tester.tap(find.byKey(const Key('ark-exit-dismiss')));
-      await tester.pumpAndSettle();
+      await frames(tester);
       expect(wallet.exit, isNull);
     });
   });

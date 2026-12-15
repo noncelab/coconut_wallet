@@ -91,7 +91,7 @@ void main() {
     await settle(tester);
 
     expect(find.byType(ArkSendConfirmScreen), findsOneWidget);
-    expect(find.text(t.ark_wallet.confirm_lightning), findsOneWidget);
+    expect(find.text(arkWrapWords(t.ark_wallet.confirm_lightning)), findsOneWidget);
     expect(find.byKey(const Key('ark-send-icon-${FeatureArkIconPath.txLightningSent}')), findsOneWidget);
     expect(find.byKey(const Key('ark-send-icon-progress')), findsOneWidget);
     expect(find.descendant(of: find.byType(ArkInfoBox), matching: find.text(t.ark_wallet.invoice)), findsOneWidget);
@@ -100,7 +100,7 @@ void main() {
     await settle(tester);
 
     expect(backend.sent.single.$1, ArkPaymentRail.lightningInvoice);
-    expect(find.text(t.ark_wallet.result_sent), findsOneWidget);
+    expect(find.text(arkWrapWords(t.ark_wallet.result_sent)), findsOneWidget);
     expect(find.descendant(of: find.byType(ArkInfoBox), matching: find.text(t.ark_wallet.invoice)), findsOneWidget);
   });
 

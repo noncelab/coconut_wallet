@@ -9,11 +9,8 @@ import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/view_model/ccos/ark/ark_send_view_model.dart';
 import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
-import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
-import 'package:coconut_wallet/widgets/common/amount/bitcoin_amount_unit.dart';
-import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_result_layout.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_send_icon.dart';
-import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:flutter/material.dart';
@@ -74,130 +71,84 @@ class _ArkSendConfirmScreenState extends State<ArkSendConfirmScreen> {
       null => (isArk ? t.ark_wallet.confirm_ark : t.ark_wallet.confirm_lightning, null),
       ArkSendOutcome.pending => (t.ark_wallet.result_pending, isArk ? null : t.ark_wallet.result_pending_desc),
       ArkSendOutcome.sent => (t.ark_wallet.result_sent, null),
-      ArkSendOutcome.failed => (t.ark_wallet.result_failed, t.ark_wallet.result_failed_desc),
+      ArkSendOutcome.failed => (
+        t.ark_wallet.result_failed,
+        switch (ArkSendViewModel.failureOf(_result?.error)) {
+          ArkSendFailure.alreadyPaid => t.ark_wallet.send_failed_paid,
+          ArkSendFailure.expired => t.ark_wallet.send_failed_expired,
+          ArkSendFailure.insufficientFunds => t.ark_wallet.send_failed_balance,
+          ArkSendFailure.noRoute => t.ark_wallet.send_failed_route,
+          ArkSendFailure.serverDown => t.ark_wallet.send_failed_server,
+          null => null,
+        },
+      ),
     };
     final descriptionStyle = CoconutTypography.body2_14.setColor(colors.secondaryText);
-    final longestDescription = [
-      t.ark_wallet.result_pending_desc,
-      t.ark_wallet.result_failed_desc,
-    ].reduce((a, b) => a.length >= b.length ? a : b);
     return PopScope(
       canPop: !_started,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _result != null) _done();
       },
-      child: Scaffold(
-        backgroundColor: colors.background,
-        appBar: CoconutAppBar.build(
-          context: context,
-          backgroundColor: colors.background,
-          title: '',
-          isLeadingVisible: !_started,
+      child: ArkResultLayout(
+        showBack: !_started,
+        icon: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 250),
+          child:
+              failed
+                  ? SvgPicture.asset(
+                    CommonStateIconPath.circleWarning,
+                    key: const Key('ark-send-result-failed'),
+                    width: 56,
+                    height: 56,
+                    colorFilter: ColorFilter.mode(colors.danger, BlendMode.srcIn),
+                  )
+                  : ArkSendIcon(key: ValueKey(outcome), lightning: !isArk, sending: outcome != ArkSendOutcome.sent),
         ),
-        body: Stack(
-          children: [
-            ListView(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, FixedBottomButton.scrollBottomPadding(context)),
-              children: [
-                CoconutLayout.spacing_400h,
-                Center(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    child:
-                        failed
-                            ? SvgPicture.asset(
-                              CommonStateIconPath.circleWarning,
-                              key: const Key('ark-send-result-failed'),
-                              width: 56,
-                              height: 56,
-                              colorFilter: ColorFilter.mode(colors.danger, BlendMode.srcIn),
-                            )
-                            : ArkSendIcon(
-                              key: ValueKey(outcome),
-                              lightning: !isArk,
-                              sending: outcome != ArkSendOutcome.sent,
-                            ),
-                  ),
-                ),
-                CoconutLayout.spacing_400h,
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 250),
-                  child: Text(
-                    title,
-                    key: ValueKey(title),
-                    textAlign: TextAlign.center,
-                    style: CoconutTypography.body1_16_Bold.setColor(failed ? colors.danger : colors.primaryText),
-                  ),
-                ),
-                CoconutLayout.spacing_200h,
-                Center(
-                  child: BitcoinAmountUnit(
-                    currentUnit: unit,
-                    unitStyle: CoconutTypography.heading4_18_Number.setColor(colors.primaryText),
-                    spacing: CoconutLayout.spacing_100w,
+        title: title,
+        titleColor: failed ? colors.danger : null,
+        amountSats: amount,
+        description: AnimatedSize(
+          duration: const Duration(milliseconds: 250),
+          alignment: Alignment.topCenter,
+          child:
+              description == null
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                    padding: const EdgeInsets.only(top: 12),
                     child: Text(
-                      unit.displayBitcoinAmount(amount),
-                      style: CoconutTypography.heading2_28_NumberBold.setColor(colors.primaryText),
+                      description,
+                      key: ValueKey<String>(description),
+                      textAlign: TextAlign.center,
+                      style: descriptionStyle,
                     ),
                   ),
-                ),
-                Center(child: FiatPrice(satoshiAmount: amount, textColor: colors.secondaryText)),
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Stack(
-                    alignment: Alignment.topCenter,
-                    children: [
-                      Opacity(
-                        opacity: 0,
-                        child: Text(longestDescription, textAlign: TextAlign.center, style: descriptionStyle),
-                      ),
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 250),
-                        child: Text(
-                          description ?? '',
-                          key: ValueKey<String>(description ?? ''),
-                          textAlign: TextAlign.center,
-                          style: descriptionStyle,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                CoconutLayout.spacing_400h,
-                ArkInfoBox(
-                  children: [
-                    ArkInfoRow(
-                      label: t.ark_wallet.route,
-                      value: isArk ? t.ark_wallet.route_ark : t.ark_wallet.route_lightning,
-                    ),
-                    ArkInfoRow(
-                      label:
-                          viewModel.rail == ArkPaymentRail.lightningInvoice
-                              ? t.ark_wallet.invoice
-                              : t.ark_wallet.recipient,
-                      value: viewModel.destination ?? '',
-                      isNumber: true,
-                    ),
-                    if (outcome == null || outcome == ArkSendOutcome.pending)
-                      ArkInfoRow(
-                        label: t.ark_wallet.arrives,
-                        value: isArk ? t.ark_wallet.arrives_now : t.ark_wallet.arrives_seconds,
-                      ),
-                    ArkInfoRow(label: t.fee, value: sats(fee), isNumber: true),
-                    ArkInfoRow(label: t.ark_wallet.total, value: sats(amount + fee), isNumber: true),
-                    if (viewModel.memo.trim().isNotEmpty)
-                      ArkInfoRow(label: t.ark_wallet.memo, value: viewModel.memo.trim()),
-                  ],
-                ),
-              ],
+        ),
+        box: ArkInfoBox(
+          children: [
+            ArkInfoRow(label: t.ark_wallet.route, value: isArk ? t.ark_wallet.route_ark : t.ark_wallet.route_lightning),
+            ArkInfoRow(
+              label: viewModel.rail == ArkPaymentRail.lightningInvoice ? t.ark_wallet.invoice : t.ark_wallet.recipient,
+              value: viewModel.destination ?? '',
+              isNumber: true,
             ),
-            FixedBottomButton(
-              text: _result == null ? t.send : t.done,
-              isActive: !_sending,
-              onButtonClicked: _result == null ? () => _send(viewModel) : _done,
-            ),
+            if (outcome == null || outcome == ArkSendOutcome.pending)
+              ArkInfoRow(
+                label: t.ark_wallet.arrives,
+                value: isArk ? t.ark_wallet.arrives_now : t.ark_wallet.arrives_seconds,
+              ),
+            ArkInfoRow(label: t.fee, value: sats(fee), isNumber: true),
+            ArkInfoRow(label: t.ark_wallet.total, value: sats(amount + fee), isNumber: true),
+            if (viewModel.memo.trim().isNotEmpty) ArkInfoRow(label: t.ark_wallet.memo, value: viewModel.memo.trim()),
           ],
         ),
+        buttonText:
+            _result == null
+                ? t.send
+                : outcome == ArkSendOutcome.pending
+                ? t.close
+                : t.done,
+        isButtonActive: !_sending,
+        onButtonClicked: _result == null ? () => _send(viewModel) : _done,
       ),
     );
   }

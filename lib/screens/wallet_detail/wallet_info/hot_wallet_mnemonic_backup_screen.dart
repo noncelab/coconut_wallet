@@ -4,7 +4,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
 
-import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar;
+import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar, CoconutUnderlinedButton;
+import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
@@ -129,7 +130,7 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
                     CoconutLayout.spacing_600h,
                     Padding(
                       key: const Key('mnemonic-backup-notice'),
-                      padding: const EdgeInsets.symmetric(horizontal: 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
                       child: Text(
                         TextUtils.preventLineBreakInsideWords(widget.notice!),
                         textAlign: TextAlign.center,

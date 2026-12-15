@@ -1,4 +1,8 @@
-import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar, CoconutTextField;
+import 'dart:async';
+
+import 'package:coconut_design_system/coconut_design_system.dart'
+    hide CoconutAppBar, CoconutTextField, CoconutUnderlinedButton;
+import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_lib/coconut_lib.dart' show NetworkType;
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
@@ -18,6 +22,7 @@ import 'package:coconut_wallet/model/wallet/wallet_address.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/utils/address_scan_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
+import 'package:coconut_wallet/widgets/common/keyboard_dismiss_on_tap.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -45,6 +50,9 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
   final FocusNode _addressFocus = FocusNode();
   String? _addressError;
   bool _showMyAddresses = false;
+  final LayerLink _addressLink = LayerLink();
+  final OverlayPortalController _myAddressBoard = OverlayPortalController();
+  final GlobalKey _addressFieldKey = GlobalKey();
 
   late final ArkExportViewModel _viewModel = ArkExportViewModel(
     context.read<ArkWalletProvider>(),
@@ -79,16 +87,34 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
 
   void _onFocus() {
     final show = _addressFocus.hasFocus && _myAddresses().isNotEmpty && _mineFor(_addressController.text) == null;
+    setState(() {});
+    _setMyAddresses(show);
+    if (_addressFocus.hasFocus) unawaited(_revealAddress());
+  }
+
+  void _setMyAddresses(bool show) {
     if (show != _showMyAddresses) setState(() => _showMyAddresses = show);
+    show ? _myAddressBoard.show() : _myAddressBoard.hide();
+  }
+
+  /// 키보드가 올라온 뒤 받는 주소 입력란과 내 주소 박스가 가려지지 않게 올림
+  Future<void> _revealAddress() async {
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final field = _addressFieldKey.currentContext;
+    if (!mounted || field == null || !field.mounted) return;
+    await Scrollable.ensureVisible(
+      field,
+      alignment: 0.1,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
   }
 
   void _onAddress(String text) {
     final error = text.isEmpty ? null : AddressValidator.validateAddress(text, NetworkType.currentNetworkType);
     final mine = _mineFor(text);
-    setState(() {
-      _addressError = error?.message;
-      if (mine != null) _showMyAddresses = false;
-    });
+    setState(() => _addressError = error?.message);
+    if (mine != null) _setMyAddresses(false);
     final valid = text.isNotEmpty && error == null;
     _viewModel.setDestination(
       valid ? AddressValidator.normalizeAddress(text) : null,
@@ -122,7 +148,6 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
     final colors = context.coconutColors;
     return Container(
       key: const Key('ark-export-my-addresses'),
-      margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
         color: colors.background,
@@ -140,7 +165,7 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
                 const Spacer(),
                 CoconutUnderlinedButton(
                   text: t.close,
-                  onTap: () => setState(() => _showMyAddresses = false),
+                  onTap: () => _setMyAddresses(false),
                   textStyle: CoconutTypography.body3_12,
                   padding: const EdgeInsets.only(left: 24),
                 ),
@@ -191,68 +216,90 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
         return Scaffold(
           backgroundColor: colors.background,
           appBar: CoconutAppBar.build(context: context, backgroundColor: colors.background, title: t.ark_wallet.export),
-          body: Stack(
-            children: [
-              ListView(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, FixedBottomButton.scrollBottomPadding(context)),
-                children: [
-                  ArkMoveRoute(
-                    key: const Key('ark-export-route'),
-                    fromName: t.ark_wallet.wallet_name,
-                    fromBalance: sats(viewModel.balanceSats),
-                    amount: ArkMoveAmountBox(
-                      amountSats: viewModel.amountSats,
-                      onAmount: viewModel.setAmount,
-                      isError: problem != null,
-                      onMax: () => viewModel.setAmount(viewModel.balanceSats, isMax: true),
-                    ),
-                    isEstimating: viewModel.isEstimating,
-                    total: viewModel.spendSats == null ? null : sats(viewModel.spendSats!),
-                    fees: [if (viewModel.fee != null) '${t.ark_wallet.fee_server} ${sats(viewModel.fee!)}'],
-                    toLabel: t.ark_wallet.recipient,
-                    toInput: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        CoconutTextField(
-                          key: const Key('ark-export-address'),
-                          controller: _addressController,
-                          focusNode: _addressFocus,
-                          onChanged: _onAddress,
-                          placeholderText: t.ark_wallet.export_address_hint,
-                          maxLines: 1,
-                          isLengthVisible: false,
-                          padding: const EdgeInsets.only(left: 16, right: 0),
-                          backgroundColor: colors.inputSurface,
-                          isError: _addressError != null,
-                          errorText: _addressError,
-                          clearButtonVisibility: CoconutTextFieldClearButtonVisibility.whenNotEmpty,
-                          onClear: () {
-                            _addressController.clear();
-                            _onAddress('');
-                            _onFocus();
-                          },
-                          onSuffixPressed: _scan,
-                          suffixSemanticLabel: t.ark_wallet.scan,
-                          suffixIconAsset: CommonActionIconPath.scan,
-                          suffixIconColor: colors.primaryText,
-                          suffixIconSize: 18,
-                        ),
-                        if (_showMyAddresses) _myAddressBox(context),
-                      ],
-                    ),
-                    toDetail: mine == null ? null : '${mine.wallet.name} • ${mine.address.derivationPath}',
-                    arrival: viewModel.arrivalSats == null ? null : sats(viewModel.arrivalSats!),
+          body: KeyboardDismissOnTap(
+            child: Stack(
+              children: [
+                ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    16,
+                    16,
+                    FixedBottomButton.scrollBottomPadding(context) +
+                        (_addressFocus.hasFocus ? MediaQuery.sizeOf(context).height * 0.4 : 0),
                   ),
-                ],
-              ),
-              FixedBottomButton(
-                buttonKey: const Key('ark-export-next'),
-                subWidget: problem == null ? null : arkMoveProblemText(context, problem),
-                text: t.ark_wallet.export,
-                isActive: viewModel.canExport && !_running,
-                onButtonClicked: _export,
-              ),
-            ],
+                  children: [
+                    ArkMoveRoute(
+                      key: const Key('ark-export-route'),
+                      fromName: t.ark_wallet.wallet_name,
+                      fromBalance: sats(viewModel.balanceSats),
+                      amount: ArkMoveAmountBox(
+                        amountSats: viewModel.amountSats,
+                        onAmount: viewModel.setAmount,
+                        isError: problem != null,
+                        onMax: () => viewModel.setAmount(viewModel.balanceSats, isMax: true),
+                      ),
+                      isEstimating: viewModel.isEstimating,
+                      total: viewModel.spendSats == null ? null : sats(viewModel.spendSats!),
+                      fees: [if (viewModel.fee != null) '${t.ark_wallet.fee_server} ${sats(viewModel.fee!)}'],
+                      toLabel: t.ark_wallet.recipient,
+                      toInput: LayoutBuilder(
+                        builder:
+                            (context, constraints) => CompositedTransformTarget(
+                              key: _addressFieldKey,
+                              link: _addressLink,
+                              child: OverlayPortal(
+                                controller: _myAddressBoard,
+                                overlayChildBuilder:
+                                    (context) => Positioned(
+                                      width: constraints.maxWidth,
+                                      child: CompositedTransformFollower(
+                                        link: _addressLink,
+                                        targetAnchor: Alignment.bottomLeft,
+                                        offset: const Offset(0, 8),
+                                        child: _myAddressBox(context),
+                                      ),
+                                    ),
+                                child: CoconutTextField(
+                                  key: const Key('ark-export-address'),
+                                  controller: _addressController,
+                                  focusNode: _addressFocus,
+                                  onChanged: _onAddress,
+                                  placeholderText: t.ark_wallet.export_address_hint,
+                                  maxLines: 1,
+                                  isLengthVisible: false,
+                                  padding: const EdgeInsets.only(left: 16, right: 0),
+                                  backgroundColor: colors.inputSurface,
+                                  isError: _addressError != null,
+                                  errorText: _addressError,
+                                  clearButtonVisibility: CoconutTextFieldClearButtonVisibility.whenNotEmpty,
+                                  onClear: () {
+                                    _addressController.clear();
+                                    _onAddress('');
+                                    _onFocus();
+                                  },
+                                  onSuffixPressed: _scan,
+                                  suffixSemanticLabel: t.ark_wallet.scan,
+                                  suffixIconAsset: CommonActionIconPath.scan,
+                                  suffixIconColor: colors.primaryText,
+                                  suffixIconSize: 18,
+                                ),
+                              ),
+                            ),
+                      ),
+                      toDetail: mine == null ? null : '${mine.wallet.name} • ${mine.address.derivationPath}',
+                      arrival: viewModel.arrivalSats == null ? null : sats(viewModel.arrivalSats!),
+                    ),
+                  ],
+                ),
+                FixedBottomButton(
+                  buttonKey: const Key('ark-export-next'),
+                  subWidget: problem == null ? null : arkMoveProblemText(context, problem),
+                  text: t.ark_wallet.export,
+                  isActive: viewModel.canExport && !_running,
+                  onButtonClicked: _export,
+                ),
+              ],
+            ),
           ),
         );
       },

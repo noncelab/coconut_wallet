@@ -29,6 +29,7 @@ import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.d
 import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_exit_screen.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_activity_transition.dart';
 import 'package:flutter/material.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -338,27 +339,31 @@ class _ArkWalletBodyState extends State<_ArkWalletBody> {
                       onMore: navigation.openActivity,
                       moreEnabled: recent.isNotEmpty,
                     ),
-                    SizedBox(
-                      height: RecentTransactionsView.heightFor(rows),
-                      child: RecentTransactionsView(
-                        rows: rows,
-                        transactions:
-                            recent
-                                .take(rows)
-                                .map((movement) => arkMovementAsRecent(movement, memo: wallet.memoOf(movement.id)))
-                                .toList(),
-                        amountText: (sats) => unit.displayBitcoinAmount(sats, withUnit: true),
-                        now: DateTime.now(),
-                        emptyMessage: t.ark_wallet.no_activity,
-                        monochrome: true,
-                        iconKeepsColor: true,
-                        iconPathOf: (tx) => arkMovementIconPath(recent, tx),
-                        timeDetailOf: (tx) => arkMovementTimeDetail(recent, tx),
-                        statusTextOf: (tx) => arkMovementStatusTextOf(recent, tx),
-                        onTransactionSelected: (tx) {
-                          final movement = recent.where((movement) => '${movement.id}' == tx.txHash).firstOrNull;
-                          if (movement != null) navigation.openMovement(movement);
-                        },
+                    ArkActivityTransition(
+                      ids: [for (final movement in recent.take(rows)) movement.id],
+                      child: SizedBox(
+                        height: RecentTransactionsView.heightFor(rows),
+                        child: RecentTransactionsView(
+                          rows: rows,
+                          transactions:
+                              recent
+                                  .take(rows)
+                                  .map((movement) => arkMovementAsRecent(movement, memo: wallet.memoOf(movement.id)))
+                                  .toList(),
+                          amountText: (sats) => unit.displayBitcoinAmount(sats, withUnit: true),
+                          now: DateTime.now(),
+                          emptyMessage: t.ark_wallet.no_activity,
+                          monochrome: true,
+                          iconKeepsColor: true,
+                          iconPathOf: (tx) => arkMovementIconPath(recent, tx),
+                          iconColorOf: (context, tx) => arkMovementIconColor(context, recent, tx),
+                          timeDetailOf: (tx) => arkMovementTimeDetail(recent, tx),
+                          statusTextOf: (tx) => arkMovementStatusTextOf(recent, tx),
+                          onTransactionSelected: (tx) {
+                            final movement = recent.where((movement) => '${movement.id}' == tx.txHash).firstOrNull;
+                            if (movement != null) navigation.openMovement(movement);
+                          },
+                        ),
                       ),
                     ),
                   ],

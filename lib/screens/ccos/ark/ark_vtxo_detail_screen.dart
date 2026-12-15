@@ -86,6 +86,7 @@ class ArkVtxoDetailScreen extends StatelessWidget {
                   child: LinearProgressIndicator(
                     value: used,
                     minHeight: 4,
+                    borderRadius: BorderRadius.circular(2),
                     backgroundColor: colors.divider,
                     color: dueSoon ? colors.warning : colors.secondaryText,
                   ),

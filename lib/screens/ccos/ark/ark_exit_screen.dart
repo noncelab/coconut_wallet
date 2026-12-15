@@ -22,13 +22,15 @@ import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/utils/clipboard_copy_util.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
-import 'package:coconut_wallet/widgets/common/amount/bitcoin_amount_unit.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/info/info_section.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_exit_tx_cells.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_glow.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_tooltip.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_result_layout.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_signed_amount.dart';
+import 'package:coconut_wallet/widgets/common/skeleton_box.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
@@ -110,6 +112,7 @@ class _ArkExitIntroState extends State<_ArkExitIntro> {
     final delay = quote?.exitDelta;
     final firstExpiry = quote?.firstExpiryHeight;
     final blocksToExpiry = firstExpiry == null || wallet.tipHeight == null ? null : firstExpiry - wallet.tipHeight!;
+    final expiryTight = blocksToExpiry != null && quote != null && blocksToExpiry <= arkExitBlocksNeeded(quote);
     final problem =
         _failed
             ? t.ark_wallet.problem_fee
@@ -151,11 +154,14 @@ class _ArkExitIntroState extends State<_ArkExitIntro> {
               line: Text(t.ark_wallet.exit_fact_ark_line),
             ),
             if (blocksToExpiry != null && blocksToExpiry > 0) ...[
-              CoconutLayout.spacing_400h,
+              CoconutLayout.spacing_600h,
               Text(
-                t.ark_wallet.exit_expiry(time: arkExpiryText(blocksToExpiry)),
+                TextUtils.preventLineBreakInsideWords(t.ark_wallet.exit_expiry(time: arkExpiryText(blocksToExpiry))),
                 key: const Key('ark-exit-expiry'),
-                style: CoconutTypography.body2_14_Bold.setColor(colors.warning),
+                style:
+                    expiryTight
+                        ? CoconutTypography.body2_14_Bold.setColor(colors.warning)
+                        : CoconutTypography.body2_14.setColor(colors.secondaryText),
               ),
             ],
           ],
@@ -186,6 +192,7 @@ class _ArkExitTimeLine extends StatelessWidget {
       children: [
         // 실제 시간이 더 짧게 줄바꿈되어도 아래 사실 행의 위치를 유지한다.
         Opacity(opacity: 0, child: timeLine(144)),
+        if (delay == null) const Positioned.fill(child: SkeletonBox(key: Key('ark-exit-time-skeleton'))),
         AnimatedOpacity(
           opacity: delay == null ? 0 : 1,
           duration: const Duration(milliseconds: 160),
@@ -505,11 +512,22 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                                     WidgetSpan(
                                       alignment: PlaceholderAlignment.middle,
                                       child: ArkInfoTooltip(
-                                        message: t.ark_wallet.exit_funding_detail(
-                                          funding: sats(quote.fundingTargetSats),
-                                          fee: sats(_transferFeeSats ?? 0),
-                                        ),
+                                        message:
+                                            quote.leftoverSats > 0
+                                                ? t.ark_wallet.exit_funding_detail_leftover(
+                                                  funding: sats(quote.fundingTargetSats),
+                                                  left: sats(quote.leftoverSats),
+                                                  moved: sats(quote.fundingSats),
+                                                  fee: sats(_transferFeeSats ?? 0),
+                                                  total: sats(_outgoingSats),
+                                                )
+                                                : t.ark_wallet.exit_funding_detail(
+                                                  funding: sats(quote.fundingSats),
+                                                  fee: sats(_transferFeeSats ?? 0),
+                                                  total: sats(_outgoingSats),
+                                                ),
                                         iconSize: 14,
+                                        closable: true,
                                       ),
                                     ),
                                     if (canPickFeeWallet)
@@ -682,16 +700,9 @@ class _ArkExitProgressView extends StatelessWidget {
           children: [
             Text(t.ark_wallet.exit_receive, style: CoconutTypography.body2_14.setColor(colors.secondaryText)),
             CoconutLayout.spacing_100h,
-            BitcoinAmountUnit(
-              currentUnit: unit,
-              unitStyle: CoconutTypography.heading4_18_Number.setColor(colors.primaryText),
-              spacing: CoconutLayout.spacing_100w,
-              child: Text(
-                unit.displayBitcoinAmount(session.receiveSats),
-                style: CoconutTypography.heading2_28_NumberBold
-                    .setColor(colors.primaryText)
-                    .copyWith(decoration: failed ? TextDecoration.lineThrough : null, decorationThickness: 2),
-              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ArkSignedAmount(unit: unit, sats: session.receiveSats, struck: failed, signed: false),
             ),
             CoconutLayout.spacing_500h,
             AnimatedSwitcher(
@@ -944,7 +955,6 @@ class _ArkExitDoneView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.coconutColors;
     final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
     String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
     final received = session.receivedSats ?? session.receiveSats;
@@ -954,87 +964,51 @@ class _ArkExitDoneView extends StatelessWidget {
         walletId == null
             ? t.ark_wallet.exit_phase_done_unknown
             : t.ark_wallet.exit_phase_done(wallet: wallets.getWalletById(walletId).name);
-    return Scaffold(
-      backgroundColor: colors.background,
-      body: SafeArea(
-        bottom: false,
-        child: Stack(
-          children: [
-            ListView(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, FixedBottomButton.scrollBottomPadding(context)),
-              children: [
-                const SizedBox(height: 40),
-                Center(child: SvgPicture.asset(CommonStateIconPath.completionCheck, width: 56, height: 56)),
-                CoconutLayout.spacing_400h,
-                Center(
-                  child: Text(
-                    arkWrapWords(title),
-                    textAlign: TextAlign.center,
-                    style: CoconutTypography.heading4_18_Bold.setColor(colors.primaryText),
-                  ),
-                ),
-                CoconutLayout.spacing_400h,
-                Center(
-                  child: BitcoinAmountUnit(
-                    currentUnit: unit,
-                    unitStyle: CoconutTypography.heading4_18_Number.setColor(colors.primaryText),
-                    spacing: CoconutLayout.spacing_100w,
-                    child: Text(
-                      unit.displayBitcoinAmount(received),
-                      key: const Key('ark-exit-received'),
-                      style: CoconutTypography.heading2_28_NumberBold.setColor(colors.primaryText),
-                    ),
-                  ),
-                ),
-                CoconutLayout.spacing_500h,
-                ArkInfoBox(
-                  key: const Key('ark-exit-done-box'),
-                  children: [
-                    ArkInfoRow(label: t.ark_wallet.exit_amount_done, value: sats(session.amountSats), isNumber: true),
-                    if (session.reclaimedSats > 0)
-                      ArkInfoRow(
-                        key: const Key('ark-exit-lost'),
-                        label: t.ark_wallet.exit_lost_vtxos,
-                        value: sats(session.reclaimedSats),
-                        isNumber: true,
-                      ),
-                    if (session.spentSats > 0)
-                      ArkInfoRow(
-                        key: const Key('ark-exit-spent'),
-                        label: t.ark_wallet.exit_spent_vtxos,
-                        value: sats(session.spentSats),
-                        isNumber: true,
-                      ),
-                    ArkInfoRow(
-                      label: t.fee,
-                      value: sats(session.exitFeeSats ?? session.amountSats - session.lostSats - received),
-                      isNumber: true,
-                    ),
-                    ArkCopyRow(
-                      key: const Key('ark-exit-done-address'),
-                      label: t.ark_wallet.from,
-                      value: session.destination,
-                      detail: session.destinationPath,
-                    ),
-                    ArkInfoRow(label: t.ark_wallet.exit_took, value: _took()),
-                    if (arkExitFeeReturnGroup(context, session, sats) case final group?) group,
-                  ],
-                ),
-                CoconutLayout.spacing_300h,
-              ],
+    return ArkResultLayout(
+      icon: SvgPicture.asset(CommonStateIconPath.completionCheck, width: 56, height: 56),
+      title: title,
+      amountSats: received,
+      amountKey: const Key('ark-exit-received'),
+      box: ArkInfoBox(
+        key: const Key('ark-exit-done-box'),
+        children: [
+          ArkInfoRow(label: t.ark_wallet.exit_amount_done, value: sats(session.amountSats), isNumber: true),
+          if (session.reclaimedSats > 0)
+            ArkInfoRow(
+              key: const Key('ark-exit-lost'),
+              label: t.ark_wallet.exit_lost_vtxos,
+              value: sats(session.reclaimedSats),
+              isNumber: true,
             ),
-            FixedBottomButton(
-              buttonKey: const Key('ark-exit-dismiss'),
-              text: t.confirm,
-              onButtonClicked: () async {
-                final navigator = Navigator.of(context);
-                await onDismiss();
-                navigator.pop();
-              },
+          if (session.spentSats > 0)
+            ArkInfoRow(
+              key: const Key('ark-exit-spent'),
+              label: t.ark_wallet.exit_spent_vtxos,
+              value: sats(session.spentSats),
+              isNumber: true,
             ),
-          ],
-        ),
+          ArkInfoRow(
+            label: t.fee,
+            value: sats(session.exitFeeSats ?? session.amountSats - session.lostSats - received),
+            isNumber: true,
+          ),
+          ArkCopyRow(
+            key: const Key('ark-exit-done-address'),
+            label: t.ark_wallet.from,
+            value: session.destination,
+            detail: session.destinationPath,
+          ),
+          ArkInfoRow(label: t.ark_wallet.exit_took, value: _took()),
+          if (arkExitFeeReturnGroup(context, session, sats) case final group?) group,
+        ],
       ),
+      buttonKey: const Key('ark-exit-dismiss'),
+      buttonText: t.confirm,
+      onButtonClicked: () async {
+        final navigator = Navigator.of(context);
+        await onDismiss();
+        navigator.pop();
+      },
     );
   }
 }

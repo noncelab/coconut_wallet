@@ -90,7 +90,7 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
     final exit = context.select<ArkWalletProvider, ArkExitSession?>((wallet) => wallet.exitOf(movement));
     final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
     String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
-    final amount = movement.effectiveBalanceSats.abs();
+    final amount = movement.displaySats.abs();
     final fee = movement.offchainFeeSats;
     final counterparty = movement.counterparty;
     final invoice =
@@ -112,7 +112,7 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
         children: [
-          Center(child: ArkSignedAmount(unit: unit, sats: movement.effectiveBalanceSats, struck: movement.isFailed)),
+          Center(child: ArkSignedAmount(unit: unit, sats: movement.displaySats, struck: movement.isFailed)),
           if (amount > 0)
             Center(
               child: FiatPrice(

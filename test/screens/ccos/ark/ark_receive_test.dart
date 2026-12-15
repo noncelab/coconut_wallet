@@ -11,6 +11,7 @@ import 'package:coconut_wallet/screens/ccos/ark/ark_receive_screen.dart';
 import 'package:coconut_wallet/widgets/common/buttons/copy_text_container.dart';
 import 'package:coconut_wallet/widgets/features/qr/qrcode_info.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_received_toast.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -48,6 +49,33 @@ void main() {
     return wallet;
   }
 
+  testWidgets('the Ark address is ready without waiting for the first sync', (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final backend = FakeArkBackend()..syncGate = Completer<void>();
+    final wallet = await fakeArkWalletProvider(backend: backend);
+    await wallet.createNew();
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<PreferenceProvider>.value(value: FakeStorePreferences()),
+          ChangeNotifierProvider<ArkWalletProvider>.value(value: wallet),
+          ...fakeArkPriceProviders(),
+        ],
+        child: MaterialApp(
+          theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+          home: const ArkReceivedToast(child: ArkReceiveScreen()),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('ark-receive-qr-arkAddress')), findsOneWidget);
+
+    backend.syncGate!.complete();
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('it opens on the Ark address', (tester) async {
     await pump(tester);
 
@@ -67,23 +95,27 @@ void main() {
     expect(find.text(t.ark_wallet.receive_keep_open), findsOneWidget);
   });
 
-  testWidgets('while an invoice is being made, the amount and share buttons are hidden', (tester) async {
-    final backend = FakeArkBackend()..invoiceGate = Completer<void>();
-    await pump(tester, backend: backend);
-    expect(find.text(t.address_list_screen.share), findsOneWidget);
+  testWidgets(
+    'while an invoice is being made, the QR stays covered in place and the amount and share buttons are hidden',
+    (tester) async {
+      final backend = FakeArkBackend()..invoiceGate = Completer<void>();
+      await pump(tester, backend: backend);
+      expect(find.text(t.address_list_screen.share), findsOneWidget);
 
-    final viewModel = Provider.of<ArkReceiveViewModel>(tester.element(find.byType(QrCodeInfo)), listen: false);
-    final making = viewModel.setAmount(2100);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text(t.ark_wallet.invoice_creating), findsOneWidget);
-    expect(find.text(t.address_list_screen.share), findsNothing);
-    expect(find.text(t.address_list_screen.set_amount), findsNothing);
+      final viewModel = Provider.of<ArkReceiveViewModel>(tester.element(find.byType(QrCodeInfo)), listen: false);
+      final making = viewModel.setAmount(2100);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const ValueKey('ark-receive-qr-pending')), findsOneWidget);
+      expect(find.byType(QrCodeInfo), findsOneWidget, reason: 'the layout stays while the invoice is made');
+      expect(find.text(t.address_list_screen.share), findsNothing);
+      expect(find.text(t.address_list_screen.set_amount), findsNothing);
 
-    backend.invoiceGate!.complete();
-    await making;
-    await tester.pumpAndSettle();
-    expect(find.text(t.address_list_screen.share), findsOneWidget);
-  });
+      backend.invoiceGate!.complete();
+      await making;
+      await tester.pumpAndSettle();
+      expect(find.text(t.address_list_screen.share), findsOneWidget);
+    },
+  );
 
   testWidgets('when the invoice on screen is paid, the screen shows what was received', (tester) async {
     final backend = FakeArkBackend()..invoiceFeeSats = 50;
@@ -118,7 +150,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('ark-receive-received')), findsOneWidget);
-    expect(find.text(t.ark_wallet.result_received), findsOneWidget);
+    expect(find.text(arkWrapWords(t.ark_wallet.result_received)), findsOneWidget);
     expect(find.text(wallet.unit.displayBitcoinAmount(2050)), findsOneWidget);
     expect(find.text(wallet.unit.displayBitcoinAmount(2100)), findsNothing);
     expect(find.byType(QrCodeInfo), findsNothing);

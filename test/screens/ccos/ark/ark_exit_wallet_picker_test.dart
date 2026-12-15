@@ -126,15 +126,25 @@ void main() {
       final tooltip = find.descendant(of: feeRow, matching: find.byType(ArkInfoTooltip));
       await tester.tap(tooltip);
       await tester.pumpAndSettle();
-      expect(
-        find.text(
-          TextUtils.preventLineBreakInsideWords(t.ark_wallet.exit_funding_detail(funding: '3,000 sats', fee: '0 sats')),
-          findRichText: true,
+      final detail = find.text(
+        TextUtils.preventLineBreakInsideWords(
+          t.ark_wallet.exit_funding_detail(funding: '3,000 sats', fee: '0 sats', total: '3,000 sats'),
         ),
-        findsWidgets,
+        findRichText: true,
       );
+      expect(detail, findsWidgets);
+      await tester.pump(const Duration(seconds: 6));
+      expect(detail, findsWidgets, reason: 'the long note stays until it is closed');
+      await tester.tap(find.byKey(const Key('ark-info-tooltip-close')));
+      await tester.pumpAndSettle();
+      expect(detail, findsNothing);
+      await tester.tap(tooltip);
+      await tester.pumpAndSettle();
+      expect(detail, findsWidgets);
+      await tester.tap(tooltip);
+      await tester.pumpAndSettle();
+      expect(detail, findsNothing, reason: 'the icon closes it again');
       if (choose) {
-        await tester.pump(const Duration(seconds: 6));
         await tester.tap(feeRow);
         await tester.pumpAndSettle();
         expect(find.text(t.ark_wallet.exit_fee_from), findsOneWidget);

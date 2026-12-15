@@ -365,7 +365,7 @@ class ArkMoveRoute extends StatelessWidget {
           onTap: onToTap,
           changeKey: const Key('ark-move-to-change'),
           children: [
-            if (toInput != null) ...[CoconutLayout.spacing_200h, toInput!],
+            if (toInput != null) ...[CoconutLayout.spacing_100h, toInput!],
             if (toDetail != null) ...[
               CoconutLayout.spacing_100h,
               Text(toDetail!, style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText)),

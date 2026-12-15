@@ -19,6 +19,7 @@ import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:coconut_wallet/utils/logger.dart';
+import 'package:coconut_wallet/widgets/common/keyboard_dismiss_on_tap.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -126,50 +127,52 @@ class _ArkFillViewState extends State<_ArkFillView> {
     return Scaffold(
       backgroundColor: colors.background,
       appBar: CoconutAppBar.build(context: context, backgroundColor: colors.background, title: t.ark_wallet.fill),
-      body: Stack(
-        children: [
-          ListView(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, FixedBottomButton.scrollBottomPadding(context)),
-            children: [
-              ArkMoveRoute(
-                key: const Key('ark-fill-route'),
-                fromLabel: t.ark_wallet.fill_wallet,
-                onFromTap: widget.onChangeWallet,
-                fromName: walletName,
-                fromBalance: sats(viewModel.source.confirmedSats),
-                amount: ArkMoveAmountBox(
-                  amountSats: viewModel.amountSats,
-                  onAmount: viewModel.setAmount,
-                  isError: problem != null,
-                  onMax: () => viewModel.setAmount(viewModel.source.confirmedSats, isMax: true),
+      body: KeyboardDismissOnTap(
+        child: Stack(
+          children: [
+            ListView(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, FixedBottomButton.scrollBottomPadding(context)),
+              children: [
+                ArkMoveRoute(
+                  key: const Key('ark-fill-route'),
+                  fromLabel: t.ark_wallet.fill_wallet,
+                  onFromTap: widget.onChangeWallet,
+                  fromName: walletName,
+                  fromBalance: sats(viewModel.source.confirmedSats),
+                  amount: ArkMoveAmountBox(
+                    amountSats: viewModel.amountSats,
+                    onAmount: viewModel.setAmount,
+                    isError: problem != null,
+                    onMax: () => viewModel.setAmount(viewModel.source.confirmedSats, isMax: true),
+                  ),
+                  isEstimating: viewModel.isEstimating,
+                  total: viewModel.spendSats == null ? null : sats(viewModel.spendSats!),
+                  fees: [
+                    if (viewModel.onchainFee != null)
+                      [
+                        '${t.ark_wallet.fee_network} ${sats(viewModel.onchainFee!)}',
+                        if (viewModel.feeRate != null) arkFeeRateText(viewModel.feeRate!),
+                      ].join(' · '),
+                    if (viewModel.boardFee != null && viewModel.boardFee! > 0)
+                      '${t.ark_wallet.fee_server} ${sats(viewModel.boardFee!)}',
+                  ],
+                  toName: t.ark_wallet.wallet_name,
+                  toBalance: sats(context.select<ArkWalletProvider, int>((wallet) => wallet.balance.spendable)),
+                  arrival: viewModel.arrivalSats == null ? null : sats(viewModel.arrivalSats!),
+                  arrivalDetail:
+                      confirmations == null ? null : t.ark_wallet.fill_wait(time: arkBlocksText(confirmations)),
                 ),
-                isEstimating: viewModel.isEstimating,
-                total: viewModel.spendSats == null ? null : sats(viewModel.spendSats!),
-                fees: [
-                  if (viewModel.onchainFee != null)
-                    [
-                      '${t.ark_wallet.fee_network} ${sats(viewModel.onchainFee!)}',
-                      if (viewModel.feeRate != null) arkFeeRateText(viewModel.feeRate!),
-                    ].join(' · '),
-                  if (viewModel.boardFee != null && viewModel.boardFee! > 0)
-                    '${t.ark_wallet.fee_server} ${sats(viewModel.boardFee!)}',
-                ],
-                toName: t.ark_wallet.wallet_name,
-                toBalance: sats(context.select<ArkWalletProvider, int>((wallet) => wallet.balance.spendable)),
-                arrival: viewModel.arrivalSats == null ? null : sats(viewModel.arrivalSats!),
-                arrivalDetail:
-                    confirmations == null ? null : t.ark_wallet.fill_wait(time: arkBlocksText(confirmations)),
-              ),
-            ],
-          ),
-          FixedBottomButton(
-            buttonKey: const Key('ark-fill-next'),
-            subWidget: problem == null ? null : arkMoveProblemText(context, problem),
-            text: t.ark_wallet.fill,
-            isActive: viewModel.canFill && !_running,
-            onButtonClicked: () => _fill(viewModel),
-          ),
-        ],
+              ],
+            ),
+            FixedBottomButton(
+              buttonKey: const Key('ark-fill-next'),
+              subWidget: problem == null ? null : arkMoveProblemText(context, problem),
+              text: t.ark_wallet.fill,
+              isActive: viewModel.canFill && !_running,
+              onButtonClicked: () => _fill(viewModel),
+            ),
+          ],
+        ),
       ),
     );
   }

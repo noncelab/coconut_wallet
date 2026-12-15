@@ -10,6 +10,7 @@ import 'package:coconut_wallet/screens/ccos/ark/ark_activity_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_movement_detail_screen.dart';
 import 'package:coconut_wallet/widgets/common/buttons/copy_text_container.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutChip;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -360,5 +361,33 @@ void main() {
     expect(find.text(t.ark_wallet.exit_received), findsNothing);
     expect(find.text(t.tx_id), findsNothing);
     expect(find.text('VTXO'), findsNothing);
+  });
+
+  testWidgets('filter chips keep their own height so the label sits in the middle', (tester) async {
+    LocaleSettings.setLocaleSync(AppLocale.ko);
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final wallet = await fakeArkWalletProvider(backend: FakeArkBackend()..movements = [_movement(1, DateTime.now())]);
+    await wallet.createNew();
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<PreferenceProvider>.value(value: FakeStorePreferences()),
+          ChangeNotifierProvider<ArkWalletProvider>.value(value: wallet),
+          ...fakeArkPriceProviders(),
+        ],
+        child: MaterialApp(
+          theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+          home: const ArkActivityScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final chip in tester.widgetList<CoconutChip>(find.byType(CoconutChip))) {
+      final box = tester.getRect(find.byWidget(chip));
+      final label = tester.getRect(find.descendant(of: find.byWidget(chip), matching: find.byType(RichText)));
+      expect(label.top - box.top, closeTo(box.bottom - label.bottom, 0.5));
+    }
   });
 }

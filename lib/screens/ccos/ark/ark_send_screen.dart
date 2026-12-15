@@ -14,6 +14,7 @@ import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
 import 'package:coconut_wallet/utils/address_scan_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/widgets/common/keyboard_dismiss_on_tap.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -112,100 +113,105 @@ class _ArkSendViewState extends State<_ArkSendView> {
     return Scaffold(
       backgroundColor: colors.background,
       appBar: CoconutAppBar.build(context: context, backgroundColor: colors.background, title: t.send),
-      body: Stack(
-        children: [
-          ListView(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, FixedBottomButton.scrollBottomPadding(context)),
-            children: [
-              Text(t.ark_wallet.send_to, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
-              CoconutLayout.spacing_200h,
-              CoconutTextField(
-                controller: _controller,
-                focusNode: _focusNode,
-                onChanged: _onInputChanged,
-                placeholderText: t.ark_wallet.send_to_hint,
-                maxLines: 1,
-                padding: const EdgeInsets.only(left: 16, right: 0),
-                backgroundColor: colors.inputSurface,
-                clearButtonVisibility: CoconutTextFieldClearButtonVisibility.whenNotEmpty,
-                onClear: () => _setInput(''),
-                onSuffixPressed: _scan,
-                suffixSemanticLabel: t.ark_wallet.scan,
-                suffixIconAsset: CommonActionIconPath.scan,
-                suffixIconColor: colors.primaryText,
-                suffixIconSize: 18,
-                isError: viewModel.hasInputProblem,
-              ),
-              if (rail != null) ...[
+      body: KeyboardDismissOnTap(
+        child: Stack(
+          children: [
+            ListView(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, FixedBottomButton.scrollBottomPadding(context)),
+              children: [
+                Text(t.ark_wallet.send_to, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
                 CoconutLayout.spacing_200h,
-                Text(
-                  rail == ArkPaymentRail.ark ? t.ark_wallet.parsed_ark : t.ark_wallet.parsed_lightning,
-                  style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                CoconutTextField(
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  onChanged: _onInputChanged,
+                  placeholderText: t.ark_wallet.send_to_hint,
+                  maxLines: 1,
+                  padding: const EdgeInsets.only(left: 16, right: 0),
+                  backgroundColor: colors.inputSurface,
+                  clearButtonVisibility: CoconutTextFieldClearButtonVisibility.whenNotEmpty,
+                  onClear: () => _setInput(''),
+                  onSuffixPressed: _scan,
+                  suffixSemanticLabel: t.ark_wallet.scan,
+                  suffixIconAsset: CommonActionIconPath.scan,
+                  suffixIconColor: colors.primaryText,
+                  suffixIconSize: 18,
+                  isError: viewModel.hasInputProblem,
                 ),
-                CoconutLayout.spacing_500h,
-                Row(
-                  children: [
-                    Text(t.ark_wallet.send_amount, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
-                    const Spacer(),
-                    Text(
-                      t.ark_wallet.wallet_balance(amount: sats(wallet.balance.spendable)),
-                      key: const Key('ark-send-balance'),
-                      style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
-                    ),
-                  ],
-                ),
-                CoconutLayout.spacing_200h,
-                if (viewModel.invoiceHasAmount)
-                  Container(
-                    key: const Key('ark-send-fixed-amount'),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(color: colors.inputSurface, borderRadius: BorderRadius.circular(12)),
-                    child: Text(sats(amount!), style: CoconutTypography.body2_14_Number.setColor(colors.primaryText)),
-                  )
-                else
-                  ArkMoveAmountBox(
-                    amountSats: viewModel.amountSats,
-                    onAmount: viewModel.setAmount,
-                    isError: viewModel.problem == ArkSendProblem.notEnoughBalance,
-                    onMax: () => viewModel.setAmount(wallet.balance.spendable),
+                if (rail != null) ...[
+                  CoconutLayout.spacing_200h,
+                  Text(
+                    rail == ArkPaymentRail.ark ? t.ark_wallet.parsed_ark : t.ark_wallet.parsed_lightning,
+                    style: CoconutTypography.body3_12.setColor(colors.secondaryText),
                   ),
+                  CoconutLayout.spacing_500h,
+                  Row(
+                    children: [
+                      Text(
+                        t.ark_wallet.send_amount,
+                        style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText),
+                      ),
+                      const Spacer(),
+                      Text(
+                        t.ark_wallet.wallet_balance(amount: sats(wallet.balance.spendable)),
+                        key: const Key('ark-send-balance'),
+                        style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
+                      ),
+                    ],
+                  ),
+                  CoconutLayout.spacing_200h,
+                  if (viewModel.invoiceHasAmount)
+                    Container(
+                      key: const Key('ark-send-fixed-amount'),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(color: colors.inputSurface, borderRadius: BorderRadius.circular(12)),
+                      child: Text(sats(amount!), style: CoconutTypography.body2_14_Number.setColor(colors.primaryText)),
+                    )
+                  else
+                    ArkMoveAmountBox(
+                      amountSats: viewModel.amountSats,
+                      onAmount: viewModel.setAmount,
+                      isError: viewModel.problem == ArkSendProblem.notEnoughBalance,
+                      onMax: () => viewModel.setAmount(wallet.balance.spendable),
+                    ),
+                ],
+                CoconutLayout.spacing_500h,
+                Text(t.ark_wallet.memo, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
+                CoconutLayout.spacing_200h,
+                CoconutTextField(
+                  key: const Key('ark-send-memo'),
+                  controller: _memoController,
+                  focusNode: _memoFocusNode,
+                  onChanged: viewModel.setMemo,
+                  placeholderText: t.ark_wallet.memo_hint,
+                  maxLines: 1,
+                  maxLength: 50,
+                  padding: const EdgeInsets.only(left: 16, right: 12),
+                  backgroundColor: colors.inputSurface,
+                  clearButtonVisibility: CoconutTextFieldClearButtonVisibility.whenNotEmpty,
+                  onClear: () {
+                    _memoController.clear();
+                    viewModel.setMemo('');
+                  },
+                ),
               ],
-              CoconutLayout.spacing_500h,
-              Text(t.ark_wallet.memo, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
-              CoconutLayout.spacing_200h,
-              CoconutTextField(
-                key: const Key('ark-send-memo'),
-                controller: _memoController,
-                focusNode: _memoFocusNode,
-                onChanged: viewModel.setMemo,
-                placeholderText: t.ark_wallet.memo_hint,
-                maxLines: 1,
-                maxLength: 50,
-                padding: const EdgeInsets.only(left: 16, right: 12),
-                backgroundColor: colors.inputSurface,
-                clearButtonVisibility: CoconutTextFieldClearButtonVisibility.whenNotEmpty,
-                onClear: () {
-                  _memoController.clear();
-                  viewModel.setMemo('');
-                },
-              ),
-            ],
-          ),
-          FixedBottomButton(
-            subWidget: switch ((problem, viewModel.invoiceMinutesLeft)) {
-              (final String problem, _) => arkMoveProblemText(context, problem),
-              (null, final int minutes) => arkMoveProblemText(
-                context,
-                t.ark_wallet.invoice_expires_in(n: minutes),
-                color: colors.warning,
-              ),
-              _ => null,
-            },
-            text: t.next,
-            isActive: viewModel.canContinue,
-            onButtonClicked: () => ArkSendConfirmScreen.open(context, viewModel),
-          ),
-        ],
+            ),
+            FixedBottomButton(
+              subWidget: switch ((problem, viewModel.invoiceMinutesLeft)) {
+                (final String problem, _) => arkMoveProblemText(context, problem),
+                (null, final int minutes) => arkMoveProblemText(
+                  context,
+                  t.ark_wallet.invoice_expires_in(n: minutes),
+                  color: colors.warning,
+                ),
+                _ => null,
+              },
+              text: t.next,
+              isActive: viewModel.canContinue,
+              onButtonClicked: () => ArkSendConfirmScreen.open(context, viewModel),
+            ),
+          ],
+        ),
       ),
     );
   }
