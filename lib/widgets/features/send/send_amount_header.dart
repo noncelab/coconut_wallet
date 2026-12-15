@@ -76,7 +76,6 @@ class SendAmountHeader extends StatelessWidget {
             satoshiAmount: satoshiAmount,
             textStyle: fiatTextStyle,
             textColor: context.coconutColors.secondaryText,
-            roundToMinorUnit: true,
           ),
         ),
         CoconutLayout.spacing_1000h,
