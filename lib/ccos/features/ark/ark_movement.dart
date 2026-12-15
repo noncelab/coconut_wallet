@@ -65,6 +65,7 @@ class ArkMovement {
     this.completedAt,
     this.paymentHash,
     this.lightningInvoice,
+    this.claimTxid,
   });
 
   /// bark가 기록을 남기지 않고 거절한 보내기. 앱이 직접 남김, ID는 음수
@@ -165,6 +166,33 @@ class ArkMovement {
   final String? paymentHash;
   final String? lightningInvoice;
 
+  /// 끝난 서버 없이 출금의 받기 거래
+  final String? claimTxid;
+
+  /// 받기 거래와 그 블록 시각을 붙임. 복원으로 나중에 다시 만들어진 기록이면 시각도 블록 시각으로
+  ArkMovement withClaim(String txid, DateTime? at) {
+    final recordedLater = at != null && createdAt.isAfter(at);
+    return ArkMovement(
+      id: id,
+      status: status,
+      subsystemName: subsystemName,
+      subsystemKind: subsystemKind,
+      metadataJson: metadataJson,
+      effectiveBalanceSats: effectiveBalanceSats,
+      intendedBalanceSats: intendedBalanceSats,
+      offchainFeeSats: offchainFeeSats,
+      sentTo: sentTo,
+      receivedOn: receivedOn,
+      inputVtxoIds: inputVtxoIds,
+      outputVtxoIds: outputVtxoIds,
+      createdAt: recordedLater ? at : createdAt,
+      completedAt: recordedLater ? at : completedAt,
+      paymentHash: paymentHash,
+      lightningInvoice: lightningInvoice,
+      claimTxid: txid,
+    );
+  }
+
   ArkMovementKind get kind {
     final isSend = subsystemKind == 'send';
     switch (subsystemName) {
@@ -259,6 +287,7 @@ List<ArkMovement> mergeArkExits(List<ArkMovement> movements) {
         completedAt: last.completedAt,
         paymentHash: last.paymentHash,
         lightningInvoice: last.lightningInvoice,
+        claimTxid: last.claimTxid ?? movement.claimTxid,
       );
     } else {
       merged.add(movement);

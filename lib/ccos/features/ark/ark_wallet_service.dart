@@ -514,8 +514,39 @@ class ArkWalletService implements ArkWalletBackend {
       withServer(fingerprint, (wallet) => wallet.refreshVtxosDelegated(vtxoIds: vtxoIds));
 
   @override
-  Future<List<ArkMovement>> history(String fingerprint) =>
-      withWallet(fingerprint, (wallet) async => (await wallet.history()).map(ArkMovement.fromBark).toList());
+  Future<List<ArkMovement>> history(String fingerprint) => withWallet(fingerprint, (wallet) async {
+    final history = (await wallet.history()).map(ArkMovement.fromBark).toList();
+    return [
+      for (final movement in history)
+        movement.kind == ArkMovementKind.exit ? await _withClaim(wallet, movement) : movement,
+    ];
+  });
+
+  /// bark는 복원할 때 끝난 출금도 복원 시각으로 새로 기록함. 받기 거래의 블록 시각으로 바로잡고 받기 거래를 붙임
+  Future<ArkMovement> _withClaim(bark.Wallet wallet, ArkMovement movement) async {
+    for (final id in movement.inputVtxoIds) {
+      final state = (await wallet.getExitStatus(vtxoId: id, includeHistory: false, includeTransactions: false))?.state;
+      if (state is bark.ClaimedExitState) return movement.withClaim(state.txid, await _blockTime(state.block.hash));
+    }
+    return movement;
+  }
+
+  final _blockTimes = <String, DateTime>{};
+
+  Future<DateTime?> _blockTime(String hash) async {
+    final known = _blockTimes[hash];
+    if (known != null) return known;
+    try {
+      final esplora = ArkServerConfig.esploraUrl.replaceFirst(RegExp(r'/+$'), '');
+      final response = await http.get(Uri.parse('$esplora/block/$hash')).timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return null;
+      final seconds = (jsonDecode(response.body) as Map<String, dynamic>)['timestamp'] as int;
+      return _blockTimes[hash] = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+    } catch (error) {
+      Logger.error('ArkWalletService: could not read block time: $error');
+      return null;
+    }
+  }
 
   @override
   Future<String> newArkAddress(String fingerprint) => withServer(fingerprint, (wallet) => wallet.newAddress());

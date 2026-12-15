@@ -343,6 +343,9 @@ class ArkWalletProvider extends ChangeNotifier {
       if (restore) _setStep(ArkCreateStep.restoring);
       final fingerprint = await _backend.fingerprintOf(mnemonic);
       await _backend.create(fingerprint, mnemonic, restore: restore);
+      if (restore) {
+        await _syncRecovered(fingerprint);
+      }
       if (restore) _setStep(ArkCreateStep.findingFunds);
       _balance = await _backend.balance(fingerprint);
       _isRecoveryPending = await _backend.isRecoveryPending(fingerprint);
@@ -559,6 +562,23 @@ class ArkWalletProvider extends ChangeNotifier {
     await _server(() => _backend.renew(fingerprint, renewable));
     await _loadVtxos(fingerprint);
   });
+
+  /// 복구가 다시 찾은 출금은 동기화를 거쳐야 끝난 것으로 바뀌고, 한 번으로는 다 바뀌지 않음. 부풀려진 잔액이 머무는 시간을 줄이려고 출금 중 금액이 그대로일 때까지 되풀이
+  Future<void> _syncRecovered(String fingerprint) async {
+    int? pendingExit;
+    for (var round = 0; round < 3; round++) {
+      try {
+        await _server(() => _backend.sync(fingerprint));
+        _serverAnswered();
+        final now = (await _backend.balance(fingerprint)).pendingExit;
+        if (now == 0 || now == pendingExit) return;
+        pendingExit = now;
+      } catch (error) {
+        Logger.error('ArkWalletProvider: sync after restore failed: $error');
+        return;
+      }
+    }
+  }
 
   /// 주소는 서버와 동기화한 뒤에만 받음. 서버 없이 만든 직후의 주소는 다른 지갑이 해석하지 못함
   Future<void> _loadActivity(String fingerprint, {bool afterSync = false}) async {

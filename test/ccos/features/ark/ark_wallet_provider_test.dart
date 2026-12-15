@@ -150,8 +150,11 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
   @override
   bool isOpen(String fingerprint) => opened.contains(fingerprint);
 
+  void Function()? onBalance;
+
   @override
   Future<ArkBalance> balance(String fingerprint) async {
+    onBalance?.call();
     if (failBalance) throw StateError('balance failed');
     return ArkBalance.zero;
   }
@@ -239,6 +242,14 @@ void main() {
 
     provider.finishCreateBackup();
     expect(provider.step, ArkCreateStep.ready);
+  });
+
+  test('a restore syncs before the first balance so exits found again settle sooner', () async {
+    final provider = create();
+    final balances = <int>[];
+    backend.onBalance = () => balances.add(backend.syncCount);
+    await provider.restore(Uint8List.fromList(utf8.encode(restored)));
+    expect(balances.first, greaterThan(0));
   });
 
   test('a restored wallet needs no backup', () async {

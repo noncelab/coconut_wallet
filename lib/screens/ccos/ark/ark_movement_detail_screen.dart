@@ -191,7 +191,7 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
                             value: exit.destination,
                             detail: exit.destinationPath,
                           ),
-                        if (exit?.claimTxid case final txid?) arkTxidRow(context, txid),
+                        if (exit?.claimTxid ?? movement.claimTxid case final txid?) arkTxidRow(context, txid),
                         if (exit != null)
                           if (arkExitFeeReturnGroup(context, exit, sats) case final group?) group,
                       ] else ...[

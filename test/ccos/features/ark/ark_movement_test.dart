@@ -106,4 +106,26 @@ void main() {
     expect(merged.first.effectiveBalanceSats, -87190);
     expect(merged.first.kind, ArkMovementKind.exit);
   });
+
+  test('exits found again on restore take the time of their claim block and stop reading as one', () {
+    ArkMovement exit(int id, int sats) => ArkMovement.fromBark(
+      _movement(id: id, subsystem: 'bark.exit', kind: 'start', effective: sats, createdAt: '2026-12-15T09:11:00Z'),
+    );
+    final first = exit(3, -82808).withClaim('claim-a', DateTime.utc(2026, 12, 15, 5, 52));
+    final second = exit(2, -40000).withClaim('claim-b', DateTime.utc(2026, 12, 15, 7, 42));
+    final merged = mergeArkExits([second, first]);
+
+    expect(merged.map((movement) => movement.id), [2, 3]);
+    expect(first.timestamp, DateTime.utc(2026, 12, 15, 5, 52));
+    expect(first.claimTxid, 'claim-a');
+  });
+
+  test('an exit made in the app keeps its start time and gains the claim', () {
+    final started = ArkMovement.fromBark(
+      _movement(subsystem: 'bark.exit', kind: 'start', effective: -20000, createdAt: '2026-12-15T08:00:00Z'),
+    ).withClaim('claim-c', DateTime.utc(2026, 12, 15, 8, 19));
+
+    expect(started.createdAt, DateTime.utc(2026, 12, 15, 8));
+    expect(started.claimTxid, 'claim-c');
+  });
 }
