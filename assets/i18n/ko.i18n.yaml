@@ -1042,7 +1042,6 @@ balance_by_wallet_screen:
   selected_wallets_balance: "선택한 지갑 잔액"
   wallet_count: "${count}개 지갑"
   selected_count: "${selected} / ${total}개 선택"
-  period_change: "${period} 변화"
   share_trend: "비중 추이"
   balance_trend: "잔액 변화"
   selected_basis: "선택 지갑 기준"

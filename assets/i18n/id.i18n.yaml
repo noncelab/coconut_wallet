@@ -388,7 +388,6 @@ balance_by_wallet_screen:
   selected_wallets_balance: "Saldo dompet terpilih"
   wallet_count: "${count} dompet"
   selected_count: "${selected} / ${total} dipilih"
-  period_change: "Perubahan ${period}"
   share_trend: "Tren proporsi"
   balance_trend: "Perubahan saldo"
   selected_basis: "Berdasarkan dompet terpilih"

@@ -1043,7 +1043,6 @@ balance_by_wallet_screen:
   selected_wallets_balance: "Saldo de las carteras seleccionadas"
   wallet_count: "${count} carteras"
   selected_count: "${selected} / ${total} seleccionadas"
-  period_change: "Cambio en ${period}"
   share_trend: "Evolución de la proporción"
   balance_trend: "Cambio de saldo"
   selected_basis: "Carteras seleccionadas"

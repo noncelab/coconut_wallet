@@ -314,19 +314,16 @@ class _SummaryCard extends StatelessWidget {
           unitStyle: CoconutTypography.body2_14.copyWith(color: colors.primaryText),
         ),
         CoconutLayout.spacing_200h,
-        Row(
-          children: [
-            Text(
-              _signedText(breakdown.change, text),
-              key: const Key('balance-by-wallet-change'),
-              style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryText),
-            ),
-            CoconutLayout.spacing_200w,
-            Text(
-              strings.period_change(period: homePeriodLabel(period)),
-              style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-            ),
-          ],
+        // 기간은 아래 칩에 이미 표시되므로 변화량만 보인다. 글자가 매우 커도 한 줄에 맞게 줄인다.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            _signedText(breakdown.change, text),
+            key: const Key('balance-by-wallet-change'),
+            maxLines: 1,
+            style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryText),
+          ),
         ),
         if (!single) ...[
           CoconutLayout.spacing_400h,

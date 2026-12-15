@@ -914,7 +914,6 @@ balance_by_wallet_screen:
   selected_wallets_balance: "選択したウォレットの残高"
   wallet_count: "ウォレット${count}個"
   selected_count: "${selected} / ${total}個を選択"
-  period_change: "${period}の変化"
   share_trend: "割合の推移"
   balance_trend: "残高の変化"
   selected_basis: "選択したウォレット基準"

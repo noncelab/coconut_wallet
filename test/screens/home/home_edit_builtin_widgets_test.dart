@@ -2339,6 +2339,35 @@ void main() {
       await _close(tester);
     });
 
+    for (final single in [true, false]) {
+      testWidgets(
+        'the by-wallet change row fits at 2x text and shows only the amount (${single ? 'one wallet' : 'several wallets'})',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await _openWidgetsTab(
+            tester,
+            fake: false,
+            disableAnimations: true,
+            size: const Size(390, 844),
+            walletList: single ? [WalletMock.createSingleSigWalletItem(id: 1)] : null,
+            screen: (_) => BalanceByWalletScreen(viewModel: HodlInsightsViewModel(_widgetsViewModel!)),
+          );
+          await tester.pumpAndSettle();
+          final change = find.byKey(const Key('balance-by-wallet-change'));
+          expect(change, findsOneWidget);
+          expect(tester.widget<Text>(change).data, isNotEmpty);
+          expect(tester.getRect(change).right, lessThanOrEqualTo(390));
+          // 기간 설명 문구("1W change" 등)는 칩이 대신하므로 없다.
+          for (final period in HomeWidgetPeriod.values) {
+            expect(find.textContaining('${homePeriodLabel(period)} change'), findsNothing);
+          }
+          expect(tester.takeException(), isNull);
+          await _close(tester);
+        },
+      );
+    }
+
     testWidgets('insights activity swipes through periods independently of the balance chart', (tester) async {
       await _openWidgetsTab(tester, fake: false, screen: insights);
       await tester.pumpAndSettle();

@@ -914,7 +914,6 @@ balance_by_wallet_screen:
   selected_wallets_balance: "Selected wallets balance"
   wallet_count: "${count} wallets"
   selected_count: "${selected} / ${total} selected"
-  period_change: "${period} change"
   share_trend: "Share trend"
   balance_trend: "Balance change"
   selected_basis: "Selected wallets"
