@@ -13,12 +13,16 @@ class ArkNudgeCard extends StatelessWidget {
     required this.line,
     required this.buttonText,
     required this.onPressed,
+    this.isActive = true,
   });
 
   final String title;
   final String line;
   final String buttonText;
   final VoidCallback onPressed;
+
+  /// 누른 일이 끝나기 전에는 다시 누를 수 없게
+  final bool isActive;
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +43,7 @@ class ArkNudgeCard extends StatelessWidget {
       textStyle: CoconutTypography.body2_14_Bold,
       padding: buttonPadding,
       onPressed: onPressed,
+      isActive: isActive,
       backgroundColor: colors.primaryText,
       foregroundColor: colors.background,
     );

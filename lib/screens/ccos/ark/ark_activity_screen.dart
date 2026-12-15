@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_navigation.dart';
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar;
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
@@ -5,7 +6,6 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_activity_groups.dart';
-import 'package:coconut_wallet/screens/ccos/ark/ark_movement_detail_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_movement_labels.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/utils/datetime_util.dart';
@@ -122,7 +122,7 @@ class _ArkActivityScreenState extends State<ArkActivityScreen> {
                               onTransactionSelected: (tx) {
                                 final movement =
                                     group.movements.where((movement) => '${movement.id}' == tx.txHash).firstOrNull;
-                                if (movement != null) ArkMovementDetailScreen.open(context, movement);
+                                if (movement != null) openArkMovement(context, movement);
                               },
                             ),
                           ],

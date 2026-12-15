@@ -92,6 +92,23 @@ class ArkMovement {
     lightningInvoice: destination.toLowerCase().startsWith('ln') ? destination : null,
   );
 
+  /// bark가 출금을 시작하기 전(수수료를 옮기는 동안) 내역에 보이는 출금 중
+  factory ArkMovement.exitStarting({required int amountSats, required String destination, required DateTime at}) =>
+      ArkMovement(
+        id: -at.millisecondsSinceEpoch,
+        status: ArkMovementStatus.pending,
+        subsystemName: 'bark.exit',
+        subsystemKind: 'start',
+        metadataJson: '{}',
+        effectiveBalanceSats: -amountSats,
+        offchainFeeSats: 0,
+        sentTo: [destination],
+        receivedOn: const [],
+        inputVtxoIds: const [],
+        outputVtxoIds: const [],
+        createdAt: at,
+      );
+
   Map<String, Object> toRejectedJson() => {
     'id': id,
     'lightning': kind == ArkMovementKind.lightningSend,

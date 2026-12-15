@@ -1,3 +1,5 @@
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_move_confirm_screen.dart';
 import 'dart:async';
 
 import 'package:coconut_design_system/coconut_design_system.dart'
@@ -45,7 +47,6 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
   /// 직접 넣는 주소의 더스트 한도, 주소 유형을 모르니 표준 출력 중 가장 큰 값
   static const int _manualDustThreshold = 546;
 
-  bool _running = false;
   final TextEditingController _addressController = TextEditingController();
   final FocusNode _addressFocus = FocusNode();
   String? _addressError;
@@ -295,7 +296,7 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
                   buttonKey: const Key('ark-export-next'),
                   subWidget: problem == null ? null : arkMoveProblemText(context, problem),
                   text: t.ark_wallet.export,
-                  isActive: viewModel.canExport && !_running,
+                  isActive: viewModel.canExport,
                   onButtonClicked: _export,
                 ),
               ],
@@ -306,20 +307,34 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
     );
   }
 
-  Future<void> _export() => runArkMove(
-    context,
-    authenticate: authenticateArkMove,
-    run: _viewModel.export,
-    doneMessage: (txid) {
-      final amount = context.read<ArkWalletProvider>().unit.displayBitcoinAmount(
-        _viewModel.amountSats ?? 0,
-        withUnit: true,
-      );
-      return txid == null ? t.ark_wallet.export_pending(amount: amount) : t.ark_wallet.export_done(amount: amount);
-    },
-    failedMessage: t.ark_wallet.export_failed,
-    onRunning: (running) {
-      if (mounted) setState(() => _running = running);
-    },
-  );
+  Future<void> _export() {
+    final viewModel = _viewModel;
+    final unit = context.read<ArkWalletProvider>().unit;
+    String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
+    return ArkMoveConfirmScreen.open(
+      context,
+      routeName: AnalyticsScreenNames.ccosArkWalletExportConfirm,
+      screen: ArkMoveConfirmScreen(
+        copy: ArkMoveCopy(
+          confirm: t.ark_wallet.export_confirm,
+          running: t.ark_wallet.export_running,
+          failed: t.ark_wallet.export_result_failed,
+          button: t.ark_wallet.export,
+          doneDescription: t.ark_wallet.export_result_desc,
+          pendingDescription: t.ark_wallet.export_result_pending_desc,
+        ),
+        icon: FeatureArkIconPath.txExporting,
+        amountSats: viewModel.arrivalSats ?? 0,
+        rows: [
+          ArkInfoRow(label: t.ark_wallet.route, value: t.ark_wallet.route_onchain),
+          ArkInfoRow(label: t.ark_wallet.recipient, value: viewModel.address ?? '', isNumber: true),
+          ArkInfoRow(label: t.ark_wallet.fee_server, value: sats(viewModel.fee ?? 0), isNumber: true),
+          ArkInfoRow(label: t.ark_wallet.total, value: sats(viewModel.spendSats ?? 0), isNumber: true),
+        ],
+        arrivalRow: ArkInfoRow(label: t.ark_wallet.arrives, value: t.ark_wallet.export_arrives),
+        authenticate: authenticateArkMove,
+        run: () async => await viewModel.export() != null,
+      ),
+    );
+  }
 }

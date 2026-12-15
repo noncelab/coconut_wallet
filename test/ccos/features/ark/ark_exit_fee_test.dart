@@ -182,7 +182,7 @@ void main() {
       fees = rate == null ? null : RecommendedFee(null, rate, null, null, 1);
       final progress = await steps.progressExit(['v'], saved);
       expect(wallet.cpfpRate, expected);
-      expect(progress.feeShortSats, expected * exitPackageVbytes - 1000);
+      expect(progress.feeShortSats, expected * exitPackageVbytes + kArkExitChangeReserveSats - 1000);
     }
   });
 
@@ -400,8 +400,7 @@ void main() {
     feeWallet.inputSats = 0;
     feeWallet.history.add(transfer('return-1', confirmed: true, fee: 366));
     await provider.syncNow();
-    expect(provider.exit!.isSettled, isTrue);
-    expect(provider.exit!.returnedSats, 19634);
+    expect(provider.exit, isNull, reason: 'a received exit files itself once its fee is settled');
     expect(await provider.requestDeletion(confirmed: false), isNull);
   });
 }

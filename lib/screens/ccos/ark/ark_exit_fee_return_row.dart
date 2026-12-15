@@ -4,6 +4,7 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_txid_row.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
@@ -101,6 +102,11 @@ Widget? arkExitFeeReturnGroup(BuildContext context, ArkExitSession session, Stri
               (walletId == null ? null : wallets.getWalletById(walletId).name),
         ),
       ),
+      if (session.feeReturnTxid case final txid? when sending)
+        Padding(
+          padding: const EdgeInsets.only(left: 16),
+          child: arkTxidRow(context, txid, key: const Key('ark-exit-fee-return-txid')),
+        ),
     ],
   );
 }

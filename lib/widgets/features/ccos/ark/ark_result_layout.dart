@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_signed_amount.dart';
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar;
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
@@ -21,6 +22,7 @@ class ArkResultLayout extends StatelessWidget {
     required this.onButtonClicked,
     this.titleColor,
     this.amountKey,
+    this.outgoing = false,
     this.description,
     this.box,
     this.showBack = false,
@@ -35,6 +37,9 @@ class ArkResultLayout extends StatelessWidget {
   final Color? titleColor;
   final int amountSats;
   final Key? amountKey;
+
+  /// 지갑에서 나간 금액이면 금액과 원화 앞에 -
+  final bool outgoing;
 
   /// 원화 아래 설명 자리. 박스와의 간격은 이 틀이 정함
   final Widget? description;
@@ -73,18 +78,23 @@ class ArkResultLayout extends StatelessWidget {
               ),
               CoconutLayout.spacing_200h,
               Center(
-                child: BitcoinAmountUnit(
-                  currentUnit: unit,
-                  unitStyle: CoconutTypography.heading4_18_Number.setColor(colors.primaryText),
-                  spacing: CoconutLayout.spacing_100w,
-                  child: Text(
-                    unit.displayBitcoinAmount(amountSats),
-                    key: amountKey,
-                    style: CoconutTypography.heading2_28_NumberBold.setColor(colors.primaryText),
-                  ),
-                ),
+                child:
+                    outgoing
+                        ? KeyedSubtree(key: amountKey, child: ArkSignedAmount(unit: unit, sats: -amountSats))
+                        : BitcoinAmountUnit(
+                          currentUnit: unit,
+                          unitStyle: CoconutTypography.heading4_18_Number.setColor(colors.primaryText),
+                          spacing: CoconutLayout.spacing_100w,
+                          child: Text(
+                            unit.displayBitcoinAmount(amountSats),
+                            key: amountKey,
+                            style: CoconutTypography.heading2_28_NumberBold.setColor(colors.primaryText),
+                          ),
+                        ),
               ),
-              Center(child: FiatPrice(satoshiAmount: amountSats, textColor: colors.secondaryText)),
+              Center(
+                child: FiatPrice(satoshiAmount: amountSats, sign: outgoing ? '-' : '', textColor: colors.secondaryText),
+              ),
               if (description != null) description!,
               if (box != null) ...[CoconutLayout.spacing_600h, box!],
               CoconutLayout.spacing_300h,

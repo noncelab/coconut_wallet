@@ -50,7 +50,6 @@ void main() {
             phase: ArkExitPhase.done,
             receivedSats: 29700,
             returnedSats: 2690,
-            feeReturned: true,
           ),
         );
         await tester.pumpWidget(

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar;
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_exit_addresses.dart';
@@ -36,7 +38,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 
 /// 서버 없이 출금(설정 안). 출금 전이면 안내, 시작했으면 진행 단계, 끝났으면 완료
-class ArkExitScreen extends StatelessWidget {
+class ArkExitScreen extends StatefulWidget {
   const ArkExitScreen({super.key});
 
   static Future<void> open(BuildContext context) => Navigator.of(context).push(
@@ -47,16 +49,32 @@ class ArkExitScreen extends StatelessWidget {
   );
 
   @override
+  State<ArkExitScreen> createState() => _ArkExitScreenState();
+}
+
+class _ArkExitScreenState extends State<ArkExitScreen> {
+  /// 보고 있던 결과. 다 끝나 지난 출금으로 정리돼도 확인을 누를 때까지 그대로 둠
+  ArkExitSession? _result;
+
+  @override
   Widget build(BuildContext context) {
     final wallet = context.watch<ArkWalletProvider>();
     final session = wallet.exit;
+    if (session != null && (session.phase == ArkExitPhase.done || session.isClaimSubmitted)) {
+      _result = session;
+    } else if (session != null) {
+      _result = null;
+    } else if (_result case final shown?) {
+      _result = wallet.filedExit(shown) ?? shown;
+    }
+    final result = _result;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
       child:
-          session != null && session.phase == ArkExitPhase.done
+          result != null
               ? KeyedSubtree(
                 key: const ValueKey('exit-done'),
-                child: _ArkExitDoneView(session: session, onDismiss: wallet.acknowledgeExit),
+                child: _ArkExitDoneView(session: result, onDismiss: wallet.acknowledgeExit),
               )
               : KeyedSubtree(key: const ValueKey('exit-progress'), child: _scaffold(context, session)),
     );
@@ -467,7 +485,7 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                             quote.excluded.isEmpty
                                 ? t.ark_wallet.exit_vtxo_total(n: quote.vtxoIds.length)
                                 : t.ark_wallet.exit_vtxo_summary(
-                                  n: quote.vtxoIds.length + quote.excluded.length,
+                                  n: quote.vtxoIds.length,
                                   excluded: quote.excluded.length,
                                 ),
                             style: CoconutTypography.body3_12.setColor(colors.secondaryText),
@@ -482,6 +500,14 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                         ],
                       ),
                     ),
+                    if (quote.uneconomicSats > 0) ...[
+                      CoconutLayout.spacing_100h,
+                      Text(
+                        arkWrapWords(t.ark_wallet.exit_uneconomic_note(amount: sats(quote.uneconomicSats))),
+                        key: const Key('ark-exit-uneconomic-note'),
+                        style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                      ),
+                    ],
                   ],
                 ),
                 fees: [
@@ -512,20 +538,7 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
                                     WidgetSpan(
                                       alignment: PlaceholderAlignment.middle,
                                       child: ArkInfoTooltip(
-                                        message:
-                                            quote.leftoverSats > 0
-                                                ? t.ark_wallet.exit_funding_detail_leftover(
-                                                  funding: sats(quote.fundingTargetSats),
-                                                  left: sats(quote.leftoverSats),
-                                                  moved: sats(quote.fundingSats),
-                                                  fee: sats(_transferFeeSats ?? 0),
-                                                  total: sats(_outgoingSats),
-                                                )
-                                                : t.ark_wallet.exit_funding_detail(
-                                                  funding: sats(quote.fundingSats),
-                                                  fee: sats(_transferFeeSats ?? 0),
-                                                  total: sats(_outgoingSats),
-                                                ),
+                                        message: t.ark_wallet.exit_funding_detail,
                                         iconSize: 14,
                                         closable: true,
                                       ),
@@ -587,9 +600,9 @@ class _ArkExitProgressView extends StatelessWidget {
     return wallets.getWalletById(walletId).name;
   }
 
-  /// 수수료를 가져온 지갑과 금액. 지갑을 기록하기 전에 시작한 출금이나 지운 지갑이면 금액만
+  /// 수수료를 가져온 지갑과 그 지갑에서 나간 금액(옮기는 거래 수수료 포함, 핫월렛 내역과 같음). 지갑을 기록하기 전에 시작한 출금이나 지운 지갑이면 금액만
   String _fundLine(BuildContext context, BitcoinUnit unit) {
-    final amount = unit.displayBitcoinAmount(session.fundingSats, withUnit: true);
+    final amount = unit.displayBitcoinAmount(session.fundingSats + session.fundingFeeSats, withUnit: true);
     final name = _feeWalletName(context);
     return name == null ? amount : t.ark_wallet.exit_step_fund_detail(wallet: name, amount: amount);
   }
@@ -597,10 +610,10 @@ class _ArkExitProgressView extends StatelessWidget {
   static Widget _stepTransition(Widget child, Animation<double> animation) =>
       FadeTransition(opacity: animation, child: SizeTransition(sizeFactor: animation, axisAlignment: -1, child: child));
 
-  /// 모자란 만큼에 여유를 둬 더 옮길 금액. 모자란 금액을 모르면 처음 옮긴 금액의 절반
+  /// 모자란 만큼에 여유를 둬 더 옮길 금액. 모자란 금액을 모르면 처음 옮긴 금액의 절반, 보낼 수 있는 가장 작은 금액 이상
   int get _topUpSats {
     final short = session.feeShortSats ?? 0;
-    return short > 0 ? (short * 3 / 2).ceil() : (session.fundingSats / 2).ceil();
+    return max(short > 0 ? (short * 3 / 2).ceil() : (session.fundingSats / 2).ceil(), kArkExitMinFundingSats);
   }
 
   bool _canTopUp(BuildContext context) {
@@ -609,7 +622,19 @@ class _ArkExitProgressView extends StatelessWidget {
   }
 
   /// 처음과 같은 지갑에서 수수료 지갑으로 더 옮김
-  Future<void> _topUp(BuildContext context) {
+  /// 더 옮기는 거래의 수수료 추정. 핫월렛 내역에 보이는 나간 금액과 맞추려고
+  Future<int?> _quoteTopUpFee(BuildContext context) async {
+    final source = HotWalletFillSource(
+      context.read<WalletProvider>(),
+      context.read<NodeProvider>(),
+      context.read<UtxoRepository>(),
+      session.feeWalletId!,
+    );
+    final address = await context.read<ArkWalletProvider>().exitFeeAddress();
+    return source.quoteFee(address, _topUpSats, session.feeRateSatPerVb.toDouble());
+  }
+
+  Future<void> _topUp(BuildContext context, void Function(bool running) onRunning) {
     final wallet = context.read<ArkWalletProvider>();
     final source = HotWalletFillSource(
       context.read<WalletProvider>(),
@@ -631,7 +656,7 @@ class _ArkExitProgressView extends StatelessWidget {
       doneMessage: (_) => t.ark_wallet.exit_fee_topped_up,
       failedMessage: t.ark_wallet.exit_fee_top_up_failed,
       returnRoute: AnalyticsScreenNames.ccosArkWalletExit,
-      onRunning: (_) {},
+      onRunning: onRunning,
     );
   }
 
@@ -716,15 +741,14 @@ class _ArkExitProgressView extends StatelessWidget {
                         key: const ValueKey('fee-short'),
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          ArkNudgeCard(
-                            key: const Key('ark-exit-fee-short'),
-                            title: t.ark_wallet.exit_fee_short_title,
-                            line: t.ark_wallet.exit_fee_short_line(
-                              wallet: context.read<WalletProvider>().getWalletById(session.feeWalletId!).name,
-                              amount: unit.displayBitcoinAmount(_topUpSats, withUnit: true),
-                            ),
-                            buttonText: t.ark_wallet.exit_fee_short_button,
-                            onPressed: () => _topUp(context),
+                          _ArkFeeTopUpCard(
+                            line:
+                                (transferFee) => t.ark_wallet.exit_fee_short_line(
+                                  wallet: context.read<WalletProvider>().getWalletById(session.feeWalletId!).name,
+                                  amount: unit.displayBitcoinAmount(_topUpSats + transferFee, withUnit: true),
+                                ),
+                            quoteTransferFee: () => _quoteTopUpFee(context),
+                            topUp: (onRunning) => _topUp(context, onRunning),
                           ),
                           CoconutLayout.spacing_500h,
                         ],
@@ -958,21 +982,34 @@ class _ArkExitDoneView extends StatelessWidget {
     final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
     String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
     final received = session.receivedSats ?? session.receiveSats;
-    final wallets = context.read<WalletProvider>();
-    final walletId = wallets.findWalletIdContainingAddress(session.destination);
-    final title =
-        walletId == null
-            ? t.ark_wallet.exit_phase_done_unknown
-            : t.ark_wallet.exit_phase_done(wallet: wallets.getWalletById(walletId).name);
+    final done = session.phase == ArkExitPhase.done;
+    final descriptionStyle = CoconutTypography.body2_14.setColor(context.coconutColors.secondaryText);
     return ArkResultLayout(
-      icon: SvgPicture.asset(CommonStateIconPath.completionCheck, width: 56, height: 56),
-      title: title,
-      amountSats: received,
+      icon: SvgPicture.asset(
+        done ? FeatureArkIconPath.txExported : FeatureArkIconPath.txExporting,
+        key: ValueKey('ark-exit-result-icon-$done'),
+        width: 48,
+        height: 48,
+      ),
+      title: done ? t.ark_wallet.exit_phase_done_unknown : t.ark_wallet.exit_claim_pending,
+      description:
+          done
+              ? null
+              : Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(t.ark_wallet.export_result_desc, textAlign: TextAlign.center, style: descriptionStyle),
+              ),
+      amountSats: session.amountSats,
+      outgoing: true,
       amountKey: const Key('ark-exit-received'),
       box: ArkInfoBox(
         key: const Key('ark-exit-done-box'),
         children: [
-          ArkInfoRow(label: t.ark_wallet.exit_amount_done, value: sats(session.amountSats), isNumber: true),
+          ArkInfoRow(
+            label: done ? t.ark_wallet.exit_received : t.ark_wallet.exit_receive,
+            value: sats(received),
+            isNumber: true,
+          ),
           if (session.reclaimedSats > 0)
             ArkInfoRow(
               key: const Key('ark-exit-lost'),
@@ -994,23 +1031,76 @@ class _ArkExitDoneView extends StatelessWidget {
           ),
           ArkCopyRow(
             key: const Key('ark-exit-done-address'),
-            label: t.ark_wallet.from,
+            label: done ? t.ark_wallet.from : t.ark_wallet.recipient,
             value: session.destination,
             detail: session.destinationPath,
           ),
-          ArkInfoRow(label: t.ark_wallet.exit_took, value: _took()),
+          if (done) ArkInfoRow(label: t.ark_wallet.exit_took, value: _took()),
           if (arkExitFeeReturnGroup(context, session, sats) case final group?) group,
         ],
       ),
       buttonKey: const Key('ark-exit-dismiss'),
-      buttonText: t.confirm,
+      buttonText: done ? t.confirm : t.close,
       onButtonClicked: () async {
         final navigator = Navigator.of(context);
-        await onDismiss();
+        if (done) await onDismiss();
         navigator.pop();
       },
     );
   }
+}
+
+/// 수수료가 모자랄 때 더 옮기는 카드. 누르면 끝날 때까지 다시 누를 수 없음
+class _ArkFeeTopUpCard extends StatefulWidget {
+  const _ArkFeeTopUpCard({required this.line, required this.quoteTransferFee, required this.topUp});
+
+  /// 옮기는 거래 수수료를 더한, 지갑에서 나가는 금액으로 쓴 안내
+  final String Function(int transferFee) line;
+  final Future<int?> Function() quoteTransferFee;
+  final Future<void> Function(void Function(bool running) onRunning) topUp;
+
+  @override
+  State<_ArkFeeTopUpCard> createState() => _ArkFeeTopUpCardState();
+}
+
+class _ArkFeeTopUpCardState extends State<_ArkFeeTopUpCard> {
+  bool _running = false;
+  int? _transferFee;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.quoteTransferFee().then(
+      (fee) {
+        if (mounted) setState(() => _transferFee = fee ?? 0);
+      },
+      onError: (Object _) {
+        if (mounted) setState(() => _transferFee = 0);
+      },
+    );
+  }
+
+  /// 성공하면 수수료가 채워져 카드가 사라질 때까지 막아 둠. 인증을 취소했거나 실패하면 다시 누를 수 있음
+  Future<void> _press() async {
+    if (_running) return;
+    setState(() => _running = true);
+    var started = false;
+    await widget.topUp((running) {
+      started = true;
+      if (mounted) setState(() => _running = running);
+    });
+    if (!started && mounted) setState(() => _running = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => ArkNudgeCard(
+    key: const Key('ark-exit-fee-short'),
+    title: t.ark_wallet.exit_fee_short_title,
+    line: widget.line(_transferFee ?? 0),
+    buttonText: t.ark_wallet.exit_fee_short_button,
+    isActive: !_running && _transferFee != null,
+    onPressed: _press,
+  );
 }
 
 /// 진행 화면의 받기 단계 아래 받을 주소와 파생 경로, 다른 단계 보조 글자와 같은 모양. 누르면 주소만 복사

@@ -8,6 +8,9 @@ const exitPackageVbytes = 350;
 /// 수수료 지갑 주소(P2TR)로 보낼 수 있는 가장 작은 금액
 const kArkExitMinFundingSats = 330;
 
+/// bark가 출금 수수료 거래(CPFP)의 하나뿐인 잔돈 출력에 남기는 최소 금액
+const kArkExitChangeReserveSats = 330;
+
 /// 수수료 지갑이 모자란 금액. bark는 모자라면 오류 없이 자식 거래를 건너뛰어, 자식 거래를 기다리는 출금 거래가 남는지로 판단
 /// 가진 돈(미확정 포함)으로 남은 거래를 감당할 수 있으면 확정을 기다리는 중이라 null
 int? exitFeeShortSats({
@@ -18,7 +21,7 @@ int? exitFeeShortSats({
   required int pendingSats,
 }) {
   if (awaitingFee == 0) return null;
-  final need = remaining * feeRateSatPerVb * exitPackageVbytes;
+  final need = remaining * feeRateSatPerVb * exitPackageVbytes + kArkExitChangeReserveSats;
   final short = need - confirmedSats - pendingSats;
   return short > 0 ? short : null;
 }
@@ -105,8 +108,11 @@ class ArkExitQuote {
   /// 지난 출금에서 돌려받지 못하고 수수료 지갑에 남은 금액. 이번 수수료에 먼저 씀
   final int leftoverSats;
 
-  /// 수수료 지갑에 마련해 둘 금액. 출금 거래 수수료의 1.5배, 받는 거래 수수료는 받을 금액에서 빠져 넣지 않음
-  int get fundingTargetSats => (broadcastFeeSats * 3 / 2).ceil();
+  /// 수수료가 오를 때를 대비한 출금 거래 수수료의 1.5배
+  int get feeMarginSats => (broadcastFeeSats * 3 / 2).ceil();
+
+  /// 수수료 지갑에 마련해 둘 금액. 1.5배와 bark가 수수료 거래에 남기는 최소 잔돈, 받는 거래 수수료는 받을 금액에서 빠져 넣지 않음
+  int get fundingTargetSats => feeMarginSats + kArkExitChangeReserveSats;
 
   /// 수수료 지갑으로 옮길 금액. 지난 출금 잔액을 빼되 보낼 수 있는 가장 작은 금액 이상
   int get fundingSats => max(fundingTargetSats - leftoverSats, kArkExitMinFundingSats);
@@ -230,6 +236,7 @@ class ArkExitSession {
     this.fundingTxHex,
     this.returnedSats,
     this.feeReturnAttempts = const {},
+    this.feeReturnTxid,
     this.destinationPath,
     this.feeWalletId,
     this.feeReturnAddress,
@@ -294,6 +301,9 @@ class ArkExitSession {
   /// 이 출금에서 시도한 반환 거래 ID와 수신 출력 금액. 충돌한 시도 중 확정된 것만 정산한다.
   final Map<String, int> feeReturnAttempts;
 
+  /// 남은 수수료를 돌려준 거래, 정산 뒤에는 확정된 것
+  final String? feeReturnTxid;
+
   /// 네트워크 수수료가 높아 반환을 미룸
   final bool feeReturnDelayed;
 
@@ -344,6 +354,9 @@ class ArkExitSession {
 
   bool get isActive => phase != ArkExitPhase.done && phase != ArkExitPhase.failed;
 
+  /// 받는 거래를 보냈고 블록 확정을 기다림
+  bool get isClaimSubmitted => phase == ArkExitPhase.claiming && claimTxid != null;
+
   /// 끝났고 남은 수수료 정리도 마침
   bool get isSettled => !isActive && feeReturned;
 
@@ -355,7 +368,8 @@ class ArkExitSession {
   }
 
   /// 지난 출금으로 넘길 때. 정리가 끝났고 사용자가 결과를 확인함
-  bool get isArchivable => isSettled && acknowledged;
+  /// 받은 출금은 수수료까지 정산되면 바로, 실패한 출금은 확인한 뒤
+  bool get isArchivable => isSettled && (acknowledged || phase == ArkExitPhase.done);
 
   ArkExitSession copyWith({
     ArkExitPhase? phase,
@@ -369,6 +383,7 @@ class ArkExitSession {
     DateTime? finishedAt,
     Object? returnedSats = _keep,
     Map<String, int>? feeReturnAttempts,
+    String? feeReturnTxid,
     Object? feeShortSats = _keep,
     bool? feeReturnDelayed,
     Object? feeLeftSats = _keep,
@@ -402,6 +417,7 @@ class ArkExitSession {
     fundingTxHex: phase == null || phase == ArkExitPhase.funding ? fundingTxHex : null,
     returnedSats: identical(returnedSats, _keep) ? this.returnedSats : returnedSats as int?,
     feeReturnAttempts: feeReturnAttempts ?? this.feeReturnAttempts,
+    feeReturnTxid: feeReturnTxid ?? this.feeReturnTxid,
     destinationPath: destinationPath,
     feeWalletId: feeWalletId,
     feeReturnAddress: feeReturnAddress,
@@ -444,6 +460,7 @@ class ArkExitSession {
     if (fundingTxHex != null) 'fundingTxHex': fundingTxHex,
     'returnedSats': returnedSats,
     if (feeReturnAttempts.isNotEmpty) 'feeReturnAttempts': feeReturnAttempts,
+    if (feeReturnTxid != null) 'feeReturnTxid': feeReturnTxid,
     if (feeReturnDelayed) 'feeReturnDelayed': true,
     if (feeLeftSats != null) 'feeLeftSats': feeLeftSats,
     if (feeReturnPath != null) 'feeReturnPath': feeReturnPath,
@@ -486,6 +503,7 @@ class ArkExitSession {
     fundingTxHex: json['fundingTxHex'] as String?,
     returnedSats: json['returnedSats'] as int?,
     feeReturnAttempts: (json['feeReturnAttempts'] as Map?)?.cast<String, int>() ?? const {},
+    feeReturnTxid: json['feeReturnTxid'] as String?,
     destinationPath: json['destinationPath'] as String?,
     feeWalletId: json['feeWalletId'] as int?,
     feeReturnAddress: json['feeReturnAddress'] as String?,
@@ -510,6 +528,9 @@ abstract interface class ArkExitSteps {
   Future<void> startExit(List<String> vtxoIds);
   Future<ArkExitProgress> progressExit(List<String> vtxoIds, int feeRateSatPerVb);
   Future<({String txid, int feeSats})> claimExit(String address, int feeRateSatPerVb);
+
+  /// 받는 거래가 블록에 들어가 bark가 출금을 끝냈는지
+  Future<bool> exitClaimed(List<String> vtxoIds);
 
   /// 서버가 이미 회수했는지. 다음에 올릴 출금 거래가 쓰려는 출력을 다른 거래가 썼으면 true, 조회 실패면 null
   Future<bool?> exitSwept(List<String> vtxoIds);
@@ -563,7 +584,9 @@ Future<ArkExitSession> nextArkExitState(ArkExitSteps steps, ArkExitSession sessi
       }
       return _progress(steps, session);
     case ArkExitPhase.claiming:
-      return _claim(steps, session);
+      if (session.claimTxid == null) return _claim(steps, session);
+      if (!await steps.exitClaimed(session.vtxoIds)) return session;
+      return _settle(steps, session.copyWith(phase: ArkExitPhase.done, finishedAt: DateTime.now()));
     case ArkExitPhase.done:
     case ArkExitPhase.failed:
       return _settle(steps, session);
@@ -614,17 +637,10 @@ Future<ArkExitSession> _progress(ArkExitSteps steps, ArkExitSession session, {bo
   return counted.copyWith(phase: ArkExitPhase.waiting, claimableHeight: progress.claimableHeight);
 }
 
+/// 받는 거래를 보낸 뒤에도 블록에 들어갈 때까지 받는 중
 Future<ArkExitSession> _claim(ArkExitSteps steps, ArkExitSession session) async {
   final claim = await steps.claimExit(session.destination, session.feeRateSatPerVb);
-  return _settle(
-    steps,
-    session.copyWith(
-      phase: ArkExitPhase.done,
-      claimTxid: claim.txid,
-      receivedSats: session.amountSats - session.lostSats - claim.feeSats,
-      finishedAt: DateTime.now(),
-    ),
-  );
+  return session.copyWith(claimTxid: claim.txid, receivedSats: session.amountSats - session.lostSats - claim.feeSats);
 }
 
 /// 수수료 지갑에 미확정 거래가 있으면 다음에 다시

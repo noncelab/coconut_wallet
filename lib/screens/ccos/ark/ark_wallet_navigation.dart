@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/screens/ccos/ark/ark_exit_screen.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_activity_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_movement_detail_screen.dart';
@@ -14,6 +15,13 @@ import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
+/// 진행 중인 출금은 진행 화면, 나머지는 거래 상세
+Future<void> openArkMovement(BuildContext context, ArkMovement movement) {
+  final exiting =
+      movement.kind == ArkMovementKind.exit && movement.isPending && context.read<ArkWalletProvider>().hasActiveExit;
+  return exiting ? ArkExitScreen.open(context) : ArkMovementDetailScreen.open(context, movement);
+}
+
 /// 아크 지갑 홈에서 여는 화면들
 class ArkWalletNavigation {
   const ArkWalletNavigation(this.context);
@@ -26,7 +34,7 @@ class ArkWalletNavigation {
 
   void openActivity() => ArkActivityScreen.open(context);
 
-  void openMovement(ArkMovement movement) => ArkMovementDetailScreen.open(context, movement);
+  void openMovement(ArkMovement movement) => openArkMovement(context, movement);
 
   /// 서명할 수 있는 싱글시그 핫월렛
   static List<int> fillWalletIds(WalletProvider wallets) => [

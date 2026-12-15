@@ -94,6 +94,11 @@ class _Steps implements ArkExitSteps {
     return (txid: 'claimtx', feeSats: 300);
   }
 
+  bool claimConfirmed = true;
+
+  @override
+  Future<bool> exitClaimed(List<String> vtxoIds) async => claimConfirmed;
+
   int returned = 0;
   bool returnFails = false;
   bool? swept = false;
@@ -157,11 +162,12 @@ void main() {
       feeRateSatPerVb: 2,
       firstExpiryHeight: 5000,
     );
-    expect(quote.fundingTargetSats, 3000);
-    expect(quote.fundingSats, 3000);
-    expect(quote.withLeftover(280).fundingSats, 2720);
+    expect(quote.feeMarginSats, 3000);
+    expect(quote.fundingTargetSats, 3330, reason: 'bark keeps a minimum change in the fee transaction');
+    expect(quote.fundingSats, 3330);
+    expect(quote.withLeftover(280).fundingSats, 3050);
     expect(quote.withLeftover(280).leftoverSats, 280);
-    expect(quote.withLeftover(2900).fundingSats, kArkExitMinFundingSats);
+    expect(quote.withLeftover(3200).fundingSats, kArkExitMinFundingSats);
   });
 
   group('exit fee', () {
@@ -407,11 +413,25 @@ void main() {
         txTotal: 3,
       );
       session = await nextArkExitState(steps, session, tipHeight: 1144);
-      expect(session.phase, ArkExitPhase.done);
+      expect(session.phase, ArkExitPhase.claiming);
+      expect(session.isClaimSubmitted, isTrue);
       expect(session.receivedSats, 49700);
+      expect(session.finishedAt, isNull);
+      expect(session.feeReturned, isFalse);
+      expect(steps.calls.last, 'claim bcrt1qmine');
+
+      steps.claimConfirmed = false;
+      session = await nextArkExitState(steps, session, tipHeight: 1145);
+      expect(session.phase, ArkExitPhase.claiming, reason: 'the claim is not in a block yet');
+      expect(steps.calls.last, 'claim bcrt1qmine');
+
+      steps.claimConfirmed = true;
+      session = await nextArkExitState(steps, session, tipHeight: 1146);
+      expect(session.phase, ArkExitPhase.done);
       expect(session.finishedAt, isNotNull);
       expect(session.feeReturned, isTrue);
-      expect(steps.calls.sublist(steps.calls.length - 2), ['claim bcrt1qmine', 'return bcrt1qmine']);
+      expect(steps.calls.where((call) => call.startsWith('claim')), hasLength(1));
+      expect(steps.calls.last, 'return bcrt1qmine');
     },
   );
 
@@ -428,12 +448,12 @@ void main() {
       ..._session(phase: ArkExitPhase.exiting).toJson(),
       'feeReturnAddress': 'bcrt1qfeewallet',
     });
-    await nextArkExitState(steps, paidFrom, tipHeight: 1144);
+    await nextArkExitState(steps, await nextArkExitState(steps, paidFrom, tipHeight: 1144), tipHeight: 1145);
     expect(steps.calls.sublist(steps.calls.length - 2), ['claim bcrt1qmine', 'return bcrt1qfeewallet']);
 
     steps.calls.clear();
     final old = ArkExitSession.fromJson(_session(phase: ArkExitPhase.exiting).toJson()..remove('feeReturnAddress'));
-    await nextArkExitState(steps, old, tipHeight: 1144);
+    await nextArkExitState(steps, await nextArkExitState(steps, old, tipHeight: 1144), tipHeight: 1145);
     expect(steps.calls.sublist(steps.calls.length - 2), ['claim bcrt1qmine', 'return bcrt1qmine']);
   });
 
@@ -450,7 +470,8 @@ void main() {
     final exiting = _session(phase: ArkExitPhase.exiting);
     expect(exiting.paidFeeSats, isNull);
 
-    final pending = await nextArkExitState(steps, exiting, tipHeight: 1144);
+    final submitted = await nextArkExitState(steps, exiting, tipHeight: 1144);
+    final pending = await nextArkExitState(steps, submitted, tipHeight: 1145);
     expect(pending.paidFeeSats, isNull);
     steps.returned = 0;
     final session = await nextArkExitState(steps, pending, tipHeight: 1144);
@@ -511,9 +532,17 @@ void main() {
     expect(session.feeReturned, isTrue);
   });
 
+  test('the fee return transaction is kept after it settles', () {
+    final session = _session(phase: ArkExitPhase.done).copyWith(feeReturnTxid: 'returntx', feeReturned: true);
+    final restored = ArkExitSession.fromJson(session.toJson());
+    expect(restored.feeReturnTxid, 'returntx');
+    expect(restored.copyWith(feeReturnAttempts: const {}).feeReturnTxid, 'returntx');
+  });
+
   test('a failed fee wallet sync after claiming preserves the claim and only retries settlement', () async {
     steps.returnFails = true;
-    final claimed = await nextArkExitState(steps, _session(phase: ArkExitPhase.claiming), tipHeight: 1200);
+    final submitted = await nextArkExitState(steps, _session(phase: ArkExitPhase.claiming), tipHeight: 1200);
+    final claimed = await nextArkExitState(steps, submitted, tipHeight: 1201);
     expect(claimed.phase, ArkExitPhase.done);
     expect(claimed.claimTxid, 'claimtx');
     expect(claimed.feeReturned, isFalse);
@@ -643,10 +672,10 @@ void main() {
         pendingSats: pending,
       );
 
-      expect(short(), 4 * 2 * exitPackageVbytes);
-      expect(short(confirmed: 1000), 4 * 2 * exitPackageVbytes - 1000);
+      expect(short(), 4 * 2 * exitPackageVbytes + kArkExitChangeReserveSats);
+      expect(short(confirmed: 1000), 4 * 2 * exitPackageVbytes + kArkExitChangeReserveSats - 1000);
       expect(short(confirmed: 1000, pending: 5000), isNull);
-      expect(short(confirmed: 0, pending: 0), 4 * 2 * exitPackageVbytes);
+      expect(short(confirmed: 0, pending: 0), 4 * 2 * exitPackageVbytes + kArkExitChangeReserveSats);
       expect(short(awaiting: 0), isNull);
     });
 

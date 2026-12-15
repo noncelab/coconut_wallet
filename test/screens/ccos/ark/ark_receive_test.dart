@@ -49,13 +49,13 @@ void main() {
     return wallet;
   }
 
-  testWidgets('the Ark address is ready without waiting for the first sync', (tester) async {
+  testWidgets('the Ark address shows as soon as it arrives', (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final backend = FakeArkBackend()..syncGate = Completer<void>();
     final wallet = await fakeArkWalletProvider(backend: backend);
-    await wallet.createNew();
+    final creating = wallet.createNew();
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -70,9 +70,12 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.byKey(const ValueKey('ark-receive-qr-arkAddress')), findsOneWidget);
+    expect(find.byType(QrCodeInfo), findsNothing);
 
     backend.syncGate!.complete();
+    await creating;
+    await tester.pump();
+    expect(find.byKey(const ValueKey('ark-receive-qr-arkAddress')), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
   });
 

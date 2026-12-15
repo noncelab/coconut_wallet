@@ -12,7 +12,10 @@ import 'package:coconut_wallet/providers/view_model/ccos/ark/ark_fill_view_model
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_move_confirm_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
+import 'package:coconut_wallet/constants/icon_path.dart';
+import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_navigation.dart';
 import 'package:coconut_wallet/screens/send/hot_wallet_passphrase_input_sheet.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -99,8 +102,6 @@ class _ArkFillView extends StatefulWidget {
 }
 
 class _ArkFillViewState extends State<_ArkFillView> {
-  bool _running = false;
-
   int get walletId => widget.walletId;
 
   String? _problem(ArkFillViewModel viewModel, BitcoinUnit unit) => switch (viewModel.problem) {
@@ -168,7 +169,7 @@ class _ArkFillViewState extends State<_ArkFillView> {
               buttonKey: const Key('ark-fill-next'),
               subWidget: problem == null ? null : arkMoveProblemText(context, problem),
               text: t.ark_wallet.fill,
-              isActive: viewModel.canFill && !_running,
+              isActive: viewModel.canFill,
               onButtonClicked: () => _fill(viewModel),
             ),
           ],
@@ -178,27 +179,46 @@ class _ArkFillViewState extends State<_ArkFillView> {
   }
 
   Future<void> _fill(ArkFillViewModel viewModel) {
-    final confirmations = arkBlocksText(viewModel.requiredConfirmations ?? 1);
+    final unit = context.read<ArkWalletProvider>().unit;
+    String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
+    final blocks = arkBlocksText(viewModel.requiredConfirmations ?? 1);
+    final walletName = context.read<WalletProvider>().getWalletById(walletId).name;
+    final boardFee = viewModel.boardFee ?? 0;
     Uint8List? passphrase;
-    return runArkMove(
+    return ArkMoveConfirmScreen.open(
       context,
-      authenticate: (context) async {
-        if (!viewModel.source.needsPassphrase) return authenticateArkMove(context);
-        passphrase = await _askPassphrase(context, viewModel);
-        return passphrase != null;
-      },
-      run: () async {
-        try {
-          await viewModel.fill(passphrase: passphrase);
-        } finally {
-          passphrase?.fillRange(0, passphrase!.length, 0);
-        }
-      },
-      doneMessage: (_) => t.ark_wallet.fill_done(time: confirmations),
-      failedMessage: t.ark_wallet.fill_failed,
-      onRunning: (running) {
-        if (mounted) setState(() => _running = running);
-      },
+      routeName: AnalyticsScreenNames.ccosArkWalletFillConfirm,
+      screen: ArkMoveConfirmScreen(
+        copy: ArkMoveCopy(
+          confirm: t.ark_wallet.fill_confirm,
+          running: t.ark_wallet.fill_running,
+          failed: t.ark_wallet.fill_result_failed,
+          button: t.ark_wallet.fill,
+          doneDescription: t.ark_wallet.fill_result_desc(time: blocks),
+        ),
+        icon: FeatureArkIconPath.txFilling,
+        amountSats: viewModel.arrivalSats ?? 0,
+        rows: [
+          ArkInfoRow(label: t.ark_wallet.fill_from, value: walletName),
+          ArkInfoRow(label: t.ark_wallet.fee_network, value: sats(viewModel.onchainFee ?? 0), isNumber: true),
+          if (boardFee > 0) ArkInfoRow(label: t.ark_wallet.fee_server, value: sats(boardFee), isNumber: true),
+          ArkInfoRow(label: t.ark_wallet.move_total, value: sats(viewModel.spendSats ?? 0), isNumber: true),
+        ],
+        arrivalRow: ArkInfoRow(label: t.ark_wallet.arrives, value: t.ark_wallet.after_blocks(blocks: blocks)),
+        authenticate: (context) async {
+          if (!viewModel.source.needsPassphrase) return authenticateArkMove(context);
+          passphrase = await _askPassphrase(context, viewModel);
+          return passphrase != null;
+        },
+        run: () async {
+          try {
+            await viewModel.fill(passphrase: passphrase);
+          } finally {
+            passphrase?.fillRange(0, passphrase!.length, 0);
+          }
+          return true;
+        },
+      ),
     );
   }
 

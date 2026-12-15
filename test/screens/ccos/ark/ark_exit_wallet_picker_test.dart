@@ -120,16 +120,14 @@ void main() {
       expect(tester.widget<ArkMoveRoute>(route).onToTap != null, choose);
       Finder feeLine(String name) => find.descendant(
         of: feeRow,
-        matching: find.textContaining('3,000\u00a0sats leaves $name', findRichText: true),
+        matching: find.textContaining('3,330\u00a0sats leaves $name', findRichText: true),
       );
       expect(feeLine(items.last.name), findsWidgets);
       final tooltip = find.descendant(of: feeRow, matching: find.byType(ArkInfoTooltip));
       await tester.tap(tooltip);
       await tester.pumpAndSettle();
       final detail = find.text(
-        TextUtils.preventLineBreakInsideWords(
-          t.ark_wallet.exit_funding_detail(funding: '3,000 sats', fee: '0 sats', total: '3,000 sats'),
-        ),
+        TextUtils.preventLineBreakInsideWords(t.ark_wallet.exit_funding_detail),
         findRichText: true,
       );
       expect(detail, findsWidgets);

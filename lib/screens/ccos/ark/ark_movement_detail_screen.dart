@@ -1,5 +1,4 @@
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar;
-import 'package:coconut_wallet/analytics/analytics_parameter_values.dart';
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
@@ -8,13 +7,12 @@ import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
-import 'package:coconut_wallet/providers/preferences/block_explorer_provider.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_exit_fee_return_row.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_movement_labels.dart';
 import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/utils/datetime_util.dart';
-import 'package:coconut_wallet/utils/uri_launcher.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_txid_row.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_signed_amount.dart';
@@ -177,16 +175,23 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
                       if (movement.kind == ArkMovementKind.exit) ...[
                         ArkInfoRow(label: t.ark_wallet.exit_amount_done, value: sats(amount), isNumber: true),
                         if (exit?.receivedSats case final received?)
-                          ArkInfoRow(label: t.ark_wallet.exit_received, value: sats(received), isNumber: true),
+                          ArkInfoRow(
+                            label:
+                                exit!.phase == ArkExitPhase.done
+                                    ? t.ark_wallet.exit_received
+                                    : t.ark_wallet.exit_receive,
+                            value: sats(received),
+                            isNumber: true,
+                          ),
                         if (exit?.exitFeeSats case final paid?)
                           ArkInfoRow(label: t.fee, value: sats(paid), isNumber: true),
                         if (exit != null)
                           ArkCopyRow(
-                            label: exit.receivedSats == null ? t.ark_wallet.recipient : t.ark_wallet.from,
+                            label: exit.phase == ArkExitPhase.done ? t.ark_wallet.from : t.ark_wallet.recipient,
                             value: exit.destination,
                             detail: exit.destinationPath,
                           ),
-                        if (exit?.claimTxid case final txid?) _txidRow(context, txid),
+                        if (exit?.claimTxid case final txid?) arkTxidRow(context, txid),
                         if (exit != null)
                           if (arkExitFeeReturnGroup(context, exit, sats) case final group?) group,
                       ] else ...[
@@ -206,7 +211,7 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
                           ArkCopyRow(label: t.ark_wallet.payment_hash, value: movement.paymentHash!),
                         if (movement.lightningInvoice != null && !counterpartyIsInvoice)
                           ArkCopyRow(label: t.ark_wallet.invoice, value: movement.lightningInvoice!),
-                        if (movement.onchainTxid case final txid?) _txidRow(context, txid),
+                        if (movement.onchainTxid case final txid?) arkTxidRow(context, txid),
                         if (movement.outputVtxoIds.isNotEmpty)
                           ArkCopyRow(label: 'VTXO', value: movement.outputVtxoIds.join('\n')),
                       ],
@@ -221,17 +226,4 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
   }
 
   /// 온체인 거래 ID, 사용자가 고른 블록 탐색기로 열기
-  Widget _txidRow(BuildContext context, String txid) => ArkCopyRow(
-    key: const Key('ark-movement-txid'),
-    label: t.tx_id,
-    value: txid,
-    actionLabel: t.view_mempool,
-    onAction:
-        () => launchURL(
-          context,
-          context.read<BlockExplorerProvider>().explorerUrlFor(BlockExplorerPathType.tx, txid),
-          openInApp: true,
-          destination: ExternalLinkDestination.explorerTx,
-        ),
-  );
 }

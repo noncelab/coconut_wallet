@@ -329,6 +329,11 @@ class FakeArkExitSteps implements ArkExitSteps {
     return (txid: 'claimtx', feeSats: 300);
   }
 
+  bool claimConfirmed = true;
+
+  @override
+  Future<bool> exitClaimed(List<String> vtxoIds) async => claimConfirmed;
+
   @override
   Future<ArkExitSession> returnExitFee(ArkExitSession session) async {
     if (hasUnconfirmedTransaction) return session;

@@ -129,9 +129,12 @@ class ArkWalletProvider extends ChangeNotifier {
   }
 
   /// 서버에 닿는지만 확인. 정상 판단은 동기화 성공으로만 함
+  bool _serverReached = false;
+
   Future<bool> _checkServer() async {
     _serverCheckedAt = _now();
     final reachable = await _backend.canReachServer();
+    _serverReached = reachable;
     if (reachable) {
       _serverFailures = 0;
     } else {
@@ -213,6 +216,10 @@ class ArkWalletProvider extends ChangeNotifier {
   bool get exitKeptBalance => _exit?.failure == ArkExitFailure.spent && _balance.total >= (_exit?.amountSats ?? 0);
   bool get hasActiveExit => _exit?.isActive ?? false;
 
+  /// 지난 출금으로 정리된 같은 출금의 최신 기록
+  ArkExitSession? filedExit(ArkExitSession session) =>
+      _exitHistory.where((exit) => exit.startedAt == session.startedAt).firstOrNull;
+
   /// 출금 거래(bark movement)의 VTXO로 찾은 출금 기록. 기록 전에 한 출금은 없음
   ArkExitSession? exitOf(ArkMovement movement) {
     final ids = movement.inputVtxoIds.toSet();
@@ -246,7 +253,20 @@ class ArkWalletProvider extends ChangeNotifier {
   Stream<ArkMovement> get received => _received.stream;
 
   /// 보여 줄 거래, 최신순
-  List<ArkMovement> get movements => _movements;
+  List<ArkMovement> get movements {
+    final exit = _exit;
+    if (exit == null || !exit.isActive) return _movements;
+    final since = exit.startedAt.subtract(const Duration(minutes: 1));
+    if (_movements.any((movement) => movement.kind == ArkMovementKind.exit && !movement.createdAt.isBefore(since))) {
+      return _movements;
+    }
+    final starting = ArkMovement.exitStarting(
+      amountSats: exit.amountSats,
+      destination: exit.destination,
+      at: exit.startedAt,
+    );
+    return [starting, ..._movements]..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  }
 
   /// 내역에서 숨긴 거래(잔액 변화 없이 실패한 결제)까지 포함한 상태
   ArkMovementStatus? statusOf(int? movementId) => movementId == null ? null : _statuses[movementId];
@@ -333,7 +353,6 @@ class ArkWalletProvider extends ChangeNotifier {
       await _loadActivity(fingerprint);
       await _readRemindersAllowed();
       _startSync();
-      unawaited(_prepareAddress(fingerprint).catchError((Object _) {}));
       unawaited(syncNow());
     } catch (_) {
       await _backend.wipeAll();
@@ -564,10 +583,12 @@ class ArkWalletProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 받기 화면을 열자마자 보이도록 동기화를 기다리지 않고 미리 만듦. 복구가 남은 지갑은 쓴 주소를 다시 줄 수 있어 동기화 뒤에
+  /// 받기 화면을 열자마자 보이도록 서버에 닿으면 동기화를 기다리지 않고 미리 만듦. 서버 정보 없이 만든 주소는 다른 지갑이 해석하지 못하고, 복구가 남은 지갑은 쓴 주소를 다시 줄 수 있어 동기화 뒤에
   Future<void> _prepareAddress(String fingerprint, {bool afterSync = false}) {
     if (_arkAddress != null || _serverStatus == ArkServerStatus.down) return Future.value();
-    if (_isRecoveryPending && !afterSync) return Future.value();
+    if (!afterSync && (_isRecoveryPending || !(_serverReached || _serverStatus == ArkServerStatus.online))) {
+      return Future.value();
+    }
     return _addressRequest ??= _server(() => _backend.newArkAddress(fingerprint))
         .then((address) {
           _arkAddress = address;
@@ -905,7 +926,11 @@ class ArkWalletProvider extends ChangeNotifier {
 
   Future<void> _advanceExit(String fingerprint) async {
     final session = _exit;
-    if (session == null || session.isSettled || _advancingExit) return;
+    if (session == null || _advancingExit) return;
+    if (session.isSettled) {
+      if (session.phase == ArkExitPhase.done && !session.acknowledged) await _updateExit(session);
+      return;
+    }
     _advancingExit = true;
     try {
       final next = await nextArkExitState(_backend.exitSteps(fingerprint), session, tipHeight: _tipHeight);

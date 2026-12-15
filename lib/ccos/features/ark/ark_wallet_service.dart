@@ -854,6 +854,19 @@ class _BarkExitSteps implements ArkExitSteps {
         return (txid: txid, feeSats: claim.feeSats);
       });
 
+  @override
+  Future<bool> exitClaimed(List<String> vtxoIds) => _withFeeWallet((wallet, _) async {
+    await wallet.syncExits();
+    final live = {for (final exit in await wallet.getExitVtxos()) exit.vtxoId: exit.state};
+    for (final id in vtxoIds) {
+      final state =
+          live[id] ??
+          (await wallet.getExitStatus(vtxoId: id, includeHistory: false, includeTransactions: false))?.state;
+      if (state is bark.ClaimableExitState || state is bark.ClaimInProgressExitState) return false;
+    }
+    return true;
+  });
+
   /// 반환 전파가 거절돼도 bark가 txid를 주므로 다음 동기화에서 확정과 입력의 재등장을 확인한다.
   @override
   Future<ArkExitSession> returnExitFee(ArkExitSession session) => _withFeeWallet((_, feeWallet) async {
@@ -871,15 +884,20 @@ class _BarkExitSteps implements ArkExitSteps {
     if (total - vbytes < minimumReturn) {
       final attempts = session.feeReturnAttempts;
       int? received;
+      String? returnTxid;
       for (final tx in transactions) {
         final amount = attempts[tx.txid];
-        if (amount != null) received = (received ?? 0) + amount;
+        if (amount != null) {
+          received = (received ?? 0) + amount;
+          returnTxid = tx.txid;
+        }
       }
       if (attempts.isNotEmpty && received == null) return session;
       return session.copyWith(
         feeReturned: true,
         returnedSats: received ?? session.returnedSats ?? 0,
         feeReturnAttempts: const {},
+        feeReturnTxid: returnTxid,
         feeLeftSats: received == null && session.returnedSats == null ? total : session.feeLeftSats,
       );
     }
@@ -903,6 +921,7 @@ class _BarkExitSteps implements ArkExitSteps {
     return session.copyWith(
       returnedSats: amount,
       feeReturnAttempts: {...session.feeReturnAttempts, txid: amount},
+      feeReturnTxid: txid,
       feeReturnDelayed: false,
       feeLeftSats: total,
     );

@@ -313,8 +313,12 @@ void main() {
     await pump(tester, wallet);
     await requestDeletion(tester);
     expect(wallet.balance.total, sats);
-    expect(wallet.exit!.phase, phase);
-    expect(wallet.exit!.isSettled, feeReturned);
+    if (phase == ArkExitPhase.done && feeReturned) {
+      expect(wallet.exit, isNull, reason: 'a received exit files itself once its fee is settled');
+    } else {
+      expect(wallet.exit!.phase, phase);
+      expect(wallet.exit!.isSettled, feeReturned);
+    }
     return tester.widget<CoconutPopup>(find.byType(CoconutPopup));
   }
 
@@ -1142,7 +1146,19 @@ void main() {
       await tester.tap(find.byKey(const Key('ark-exit-next')));
       await frames(tester);
 
-      expect(find.text(t.ark_wallet.exit_vtxo_summary(n: 5, excluded: 4)), findsOneWidget);
+      expect(
+        find.text(t.ark_wallet.exit_vtxo_summary(n: 1, excluded: 4)),
+        findsOneWidget,
+        reason: 'counts what goes out',
+      );
+      expect(
+        find.text(
+          arkWrapWords(
+            t.ark_wallet.exit_uneconomic_note(amount: BitcoinUnit.sats.displayBitcoinAmount(700, withUnit: true)),
+          ),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const Key('ark-exit-vtxos')));
       await frames(tester);
 
@@ -1356,6 +1372,49 @@ void main() {
       );
     });
 
+    testWidgets('a tiny shortfall still asks for at least the smallest amount that can be sent', (tester) async {
+      final wallet = await walletWith(
+        restored: true,
+        setup:
+            (backend) =>
+                backend.steps.progress = const ArkExitProgress(
+                  spent: false,
+                  onChain: false,
+                  allClaimable: false,
+                  claimableHeight: null,
+                  txDone: 0,
+                  txTotal: 1,
+                  feeShortSats: 180,
+                ),
+      );
+      await wallet.beginExit(
+        ArkExitSession(
+          vtxoIds: const ['a'],
+          amountSats: 30000,
+          destination: 'bcrt1qmine',
+          fundingSats: 500,
+          feeRateSatPerVb: 1,
+          firstExpiryHeight: 5000,
+          startedAt: DateTime(2026, 11, 18),
+          phase: ArkExitPhase.exiting,
+          txTotal: 1,
+          feeWalletId: 1,
+        ).copyWith(feeShortSats: 180),
+      );
+      await pump(tester, wallet, wallets: FakeArkWallets()..wallets = [FakeArkWalletItem(1, '내 지갑')]);
+      await tester.tap(find.byKey(const Key('ark-wallet-settings')));
+      await frames(tester);
+      await tester.tap(find.byKey(const Key('ark-settings-exit')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      final line = t.ark_wallet.exit_fee_short_line(
+        wallet: '내 지갑',
+        amount: BitcoinUnit.sats.displayBitcoinAmount(kArkExitMinFundingSats, withUnit: true),
+      );
+      expect(find.text(arkWrapWords(line)), findsOneWidget, reason: '270 sats would be a dust output');
+    });
+
     testWidgets('a short fee wallet slides in a card to add fee, and it slides away once the fee is enough', (
       tester,
     ) async {
@@ -1416,7 +1475,10 @@ void main() {
     testWidgets('a finished exit shows what arrived like the on-chain send done screen, and OK clears it', (
       tester,
     ) async {
-      final wallet = await walletWith(restored: true);
+      final wallet = await walletWith(
+        restored: true,
+        setup: (backend) => backend.steps.hasUnconfirmedTransaction = true,
+      );
       await wallet.beginExit(
         ArkExitSession(
           vtxoIds: const ['a'],
@@ -1428,7 +1490,6 @@ void main() {
           startedAt: DateTime(2026, 11, 18, 10),
           phase: ArkExitPhase.done,
           receivedSats: 29700,
-          feeReturned: true,
           finishedAt: DateTime(2026, 11, 18, 10, 30),
         ),
       );
@@ -1443,7 +1504,7 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('ark-exit-dismiss')));
       await frames(tester);
-      expect(wallet.exit, isNull);
+      expect(wallet.exit?.acknowledged, isTrue, reason: 'filed once the leftover fee is back');
     });
   });
 }

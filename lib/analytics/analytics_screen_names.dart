@@ -37,6 +37,8 @@ class AnalyticsScreenNames {
   static const String ccosArkWalletVtxo = 'ccos-ark-wallet-vtxo';
   static const String ccosArkWalletSendAmount = 'ccos-ark-wallet-send-amount';
   static const String ccosArkWalletSendConfirm = 'ccos-ark-wallet-send-confirm';
+  static const String ccosArkWalletFillConfirm = 'ccos-ark-wallet-fill-confirm';
+  static const String ccosArkWalletExportConfirm = 'ccos-ark-wallet-export-confirm';
   static const String ccosArkWalletSendResult = 'ccos-ark-wallet-send-result';
   static const String ccosArkWalletScan = 'ccos-ark-wallet-scan';
   static const String ccosArkWalletReceiveWays = 'ccos-ark-wallet-receive-ways';

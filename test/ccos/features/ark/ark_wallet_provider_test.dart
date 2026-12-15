@@ -274,7 +274,9 @@ void main() {
   });
 
   test('a stored wallet opens with its words after app entrance', () async {
-    await create().createNew();
+    final first = create();
+    await first.createNew();
+    await first.syncNow();
     backend.opened.clear();
     final provider = create();
 
@@ -474,6 +476,35 @@ void main() {
     await provider.beginExit(session(ArkExitPhase.exiting));
     await provider.cancelUnfundedExit();
     expect(provider.exit?.phase, ArkExitPhase.exiting);
+  });
+
+  test('while the exit fee is still moving, the history already shows the exit in progress', () async {
+    final provider = create();
+    await provider.createNew();
+    final startedAt = DateTime.utc(2026, 11, 19);
+    await provider.beginExit(
+      ArkExitSession(
+        vtxoIds: const ['a'],
+        amountSats: 30000,
+        destination: 'bcrt1qmine',
+        fundingSats: 3000,
+        feeRateSatPerVb: 2,
+        firstExpiryHeight: 5000,
+        startedAt: startedAt,
+        phase: ArkExitPhase.funding,
+      ),
+    );
+
+    final starting = provider.movements.single;
+    expect(starting.kind, ArkMovementKind.exit);
+    expect(starting.isPending, isTrue);
+    expect(starting.effectiveBalanceSats, -30000);
+
+    backend.movements = [
+      ArkMovement.fromBark(fakePaymentMovement(1, subsystem: 'bark.exit', kind: 'exit', effectiveSats: -30000)),
+    ];
+    await provider.syncNow();
+    expect(provider.movements.map((movement) => movement.id), [1], reason: 'bark recorded the exit');
   });
 
   test('wiping removes the wallet everywhere', () async {
@@ -708,16 +739,33 @@ void main() {
     expect(provider.movements.single.status, ArkMovementStatus.successful);
   });
 
-  test('the receive address is taken once, right after opening, without waiting for a sync', () async {
+  test('a new wallet takes its receive address only after the first sync', () async {
     backend.syncGate = Completer<void>();
     final provider = create();
     await provider.createNew();
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.arkAddress, isNull);
+
+    backend.syncGate!.complete();
+    await provider.syncNow();
+    expect(provider.arkAddress, backend.address);
+  });
+
+  test('reopening with the server reachable takes the receive address once, without waiting for a sync', () async {
+    final first = create();
+    await first.createNew();
+    await first.syncNow();
+    backend.opened.clear();
+    backend.syncGate = Completer<void>();
+    final calls = backend.addressCalls;
+    final provider = create();
+    await provider.openAfterAppEntrance();
     await Future<void>.delayed(Duration.zero);
 
     expect(provider.arkAddress, backend.address);
     backend.syncGate!.complete();
     await provider.syncNow();
-    expect(backend.addressCalls, 1);
+    expect(backend.addressCalls, calls + 1);
   });
 
   test('while recovery is pending, the receive address waits for a sync', () async {
@@ -1165,15 +1213,23 @@ void main() {
       expect(ArkExitClaimTxids(prefs).contains('claimtx'), isTrue);
     });
 
-    test('a settled exit is not filed until the result is confirmed', () async {
-      final provider = create();
-      await provider.createNew();
-      await provider.beginExit(session().copyWith(phase: ArkExitPhase.done, feeReturned: true));
-      await provider.syncNow();
-      expect(provider.exit, isNotNull);
-      await provider.acknowledgeExit();
-      expect(provider.exit, isNull);
-    });
+    test(
+      'a received exit files itself once its fee is settled, a failed one waits for the result to be confirmed',
+      () async {
+        final provider = create();
+        await provider.createNew();
+        await provider.beginExit(session().copyWith(phase: ArkExitPhase.done));
+        expect(provider.exit, isNotNull, reason: 'the fee is not back yet');
+        await provider.beginExit(session().copyWith(phase: ArkExitPhase.done, feeReturned: true));
+        expect(provider.exit, isNull);
+
+        await provider.beginExit(session().copyWith(phase: ArkExitPhase.failed, feeReturned: true));
+        await provider.syncNow();
+        expect(provider.exit, isNotNull);
+        await provider.acknowledgeExit();
+        expect(provider.exit, isNull);
+      },
+    );
 
     test('VTXOs in a running exit are left out of renewal', () async {
       final provider = create();

@@ -21,9 +21,10 @@ void main() {
     });
   }
 
-  test('a Spanish exit summary can exclude one VTXO from a larger total', () {
+  test('a Spanish exit summary counts what goes out and what is left out', () {
     LocaleSettings.setLocaleSync(AppLocale.es);
-    expect(t.ark_wallet.exit_vtxo_summary(n: 2, excluded: 1), '2 VTXO · 1 sin incluir');
+    expect(t.ark_wallet.exit_vtxo_summary(n: 1, excluded: 1), '1 VTXO incluido · 1 sin incluir');
+    expect(t.ark_wallet.exit_vtxo_summary(n: 2, excluded: 1), '2 VTXO incluidos · 1 sin incluir');
   });
 
   test('blocks left read as days, hours, under an hour or expired at ten minutes a block', () {
