@@ -6,7 +6,7 @@ import 'package:coconut_wallet/services/home/goal_plan_math.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/foundation.dart';
 
-/// 모으기 계획의 기간·주기. 기기에 저장해 화면을 다시 열어도 그대로이고, 모으기 알림도 이 주기를 따른다.
+/// 모으기 계획의 기간·주기. 기기에 저장해 화면을 다시 열어도 그대로다.
 class GoalPlanViewModel extends ChangeNotifier {
   static const defaultPeriod = GoalPlanPeriod.threeMonths;
   static const defaultCycle = GoalPlanCycle.weekly;
