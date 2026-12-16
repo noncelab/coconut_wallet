@@ -110,7 +110,10 @@ class GoalAmountSummary extends StatelessWidget {
   final String Function(int sats) amountNumber;
   final String Function(int sats) amountText;
 
+  final bool showTitle;
+
   const GoalAmountSummary({
+    this.showTitle = true,
     super.key,
     required this.goal,
     required this.shares,
@@ -148,19 +151,21 @@ class GoalAmountSummary extends StatelessWidget {
       children: [
         Row(
           children: [
-            Flexible(
-              child: HomeWidgetHeader(
-                iconPath: FeatureWidgetIconPath.bullseyeArrow,
-                title: t.hodl_insights.goal_amount,
-                style: CoconutTypography.body1_16_Bold,
+            if (showTitle) ...[
+              Flexible(
+                child: HomeWidgetHeader(
+                  iconPath: FeatureWidgetIconPath.bullseyeArrow,
+                  title: t.hodl_insights.goal_amount,
+                  style: CoconutTypography.body1_16_Bold,
+                ),
               ),
-            ),
-            CoconutLayout.spacing_200w,
+              CoconutLayout.spacing_200w,
+            ],
             Expanded(
               child: Text(
                 scopeLabelOf(targeted),
                 key: const Key('goal-scope-label'),
-                textAlign: TextAlign.end,
+                textAlign: showTitle ? TextAlign.end : TextAlign.start,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),

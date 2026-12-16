@@ -1207,6 +1207,112 @@ void main() {
       child: const HodlInsightsScreen(),
     );
 
+    testWidgets('왼쪽 가장자리의 세로 스크롤과 취소는 화면을 유지하고 짧은 플릭은 복귀한다', (tester) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights, size: const Size(390, 844));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('hodl-insights-balance-card')));
+      await tester.pumpAndSettle();
+      final screen = find.byType(WalletBalanceHistoryScreen);
+      final route = ModalRoute.of(tester.element(screen))!;
+      final nav = route.navigator!;
+      const edge = Offset(8, 420);
+      await tester.dragFrom(edge, const Offset(6, -110));
+      await tester.pumpAndSettle();
+      expect(route.animation!.value, 1);
+      final drag = await tester.startGesture(edge);
+      await drag.moveBy(const Offset(240, 0));
+      await tester.pump();
+      expect(route.animation!.value, lessThan(0.5));
+      await drag.cancel();
+      await tester.pumpAndSettle();
+      expect(nav.userGestureInProgress, isFalse);
+      expect(route.animation!.value, 1);
+      await tester.flingFrom(edge, const Offset(100, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(screen, findsNothing);
+      expect(nav.userGestureInProgress, isFalse);
+      await _close(tester);
+    });
+
+    testWidgets('상세 화면 왼쪽 가장자리 드래그로 Hero를 되감고 취소하거나 복귀한다', (tester) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights, size: const Size(390, 2600));
+      await tester.pumpAndSettle();
+      for (final (key, screen) in [
+        ('hodl-insights-balance-card', WalletBalanceHistoryScreen),
+        ('hodl-insights-goal-card', GoalAmountScreen),
+        ('hodl-insights-balance-by-wallet', BalanceByWalletScreen),
+        ('hodl-insights-utxo-card', UtxoSummaryScreen),
+        ('hodl-insights-activity', TransactionActivityScreen),
+      ]) {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+        final route = ModalRoute.of(tester.element(find.byType(screen)))!;
+        final nav = route.navigator!;
+        const edge = Offset(5, 370);
+        await tester.dragFrom(const Offset(70, 370), const Offset(240, 0));
+        await tester.pumpAndSettle();
+        expect(route.isCurrent, isTrue);
+        final drag = await tester.startGesture(edge);
+        await drag.moveBy(const Offset(130, 0));
+        await tester.pump();
+        expect(nav.userGestureInProgress, isTrue, reason: key);
+        expect(route.animation!.value, closeTo(2 / 3, 0.02));
+        final flight = find.byKey(const Key('insight-detail-flight'));
+        expect(flight, findsOneWidget, reason: key);
+        final before = tester.getRect(flight);
+        await drag.moveBy(const Offset(110, 0));
+        await tester.pump();
+        expect(tester.getRect(flight), isNot(before));
+        await drag.moveBy(const Offset(-130, 0));
+        await tester.pump();
+        expect(route.animation!.value, greaterThan(0.5));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(nav.userGestureInProgress, isFalse);
+        expect(route.animation!.value, 1);
+        expect(flight, findsNothing);
+        await tester.timedDragFrom(edge, const Offset(260, 0), const Duration(milliseconds: 800));
+        await tester.pumpAndSettle();
+        expect(find.byType(screen), findsNothing, reason: key);
+        expect(nav.userGestureInProgress, isFalse);
+        expect(find.byKey(Key(key)), findsOneWidget);
+      }
+      await _close(tester);
+    });
+
+    testWidgets('인사이트 제목 오른쪽 여백은 상세로 이동하고 기간 칩은 기간만 바꾼다', (tester) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights, size: const Size(390, 2600));
+      await tester.pumpAndSettle();
+      final periods = find.byKey(const Key('hodl-insights-activity-periods'));
+      await tester.tap(find.descendant(of: periods, matching: find.byKey(const Key('hodl-insights-period-month'))));
+      await tester.pumpAndSettle();
+      expect(tester.widget<BalanceHistoryPeriodChips>(periods).selected, HomeWidgetPeriod.month);
+      expect(find.byType(TransactionActivityScreen), findsNothing);
+      for (final (title, screen) in [
+        (t.wallet_balance_history_screen.title, WalletBalanceHistoryScreen),
+        (t.hodl_insights.goal_amount, GoalAmountScreen),
+        (t.home_widgets.balance_by_wallet, BalanceByWalletScreen),
+        (t.hodl_insights.utxo_summary, UtxoSummaryScreen),
+        (t.hodl_insights.transaction_activity, TransactionActivityScreen),
+      ]) {
+        final hit = find.ancestor(of: find.text(title), matching: find.byType(InkWell)).first;
+        final rect = tester.getRect(hit);
+        await tester.tapAt(rect.centerRight - const Offset(2, 0));
+        await tester.pumpAndSettle();
+        expect(find.byType(screen), findsOneWidget);
+        if (screen == BalanceByWalletScreen) {
+          expect(find.byKey(const Key('balance-by-wallet-legend-change-1')), findsOneWidget);
+          expect(
+            tester.getBottomLeft(find.byType(InsightPeriodFilter)).dy,
+            lessThanOrEqualTo(tester.getTopLeft(find.byKey(const Key('balance-by-wallet-summary'))).dy),
+          );
+        }
+        Navigator.of(tester.element(find.byType(screen))).pop();
+        await tester.pumpAndSettle();
+      }
+      await _close(tester);
+    });
+
     for (final fake in [false, true]) {
       testWidgets('every section renders for every period (fake balance: $fake)', (tester) async {
         await _openWidgetsTab(tester, fake: fake, screen: insights);
@@ -2030,6 +2136,13 @@ void main() {
       }
       expect(animation.status, AnimationStatus.completed);
       await tester.pump();
+      expect(guide, findsOneWidget);
+      final drag = await tester.startGesture(const Offset(8, 240));
+      await drag.moveBy(const Offset(120, 0));
+      await tester.pump();
+      expect(guide, findsNothing);
+      await drag.up();
+      await tester.pumpAndSettle();
       expect(guide, findsOneWidget);
       Navigator.of(tester.element(find.byType(WalletBalanceHistoryScreen))).pop();
       await tester.pump();

@@ -11,6 +11,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/services/home/home_widget_math.dart';
+import 'package:coconut_wallet/screens/home/interactive_hero_page_route.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_period_chips.dart';
@@ -45,6 +46,7 @@ Widget walletBalanceHistoryFlight(
     animation: animation,
     builder:
         (_, __) => Stack(
+          key: const Key('insight-detail-flight'),
           fit: StackFit.expand,
           children: [
             Opacity(opacity: 1 - animation.value, child: fitted(compact)),
@@ -66,15 +68,9 @@ class WalletBalanceHistoryScreen extends StatefulWidget {
 
   static Future<void> open(BuildContext context, HodlInsightsViewModel viewModel, {double? cardHeight}) =>
       Navigator.of(context).push<void>(
-        PageRouteBuilder<void>(
-          settings: const RouteSettings(name: routeName),
-          opaque: false,
-          transitionDuration: const Duration(milliseconds: 450),
-          reverseTransitionDuration: const Duration(milliseconds: 400),
-          pageBuilder: (_, __, ___) => WalletBalanceHistoryScreen(viewModel: viewModel, cardHeight: cardHeight),
-          transitionsBuilder:
-              (_, animation, __, child) =>
-                  FadeTransition(opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)), child: child),
+        InteractiveHeroPageRoute(
+          name: routeName,
+          builder: (_) => WalletBalanceHistoryScreen(viewModel: viewModel, cardHeight: cardHeight),
         ),
       );
 
@@ -146,12 +142,11 @@ class _WalletBalanceHistoryScreenState extends State<WalletBalanceHistoryScreen>
   }
 
   void _onRouteAnimationStatus(AnimationStatus status) {
-    if (status == AnimationStatus.reverse) {
+    if (status != AnimationStatus.completed) {
       // 돌아가는 Hero가 툴팁 앞을 지나기 전에 안내를 숨긴다. X로 닫은 기록은 남기지 않는다.
       if (_showGestureGuide) setState(() => _showGestureGuide = false);
       return;
     }
-    if (status != AnimationStatus.completed) return;
     // Hero 오버레이가 제거되고 그래프가 본래 자리로 돌아온 프레임 다음에 표시한다.
     WidgetsBinding.instance.addPostFrameCallback((_) => _showGestureGuideAfterTransition());
   }
@@ -279,6 +274,7 @@ class _WalletBalanceHistoryScreenState extends State<WalletBalanceHistoryScreen>
                                 height: graphHeight,
                                 width: double.infinity,
                                 child: Hero(
+                                  transitionOnUserGestures: true,
                                   tag: walletBalanceHistoryHeroTag,
                                   flightShuttleBuilder: walletBalanceHistoryFlight,
                                   child: Material(

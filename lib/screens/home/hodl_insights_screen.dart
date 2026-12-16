@@ -10,6 +10,7 @@ import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/home_widgets_view_model.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
+import 'package:coconut_wallet/screens/home/interactive_hero_page_route.dart';
 import 'package:coconut_wallet/screens/home/widget_configure_sheet.dart';
 import 'package:coconut_wallet/screens/home/balance_by_wallet_screen.dart';
 import 'package:coconut_wallet/screens/home/goal_amount_screen.dart';
@@ -126,6 +127,10 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
   HodlInsightsSection? _highlighted;
   Animation<double>? _routeAnimation;
   bool _cardHeroActive = true;
+  final _balanceCardKey = GlobalKey();
+
+  Object _detailTag(HodlInsightsSection section, Object fallback) =>
+      widget.heroSection == section ? widget.heroTag ?? fallback : fallback;
 
   @override
   void didChangeDependencies() {
@@ -174,7 +179,12 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
         widget.heroTag != null &&
                 widget.heroSection == section &&
                 (section != HodlInsightsSection.balance || _cardHeroActive)
-            ? Hero(tag: widget.heroTag!, flightShuttleBuilder: _cardShuttle, child: child)
+            ? Hero(
+              transitionOnUserGestures: true,
+              tag: widget.heroTag!,
+              flightShuttleBuilder: _cardShuttle,
+              child: child,
+            )
             : child;
     return RepaintBoundary(
       key: ValueKey('hodl-insights-repaint-${section.name}'),
@@ -251,10 +261,34 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  _section(HodlInsightsSection.balance, child: _BalanceCard(viewModel: viewModel)),
-                                  CoconutLayout.spacing_400h,
+                                  _section(
+                                    HodlInsightsSection.balance,
+                                    title: _SectionTitle(
+                                      t.wallet_balance_history_screen.title,
+                                      top: 0,
+                                      onTap:
+                                          () => WalletBalanceHistoryScreen.open(
+                                            context,
+                                            viewModel,
+                                            cardHeight: _balanceCardKey.currentContext?.size?.height,
+                                          ),
+                                    ),
+                                    child: _BalanceCard(key: _balanceCardKey, viewModel: viewModel),
+                                  ),
                                   _section(
                                     HodlInsightsSection.goal,
+                                    title: _SectionTitle(
+                                      t.hodl_insights.goal_amount,
+                                      top: 16,
+                                      onTap:
+                                          viewModel.goal == null
+                                              ? () => _openSettings(context, viewModel)
+                                              : () => GoalAmountScreen.open(
+                                                context,
+                                                viewModel,
+                                                heroTag: _detailTag(HodlInsightsSection.goal, goalAmountHeroTag),
+                                              ),
+                                    ),
                                     child: _GoalCard(
                                       viewModel: viewModel,
                                       filledProgress: _filledProgress,
@@ -268,7 +302,19 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                               children: [
                                 _section(
                                   HodlInsightsSection.balanceByWallet,
-                                  title: _SectionTitle(t.home_widgets.balance_by_wallet, top: 10),
+                                  title: _SectionTitle(
+                                    t.home_widgets.balance_by_wallet,
+                                    top: 12,
+                                    onTap:
+                                        () => BalanceByWalletScreen.open(
+                                          context,
+                                          viewModel,
+                                          heroTag: _detailTag(
+                                            HodlInsightsSection.balanceByWallet,
+                                            balanceByWalletHeroTag,
+                                          ),
+                                        ),
+                                  ),
                                   child: _BalanceByWalletCard(viewModel: viewModel, filledProgress: _filledProgress),
                                 ),
                               ],
@@ -280,7 +326,16 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                                 children: [
                                   _section(
                                     HodlInsightsSection.utxo,
-                                    title: _SectionTitle(t.hodl_insights.utxo_summary, top: 0),
+                                    title: _SectionTitle(
+                                      t.hodl_insights.utxo_summary,
+                                      top: 0,
+                                      onTap:
+                                          () => UtxoSummaryScreen.open(
+                                            context,
+                                            viewModel,
+                                            heroTag: _detailTag(HodlInsightsSection.utxo, utxoSummaryHeroTag),
+                                          ),
+                                    ),
                                     child: _UtxoSummaryCard(viewModel: viewModel, filledProgress: _filledProgress),
                                   ),
                                   _section(
@@ -288,6 +343,15 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                                     title: _SectionTitle(
                                       t.hodl_insights.transaction_activity,
                                       top: _sectionGap,
+                                      onTap:
+                                          () => TransactionActivityScreen.open(
+                                            context,
+                                            viewModel,
+                                            heroTag: _detailTag(
+                                              HodlInsightsSection.activity,
+                                              transactionActivityHeroTag,
+                                            ),
+                                          ),
                                       trailing: BalanceHistoryPeriodChips(
                                         key: const Key('hodl-insights-activity-periods'),
                                         selected: viewModel.activityPeriod,
@@ -405,6 +469,10 @@ Widget _cardShuttle(
   BuildContext fromHeroContext,
   BuildContext toHeroContext,
 ) {
+  // 홈에서 이어진 Hero 태그로 상세 화면에서 돌아올 때도 상세 전환을 사용한다.
+  if (direction == HeroFlightDirection.pop && ModalRoute.of(fromHeroContext) is InteractiveHeroPageRoute) {
+    return walletBalanceHistoryFlight(flightContext, animation, direction, fromHeroContext, toHeroContext);
+  }
   final push = direction == HeroFlightDirection.push;
   final widgetContext = push ? fromHeroContext : toHeroContext;
   final cardContext = push ? toHeroContext : fromHeroContext;
@@ -754,7 +822,12 @@ class _BalanceChartState extends State<_BalanceChart> with SingleTickerProviderS
       ),
     );
     if (context.findAncestorWidgetOfExactType<Hero>() != null) return chart;
-    return Hero(tag: walletBalanceHistoryHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: chart);
+    return Hero(
+      transitionOnUserGestures: true,
+      tag: walletBalanceHistoryHeroTag,
+      flightShuttleBuilder: walletBalanceHistoryFlight,
+      child: chart,
+    );
   }
 }
 
@@ -778,19 +851,39 @@ class _SectionTitle extends StatelessWidget {
   final Widget? trailing;
   final double top;
 
-  const _SectionTitle(this.text, {this.trailing, this.top = 32});
+  final VoidCallback onTap;
+
+  const _SectionTitle(this.text, {required this.onTap, this.trailing, this.top = 32});
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.coconutColors;
     return Padding(
-      padding: EdgeInsets.fromLTRB(4, top, 0, 12),
+      padding: EdgeInsets.only(top: top),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Text(
-              text,
-              style: CoconutTypography.heading4_18_Bold.copyWith(color: context.coconutColors.primaryText),
+            child: Semantics(
+              button: true,
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          text,
+                          style: CoconutTypography.heading4_18_Bold.copyWith(color: colors.primaryText),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(CupertinoIcons.chevron_right, size: 16, color: colors.secondaryText),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
           if (trailing != null) trailing!,
@@ -803,7 +896,7 @@ class _SectionTitle extends StatelessWidget {
 class _BalanceCard extends StatefulWidget {
   final HodlInsightsViewModel viewModel;
 
-  const _BalanceCard({required this.viewModel});
+  const _BalanceCard({super.key, required this.viewModel});
 
   @override
   State<_BalanceCard> createState() => _BalanceCardState();
@@ -1131,12 +1224,6 @@ class _GoalCard extends StatelessWidget {
             key: const Key('hodl-insights-goal'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              HomeWidgetHeader(
-                iconPath: FeatureWidgetIconPath.bullseyeArrow,
-                title: t.hodl_insights.goal_amount,
-                style: CoconutTypography.body1_16_Bold,
-              ),
-              CoconutLayout.spacing_300h,
               Row(
                 key: const Key('hodl-insights-goal-empty'),
                 children: [
@@ -1161,6 +1248,7 @@ class _GoalCard extends StatelessWidget {
         filledId: 'goal',
         builder:
             (context, reveal) => GoalAmountSummary(
+              showTitle: false,
               goal: goal,
               shares: viewModel.goalShares,
               amountNumber: (sats) => _btcNumber(viewModel, sats),
@@ -1179,7 +1267,12 @@ class _GoalCard extends StatelessWidget {
       child:
           ancestorHero != null
               ? card
-              : Hero(tag: goalAmountHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: card),
+              : Hero(
+                transitionOnUserGestures: true,
+                tag: goalAmountHeroTag,
+                flightShuttleBuilder: walletBalanceHistoryFlight,
+                child: card,
+              ),
     );
   }
 }
@@ -1215,7 +1308,12 @@ class _BalanceByWalletCard extends StatelessWidget {
     );
     return ancestorHero != null
         ? card
-        : Hero(tag: balanceByWalletHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: card);
+        : Hero(
+          transitionOnUserGestures: true,
+          tag: balanceByWalletHeroTag,
+          flightShuttleBuilder: walletBalanceHistoryFlight,
+          child: card,
+        );
   }
 }
 
@@ -1254,7 +1352,12 @@ class _UtxoSummaryCard extends StatelessWidget {
       child:
           ancestorHero != null
               ? card
-              : Hero(tag: utxoSummaryHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: card),
+              : Hero(
+                transitionOnUserGestures: true,
+                tag: utxoSummaryHeroTag,
+                flightShuttleBuilder: walletBalanceHistoryFlight,
+                child: card,
+              ),
     );
   }
 }
@@ -1325,6 +1428,11 @@ class _ActivityCardState extends State<_ActivityCard> {
     );
     return ancestorHero != null
         ? card
-        : Hero(tag: transactionActivityHeroTag, flightShuttleBuilder: walletBalanceHistoryFlight, child: card);
+        : Hero(
+          transitionOnUserGestures: true,
+          tag: transactionActivityHeroTag,
+          flightShuttleBuilder: walletBalanceHistoryFlight,
+          child: card,
+        );
   }
 }

@@ -1055,7 +1055,7 @@ balance_by_wallet_screen:
   add_wallet_guide: "지갑을 더 추가하면\n비중을 비교할 수 있어요"
   empty_wallets: "표시할 지갑이 없어요"
   tag_hot: "HOT"
-  tag_watch_only: "WATCH-ONLY"
+  tag_watch_only: "보기 전용"
   tag_vault: "금고"
   tag_multisig: "다중서명"
 

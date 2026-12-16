@@ -6,10 +6,10 @@ import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
-import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/providers/view_model/home/balance_by_wallet_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_appearance_provider.dart';
+import 'package:coconut_wallet/screens/home/interactive_hero_page_route.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart' show walletBalanceHistoryFlight;
 import 'package:coconut_wallet/services/home/home_widget_math.dart';
 import 'package:coconut_wallet/services/home/wallet_balance_detail_math.dart';
@@ -49,15 +49,9 @@ class BalanceByWalletScreen extends StatefulWidget {
     HodlInsightsViewModel viewModel, {
     Object heroTag = balanceByWalletHeroTag,
   }) => Navigator.of(context).push<void>(
-    PageRouteBuilder<void>(
-      settings: const RouteSettings(name: routeName),
-      opaque: false,
-      transitionDuration: const Duration(milliseconds: 450),
-      reverseTransitionDuration: const Duration(milliseconds: 400),
-      pageBuilder: (_, __, ___) => BalanceByWalletScreen(viewModel: viewModel, heroTag: heroTag),
-      transitionsBuilder:
-          (_, animation, __, child) =>
-              FadeTransition(opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)), child: child),
+    InteractiveHeroPageRoute(
+      name: routeName,
+      builder: (_) => BalanceByWalletScreen(viewModel: viewModel, heroTag: heroTag),
     ),
   );
 
@@ -127,6 +121,7 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
               key: const Key('balance-by-wallet-list'),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
               children: [
+                InsightPeriodFilter(selected: _model.period, onSelected: _model.selectPeriod),
                 if (wallets.length > 1) ...[
                   WalletSelectChips(
                     wrapKey: const Key('balance-by-wallet-chips'),
@@ -141,6 +136,7 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
                   CoconutLayout.spacing_400h,
                 ],
                 Hero(
+                  transitionOnUserGestures: true,
                   tag: widget.heroTag,
                   flightShuttleBuilder: walletBalanceHistoryFlight,
                   child: Material(
@@ -154,10 +150,8 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
                         breakdown: breakdown,
                         totalWallets: wallets.length,
                         excludedCount: excluded.length,
-                        period: _model.period,
                         amount: _amount,
                         text: _model.text,
-                        onPeriod: _model.selectPeriod,
                       ),
                     ),
                   ),
@@ -235,8 +229,7 @@ HomeBalanceShare _shareOf(WalletBalanceInput wallet) => HomeBalanceShare(
 
 String _tagLabel(WalletKindTag tag) => switch (tag) {
   WalletKindTag.hot => t.balance_by_wallet_screen.tag_hot,
-  WalletKindTag.watchOnly => t.balance_by_wallet_screen.tag_watch_only,
-  WalletKindTag.vault => t.balance_by_wallet_screen.tag_vault,
+  WalletKindTag.vault || WalletKindTag.watchOnly => t.balance_by_wallet_screen.tag_watch_only,
   WalletKindTag.multisig => t.balance_by_wallet_screen.tag_multisig,
 };
 
@@ -251,19 +244,15 @@ class _SummaryCard extends StatelessWidget {
   final WalletBalanceBreakdown breakdown;
   final int totalWallets;
   final int excludedCount;
-  final HomeWidgetPeriod period;
   final HomeAmount Function(int sats) amount;
   final String Function(int sats) text;
-  final ValueChanged<HomeWidgetPeriod> onPeriod;
 
   const _SummaryCard({
     required this.breakdown,
     required this.totalWallets,
     required this.excludedCount,
-    required this.period,
     required this.amount,
     required this.text,
-    required this.onPeriod,
   });
 
   @override
@@ -306,15 +295,15 @@ class _SummaryCard extends StatelessWidget {
             ],
           ],
         ),
-        CoconutLayout.spacing_300h,
+        const SizedBox(height: 4),
         HomeAmountText(
           key: const Key('balance-by-wallet-total'),
           amount: amount(breakdown.total),
           numberStyle: CoconutTypography.heading3_21_NumberBold.copyWith(color: colors.primaryText),
           unitStyle: CoconutTypography.body2_14.copyWith(color: colors.primaryText),
         ),
-        CoconutLayout.spacing_200h,
-        // 기간은 아래 칩에 이미 표시되므로 변화량만 보인다. 글자가 매우 커도 한 줄에 맞게 줄인다.
+        const SizedBox(height: 2),
+        // 기간은 상단 칩에 이미 표시되므로 변화량만 보인다. 글자가 매우 커도 한 줄에 맞게 줄인다.
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
@@ -322,7 +311,9 @@ class _SummaryCard extends StatelessWidget {
             _signedText(breakdown.change, text),
             key: const Key('balance-by-wallet-change'),
             maxLines: 1,
-            style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryText),
+            style: CoconutTypography.body3_12_Number.copyWith(
+              color: homePriceColorOf(context, breakdown.change.toDouble(), neutral: colors.secondaryText),
+            ),
           ),
         ),
         if (!single) ...[
@@ -337,23 +328,22 @@ class _SummaryCard extends StatelessWidget {
               return SizedBox(
                 key: const Key('balance-by-wallet-donut'),
                 // 지갑이 많으면 범례가 모두 보이도록 카드 높이가 지갑 수만큼 늘어난다.
-                height: math.max(160.0, 34.0 * donutShares.length),
+                height: math.max(160.0, 48.0 * donutShares.length),
                 // 도넛과 범례는 홈의 '지갑별 잔액'과 같은 위젯이다. 바탕이 같아 카드 안에서 구분되지 않는다.
                 child: BalanceByWalletView(
                   shares: donutShares,
                   total: amount(breakdown.total),
                   amountText: (sats) => amount(sats).number,
                   maxDonutDiameter: maxDonut,
+                  changes: {
+                    for (final row in breakdown.balanceRows)
+                      row.walletId: (sats: row.change, label: _signedText(row.change, text)),
+                  },
                 ),
               );
             },
           ),
         ],
-        CoconutLayout.spacing_400h,
-        Align(
-          alignment: Alignment.centerLeft,
-          child: BalanceHistoryPeriodChips(selected: period, onSelected: onPeriod),
-        ),
       ],
     );
   }
@@ -680,7 +670,7 @@ class _Tooltip extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           if (breakdown.isSingle)
             const SizedBox.shrink()
           else
@@ -822,7 +812,7 @@ class _WalletListCard extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text(tags, style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText)),
                         ],
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         Row(
                           children: [
                             Expanded(
@@ -834,7 +824,9 @@ class _WalletListCard extends StatelessWidget {
                             Text(
                               _signedText(row.change, text),
                               key: ValueKey('balance-by-wallet-row-change-${row.walletId}'),
-                              style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryText),
+                              style: CoconutTypography.body3_12_Number.copyWith(
+                                color: homePriceColorOf(context, row.change.toDouble(), neutral: colors.secondaryText),
+                              ),
                             ),
                           ],
                         ),

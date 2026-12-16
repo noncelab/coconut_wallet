@@ -9,6 +9,7 @@ import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/utxo_summary_fee_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/utxo_summary_view_model.dart';
+import 'package:coconut_wallet/screens/home/interactive_hero_page_route.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart' show walletBalanceHistoryFlight;
 import 'package:coconut_wallet/services/home/utxo_summary_detail_math.dart';
 import 'package:coconut_wallet/services/home/wallet_balance_detail_math.dart';
@@ -44,15 +45,9 @@ class UtxoSummaryScreen extends StatefulWidget {
     HodlInsightsViewModel viewModel, {
     Object heroTag = utxoSummaryHeroTag,
   }) => Navigator.of(context).push<void>(
-    PageRouteBuilder<void>(
-      settings: const RouteSettings(name: routeName),
-      opaque: false,
-      transitionDuration: const Duration(milliseconds: 450),
-      reverseTransitionDuration: const Duration(milliseconds: 400),
-      pageBuilder: (_, __, ___) => UtxoSummaryScreen(viewModel: viewModel, heroTag: heroTag),
-      transitionsBuilder:
-          (_, animation, __, child) =>
-              FadeTransition(opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)), child: child),
+    InteractiveHeroPageRoute(
+      name: routeName,
+      builder: (_) => UtxoSummaryScreen(viewModel: viewModel, heroTag: heroTag),
     ),
   );
 
@@ -128,6 +123,7 @@ class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
               children: [
                 Hero(
+                  transitionOnUserGestures: true,
                   tag: widget.heroTag,
                   flightShuttleBuilder: walletBalanceHistoryFlight,
                   child: Material(

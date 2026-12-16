@@ -10,15 +10,16 @@ import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/transaction_activity_view_model.dart';
+import 'package:coconut_wallet/screens/home/interactive_hero_page_route.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart' show walletBalanceHistoryFlight;
 import 'package:coconut_wallet/services/home/activity_detail_math.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/utils/transaction_util.dart';
 import 'package:coconut_wallet/widgets/common/icon/transaction_status_gradient_mask.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
-import 'package:coconut_wallet/widgets/features/home/widgets/home_segment_chips.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_period_chips.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart'
-    show formatHomeMonth, formatHomeShortDate, homePeriodLabel;
+    show formatHomeMonth, formatHomeShortDate;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
@@ -43,15 +44,9 @@ class TransactionActivityScreen extends StatefulWidget {
     HodlInsightsViewModel viewModel, {
     Object heroTag = transactionActivityHeroTag,
   }) => Navigator.of(context).push<void>(
-    PageRouteBuilder<void>(
-      settings: const RouteSettings(name: routeName),
-      opaque: false,
-      transitionDuration: const Duration(milliseconds: 450),
-      reverseTransitionDuration: const Duration(milliseconds: 400),
-      pageBuilder: (_, __, ___) => TransactionActivityScreen(viewModel: viewModel, heroTag: heroTag),
-      transitionsBuilder:
-          (_, animation, __, child) =>
-              FadeTransition(opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)), child: child),
+    InteractiveHeroPageRoute(
+      name: routeName,
+      builder: (_) => TransactionActivityScreen(viewModel: viewModel, heroTag: heroTag),
     ),
   );
 
@@ -295,15 +290,26 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
         _headerItemIndex.clear();
         _rowItemIndex.clear();
         final items = <WidgetBuilder>[
-          (context) => Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
-            child: Text(
-              scope,
-              key: const Key('transaction-activity-detail-scope'),
-              style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-            ),
+          (context) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InsightPeriodFilter(
+                keyPrefix: 'transaction-activity-detail',
+                selected: period,
+                onSelected: _selectPeriod,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+                child: Text(
+                  scope,
+                  key: const Key('transaction-activity-detail-scope'),
+                  style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
+                ),
+              ),
+            ],
           ),
           (context) => Hero(
+            transitionOnUserGestures: true,
             tag: widget.heroTag,
             flightShuttleBuilder: walletBalanceHistoryFlight,
             child: Material(
@@ -314,8 +320,6 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: _ChartCard(
-                  period: period,
-                  onPeriod: _selectPeriod,
                   bars: bars,
                   monthly: structure.monthly,
                   rangeEnd: now,
@@ -665,8 +669,6 @@ class _ChartCard extends StatelessWidget {
   static const chartHeight = 140.0;
   static const _barWidth = 7.0;
 
-  final HomeWidgetPeriod period;
-  final ValueChanged<HomeWidgetPeriod> onPeriod;
   final List<HomeDailyActivity> bars;
   final bool monthly;
   final DateTime rangeEnd;
@@ -674,8 +676,6 @@ class _ChartCard extends StatelessWidget {
   final ValueChanged<int> onBarTap;
 
   const _ChartCard({
-    required this.period,
-    required this.onPeriod,
     required this.bars,
     required this.monthly,
     required this.rangeEnd,
@@ -709,22 +709,6 @@ class _ChartCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 12pt 칸을 쓰는 칩. 좁은 화면·큰 글씨에서는 글자를 줄이지 않고 가로로 스크롤한다.
-        // 칩 자체는 공용 HomeSegmentChips를 쓰고, 스크롤은 이 화면에서만 감싼다.
-        SingleChildScrollView(
-          key: const Key('transaction-activity-detail-periods-scroll'),
-          scrollDirection: Axis.horizontal,
-          child: HomeSegmentChips(
-            selected: period.index,
-            items: [
-              for (final value in HomeWidgetPeriod.values)
-                (key: Key('transaction-activity-detail-period-${value.name}'), label: homePeriodLabel(value)),
-            ],
-            onSelected: (index) => onPeriod(HomeWidgetPeriod.values[index]),
-            backgroundColor: colors.homeBackground,
-          ),
-        ),
-        CoconutLayout.spacing_400h,
         Semantics(
           label: t.transaction_activity_screen.chart_label,
           child: SizedBox(

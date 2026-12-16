@@ -6,6 +6,7 @@ import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_appearance_provider.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
+import 'package:coconut_wallet/screens/home/interactive_hero_page_route.dart';
 import 'package:coconut_wallet/screens/home/widget_configure_sheet.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart' show walletBalanceHistoryFlight;
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -41,16 +42,7 @@ class GoalAmountScreen extends StatefulWidget {
     HodlInsightsViewModel viewModel, {
     Object heroTag = goalAmountHeroTag,
   }) => Navigator.of(context).push<void>(
-    PageRouteBuilder<void>(
-      settings: const RouteSettings(name: routeName),
-      opaque: false,
-      transitionDuration: const Duration(milliseconds: 450),
-      reverseTransitionDuration: const Duration(milliseconds: 400),
-      pageBuilder: (_, __, ___) => GoalAmountScreen(viewModel: viewModel, heroTag: heroTag),
-      transitionsBuilder:
-          (_, animation, __, child) =>
-              FadeTransition(opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)), child: child),
-    ),
+    InteractiveHeroPageRoute(name: routeName, builder: (_) => GoalAmountScreen(viewModel: viewModel, heroTag: heroTag)),
   );
 
   @override
@@ -134,6 +126,7 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> {
                   CoconutLayout.spacing_400h,
                 ],
                 Hero(
+                  transitionOnUserGestures: true,
                   tag: widget.heroTag,
                   flightShuttleBuilder: walletBalanceHistoryFlight,
                   child: Material(
