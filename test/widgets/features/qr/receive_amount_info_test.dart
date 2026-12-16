@@ -226,6 +226,46 @@ void main() {
       const uri = 'bitcoin:$receiveAmountTestAddress?amount=0.00103448';
       expect(tester.widget<AdaptiveQrImage>(find.byType(AdaptiveQrImage)).qrData, uri);
       expect(tester.widget<CopyTextContainer>(find.byType(CopyTextContainer)).copyText, uri);
+
+      // Reopening to edit keeps the unit and the amount as typed.
+      await tester.tap(find.text(t.address_list_screen.set_amount));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byType(FiatSwapButton), matching: find.text('KRW')), findsOneWidget);
+      expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, '150,000');
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('QrWithCopyTextScreen(isAddress: true): reopening after a fiat amount keeps ₩ 150,000', (tester) async {
+    try {
+      await tester.pumpWidget(
+        receiveAmountApp(
+          prices: QuotePrices(),
+          home: const QrWithCopyTextScreen(
+            title: 'QR',
+            qrData: receiveAmountTestAddress,
+            isAddress: true,
+            showPulldownMenu: false,
+            showBottomActions: true,
+          ),
+        ),
+      );
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      await tester.tap(find.text(t.address_list_screen.set_amount));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FiatSwapButton));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), '150000');
+      await tester.pump();
+      await tester.tap(find.text(t.done));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t.address_list_screen.set_amount));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byType(FiatSwapButton), matching: find.text('KRW')), findsOneWidget);
+      expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, '150,000');
     } finally {
       await tester.pumpWidget(const SizedBox());
     }

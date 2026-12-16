@@ -41,6 +41,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
   WalletItemBase? _selectedWalletItem;
   WalletAddress? _receiveAddress;
   int? _enteredReceiveAmountSats;
+  Bip21FiatInput? _enteredReceiveFiatInput;
   late int _walletCount;
   final GlobalKey _qrCaptureKey = GlobalKey();
   final GlobalKey _shareButtonKey = GlobalKey();
@@ -130,11 +131,13 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                     context: context,
                     currentUnit: preferenceProvider.currentUnit,
                     initialAmountSats: _enteredReceiveAmountSats,
+                    initialFiatInput: _enteredReceiveFiatInput,
                     screenName: AnalyticsScreenNames.receiveAddressSetAmountSheet,
                   );
                   if (!mounted || result == null || !result.didEdit) return;
                   setState(() {
                     _enteredReceiveAmountSats = result.amountInSats;
+                    _enteredReceiveFiatInput = result.fiatInput;
                   });
                 },
                 onShareTap: () async {

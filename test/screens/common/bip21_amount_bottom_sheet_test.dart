@@ -39,6 +39,7 @@ void main() {
   Future<void> open(
     WidgetTester tester, {
     int? initial,
+    Bip21FiatInput? initialFiat,
     BitcoinUnit unit = BitcoinUnit.btc,
     FiatCode fiat = FiatCode.KRW,
     bool fiatInput = true,
@@ -50,7 +51,7 @@ void main() {
   }) async {
     await tester.pumpWidget(
       receiveAmountApp(
-        home: amountSheetLauncher(initialSats: initial, onResult: onResult),
+        home: amountSheetLauncher(initialSats: initial, initialFiatInput: initialFiat, onResult: onResult),
         prices: prices ?? QuotePrices(fiat: fiat),
         fiat: fiat,
         locale: locale,
@@ -362,9 +363,7 @@ void main() {
     expect(done(tester), isTrue);
   });
 
-  sheetTest('swap, type 150,000, 완료 → 103,448 sats; BIP21 amount=0.00103448; reopen starts in bitcoin units', (
-    tester,
-  ) async {
+  sheetTest('swap, type 150,000, 완료 → 103,448 sats; BIP21 amount=0.00103448; reopen keeps ₩ 150,000', (tester) async {
     Bip21AmountBottomSheetResult? result;
     await open(tester, onResult: (value) => result = value);
     await swap(tester);
@@ -379,9 +378,43 @@ void main() {
     expect(result?.amountInSats, 103448);
     expect(buildBip21Uri('bc1qexample', amount: result!.amountInSats), 'bitcoin:bc1qexample?amount=0.00103448');
     await openAmountSheet(tester);
+    expect(find.text('KRW'), findsOneWidget);
+    expect(field(tester).controller.text, '150,000');
+    expect(find.text('≈ 0.0010 3448 BTC'), findsOneWidget);
+    expect(done(tester), isFalse);
+  });
+
+  sheetTest('completing in bitcoin after trying fiat reopens in bitcoin units', (tester) async {
+    await open(tester);
+    await swap(tester);
+    await tester.enterText(find.byType(EditableText), '150000');
+    await tester.pump();
+    await swap(tester);
+    await tester.tap(find.text(t.done));
+    await tester.pumpAndSettle();
+    await openAmountSheet(tester);
     expect(find.text('BTC'), findsOneWidget);
     expect(field(tester).controller.text, '0.00103448');
-    expect(done(tester), isFalse);
+  });
+
+  sheetTest('a fiat amount reopens in bitcoin units without a price', (tester) async {
+    final connectivity = QuoteConnectivity();
+    await open(tester, connectivity: connectivity);
+    await swap(tester);
+    await tester.enterText(find.byType(EditableText), '150000');
+    await tester.pump();
+    await tester.tap(find.text(t.done));
+    await tester.pumpAndSettle();
+    connectivity.setOnline(false);
+    await openAmountSheet(tester);
+    expect(find.text('BTC'), findsOneWidget);
+    expect(field(tester).controller.text, '0.00103448');
+  });
+
+  sheetTest('a fiat amount typed in another currency reopens in bitcoin units', (tester) async {
+    await open(tester, initial: 103448, initialFiat: (fiat: FiatCode.USD, text: '1,000'));
+    expect(find.text('BTC'), findsOneWidget);
+    expect(field(tester).controller.text, '0.00103448');
   });
 
   sheetTest('clear in fiat mode: X enables 완료 with an initial amount and pops a null amount', (tester) async {

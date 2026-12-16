@@ -55,8 +55,13 @@ Widget receiveAmountApp({
   ),
 );
 
-Widget amountSheetLauncher({int? initialSats, ValueChanged<Bip21AmountBottomSheetResult>? onResult}) {
+Widget amountSheetLauncher({
+  int? initialSats,
+  Bip21FiatInput? initialFiatInput,
+  ValueChanged<Bip21AmountBottomSheetResult>? onResult,
+}) {
   var amount = initialSats;
+  var fiatInput = initialFiatInput;
   return Scaffold(
     body: Center(
       child: Builder(
@@ -67,10 +72,12 @@ Widget amountSheetLauncher({int? initialSats, ValueChanged<Bip21AmountBottomShee
                   context: context,
                   currentUnit: context.read<PreferenceProvider>().currentUnit,
                   initialAmountSats: amount,
+                  initialFiatInput: fiatInput,
                   screenName: 'receive',
                 );
                 if (result == null) return;
                 amount = result.amountInSats;
+                fiatInput = result.fiatInput;
                 onResult?.call(result);
               },
               child: const Text('Open'),

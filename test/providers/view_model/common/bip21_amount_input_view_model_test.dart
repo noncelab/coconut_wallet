@@ -12,10 +12,16 @@ void main() {
   setUp(() => prices = QuotePrices());
   tearDown(() => NumberFormatConfig.instance.applyPreset(NumberFormatPreset.dotDecimal));
 
-  Bip21AmountInputViewModel open({int? initial, BitcoinUnit unit = BitcoinUnit.btc, QuoteConnectivity? connectivity}) {
+  Bip21AmountInputViewModel open({
+    int? initial,
+    String? fiatText,
+    BitcoinUnit unit = BitcoinUnit.btc,
+    QuoteConnectivity? connectivity,
+  }) {
     final vm = Bip21AmountInputViewModel(
       unit: unit,
       initialSats: initial,
+      initialFiatText: fiatText,
       fiat: FiatCode.KRW,
       prices: prices,
       connectivity: connectivity ?? QuoteConnectivity(),
@@ -41,6 +47,25 @@ void main() {
       }
     });
   }
+
+  test('reopening a fiat amount starts in fiat with its text and the sats fixed when it was typed', () {
+    prices.price = 150000000;
+    final vm = open(initial: 103448, fiatText: '150,000');
+    expect(vm.isFiatMode, isTrue);
+    expect(vm.amountController.text, '150,000');
+    expect(vm.sats, 103448);
+    expect(vm.lineText, '≈ 0.0010 3448 BTC');
+    expect(vm.canComplete, isFalse);
+    vm.swap();
+    expect(vm.amountController.text, '0.00103448');
+  });
+
+  test('without a price a fiat amount reopens in bitcoin units', () {
+    prices.price = null;
+    final vm = open(initial: 103448, fiatText: '150,000');
+    expect(vm.isFiatMode, isFalse);
+    expect(vm.amountController.text, '0.00103448');
+  });
 
   test('bitcoin edits can complete without a price', () {
     prices.price = null;

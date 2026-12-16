@@ -17,12 +17,18 @@ import 'package:coconut_wallet/widgets/common/amount/fiat_swap_line.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+/// An amount as typed in fiat, so reopening the sheet keeps that unit and text.
+typedef Bip21FiatInput = ({FiatCode fiat, String text});
+
 /// [Bip21AmountBottomSheet]에서 사용되는 결과 DTO
 class Bip21AmountBottomSheetResult {
   final bool didEdit;
   final int? amountInSats;
 
-  const Bip21AmountBottomSheetResult({required this.didEdit, required this.amountInSats});
+  /// Set when the amount was entered in fiat.
+  final Bip21FiatInput? fiatInput;
+
+  const Bip21AmountBottomSheetResult({required this.didEdit, required this.amountInSats, this.fiatInput});
 }
 
 /// BIP21 금액 입력 BottomSheet 공통 호출 유틸
@@ -32,6 +38,7 @@ class Bip21AmountBottomSheet {
     required BitcoinUnit currentUnit,
     required int? initialAmountSats,
     required String screenName,
+    Bip21FiatInput? initialFiatInput,
   }) {
     if (!context.read<PreferenceProvider>().fiatAmountInput) {
       return _showBitcoinOnly(
@@ -45,7 +52,7 @@ class Bip21AmountBottomSheet {
       context: context,
       title: t.address_list_screen.set_amount,
       screenName: screenName,
-      child: _Bip21AmountInput(unit: currentUnit, initialSats: initialAmountSats),
+      child: _Bip21AmountInput(unit: currentUnit, initialSats: initialAmountSats, initialFiatInput: initialFiatInput),
     );
   }
 
@@ -100,10 +107,11 @@ class Bip21AmountBottomSheet {
 }
 
 class _Bip21AmountInput extends StatefulWidget {
-  const _Bip21AmountInput({required this.unit, required this.initialSats});
+  const _Bip21AmountInput({required this.unit, required this.initialSats, required this.initialFiatInput});
 
   final BitcoinUnit unit;
   final int? initialSats;
+  final Bip21FiatInput? initialFiatInput;
 
   @override
   State<_Bip21AmountInput> createState() => _Bip21AmountInputState();
@@ -119,10 +127,13 @@ class _Bip21AmountInputState extends State<_Bip21AmountInput> with SingleTickerP
   @override
   void initState() {
     super.initState();
+    final fiat = context.read<PreferenceProvider>().selectedFiat;
+    final input = widget.initialFiatInput;
     _vm = Bip21AmountInputViewModel(
       unit: widget.unit,
       initialSats: widget.initialSats,
-      fiat: context.read<PreferenceProvider>().selectedFiat,
+      initialFiatText: input != null && input.fiat == fiat ? input.text : null,
+      fiat: fiat,
       prices: context.read<PriceProvider>(),
       connectivity: context.read<ConnectivityProvider>(),
     );
@@ -206,7 +217,12 @@ class _Bip21AmountInputState extends State<_Bip21AmountInput> with SingleTickerP
         ),
         belowField: line,
         onComplete: (_) {},
-        resultBuilder: (_) => Bip21AmountBottomSheetResult(didEdit: _vm.didEdit, amountInSats: _vm.sats),
+        resultBuilder:
+            (_) => Bip21AmountBottomSheetResult(
+              didEdit: _vm.didEdit,
+              amountInSats: _vm.sats,
+              fiatInput: _vm.isFiatMode ? (fiat: _vm.fiat, text: _vm.amountController.text) : null,
+            ),
       );
     },
   );

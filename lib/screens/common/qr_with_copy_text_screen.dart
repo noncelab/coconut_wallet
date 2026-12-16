@@ -92,6 +92,7 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
   final GlobalKey _qrCaptureKey = GlobalKey();
   final GlobalKey _shareButtonKey = GlobalKey();
   int? _amountInSats; // bip21 포맷의 amount를 sats로 변환한 값
+  Bip21FiatInput? _amountFiatInput;
 
   String _selectedKey = "";
 
@@ -266,11 +267,13 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
             context: context,
             currentUnit: currentUnit,
             initialAmountSats: _amountInSats,
+            initialFiatInput: _amountFiatInput,
             screenName: AnalyticsScreenNames.qrDetailSetAmountSheet,
           );
           if (!mounted || result == null || !result.didEdit) return;
           setState(() {
             _amountInSats = result.amountInSats;
+            _amountFiatInput = result.fiatInput;
           });
         },
         onShareTap: () async {

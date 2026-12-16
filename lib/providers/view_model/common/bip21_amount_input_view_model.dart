@@ -12,12 +12,18 @@ class Bip21AmountInputViewModel extends ChangeNotifier {
     required this.fiat,
     required PriceProvider prices,
     required ConnectivityProvider connectivity,
+    String? initialFiatText,
   }) : _sats = initialSats,
        amountController = TextEditingController(
          text: BalanceFormatUtil.formatSatsToBip21InputText(currentUnit: unit, initialAmountSats: initialSats),
        ),
        _quotes = FiatInputQuoteNotifier(fiat: fiat, prices: prices, connectivity: connectivity) {
     _quotes.addListener(_onQuoteChanged);
+    // Reopened after a fiat amount: show what was typed. The sats stay as fixed when it was typed.
+    if (initialFiatText != null && quote != null) {
+      _fiatMode = true;
+      _writeText(initialFiatText);
+    }
   }
 
   final BitcoinUnit unit;
