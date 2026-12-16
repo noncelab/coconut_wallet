@@ -13,6 +13,7 @@ import 'package:coconut_wallet/widgets/features/utxo/header/utxo_list_dropdown_b
 import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
+import 'package:coconut_wallet/providers/view_model/common/receive_amount_view_model.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
 import 'package:coconut_wallet/widgets/features/qr/input_and_share_overlay.dart';
 import 'package:coconut_wallet/screens/common/bip21_amount_bottom_sheet.dart';
@@ -91,8 +92,7 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
   final GlobalKey _pulldownKey = GlobalKey();
   final GlobalKey _qrCaptureKey = GlobalKey();
   final GlobalKey _shareButtonKey = GlobalKey();
-  int? _amountInSats; // bip21 포맷의 amount를 sats로 변환한 값
-  Bip21FiatInput? _amountFiatInput;
+  final ReceiveAmountViewModel _receiveAmount = ReceiveAmountViewModel();
 
   String _selectedKey = "";
 
@@ -108,10 +108,19 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
   @override
   void initState() {
     super.initState();
+    _receiveAmount.addListener(_onReceiveAmountChanged);
     if (widget.qrDataMap != null && widget.qrDataMap!.isNotEmpty) {
       _selectedKey = widget.qrDataMap!.keys.first;
     }
   }
+
+  @override
+  void dispose() {
+    _receiveAmount.dispose();
+    super.dispose();
+  }
+
+  void _onReceiveAmountChanged() => setState(() {});
 
   List<String> get _optionKeys {
     if (widget.qrDataMap == null || widget.qrDataMap!.isEmpty) {
@@ -130,15 +139,15 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
             ? widget.qrData
             : widget.qrDataMap![_selectedKey] ?? widget.qrData;
 
-    if (!widget.isAddress || _amountInSats == null) {
+    if (!widget.isAddress || _receiveAmount.sats == null) {
       return baseQrData;
     }
 
-    return buildBip21Uri(extractAddressFromBip21(baseQrData), amount: _amountInSats);
+    return buildBip21Uri(extractAddressFromBip21(baseQrData), amount: _receiveAmount.sats);
   }
 
   String get _currentTextData {
-    if (widget.isAddress && _amountInSats != null) {
+    if (widget.isAddress && _receiveAmount.sats != null) {
       return _currentQrData;
     }
 
@@ -266,15 +275,12 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
           final result = await Bip21AmountBottomSheet.show(
             context: context,
             currentUnit: currentUnit,
-            initialAmountSats: _amountInSats,
-            initialFiatInput: _amountFiatInput,
+            initialAmountSats: _receiveAmount.sats,
+            initialFiatInput: _receiveAmount.fiatInput,
             screenName: AnalyticsScreenNames.qrDetailSetAmountSheet,
           );
-          if (!mounted || result == null || !result.didEdit) return;
-          setState(() {
-            _amountInSats = result.amountInSats;
-            _amountFiatInput = result.fiatInput;
-          });
+          if (!mounted) return;
+          _receiveAmount.apply(result);
         },
         onShareTap: () async {
           try {
@@ -342,8 +348,10 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
                   qrcodeTopWidget: widget.qrcodeTopWidget,
                   // With fiat input off, the amount shows only in the QR and the address box, as before.
                   amountInfo:
-                      widget.isAddress && _amountInSats != null && context.read<PreferenceProvider>().fiatAmountInput
-                          ? ReceiveAmountInfo(amountSats: _amountInSats!)
+                      widget.isAddress &&
+                              _receiveAmount.sats != null &&
+                              context.read<PreferenceProvider>().fiatAmountInput
+                          ? ReceiveAmountInfo(amountSats: _receiveAmount.sats!)
                           : null,
                   qrData: displayQrData,
                   displayText: displayTextData,

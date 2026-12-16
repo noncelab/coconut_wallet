@@ -12,6 +12,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/wallet/wallet_address.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
+import 'package:coconut_wallet/providers/view_model/common/receive_amount_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
@@ -40,8 +41,7 @@ class ReceiveAddressScreen extends StatefulWidget {
 class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
   WalletItemBase? _selectedWalletItem;
   WalletAddress? _receiveAddress;
-  int? _enteredReceiveAmountSats;
-  Bip21FiatInput? _enteredReceiveFiatInput;
+  final ReceiveAmountViewModel _receiveAmount = ReceiveAmountViewModel();
   late int _walletCount;
   final GlobalKey _qrCaptureKey = GlobalKey();
   final GlobalKey _shareButtonKey = GlobalKey();
@@ -63,8 +63,8 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
 
   String get qrData {
     if (_receiveAddress == null) return '';
-    if (_enteredReceiveAmountSats == null) return _receiveAddress!.address;
-    return buildBip21UriFromWalletAddress(_receiveAddress!, amount: _enteredReceiveAmountSats);
+    if (_receiveAmount.sats == null) return _receiveAddress!.address;
+    return buildBip21UriFromWalletAddress(_receiveAddress!, amount: _receiveAmount.sats);
   }
 
   int get selectedWalletId => _selectedWalletItem != null ? _selectedWalletItem!.id : -1;
@@ -72,6 +72,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
   @override
   void initState() {
     super.initState();
+    _receiveAmount.addListener(_onReceiveAmountChanged);
     if (widget.id == -1) return;
     AppGuard.disablePrivacyScreen();
 
@@ -84,8 +85,11 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
   @override
   void dispose() {
     AppGuard.enablePrivacyScreen();
+    _receiveAmount.dispose();
     super.dispose();
   }
+
+  void _onReceiveAmountChanged() => setState(() {});
 
   @override
   Widget build(BuildContext context) {
@@ -130,15 +134,12 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                   final result = await Bip21AmountBottomSheet.show(
                     context: context,
                     currentUnit: preferenceProvider.currentUnit,
-                    initialAmountSats: _enteredReceiveAmountSats,
-                    initialFiatInput: _enteredReceiveFiatInput,
+                    initialAmountSats: _receiveAmount.sats,
+                    initialFiatInput: _receiveAmount.fiatInput,
                     screenName: AnalyticsScreenNames.receiveAddressSetAmountSheet,
                   );
-                  if (!mounted || result == null || !result.didEdit) return;
-                  setState(() {
-                    _enteredReceiveAmountSats = result.amountInSats;
-                    _enteredReceiveFiatInput = result.fiatInput;
-                  });
+                  if (!mounted) return;
+                  _receiveAmount.apply(result);
                 },
                 onShareTap: () async {
                   try {
@@ -222,9 +223,9 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                           qrData: qrData,
                           // With fiat input off, the amount shows only in the QR and the address box, as before.
                           amountInfo:
-                              _enteredReceiveAmountSats == null || !context.read<PreferenceProvider>().fiatAmountInput
+                              _receiveAmount.sats == null || !context.read<PreferenceProvider>().fiatAmountInput
                                   ? null
-                                  : ReceiveAmountInfo(amountSats: _enteredReceiveAmountSats!),
+                                  : ReceiveAmountInfo(amountSats: _receiveAmount.sats!),
                           embedWidget: const CoconutLogoIcon(size: 16),
                           isAddress: true,
                         ),
