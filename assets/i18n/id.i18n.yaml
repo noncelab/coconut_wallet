@@ -2319,6 +2319,7 @@ payjoin:
     fallback_in(time): "Menunggu $time lagi"
     no_answer: "Penerima tidak merespons"
     cannot_join: "Tidak dapat mengirim dengan Payjoin"
+    same_wallet: "Ke dompet yang sama dikirim tanpa Payjoin"
     done_fee(fee): "Anda membayar biaya tambahan sebesar $fee"
     fallback_reason: "Transaksi dikirim seperti biasa karena penerima tidak merespons"
     flow_receiver_coin: "Koin penerima"

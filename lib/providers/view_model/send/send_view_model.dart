@@ -829,15 +829,27 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     final recipient = _recipientList[recipientIndex];
     final uri = recipient.payjoinUri;
     if (uri == null || parseBip21Uri(uri).address != recipient.address) return null;
+    if (isPayjoinToSendingWallet(recipientIndex)) return null;
     final wallet = _selectedWalletItem;
     return _recipientList.length == 1 && wallet != null && payjoinSignerOf(wallet) != null;
+  }
+
+  bool isPayjoinToSendingWallet(int recipientIndex) {
+    if (recipientIndex < 0 || recipientIndex >= _recipientList.length) return false;
+    final recipient = _recipientList[recipientIndex];
+    final wallet = selectedWalletItem;
+    if (recipient.payjoinUri == null || wallet == null) return false;
+    return _walletProvider.containsAddress(wallet.id, recipient.address);
   }
 
   String? get _payjoinUriForSend {
     final wallet = _selectedWalletItem;
     return payjoinUriForSend(
       recipients: _recipientList,
-      canSignPayjoin: wallet != null && payjoinSignerOf(wallet) != null,
+      canSignPayjoin:
+          wallet != null &&
+          payjoinSignerOf(wallet) != null &&
+          !_recipientList.indexed.any((e) => isPayjoinToSendingWallet(e.$1)),
     );
   }
 

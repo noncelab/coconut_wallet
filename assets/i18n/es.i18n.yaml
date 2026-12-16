@@ -2306,6 +2306,7 @@ payjoin:
     fallback_in(time): "Esperando $time más"
     no_answer: "Quien recibe no responde"
     cannot_join: "No se puede enviar con Payjoin"
+    same_wallet: "A la misma billetera se envía sin Payjoin"
     done_fee(fee): "Pagaste $fee más de comisión"
     fallback_reason: "Quien recibe no respondió y se envió de forma normal"
     flow_receiver_coin: "Moneda de quien recibe"

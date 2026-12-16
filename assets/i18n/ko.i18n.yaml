@@ -2304,6 +2304,7 @@ payjoin:
     fallback_in(time): "$time 더 기다려요"
     no_answer: "받는 사람이 응답하지 않아요"
     cannot_join: "페이조인으로 보낼 수 없어요"
+    same_wallet: "같은 지갑으로는 페이조인 없이 보내요"
     done_fee(fee): "수수료 $fee 더 냈어요"
     fallback_reason: "받는 사람이 응답하지 않아 보통 송금으로 보냈어요"
     flow_receiver_coin: "받는 사람 코인"

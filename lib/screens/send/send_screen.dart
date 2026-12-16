@@ -2756,6 +2756,9 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
       final bip21Data = parseBip21Uri(scannedData);
       _addressControllerList[index].text = bip21Data.address;
       _viewModel.setAddressText(bip21Data.address, index);
+      if (_viewModel.isPayjoinToSendingWallet(index)) {
+        CoconutToast.showToast(context: context, isVisibleIcon: true, text: t.payjoin.send.same_wallet);
+      }
 
       if (bip21Data.amount != null) {
         final amountText =

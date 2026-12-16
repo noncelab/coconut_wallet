@@ -2303,6 +2303,7 @@ payjoin:
     fallback_in(time): "あと$time待ちます"
     no_answer: "受け取る人が応答していません"
     cannot_join: "Payjoinで送れません"
+    same_wallet: "同じウォレットへはPayjoinなしで送ります"
     done_fee(fee): "手数料を $fee 多く払いました"
     fallback_reason: "受け取る人が応答しなかったため通常の送金で送りました"
     flow_receiver_coin: "受取人のコイン"
