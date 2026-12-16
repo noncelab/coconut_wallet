@@ -36,15 +36,11 @@ class SavingTrendCard extends StatelessWidget {
     final label = CoconutTypography.body3_12.copyWith(color: c.secondaryTextStrong);
     final title = CoconutTypography.body1_16_Bold.copyWith(color: c.primaryText);
     String date(DateTime day) => '${day.year}.${day.month}.${day.day}';
-    final points =
-        <int>{
-            0,
-            duration,
-            elapsed,
-            for (final p in plans.values)
-              if (p.end.isAfter(start)) SavingPlan.day(p.end) - SavingPlan.day(start),
-          }.toList()
-          ..sort();
+    final deadlines = {
+      for (final plan in plans.values)
+        if (!plan.end.isBefore(start)) SavingPlan.day(plan.end) - SavingPlan.day(start),
+    };
+    final points = {0, duration, elapsed, ...deadlines}.toList()..sort();
     final planned = {for (final i in points) i: expected(DateTime(start.year, start.month, start.day + i))};
     return Column(
       key: const Key('saving-trend'),
@@ -59,6 +55,7 @@ class SavingTrendCard extends StatelessWidget {
           painter: _TrendPainter(
             actual: actual,
             planned: planned,
+            deadlines: deadlines,
             duration: duration,
             accent: c.success,
             muted: c.secondaryTextStrong,
@@ -66,10 +63,14 @@ class SavingTrendCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          spacing: 8,
-          children: [Text(date(start), style: label), Text(date(end.isAfter(today) ? end : today), style: label)],
+        _TrendDates(
+          duration: duration,
+          dates: {
+            for (final day in points)
+              if (day == 0 || day == duration || deadlines.contains(day))
+                day: date(DateTime(start.year, start.month, start.day + day)),
+          },
+          style: label,
         ),
         const SizedBox(height: 16),
         Text('${copy.goal_plan_today} · ${date(today)}', style: label),
@@ -106,14 +107,68 @@ class SavingTrendCard extends StatelessWidget {
   }
 }
 
+double _trendX(double width, int day, int duration) => 4 + (width - 8) * day / duration;
+
+class _TrendDates extends StatelessWidget {
+  final int duration;
+  final Map<int, String> dates;
+  final TextStyle style;
+
+  const _TrendDates({required this.duration, required this.dates, required this.style});
+
+  @override
+  Widget build(BuildContext context) {
+    final resolved = DefaultTextStyle.of(context).style.merge(style);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final labels = <Widget>[];
+        final rows = <List<Rect>>[[], []];
+        double height = 0;
+        // 양 끝 날짜를 먼저 확보하고, 가까운 목표일은 둘째 줄에 배치한다.
+        for (final day in {0, duration, ...dates.keys}) {
+          final text = dates[day]!;
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: resolved),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final w = math.min(width, painter.width.ceilToDouble());
+          final h = painter.height.ceilToDouble();
+          painter.dispose();
+          final x = (_trendX(width, day, duration) - w / 2).clamp(0.0, width - w);
+          for (var row = 0; row < rows.length; row++) {
+            final rect = Rect.fromLTWH(x, row * (h + 4), w, h);
+            if (rows[row].any((other) => other.inflate(8).overlaps(rect))) continue;
+            rows[row].add(rect);
+            height = math.max(height, rect.bottom);
+            labels.add(
+              Positioned(
+                left: x,
+                top: rect.top,
+                width: w,
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(text, style: style)),
+              ),
+            );
+            break;
+          }
+        }
+        return SizedBox(height: height, child: Stack(children: labels));
+      },
+    );
+  }
+}
+
 class _TrendPainter extends CustomPainter {
   final List<int> actual;
   final Map<int, int> planned;
+  final Set<int> deadlines;
   final int duration;
   final Color accent, muted, grid;
   _TrendPainter({
     required this.actual,
     required this.planned,
+    required this.deadlines,
     required this.duration,
     required this.accent,
     required this.muted,
@@ -125,7 +180,7 @@ class _TrendPainter extends CustomPainter {
     final low = math.min(actual.reduce(math.min), planned.values.reduce(math.min));
     final high = math.max(actual.reduce(math.max), planned.values.reduce(math.max));
     Offset pt(int i, int y) => Offset(
-      4 + (size.width - 8) * i / duration,
+      _trendX(size.width, i, duration),
       size.height - 6 - (size.height - 12) * (y - low) / math.max(1, high - low),
     );
     final pen =
@@ -138,6 +193,11 @@ class _TrendPainter extends CustomPainter {
     }
     final now = pt(actual.length - 1, actual.last);
     canvas.drawLine(Offset(now.dx, 0), Offset(now.dx, size.height), pen);
+    for (final day in deadlines) {
+      if (day == actual.length - 1) continue;
+      final point = pt(day, planned[day]!);
+      canvas.drawLine(point, Offset(point.dx, size.height), pen);
+    }
     pen
       ..color = muted
       ..strokeWidth = 1.5;
@@ -153,6 +213,9 @@ class _TrendPainter extends CustomPainter {
         );
       }
       last = point;
+    }
+    for (final day in deadlines) {
+      canvas.drawCircle(pt(day, planned[day]!), 3.5, pen);
     }
     final path = Path()..moveTo(pt(0, actual.first).dx, pt(0, actual.first).dy);
     for (int i = 1; i < actual.length; i++) {

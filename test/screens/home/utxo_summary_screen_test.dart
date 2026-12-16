@@ -295,7 +295,7 @@ void main() {
     expect(find.byKey(const Key('utxo-summary-merge')), findsOneWidget);
   });
 
-  testWidgets('left labels touch the card left edge and right values touch the right edge', (tester) async {
+  testWidgets('labels and values align to section edges or card padding', (tester) async {
     final fees = _fees();
     addTearDown(fees.dispose);
     await _pump(
@@ -311,9 +311,12 @@ void main() {
     Rect card(String key) => tester.getRect(find.byKey(Key(key)));
     Rect textIn(String key, String text) =>
         tester.getRect(find.descendant(of: find.byKey(Key(key)), matching: find.text(text)));
-    // 카드 안쪽 여백 20
-    double left(String key) => card(key).left + 20;
-    double right(String key) => card(key).right - 20;
+    double inset(String key) => key == 'utxo-summary-summary' || key.startsWith('utxo-summary-merge-card-') ? 20 : 0;
+    double left(String key) => card(key).left + inset(key);
+    double right(String key) => card(key).right - inset(key);
+    expect(left('utxo-summary-cost'), 20);
+    expect(card('utxo-summary-cost').top - card('utxo-summary-summary').bottom, 40);
+    expect(card('utxo-summary-holding').top - card('utxo-summary-cost').bottom, 48);
 
     // 제목 줄: 왼쪽 끝 / 오른쪽 끝
     expect(textIn('utxo-summary-summary', t.utxo_summary_screen.all_wallets).left, left('utxo-summary-summary'));

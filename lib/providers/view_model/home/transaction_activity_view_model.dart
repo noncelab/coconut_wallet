@@ -75,7 +75,28 @@ class TransactionActivityViewModel extends ChangeNotifier {
   int? _selectedBar;
 
   TransactionActivityViewModel({required HodlInsightsViewModel insights}) : _insights = insights {
-    _insights.addListener(notifyListeners);
+    _insights.addListener(_onInsightsChanged);
+  }
+
+  bool _deferUpdates = false;
+  bool _pendingUpdate = false;
+
+  void _onInsightsChanged() {
+    if (_deferUpdates) {
+      _pendingUpdate = true;
+      return;
+    }
+    notifyListeners();
+  }
+
+  /// 드래그와 관성 이동 중에는 외부 갱신만 모은다. 필터·막대 선택은 즉시 반영한다.
+  void deferUpdates() => _deferUpdates = true;
+
+  void resumeUpdates() {
+    _deferUpdates = false;
+    if (!_pendingUpdate) return;
+    _pendingUpdate = false;
+    notifyListeners();
   }
 
   ActivityFilter get filter => _filter;
@@ -152,7 +173,7 @@ class TransactionActivityViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
-    _insights.removeListener(notifyListeners);
+    _insights.removeListener(_onInsightsChanged);
     super.dispose();
   }
 }

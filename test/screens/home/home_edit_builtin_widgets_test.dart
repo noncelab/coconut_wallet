@@ -2906,11 +2906,24 @@ void main() {
       await tap('goal-amount-chip-1');
       expect(find.byKey(const Key('saving-trend')), findsNothing);
       await tap('goal-plan-setup');
+      await tap('goal-plan-period-oneYear');
       await tap('goal-plan-cycle-daily');
       await tap('goal-plan-start');
       await tap('goal-amount-chip-1');
       expect(find.byKey(const Key('goal-plan-setup')), findsNothing);
       expect(find.text(t.hodl_insights.goal_plan_active(count: 2)), findsNothing);
+      final plans = SharedPrefsRepository().walletSavingPlans();
+      expect(plans[1]!.end.isBefore(plans[2]!.end), isTrue);
+      for (final plan in plans.values) {
+        final end = plan.end;
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('saving-trend')),
+            matching: find.text('${end.year}.${end.month}.${end.day}'),
+          ),
+          findsOneWidget,
+        );
+      }
       expect(SharedPrefsRepository().walletSavingPlans()[1]!.cycle, GoalPlanCycle.weekly);
       expect(SharedPrefsRepository().walletSavingPlans()[2]!.cycle, GoalPlanCycle.daily);
       expect(find.byKey(const Key('goal-plan-per-1')), findsOneWidget);

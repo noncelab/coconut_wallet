@@ -14,6 +14,7 @@ class BalanceHistoryPeriodChips extends StatelessWidget {
   /// 칩 묶음 바탕. 없으면 화면 바탕색.
   final Color? backgroundColor;
   final Color? itemBackgroundColor;
+  final TextStyle? textStyle;
 
   const BalanceHistoryPeriodChips({
     super.key,
@@ -22,6 +23,7 @@ class BalanceHistoryPeriodChips extends StatelessWidget {
     required this.onSelected,
     this.backgroundColor,
     this.itemBackgroundColor,
+    this.textStyle,
   });
 
   @override
@@ -36,7 +38,7 @@ class BalanceHistoryPeriodChips extends StatelessWidget {
       backgroundColor: backgroundColor,
       itemBackgroundColor: itemBackgroundColor,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      textStyle: CoconutTypography.caption_10,
+      textStyle: textStyle ?? CoconutTypography.caption_10,
     );
   }
 }
@@ -67,6 +69,7 @@ class InsightPeriodFilter extends StatelessWidget {
           selected: selected,
           onSelected: onSelected,
           backgroundColor: context.coconutColors.homeSurface,
+          textStyle: CoconutTypography.body3_12,
         ),
       ),
     ),

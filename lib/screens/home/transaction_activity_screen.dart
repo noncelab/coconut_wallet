@@ -56,17 +56,13 @@ class TransactionActivityScreen extends StatefulWidget {
 
 class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   final _scrollController = ScrollController();
-  final Map<DateTime, GlobalKey> _dateKeys = {};
-
-  /// 거래 행(`지갑-해시-순번`)의 위치 확인용 키. 지연 생성되므로 만들어진 행만 context 가 있다.
-  final Map<String, GlobalKey> _rowKeys = {};
 
   /// 날짜 머리글·거래 행의 목록 항목 번호. 화면 밖 항목까지 번호로 찾아가기 위해 build 마다 새로 채운다.
   final Map<DateTime, int> _headerItemIndex = {};
   final Map<String, int> _rowItemIndex = {};
 
   /// 지금 만들어져 있는(화면 안과 그 근처) 목록 항목들
-  final Set<_ItemMarkerState> _markers = {};
+  final Map<int, _ItemMarkerState> _markers = {};
   int _itemCount = 0;
   late final TransactionActivityViewModel _model = TransactionActivityViewModel(insights: widget.viewModel);
 
@@ -81,18 +77,15 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   int _movingToken = -1;
   bool get _moving => _movingToken == _moveToken;
 
-  HodlInsightsViewModel get vm => widget.viewModel;
-
   @override
   void initState() {
     super.initState();
-    // 목록을 다시 그리기 전(ListenableBuilder 보다 먼저)에 읽던 행을 기억한다.
-    vm.addListener(_rememberAnchor);
+    _model.addListener(_rememberAnchor);
   }
 
   @override
   void dispose() {
-    vm.removeListener(_rememberAnchor);
+    _model.removeListener(_rememberAnchor);
     _scrollController.dispose();
     _model.dispose();
     super.dispose();
@@ -101,6 +94,12 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   void _selectPeriod(HomeWidgetPeriod period) {
     _suppressAnchor = true;
     _model.selectPeriod(period);
+    _suppressAnchor = false;
+  }
+
+  void _selectFilter(ActivityFilter filter) {
+    _suppressAnchor = true;
+    _model.selectFilter(filter);
     _suppressAnchor = false;
   }
 
@@ -118,7 +117,9 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   /// 막대를 누르면 그 칸의 첫 거래 날짜로 목록을 스크롤하고 막대를 강조한다.
   void _onBarTap(int index, List<HomeDailyActivity> structure, List<ActivityEntry> visible) {
     final token = ++_moveToken;
+    _suppressAnchor = true;
     final next = _model.toggleBar(index);
+    _suppressAnchor = false;
     if (next == null) return;
     final day = _model.firstDayOfBar(index, structure, visible);
     if (day == null) return;
@@ -130,17 +131,16 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   Future<bool> _scrollToDay(DateTime day, int token) async {
     bool active() => mounted && token == _moveToken;
     if (!active()) return false;
-    final key = _dateKeys[day];
-    if (key == null || _headerItemIndex[day] == null) return false;
+    if (_headerItemIndex[day] == null) return false;
     _movingToken = token;
     final instant = MediaQuery.disableAnimationsOf(context);
     // 이동 중 새 거래가 들어와 목록이 바뀌어도 날짜 머리글의 현재 항목 번호를 다시 읽는다.
-    final built = await _buildItem(() => _headerItemIndex[day], key, active: active);
+    final built = await _buildItem(() => _headerItemIndex[day], active: active);
     if (!built || !active()) {
       if (active()) _movingToken = -1;
       return false;
     }
-    final keyContext = key.currentContext;
+    final keyContext = _markers[_headerItemIndex[day]]?.context;
     if (keyContext == null || !keyContext.mounted) {
       if (active()) _movingToken = -1;
       return false;
@@ -155,19 +155,19 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     return true;
   }
 
-  /// 목록 항목 [index]([key]를 가진 항목)가 만들어질 때까지 목록을 옮긴다.
+  /// [indexOf]가 가리키는 목록 항목이 만들어질 때까지 목록을 옮긴다.
   /// 지금 만들어진 항목 번호 범위와 목표 번호를 비교해 위·아래 어느 쪽이든 옮기고, 추정이 빗나가면 반대로도 돌아온다.
   /// 평균 항목 높이는 목록이 아는 전체 길이를 항목 수로 나눠 추정한다(날짜별 거래 수 편차와 무관).
   /// [active]가 false가 되면(요청이 새 요청으로 대체되거나 사용자가 스크롤을 시작함) 더 옮기지 않고 false로 끝낸다.
-  Future<bool> _buildItem(int? Function() indexOf, GlobalKey key, {required bool Function() active}) async {
+  Future<bool> _buildItem(int? Function() indexOf, {required bool Function() active}) async {
     for (var attempt = 0; attempt < 400; attempt++) {
       if (!mounted || !active() || !_scrollController.hasClients) return false;
       // 목록이 바뀌면(항목 번호가 밀리면) 목표 번호를 매번 다시 해석한다. 목표가 사라졌으면 끝낸다.
       final index = indexOf();
       if (index == null) return false;
-      if (key.currentContext != null) return true;
+      if (_markers.containsKey(index)) return true;
       final position = _scrollController.position;
-      final indexes = [for (final marker in _markers) marker.widget.index];
+      final indexes = _markers.keys;
       if (indexes.isEmpty || _itemCount == 0) {
         await WidgetsBinding.instance.endOfFrame;
         continue;
@@ -203,20 +203,22 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     if (_suppressAnchor || _moving || !_scrollController.hasClients) return;
     final position = _scrollController.position;
     // 맨 위에 있으면 새 거래가 위에 보이는 기존 동작을 유지한다.
-    if (position.pixels <= 1) return;
+    if (position.isScrollingNotifier.value || position.pixels <= 1) return;
     final viewBox = position.context.storageContext.findRenderObject();
     if (viewBox is! RenderBox || !viewBox.attached) return;
     final viewTop = viewBox.localToGlobal(Offset.zero).dy;
     String? bestId;
     double? bestDy;
-    for (final entry in _rowKeys.entries) {
-      final box = entry.value.currentContext?.findRenderObject();
+    for (final marker in _markers.values) {
+      final row = marker.widget.child;
+      if (row is! _EntryRow) continue;
+      final box = marker.context.findRenderObject();
       if (box is! RenderBox || !box.attached) continue;
       final dy = box.localToGlobal(Offset.zero).dy - viewTop;
       if (dy < 0) continue;
       if (bestDy == null || dy < bestDy) {
         bestDy = dy;
-        bestId = entry.key;
+        bestId = row.id;
       }
     }
     if (bestId == null || bestDy == null) return;
@@ -229,14 +231,14 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   Future<void> _restoreAnchor(int token) async {
     final anchor = _pendingAnchor;
     if (anchor == null || token != _anchorToken || !mounted) return;
-    final key = _rowKeys[anchor.id];
-    if (key == null || _rowItemIndex[anchor.id] == null) return; // 필터 등으로 행이 사라졌다.
+    if (_rowItemIndex[anchor.id] == null) return; // 필터 등으로 행이 사라졌다.
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
+    if (position.isScrollingNotifier.value) return;
     final viewBox = position.context.storageContext.findRenderObject();
-    if (!await _buildItem(() => _rowItemIndex[anchor.id], key, active: () => mounted && token == _anchorToken)) return;
+    if (!await _buildItem(() => _rowItemIndex[anchor.id], active: () => mounted && token == _anchorToken)) return;
     if (token != _anchorToken || !mounted || !_scrollController.hasClients) return;
-    final box = key.currentContext?.findRenderObject();
+    final box = _markers[_rowItemIndex[anchor.id]]?.context.findRenderObject();
     if (box is! RenderBox || viewBox is! RenderBox || !box.attached || !viewBox.attached) return;
     final dy = box.localToGlobal(Offset.zero).dy - viewBox.localToGlobal(Offset.zero).dy;
     final delta = dy - anchor.dy;
@@ -286,7 +288,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
 
         final scope =
             '${_scopeLabel(wallets, state.totalWalletCount)} · ${formatHomeShortDate(start)} ~ ${formatHomeShortDate(now)}';
-        // 화면 밖 행은 만들지 않도록 항목을 빌더 목록으로 둔다. 거래 목록 카드는 항목마다 카드 조각을 그려 이어 붙인다.
+        // 화면 밖 행은 만들지 않도록 항목을 빌더 목록으로 둔다.
         _headerItemIndex.clear();
         _rowItemIndex.clear();
         final items = <WidgetBuilder>[
@@ -299,7 +301,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
                 onSelected: _selectPeriod,
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+                padding: const EdgeInsets.only(bottom: 16),
                 child: Text(
                   scope,
                   key: const Key('transaction-activity-detail-scope'),
@@ -329,7 +331,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
               ),
             ),
           ),
-          (context) => CoconutLayout.spacing_400h,
+          (context) => const SizedBox(height: 40),
           ..._body(
             loading: state.isLoading,
             period: period,
@@ -347,16 +349,27 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
           body: SafeArea(
             top: false,
             bottom: false,
-            child: NotificationListener<ScrollStartNotification>(
+            child: NotificationListener<ScrollNotification>(
               onNotification: (notification) {
-                // 손가락으로 목록을 잡으면 진행 중인 막대 탭 이동을 취소한다.
-                if (notification.dragDetails != null) _moveToken++;
+                if (notification.depth != 0) return false;
+                if (notification is ScrollStartNotification && notification.dragDetails != null) {
+                  _model.deferUpdates();
+                  _moveToken++;
+                  _anchorToken++;
+                } else if (notification is ScrollEndNotification) {
+                  // 레이아웃 도중에는 목록을 다시 만들지 않는다.
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted || !_scrollController.hasClients) return;
+                    if (!_scrollController.position.isScrollingNotifier.value) _model.resumeUpdates();
+                  });
+                }
                 return false;
               },
               child: ListView.builder(
                 key: const Key('transaction-activity-detail-list'),
                 controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+                addAutomaticKeepAlives: false,
                 itemCount: items.length,
                 itemBuilder:
                     (context, index) => _ItemMarker(index: index, owner: _markers, child: items[index](context)),
@@ -368,7 +381,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     );
   }
 
-  /// 본문 카드들을 항목 빌더로 돌려준다. 거래 목록은 날짜 머리글과 행이 각각 한 항목이다.
+  /// 본문 섹션을 항목 빌더로 돌려준다. 거래 목록은 날짜 머리글과 행이 각각 한 항목이다.
   List<WidgetBuilder> _body({
     required bool loading,
     required HomeWidgetPeriod period,
@@ -381,21 +394,21 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     final copy = t.transaction_activity_screen;
     if (loading) {
       return [
-        (context) => _Card(
-          cardKey: const Key('transaction-activity-detail-loading-summary'),
+        (context) => KeyedSubtree(
+          key: const Key('transaction-activity-detail-loading-summary'),
           child: _SkeletonBlock(title: copy.summary_title, lines: 5),
         ),
-        (context) => CoconutLayout.spacing_400h,
-        (context) => _Card(
-          cardKey: const Key('transaction-activity-detail-loading-list'),
+        (context) => const SizedBox(height: 48),
+        (context) => KeyedSubtree(
+          key: const Key('transaction-activity-detail-loading-list'),
           child: _SkeletonBlock(title: copy.list_title, lines: 4),
         ),
       ];
     }
     if (all.isEmpty) {
       return [
-        (context) => _Card(
-          cardKey: const Key('transaction-activity-detail-empty-wallets'),
+        (context) => KeyedSubtree(
+          key: const Key('transaction-activity-detail-empty-wallets'),
           child: _EmptyMessage(title: copy.empty_no_transactions),
         ),
       ];
@@ -405,8 +418,8 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
       final last = all.first;
       final canWiden = period != HomeWidgetPeriod.all;
       return [
-        (context) => _Card(
-          cardKey: const Key('transaction-activity-detail-empty-period'),
+        (context) => KeyedSubtree(
+          key: const Key('transaction-activity-detail-empty-period'),
           child: Column(
             children: [
               _EmptyMessage(
@@ -428,27 +441,21 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     }
     final groups = ActivityDetailMath.groupByDay(visible);
     final colors = context.coconutColors;
-    // 머리글은 지연 생성되므로 스크롤 대상이 될 키는 미리 만들어 둔다.
-    for (final group in groups) {
-      _dateKeys.putIfAbsent(group.day, GlobalKey.new);
-    }
+    final timeFormat = DateFormat('HH:mm');
     final result = <WidgetBuilder>[
-      (context) => _Card(
-        cardKey: const Key('transaction-activity-detail-summary'),
+      (context) => KeyedSubtree(
+        key: const Key('transaction-activity-detail-summary'),
         child: _SummaryCard(totals: totals, textOf: _text, dateLabelOf: _dateLabel, onOpen: _openTransaction),
       ),
-      (context) => CoconutLayout.spacing_400h,
-      // 거래 목록 카드: 위쪽 조각(제목·필터) → 날짜 머리글·행 조각 → 마지막 조각이 아래 모서리를 둥글게 한다.
-      (context) => _CardSegment(
+      (context) => const SizedBox(height: 48),
+      (context) => KeyedSubtree(
         key: const Key('transaction-activity-detail-list-card'),
-        top: true,
-        bottom: groups.isEmpty,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(copy.list_title, style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText)),
             CoconutLayout.spacing_300h,
-            _FilterRow(selected: _model.filter, onSelected: _model.selectFilter),
+            _FilterRow(selected: _model.filter, onSelected: _selectFilter),
             CoconutLayout.spacing_200h,
             if (groups.isEmpty)
               Padding(
@@ -468,32 +475,27 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     // 항목 번호: 앞쪽 고정 항목 3개 + 본문 항목. 날짜 머리글·행의 번호를 기록해 번호로 찾아갈 수 있게 한다.
     const fixedItems = 3;
     final rowCounts = <String, int>{};
-    for (final (groupIndex, group) in groups.indexed) {
+    for (final group in groups) {
       _headerItemIndex[group.day] = fixedItems + result.length;
       result.add(
-        (context) => _CardSegment(
-          key: _dateKeys[group.day],
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(0, 12, 0, 4),
-            child: Text(_dateLabel(group.day), style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText)),
-          ),
+        (context) => Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text(_dateLabel(group.day), style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText)),
         ),
       );
-      for (final (rowIndex, entry) in group.entries.indexed) {
+      for (final entry in group.entries) {
         // 같은 지갑에 같은 해시가 겹쳐도 키가 겹치지 않도록 순번을 붙인다.
         final base = '${entry.walletId}-${entry.tx.transactionHash}';
         final id = '$base-${rowCounts[base] = (rowCounts[base] ?? -1) + 1}';
         _rowItemIndex[id] = fixedItems + result.length;
         result.add(
-          (context) => _CardSegment(
-            key: _rowKeys.putIfAbsent(id, GlobalKey.new),
-            bottom: groupIndex == groups.length - 1 && rowIndex == group.entries.length - 1,
-            child: _EntryRow(
-              entry: entry,
-              showWallet: multiWallet,
-              textOf: _text,
-              onTap: () => _openTransaction(entry),
-            ),
+          (context) => _EntryRow(
+            id: id,
+            entry: entry,
+            time: timeFormat.format(entry.time),
+            showWallet: multiWallet,
+            textOf: _text,
+            onTap: () => _openTransaction(entry),
           ),
         );
       }
@@ -505,7 +507,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
 /// 목록 항목 하나가 만들어져 있는지 추적한다. 화면 밖 항목까지 번호로 이동할 때 현재 만들어진 번호 범위를 알려 준다.
 class _ItemMarker extends StatefulWidget {
   final int index;
-  final Set<_ItemMarkerState> owner;
+  final Map<int, _ItemMarkerState> owner;
   final Widget child;
 
   const _ItemMarker({required this.index, required this.owner, required this.child});
@@ -518,12 +520,12 @@ class _ItemMarkerState extends State<_ItemMarker> {
   @override
   void initState() {
     super.initState();
-    widget.owner.add(this);
+    widget.owner[widget.index] = this;
   }
 
   @override
   void dispose() {
-    widget.owner.remove(this);
+    widget.owner.remove(widget.index);
     super.dispose();
   }
 
@@ -544,43 +546,6 @@ String _kindLabel(ActivityKind kind) => switch (kind) {
   ActivityKind.organized => t.transaction_activity_screen.filter_organized,
   ActivityKind.internalTransfer => t.transaction_activity_screen.internal_transfer,
 };
-
-class _Card extends StatelessWidget {
-  final Widget child;
-  final Key? cardKey;
-
-  const _Card({required this.child, this.cardKey});
-
-  @override
-  Widget build(BuildContext context) => Container(
-    key: cardKey,
-    width: double.infinity,
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(color: context.coconutColors.homeSurface, borderRadius: BorderRadius.circular(20)),
-    child: child,
-  );
-}
-
-/// 하나의 둥근 카드를 항목 여러 개로 나눠 그릴 때의 한 조각.
-/// 위·아래 조각만 모서리와 안쪽 여백을 갖고, 가운데 조각은 이어 붙어 한 카드처럼 보인다.
-class _CardSegment extends StatelessWidget {
-  final Widget child;
-  final bool top;
-  final bool bottom;
-
-  const _CardSegment({super.key, required this.child, this.top = false, this.bottom = false});
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: EdgeInsets.fromLTRB(20, top ? 20 : 0, 20, bottom ? 20 : 0),
-    decoration: BoxDecoration(
-      color: context.coconutColors.homeSurface,
-      borderRadius: BorderRadius.vertical(top: Radius.circular(top ? 20 : 0), bottom: Radius.circular(bottom ? 20 : 0)),
-    ),
-    child: child,
-  );
-}
 
 class _EmptyMessage extends StatelessWidget {
   final String title;
@@ -1039,12 +1004,21 @@ class _FilterRow extends StatelessWidget {
 }
 
 class _EntryRow extends StatelessWidget {
+  final String id;
+  final String time;
   final ActivityEntry entry;
   final bool showWallet;
   final String Function(int sats) textOf;
   final VoidCallback onTap;
 
-  const _EntryRow({required this.entry, required this.showWallet, required this.textOf, required this.onTap});
+  const _EntryRow({
+    required this.id,
+    required this.time,
+    required this.entry,
+    required this.showWallet,
+    required this.textOf,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1062,7 +1036,6 @@ class _EntryRow extends StatelessWidget {
       ActivityKind.sent => '- ${textOf(entry.sats)}',
       _ => entry.isAmountUnknown ? copy.amount_unknown : textOf(entry.sats),
     };
-    final time = DateFormat('HH:mm').format(entry.time);
     final memo = entry.tx.memo;
     return GestureDetector(
       key: Key('transaction-activity-row-${entry.walletId}-${entry.tx.transactionHash}'),

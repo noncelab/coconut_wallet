@@ -54,7 +54,10 @@ class GoalSegmentsBar extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final fillWidth = constraints.maxWidth * fill;
-            final gaps = singleColor != null ? 0.0 : segmentGap * (filled.length - 1).clamp(0, filled.length);
+            // 진행률이 낮아도 간격이 채움 영역을 모두 차지하지 않게 한다.
+            final gapCount = singleColor == null && filled.length > 1 ? filled.length - 1 : 0;
+            final gap = gapCount == 0 ? 0.0 : (fillWidth / (2 * gapCount)).clamp(0.0, segmentGap);
+            final gaps = gap * gapCount;
             final usable = (fillWidth - gaps).clamp(0.0, double.infinity);
             return Stack(
               fit: StackFit.expand,
@@ -78,7 +81,7 @@ class GoalSegmentsBar extends StatelessWidget {
                             )
                           else
                             for (var i = 0; i < filled.length; i++) ...[
-                              if (i > 0) const SizedBox(width: segmentGap),
+                              if (i > 0) SizedBox(width: gap),
                               SizedBox(
                                 key: ValueKey('goal-segment-${filled[i].walletId}'),
                                 width: balance <= 0 ? 0 : usable * filled[i].balance / balance,

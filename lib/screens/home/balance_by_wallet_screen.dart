@@ -119,7 +119,7 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
             bottom: false,
             child: ListView(
               key: const Key('balance-by-wallet-list'),
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
               children: [
                 InsightPeriodFilter(selected: _model.period, onSelected: _model.selectPeriod),
                 if (wallets.length > 1) ...[
@@ -156,8 +156,8 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
                     ),
                   ),
                 ),
-                CoconutLayout.spacing_400h,
-                _TrendCard(
+                const SizedBox(height: 40),
+                _TrendSection(
                   breakdown: breakdown,
                   dates: dates,
                   focused: focused,
@@ -182,8 +182,8 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
                     ),
                   ),
                 ],
-                CoconutLayout.spacing_400h,
-                _WalletListCard(
+                const SizedBox(height: 48),
+                _WalletListSection(
                   breakdown: breakdown,
                   sort: _model.sort,
                   onSort: _model.selectSort,
@@ -350,7 +350,7 @@ class _SummaryCard extends StatelessWidget {
 }
 
 /// 비중 추이(여러 지갑) 또는 잔액 변화(단일 지갑)
-class _TrendCard extends StatelessWidget {
+class _TrendSection extends StatelessWidget {
   final WalletBalanceBreakdown breakdown;
   final List<DateTime> dates;
   final int? focused;
@@ -359,7 +359,7 @@ class _TrendCard extends StatelessWidget {
   final String unitLabel;
   final ValueChanged<int?> onFocus;
 
-  const _TrendCard({
+  const _TrendSection({
     required this.breakdown,
     required this.dates,
     required this.focused,
@@ -416,125 +416,118 @@ class _TrendCard extends StatelessWidget {
     }
 
     final tooltipColor = Theme.of(context).brightness == Brightness.dark ? colors.surface : colors.surfaceMuted;
-    return Container(
+    return Column(
       key: const Key('balance-by-wallet-trend'),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: colors.homeSurface, borderRadius: BorderRadius.circular(20)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  single ? strings.balance_trend : strings.share_trend,
-                  style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText),
-                ),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                single ? strings.balance_trend : strings.share_trend,
+                style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText),
               ),
-              Text(
-                single ? unitLabel : strings.selected_basis,
-                style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-              ),
-            ],
-          ),
-          CoconutLayout.spacing_100h,
-          Text(
-            '${dateFormat.format(dates.first)} — ${DateFormat('MM.dd').format(dates.last)}',
-            style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryTextStrong),
-          ),
-          CoconutLayout.spacing_300h,
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final plotWidth = math.max(1.0, constraints.maxWidth - _axisWidth);
-              double xOf(int index) => last <= 0 ? 0 : plotWidth * index / last;
-              const tooltipWidth = 176.0;
-              return Column(
-                children: [
-                  SizedBox(
-                    height: _plotHeight,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          width: _axisWidth,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [for (final label in axisLabels) Text(label, style: axisStyle, maxLines: 1)],
-                          ),
+            ),
+            if (single) Text(unitLabel, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
+          ],
+        ),
+        CoconutLayout.spacing_100h,
+        Text(
+          '${dateFormat.format(dates.first)} — ${DateFormat('MM.dd').format(dates.last)}',
+          style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryTextStrong),
+        ),
+        CoconutLayout.spacing_300h,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final plotWidth = math.max(1.0, constraints.maxWidth - _axisWidth);
+            double xOf(int index) => last <= 0 ? 0 : plotWidth * index / last;
+            const tooltipWidth = 176.0;
+            return Column(
+              children: [
+                SizedBox(
+                  height: _plotHeight,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: _axisWidth,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [for (final label in axisLabels) Text(label, style: axisStyle, maxLines: 1)],
                         ),
-                        Expanded(
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Positioned.fill(
-                                child: GestureDetector(
-                                  key: const Key('balance-by-wallet-plot'),
-                                  behavior: HitTestBehavior.opaque,
-                                  onLongPressStart:
-                                      (details) => onFocus(_indexAt(details.localPosition.dx, plotWidth, dates.length)),
-                                  onLongPressMoveUpdate:
-                                      (details) => onFocus(_indexAt(details.localPosition.dx, plotWidth, dates.length)),
-                                  onLongPressEnd: (_) => onFocus(null),
-                                  onLongPressCancel: () => onFocus(null),
-                                  child: CustomPaint(
-                                    painter: _TrendPainter(
-                                      layers: layers,
-                                      gridColor: colors.border,
-                                      lineColor: colors.secondaryTextStrong,
-                                      borderColor: colors.homeSurface,
-                                      focused: focused,
-                                    ),
+                      ),
+                      Expanded(
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Positioned.fill(
+                              child: GestureDetector(
+                                key: const Key('balance-by-wallet-plot'),
+                                behavior: HitTestBehavior.opaque,
+                                onLongPressStart:
+                                    (details) => onFocus(_indexAt(details.localPosition.dx, plotWidth, dates.length)),
+                                onLongPressMoveUpdate:
+                                    (details) => onFocus(_indexAt(details.localPosition.dx, plotWidth, dates.length)),
+                                onLongPressEnd: (_) => onFocus(null),
+                                onLongPressCancel: () => onFocus(null),
+                                child: CustomPaint(
+                                  painter: _TrendPainter(
+                                    layers: layers,
+                                    gridColor: colors.border,
+                                    lineColor: colors.secondaryTextStrong,
+                                    borderColor: colors.homeBackground,
+                                    focused: focused,
                                   ),
                                 ),
                               ),
-                              if (focused != null)
-                                Positioned(
-                                  left: (xOf(focused!) - tooltipWidth / 2).clamp(
-                                    0.0,
-                                    math.max(0.0, plotWidth - tooltipWidth),
-                                  ),
-                                  top: 0,
-                                  width: tooltipWidth,
-                                  child: IgnorePointer(
-                                    child: _Tooltip(
-                                      key: const Key('balance-by-wallet-tooltip'),
-                                      color: tooltipColor,
-                                      date: dateFormat.format(dates[focused!]),
-                                      breakdown: breakdown,
-                                      day: focused!,
-                                      text: text,
-                                    ),
+                            ),
+                            if (focused != null)
+                              Positioned(
+                                left: (xOf(focused!) - tooltipWidth / 2).clamp(
+                                  0.0,
+                                  math.max(0.0, plotWidth - tooltipWidth),
+                                ),
+                                top: 0,
+                                width: tooltipWidth,
+                                child: IgnorePointer(
+                                  child: _Tooltip(
+                                    key: const Key('balance-by-wallet-tooltip'),
+                                    color: tooltipColor,
+                                    date: dateFormat.format(dates[focused!]),
+                                    breakdown: breakdown,
+                                    day: focused!,
+                                    text: text,
                                   ),
                                 ),
-                            ],
-                          ),
+                              ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  CoconutLayout.spacing_100h,
-                  Padding(
-                    padding: const EdgeInsets.only(left: _axisWidth),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        for (final index in {0, last ~/ 2, last})
-                          Text(DateFormat('M/d').format(dates[index]), style: axisStyle),
-                      ],
-                    ),
+                ),
+                CoconutLayout.spacing_100h,
+                Padding(
+                  padding: const EdgeInsets.only(left: _axisWidth),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final index in {0, last ~/ 2, last})
+                        Text(DateFormat('M/d').format(dates[index]), style: axisStyle),
+                    ],
                   ),
-                ],
-              );
-            },
-          ),
-          CoconutLayout.spacing_200h,
-          Text(
-            focused == null ? strings.long_press_hint : dateFormat.format(dates[focused!]),
-            style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-          ),
-        ],
-      ),
+                ),
+              ],
+            );
+          },
+        ),
+        CoconutLayout.spacing_200h,
+        Text(
+          focused == null ? strings.long_press_hint : dateFormat.format(dates[focused!]),
+          style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
+        ),
+      ],
     );
   }
 
@@ -714,7 +707,7 @@ class _Tooltip extends StatelessWidget {
 }
 
 /// 지갑 목록. 정렬을 바꾸고, 줄을 누르면 그 지갑 상세로 간다.
-class _WalletListCard extends StatelessWidget {
+class _WalletListSection extends StatelessWidget {
   final WalletBalanceBreakdown breakdown;
   final WalletBalanceSort sort;
   final ValueChanged<WalletBalanceSort> onSort;
@@ -722,7 +715,7 @@ class _WalletListCard extends StatelessWidget {
   final String Function(int sats) text;
   final ValueChanged<int> onOpen;
 
-  const _WalletListCard({
+  const _WalletListSection({
     required this.breakdown,
     required this.sort,
     required this.onSort,
@@ -737,115 +730,107 @@ class _WalletListCard extends StatelessWidget {
     final strings = t.balance_by_wallet_screen;
     final appearances = context.watchWalletAppearance();
     final dateFormat = DateFormat('M/d');
-    return Container(
+    return Column(
       key: const Key('balance-by-wallet-list-card'),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-      decoration: BoxDecoration(color: colors.homeSurface, borderRadius: BorderRadius.circular(20)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Text(strings.wallet_list, style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText)),
-              CoconutLayout.spacing_200w,
-              Text(
-                strings.wallet_list_count(count: breakdown.rows.length),
-                style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-              ),
-            ],
-          ),
-          if (breakdown.rows.length > 1) ...[
-            CoconutLayout.spacing_300h,
-            Align(
-              alignment: Alignment.centerLeft,
-              child: HomeSegmentChips(
-                selected: sort == WalletBalanceSort.balance ? 0 : 1,
-                items: [
-                  (key: const Key('balance-by-wallet-sort-balance'), label: strings.sort_balance),
-                  (key: const Key('balance-by-wallet-sort-change'), label: strings.sort_change),
-                ],
-                onSelected: (index) => onSort(index == 0 ? WalletBalanceSort.balance : WalletBalanceSort.change),
-              ),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(strings.wallet_list, style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText)),
+            CoconutLayout.spacing_200w,
+            Text(
+              strings.wallet_list_count(count: breakdown.rows.length),
+              style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
             ),
           ],
-          CoconutLayout.spacing_200h,
-          for (var i = 0; i < breakdown.rows.length; i++) ...[
-            if (i > 0) Divider(height: 1, thickness: 0.5, color: colors.border),
-            Builder(
-              builder: (context) {
-                final row = breakdown.rows[i];
-                final tags = row.input.tags.map(_tagLabel).join(' · ');
-                final dot = BalanceByWalletView.colorOf(context, _shareOf(row.input), appearances: appearances);
-                return GestureDetector(
-                  key: ValueKey('balance-by-wallet-row-${row.walletId}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onOpen(row.walletId),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+        ),
+        if (breakdown.rows.length > 1) ...[
+          CoconutLayout.spacing_300h,
+          Align(
+            alignment: Alignment.centerLeft,
+            child: HomeSegmentChips(
+              selected: sort == WalletBalanceSort.balance ? 0 : 1,
+              items: [
+                (key: const Key('balance-by-wallet-sort-balance'), label: strings.sort_balance),
+                (key: const Key('balance-by-wallet-sort-change'), label: strings.sort_change),
+              ],
+              onSelected: (index) => onSort(index == 0 ? WalletBalanceSort.balance : WalletBalanceSort.change),
+            ),
+          ),
+        ],
+        CoconutLayout.spacing_200h,
+        for (var i = 0; i < breakdown.rows.length; i++) ...[
+          if (i > 0) Divider(height: 1, thickness: 0.5, color: colors.border),
+          Builder(
+            builder: (context) {
+              final row = breakdown.rows[i];
+              final tags = row.input.tags.map(_tagLabel).join(' · ');
+              final dot = BalanceByWalletView.colorOf(context, _shareOf(row.input), appearances: appearances);
+              return GestureDetector(
+                key: ValueKey('balance-by-wallet-row-${row.walletId}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onOpen(row.walletId),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              row.input.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: CoconutTypography.body2_14_Bold.copyWith(color: colors.primaryText),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                row.input.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: CoconutTypography.body2_14_Bold.copyWith(color: colors.primaryText),
-                              ),
-                            ),
-                            Text(
-                              '${(row.share * 100).toStringAsFixed(1)}%',
-                              style: CoconutTypography.body2_14_NumberBold.copyWith(color: colors.primaryText),
-                            ),
-                            Icon(Icons.chevron_right, size: 16, color: colors.tertiaryText),
-                          ],
-                        ),
-                        if (tags.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(tags, style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText)),
-                        ],
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                text(row.balance),
-                                style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryTextStrong),
-                              ),
-                            ),
-                            Text(
-                              _signedText(row.change, text),
-                              key: ValueKey('balance-by-wallet-row-change-${row.walletId}'),
-                              style: CoconutTypography.body3_12_Number.copyWith(
-                                color: homePriceColorOf(context, row.change.toDouble(), neutral: colors.secondaryText),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (row.firstActiveDay != null) ...[
-                          const SizedBox(height: 4),
+                          ),
                           Text(
-                            strings.first_transaction(date: dateFormat.format(row.firstActiveDay!)),
-                            style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText),
+                            '${(row.share * 100).toStringAsFixed(1)}%',
+                            style: CoconutTypography.body2_14_NumberBold.copyWith(color: colors.primaryText),
+                          ),
+                          Icon(Icons.chevron_right, size: 16, color: colors.tertiaryText),
+                        ],
+                      ),
+                      if (tags.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(tags, style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText)),
+                      ],
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              text(row.balance),
+                              style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryTextStrong),
+                            ),
+                          ),
+                          Text(
+                            _signedText(row.change, text),
+                            key: ValueKey('balance-by-wallet-row-change-${row.walletId}'),
+                            style: CoconutTypography.body3_12_Number.copyWith(
+                              color: homePriceColorOf(context, row.change.toDouble(), neutral: colors.secondaryText),
+                            ),
                           ),
                         ],
+                      ),
+                      if (row.firstActiveDay != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          strings.first_transaction(date: dateFormat.format(row.firstActiveDay!)),
+                          style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                );
-              },
-            ),
-          ],
+                ),
+              );
+            },
+          ),
         ],
-      ),
+      ],
     );
   }
 }

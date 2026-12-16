@@ -281,7 +281,15 @@ void main() {
     testWidgets('상세로 갔다 돌아와도 스크롤 위치와 필터가 그대로다', (tester) async {
       final vm = await _pump(tester, period: HomeWidgetPeriod.year, records: {31: manyDays()});
       final controller = tester.widget<ListView>(find.byKey(const Key('transaction-activity-detail-list'))).controller!;
-      await tester.tap(find.byKey(const Key('transaction-activity-filter-sent')));
+      final filter = find.byKey(const Key('transaction-activity-filter-sent'));
+      await tester.dragUntilVisible(
+        filter,
+        find.byKey(const Key('transaction-activity-detail-list')),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      final filterOffset = controller.offset;
+      await tester.tap(filter);
       await tester.pumpAndSettle();
       controller.jumpTo(1500);
       await tester.pump();
@@ -296,14 +304,15 @@ void main() {
       expect(controller.offset, offset);
       expect(vm.activityPeriod, HomeWidgetPeriod.year);
       expect(find.byKey(const Key('transaction-activity-filter-sent')), findsNothing, reason: '스크롤로 화면 밖');
-      controller.jumpTo(0);
+      controller.jumpTo(filterOffset);
       await tester.pump();
-      expect(find.byKey(const Key('transaction-activity-filter-sent')), findsOneWidget);
+      expect(filter, findsOneWidget);
     });
 
-    testWidgets('거래 목록은 하나의 카드처럼 이어지고 마지막 조각만 아래가 둥글다', (tester) async {
+    testWidgets('거래 요약과 목록이 화면 여백에 맞춰 배치된다', (tester) async {
       await _pump(
         tester,
+        height: 2000,
         records: {
           31: [
             _tx('a', TransactionType.sent, at: DateTime(2026, 12, 3, 9)),
@@ -311,17 +320,20 @@ void main() {
           ],
         },
       );
-      await tester.drag(find.byKey(const Key('transaction-activity-detail-list')), const Offset(0, -2000));
-      await tester.pumpAndSettle();
-      bool radius(BorderRadius r, {required double top, required double bottom}) =>
-          r.topLeft.x == top && r.topRight.x == top && r.bottomLeft.x == bottom && r.bottomRight.x == bottom;
-      final decorations = [
-        for (final box in tester.widgetList<Container>(find.byType(Container)))
-          if (box.decoration is BoxDecoration && (box.decoration! as BoxDecoration).borderRadius is BorderRadius)
-            (box.decoration! as BoxDecoration).borderRadius! as BorderRadius,
-      ];
-      // 위쪽 조각은 스크롤로 사라져도 아래 조각이 하나만 둥글다.
-      expect(decorations.where((r) => radius(r, top: 0, bottom: 20)).length, 1);
+      Rect section(String name) => tester.getRect(find.byKey(Key('transaction-activity-detail-$name')));
+      final chart = section('chart-card');
+      final summary = section('summary');
+      final list = section('list-card');
+      expect(chart.left, 20);
+      expect(summary.top - chart.bottom, 40);
+      expect(list.top - summary.bottom, 48);
+      expect(list.left, chart.left);
+      expect(list.right, chart.right);
+      final row = find.byKey(const Key('transaction-activity-row-31-a'));
+      final icon = find.descendant(of: row, matching: find.byKey(const ValueKey('transaction-activity-icon-sent')));
+      final date = find.text(t.transaction_activity_screen.date_header(month: 12, day: 3)).last;
+      expect(tester.getTopLeft(icon).dy - tester.getBottomLeft(date).dy, 12);
+      expect(tester.getTopLeft(icon).dy - tester.getTopLeft(row).dy, 12);
     });
   });
 
@@ -415,6 +427,62 @@ void main() {
         if (y > minY && y < 700) return key;
       }
       return null;
+    }
+
+    testWidgets('드래그 중 갱신은 손을 뗀 뒤 마지막 위치를 기준으로 반영한다', (tester) async {
+      await _pump(tester, records: {31: hundred()});
+      final list = find.byKey(const Key('transaction-activity-detail-list'));
+      final controller = tester.widget<ListView>(list).controller!;
+      controller.jumpTo(1800);
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(tester.getCenter(list));
+      await gesture.moveBy(const Offset(0, -80));
+      await tester.pump();
+      final before = controller.offset;
+      for (var i = 0; i < 3; i++) {
+        _wallets.records[31]!.insert(0, _tx('new$i', TransactionType.sent, at: DateTime(2026, 12, 4, 10, i)));
+        _updates.notifyListeners();
+        await gesture.moveBy(const Offset(0, -40));
+        await tester.pump(const Duration(milliseconds: 32));
+      }
+      expect(controller.offset, closeTo(before + 120, 1));
+      final anchor = firstRowBelow(tester, 100)!;
+      final y = tester.getTopLeft(find.byKey(anchor)).dy;
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(anchor)).dy, closeTo(y, 1));
+      expect(controller.offset, greaterThan(before + 120));
+    });
+
+    for (final incoming in [false, true]) {
+      testWidgets('차트에서 시작한 관성 스크롤이 갱신 도중에도 이어진다 (새 거래 $incoming)', (tester) async {
+        await _pump(tester, records: {31: hundred()});
+        final list = find.byKey(const Key('transaction-activity-detail-list'));
+        final controller = tester.widget<ListView>(list).controller!;
+        await tester.fling(
+          find.byKey(const Key('transaction-activity-detail-chart-card')),
+          const Offset(0, -240),
+          4200,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 160));
+        expect(controller.position.isScrollingNotifier.value, isTrue);
+        final before = controller.offset;
+        if (incoming) {
+          _wallets.records[31]!.insert(0, _tx('incoming', TransactionType.sent, at: DateTime(2026, 12, 4, 10)));
+        }
+        _updates.notifyListeners();
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(controller.position.isScrollingNotifier.value, isTrue);
+        expect(controller.offset, greaterThan(before));
+        await tester.pumpAndSettle();
+        if (incoming) {
+          controller.jumpTo(500);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('transaction-activity-row-31-incoming')), findsOneWidget);
+        }
+      });
     }
 
     testWidgets('읽던 위치(offset 2000)에서 새 거래가 앞에 들어와도 같은 행이 같은 자리에 있다', (tester) async {

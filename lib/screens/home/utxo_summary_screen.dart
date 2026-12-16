@@ -120,7 +120,7 @@ class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
             bottom: false,
             child: ListView(
               key: const Key('utxo-summary-list'),
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
               children: [
                 Hero(
                   transitionOnUserGestures: true,
@@ -137,19 +137,16 @@ class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 40),
                 if (all.isEmpty) ...[
-                  CoconutLayout.spacing_400h,
-                  _Card(
-                    child: _EmptyMessage(
-                      key: const Key('utxo-summary-empty-utxos'),
-                      title: t.utxo_summary_screen.empty_utxos_title,
-                      description: t.utxo_summary_screen.empty_utxos_desc,
-                      expand: false,
-                    ),
+                  _EmptyMessage(
+                    key: const Key('utxo-summary-empty-utxos'),
+                    title: t.utxo_summary_screen.empty_utxos_title,
+                    description: t.utxo_summary_screen.empty_utxos_desc,
+                    expand: false,
                   ),
                 ] else ...[
-                  CoconutLayout.spacing_400h,
-                  _CostCard(
+                  _CostSection(
                     cost: cost,
                     level: _model.level,
                     onLevel: _model.selectLevel,
@@ -158,15 +155,15 @@ class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
                     onRetry: _model.loadFees,
                     textOf: textOf,
                   ),
-                  CoconutLayout.spacing_400h,
-                  _HoldingCard(
+                  const SizedBox(height: 48),
+                  _HoldingSection(
                     summary: UtxoSummaryDetailMath.holdingSummary(all, blockHeight),
                     blockHeightKnown: blockHeight > 0,
                     textOf: textOf,
                   ),
-                  CoconutLayout.spacing_400h,
-                  _TagCard(rows: UtxoSummaryDetailMath.tagRows(all), textOf: textOf),
-                  CoconutLayout.spacing_400h,
+                  const SizedBox(height: 48),
+                  _TagSection(rows: UtxoSummaryDetailMath.tagRows(all), textOf: textOf),
+                  const SizedBox(height: 48),
                   _MergeSection(groups: groups, rate: rate, textOf: textOf),
                 ],
               ],
@@ -208,21 +205,6 @@ String _kindTags(WalletItemBase wallet) {
         },
       )
       .join(' · ');
-}
-
-class _Card extends StatelessWidget {
-  final Widget child;
-  final Key? cardKey;
-
-  const _Card({required this.child, this.cardKey});
-
-  @override
-  Widget build(BuildContext context) => Container(
-    key: cardKey,
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(color: context.coconutColors.homeSurface, borderRadius: BorderRadius.circular(20)),
-    child: child,
-  );
 }
 
 class _EmptyMessage extends StatelessWidget {
@@ -407,7 +389,7 @@ class _SummaryCard extends StatelessWidget {
   }
 }
 
-class _CostCard extends StatelessWidget {
+class _CostSection extends StatelessWidget {
   final UtxoCostSummary cost;
   final UtxoFeeLevel level;
   final ValueChanged<UtxoFeeLevel> onLevel;
@@ -416,7 +398,7 @@ class _CostCard extends StatelessWidget {
   final VoidCallback onRetry;
   final String Function(int sats) textOf;
 
-  const _CostCard({
+  const _CostSection({
     required this.cost,
     required this.level,
     required this.onLevel,
@@ -441,124 +423,119 @@ class _CostCard extends StatelessWidget {
     final strings = t.utxo_summary_screen;
     final rate = cost.feeRate;
     const bucketLabels = UtxoStatusView.bucketLabels;
-    return _Card(
-      cardKey: const Key('utxo-summary-cost'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _CardHeader(title: strings.cost_title),
-          CoconutLayout.spacing_100h,
-          Text(strings.cost_desc, style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong)),
-          Text(strings.cost_basis, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
-          CoconutLayout.spacing_300h,
-          Align(
-            alignment: Alignment.centerLeft,
-            child: HomeSegmentChips(
-              key: const Key('utxo-summary-fee-levels'),
-              selected: level.index,
-              items: [
-                for (final item in UtxoFeeLevel.values)
-                  (key: Key('utxo-summary-fee-${item.name}'), label: _levelLabel(item)),
-              ],
-              onSelected: (index) => onLevel(UtxoFeeLevel.values[index]),
-            ),
+    return Column(
+      key: const Key('utxo-summary-cost'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _CardHeader(title: strings.cost_title),
+        CoconutLayout.spacing_100h,
+        Text(strings.cost_desc, style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong)),
+        Text(strings.cost_basis, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
+        CoconutLayout.spacing_300h,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: HomeSegmentChips(
+            key: const Key('utxo-summary-fee-levels'),
+            selected: level.index,
+            items: [
+              for (final item in UtxoFeeLevel.values)
+                (key: Key('utxo-summary-fee-${item.name}'), label: _levelLabel(item)),
+            ],
+            onSelected: (index) => onLevel(UtxoFeeLevel.values[index]),
           ),
-          CoconutLayout.spacing_300h,
-          if (isLoading)
-            Text(
-              strings.fee_loading,
-              key: const Key('utxo-summary-fee-loading'),
-              style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-            )
-          else if (hasFailed)
-            _FeeError(onRetry: onRetry)
-          else if (rate != null) ...[
-            Text(
-              '${strings.fee_rate_value(rate: _rateText(rate))} · ${strings.fee_recommended(level: _levelLabel(level))}',
-              key: const Key('utxo-summary-fee-rate'),
-              style: CoconutTypography.body2_14_NumberBold.copyWith(color: colors.primaryText),
-            ),
-          ],
-          CoconutLayout.spacing_300h,
-          if (rate != null) ...[
-            // 값 줄(_CostRow)과 같은 5:4 열 폭이라 머리글과 값의 열이 어긋나지 않는다.
-            Row(
-              children: [
-                Expanded(
-                  flex: 5,
-                  child: Text(
-                    strings.cost_table_left,
-                    style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-                  ),
+        ),
+        CoconutLayout.spacing_300h,
+        if (isLoading)
+          Text(
+            strings.fee_loading,
+            key: const Key('utxo-summary-fee-loading'),
+            style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
+          )
+        else if (hasFailed)
+          _FeeError(onRetry: onRetry)
+        else if (rate != null) ...[
+          Text(
+            '${strings.fee_rate_value(rate: _rateText(rate))} · ${strings.fee_recommended(level: _levelLabel(level))}',
+            key: const Key('utxo-summary-fee-rate'),
+            style: CoconutTypography.body2_14_NumberBold.copyWith(color: colors.primaryText),
+          ),
+        ],
+        CoconutLayout.spacing_300h,
+        if (rate != null) ...[
+          // 값 줄(_CostRow)과 같은 5:4 열 폭이라 머리글과 값의 열이 어긋나지 않는다.
+          Row(
+            children: [
+              Expanded(
+                flex: 5,
+                child: Text(
+                  strings.cost_table_left,
+                  style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
                 ),
-                CoconutLayout.spacing_200w,
-                Expanded(
-                  flex: 4,
-                  child: Text(
-                    strings.cost_table_right,
-                    textAlign: TextAlign.end,
-                    style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-                  ),
+              ),
+              CoconutLayout.spacing_200w,
+              Expanded(
+                flex: 4,
+                child: Text(
+                  strings.cost_table_right,
+                  textAlign: TextAlign.end,
+                  style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
                 ),
-              ],
-            ),
-            for (var i = 0; i < cost.buckets.length; i++) ...[
-              Divider(height: 1, thickness: 0.5, color: colors.divider),
-              _CostRow(
-                key: ValueKey('utxo-summary-cost-row-$i'),
-                label: bucketLabels[i],
-                bucket: cost.buckets[i],
-                textOf: textOf,
               ),
             ],
+          ),
+          for (var i = 0; i < cost.buckets.length; i++) ...[
             Divider(height: 1, thickness: 0.5, color: colors.divider),
-            CoconutLayout.spacing_300h,
-            _EndsRow(
-              left: Text(
-                strings.cost_total,
-                style: CoconutTypography.body2_14_Bold.copyWith(color: colors.primaryText),
-              ),
-              right: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  _sats(cost.totalFeeSats ?? 0),
-                  key: const Key('utxo-summary-cost-total'),
-                  style: CoconutTypography.body2_14_NumberBold.copyWith(color: colors.primaryText),
-                ),
-              ),
+            _CostRow(
+              key: ValueKey('utxo-summary-cost-row-$i'),
+              label: bucketLabels[i],
+              bucket: cost.buckets[i],
+              textOf: textOf,
             ),
-          ] else if (!isLoading)
-            Text(
-              strings.cost_unavailable,
-              key: const Key('utxo-summary-cost-unavailable'),
-              style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
-            ),
-          CoconutLayout.spacing_200h,
-          Text(
-            rate != null
-                ? strings.usable_basis(count: cost.spendableCount, amount: textOf(cost.spendableAmount))
-                : strings.basis_counts(
-                  total: cost.totalCount,
-                  usable: cost.spendableCount,
-                  amount: textOf(cost.spendableAmount),
-                ),
-            key: const Key('utxo-summary-cost-basis'),
-            style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryTextStrong),
-          ),
-          Text(
-            cost.excluded.count == 0
-                ? strings.excluded_none
-                : strings.excluded_items(items: _joinStatuses(cost.excluded)),
-            key: const Key('utxo-summary-cost-excluded'),
-            style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-          ),
-          if (rate != null) ...[
-            Text(strings.cost_scope_note, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
-            CoconutLayout.spacing_400h,
-            _LossBlock(loss: cost.loss!, rate: rate, textOf: textOf),
           ],
+          Divider(height: 1, thickness: 0.5, color: colors.divider),
+          CoconutLayout.spacing_300h,
+          _EndsRow(
+            left: Text(strings.cost_total, style: CoconutTypography.body2_14_Bold.copyWith(color: colors.primaryText)),
+            right: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                _sats(cost.totalFeeSats ?? 0),
+                key: const Key('utxo-summary-cost-total'),
+                style: CoconutTypography.body2_14_NumberBold.copyWith(color: colors.primaryText),
+              ),
+            ),
+          ),
+        ] else if (!isLoading)
+          Text(
+            strings.cost_unavailable,
+            key: const Key('utxo-summary-cost-unavailable'),
+            style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
+          ),
+        CoconutLayout.spacing_200h,
+        Text(
+          rate != null
+              ? strings.usable_basis(count: cost.spendableCount, amount: textOf(cost.spendableAmount))
+              : strings.basis_counts(
+                total: cost.totalCount,
+                usable: cost.spendableCount,
+                amount: textOf(cost.spendableAmount),
+              ),
+          key: const Key('utxo-summary-cost-basis'),
+          style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryTextStrong),
+        ),
+        Text(
+          cost.excluded.count == 0
+              ? strings.excluded_none
+              : strings.excluded_items(items: _joinStatuses(cost.excluded)),
+          key: const Key('utxo-summary-cost-excluded'),
+          style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
+        ),
+        if (rate != null) ...[
+          Text(strings.cost_scope_note, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
+          CoconutLayout.spacing_400h,
+          _LossBlock(loss: cost.loss!, rate: rate, textOf: textOf),
         ],
-      ),
+      ],
     );
   }
 }
@@ -575,7 +552,7 @@ class _FeeError extends StatelessWidget {
     return Container(
       key: const Key('utxo-summary-fee-error'),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: colors.homeBackground, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: colors.homeSurface, borderRadius: BorderRadius.circular(12)),
       child: Row(
         children: [
           Icon(Icons.info_outline, size: 18, color: colors.secondaryTextStrong),
@@ -686,7 +663,7 @@ class _LossBlock extends StatelessWidget {
       key: const Key('utxo-summary-loss'),
       width: double.infinity,
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: colors.homeBackground, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: colors.homeSurface, borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -722,12 +699,12 @@ class _LossBlock extends StatelessWidget {
   }
 }
 
-class _HoldingCard extends StatelessWidget {
+class _HoldingSection extends StatelessWidget {
   final UtxoHoldingSummary summary;
   final bool blockHeightKnown;
   final String Function(int sats) textOf;
 
-  const _HoldingCard({required this.summary, required this.blockHeightKnown, required this.textOf});
+  const _HoldingSection({required this.summary, required this.blockHeightKnown, required this.textOf});
 
   String _label(UtxoHoldingPeriod period) {
     final strings = t.utxo_summary_screen;
@@ -751,92 +728,88 @@ class _HoldingCard extends StatelessWidget {
             : percent == null
             ? strings.holding_none
             : strings.holding_long(percent: percent.toStringAsFixed(1));
-    return _Card(
-      cardKey: const Key('utxo-summary-holding'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _CardHeader(title: strings.holding_title, trailing: strings.holding_basis),
+    return Column(
+      key: const Key('utxo-summary-holding'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _CardHeader(title: strings.holding_title, trailing: strings.holding_basis),
+        CoconutLayout.spacing_200h,
+        Text(
+          sentence,
+          key: const Key('utxo-summary-holding-sentence'),
+          style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
+        ),
+        CoconutLayout.spacing_200h,
+        for (final bucket in summary.buckets) ...[
+          Divider(height: 1, thickness: 0.5, color: colors.divider),
+          Padding(
+            key: ValueKey('utxo-summary-holding-row-${bucket.period.name}'),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: _NameCountAmountRow(
+              name: _label(bucket.period),
+              count: '${bucket.count}',
+              amount: textOf(bucket.amount),
+            ),
+          ),
+        ],
+        Divider(height: 1, thickness: 0.5, color: colors.divider),
+        if (summary.unknownIncomingCount > 0) ...[
           CoconutLayout.spacing_200h,
           Text(
-            sentence,
-            key: const Key('utxo-summary-holding-sentence'),
-            style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
+            strings.holding_unknown_note(
+              items:
+                  '${strings.status_incoming(count: summary.unknownIncomingCount)} · ${textOf(summary.unknownIncomingAmount)}',
+            ),
+            style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryTextStrong),
           ),
-          CoconutLayout.spacing_200h,
-          for (final bucket in summary.buckets) ...[
-            Divider(height: 1, thickness: 0.5, color: colors.divider),
-            Padding(
-              key: ValueKey('utxo-summary-holding-row-${bucket.period.name}'),
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: _NameCountAmountRow(
-                name: _label(bucket.period),
-                count: '${bucket.count}',
-                amount: textOf(bucket.amount),
-              ),
-            ),
-          ],
-          Divider(height: 1, thickness: 0.5, color: colors.divider),
-          if (summary.unknownIncomingCount > 0) ...[
-            CoconutLayout.spacing_200h,
-            Text(
-              strings.holding_unknown_note(
-                items:
-                    '${strings.status_incoming(count: summary.unknownIncomingCount)} · ${textOf(summary.unknownIncomingAmount)}',
-              ),
-              style: CoconutTypography.body3_12_Number.copyWith(color: colors.secondaryTextStrong),
-            ),
-            Text(strings.holding_unknown_desc, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
-          ],
+          Text(strings.holding_unknown_desc, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
         ],
-      ),
+      ],
     );
   }
 }
 
-class _TagCard extends StatelessWidget {
+class _TagSection extends StatelessWidget {
   final List<UtxoTagRow> rows;
   final String Function(int sats) textOf;
 
-  const _TagCard({required this.rows, required this.textOf});
+  const _TagSection({required this.rows, required this.textOf});
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final strings = t.utxo_summary_screen;
     final hasTags = rows.any((row) => row.kind != UtxoTagRowKind.untagged);
-    return _Card(
-      cardKey: const Key('utxo-summary-tags'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _CardHeader(title: strings.tag_title, trailing: strings.tag_top),
-          CoconutLayout.spacing_200h,
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) Divider(height: 1, thickness: 0.5, color: colors.divider),
-            Padding(
-              key: ValueKey('utxo-summary-tag-row-$i'),
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: _NameCountAmountRow(
-                boldName: true,
-                name: switch (rows[i].kind) {
-                  UtxoTagRowKind.tag => rows[i].name!,
-                  UtxoTagRowKind.others => strings.tag_others,
-                  UtxoTagRowKind.untagged => strings.tag_untagged,
-                },
-                count: '${rows[i].count}',
-                amount: textOf(rows[i].amount),
-              ),
+    return Column(
+      key: const Key('utxo-summary-tags'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _CardHeader(title: strings.tag_title, trailing: strings.tag_top),
+        CoconutLayout.spacing_200h,
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) Divider(height: 1, thickness: 0.5, color: colors.divider),
+          Padding(
+            key: ValueKey('utxo-summary-tag-row-$i'),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: _NameCountAmountRow(
+              boldName: true,
+              name: switch (rows[i].kind) {
+                UtxoTagRowKind.tag => rows[i].name!,
+                UtxoTagRowKind.others => strings.tag_others,
+                UtxoTagRowKind.untagged => strings.tag_untagged,
+              },
+              count: '${rows[i].count}',
+              amount: textOf(rows[i].amount),
             ),
-          ],
-          if (hasTags) ...[
-            CoconutLayout.spacing_200h,
-            Text(strings.tag_multi_note, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
-            if (rows.any((row) => row.kind == UtxoTagRowKind.others))
-              Text(strings.tag_others_note, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
-          ],
+          ),
         ],
-      ),
+        if (hasTags) ...[
+          CoconutLayout.spacing_200h,
+          Text(strings.tag_multi_note, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
+          if (rows.any((row) => row.kind == UtxoTagRowKind.others))
+            Text(strings.tag_others_note, style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText)),
+        ],
+      ],
     );
   }
 }
@@ -973,8 +946,10 @@ class _MergeCard extends StatelessWidget {
         signer == UtxoMergeSigner.unavailable
             ? ''
             : (canTap ? strings.merge_button(count: target.count) : strings.merge_button_fee_wait);
-    return _Card(
-      cardKey: Key('utxo-summary-merge-card-${wallet.id}'),
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: colors.homeSurface, borderRadius: BorderRadius.circular(20)),
+      key: Key('utxo-summary-merge-card-${wallet.id}'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
