@@ -97,6 +97,8 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
   @override
   bool get isManualUtxoSelectionMode => _isManualUtxoSelectionMode;
   @override
+  bool get fiatAmountInput => true;
+  @override
   UtxoOrder get utxoSortOrder => UtxoOrder.byAmountDesc;
   @override
   List<int> get walletOrder => const [];

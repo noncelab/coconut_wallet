@@ -152,6 +152,50 @@ void main() {
     expect(copyTop(), closed);
   });
 
+  for (final walletDetail in [true, false]) {
+    testWidgets(
+      'with fiat input off ${walletDetail ? "wallet-detail receive" : "QrWithCopyTextScreen"} shows no amount block, as before',
+      (tester) async {
+        try {
+          await tester.pumpWidget(
+            receiveAmountApp(
+              prices: QuotePrices(),
+              fiatInput: false,
+              home:
+                  walletDetail
+                      ? ChangeNotifierProvider<WalletProvider>(
+                        create: (_) => ReceiveAmountWalletProvider(),
+                        child: const ReceiveAddressScreen(id: 1),
+                      )
+                      : const QrWithCopyTextScreen(
+                        title: 'QR',
+                        qrData: receiveAmountTestAddress,
+                        isAddress: true,
+                        showPulldownMenu: false,
+                        showBottomActions: true,
+                      ),
+            ),
+          );
+          for (var i = 0; i < 4; i++) {
+            await tester.pump(const Duration(milliseconds: 250));
+          }
+          await tester.tap(find.text(t.address_list_screen.set_amount));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(EditableText), '0.001');
+          await tester.pump();
+          await tester.tap(find.text(t.done));
+          await tester.pumpAndSettle();
+          expect(find.byType(ReceiveAmountInfo), findsNothing);
+          const uri = 'bitcoin:$receiveAmountTestAddress?amount=0.001';
+          expect(tester.widget<AdaptiveQrImage>(find.byType(AdaptiveQrImage)).qrData, uri);
+          expect(tester.widget<CopyTextContainer>(find.byType(CopyTextContainer)).copyText, uri);
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+        }
+      },
+    );
+  }
+
   testWidgets('wallet-detail receive confirms fiat in the amount block, QR and copy text', (tester) async {
     try {
       await tester.pumpWidget(

@@ -337,8 +337,11 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
                 child: QrCodeInfo(
                   qrCaptureKey: _qrCaptureKey,
                   qrcodeTopWidget: widget.qrcodeTopWidget,
+                  // With fiat input off, the amount shows only in the QR and the address box, as before.
                   amountInfo:
-                      widget.isAddress && _amountInSats != null ? ReceiveAmountInfo(amountSats: _amountInSats!) : null,
+                      widget.isAddress && _amountInSats != null && context.read<PreferenceProvider>().fiatAmountInput
+                          ? ReceiveAmountInfo(amountSats: _amountInSats!)
+                          : null,
                   qrData: displayQrData,
                   displayText: displayTextData,
                   embedWidget: widget.showQrEmbedImage ? const CoconutLogoIcon(size: 16) : null,

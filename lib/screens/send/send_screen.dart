@@ -125,11 +125,14 @@ class SendScreen extends StatefulWidget {
 
 class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   /// 수신자 카드의 `모두 보내기` 버튼 중앙과 맞춘 안내 말풍선의 y 좌표.
-  double get _addRecipientHintCenterY => 95 + _recipientLineHeight - _conversionLift;
+  double get _addRecipientHintCenterY => _fiatInput ? 95 + _recipientLineHeight - _conversionLift : 95;
 
   /// The conversion line sits this much into the amount row's bottom space.
   static const double _conversionLift = 8;
-  double get _recipientLineHeight => _viewModel.recipientList.isEmpty ? 0 : FiatSwapLine.height;
+  double get _recipientLineHeight => !_fiatInput || _viewModel.recipientList.isEmpty ? 0 : FiatSwapLine.height;
+
+  /// Read once as the screen opens. Off keeps the earlier bitcoin-only amount input: no unit button, no conversion.
+  late final bool _fiatInput;
 
   final GlobalKey _viewMoreButtonKey = GlobalKey();
   final GlobalKey _addressInputFieldKey = GlobalKey();
@@ -220,6 +223,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    _fiatInput = context.read<PreferenceProvider>().fiatAmountInput;
     _hotWalletSignatureController = AnimationController(vsync: this);
     _addAddressField();
     _viewModel = SendViewModel(
@@ -860,7 +864,9 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
             readOnly: readOnly,
             onChanged: _viewModel.editAmount,
             onEditingComplete: () => FocusScope.of(context).unfocus(),
-            keyboardType: TextInputType.numberWithOptions(decimal: !unit.isBasedOnSatoshi || digits > 0),
+            keyboardType: TextInputType.numberWithOptions(
+              decimal: !unit.isBasedOnSatoshi || (_fiatInput && digits > 0),
+            ),
             inputFormatters:
                 fiatMode
                     ? [FiatAmountInputFormatter(decimalPlaces: digits), FiatSupplyCapFormatter(_viewModel.readQuote)]
@@ -1986,7 +1992,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
     );
   }
 
-  /// 모두 보내기 금액에는 단위 버튼이 없으므로 숫자 옆에 비트코인 단위를 그대로 보여 준다.
+  /// 단위 버튼이 없는 금액(모두 보내기, 법정 화폐 입력을 끈 경우)은 숫자 옆에 비트코인 단위를 그대로 보여 준다.
   Widget _amountWithUnit(String value, BitcoinUnit unit, Color color) {
     final number = Text(value, style: CoconutTypography.heading2_28_NumberBold.setColor(color));
     final symbol = Text(unit.symbol, style: CoconutTypography.heading4_18_Number.setColor(color));
@@ -2025,12 +2031,13 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
                 )
-                : readOnly
+                : readOnly || !_fiatInput
                 ? _amountWithUnit(value, unit, color)
                 : Text(value, style: CoconutTypography.heading2_28_NumberBold.setColor(color)),
       ),
     );
     final idle = _hotWalletSigningStage == _SendHotWalletSigningStage.idle;
+    if (!_fiatInput) return Opacity(opacity: idle ? 1 : 0, child: IgnorePointer(child: number));
     // The tap target extends into the space above the conversion without pushing the text down.
     final lineTop = kAmountHeight - _conversionLift;
     return AbsorbPointer(

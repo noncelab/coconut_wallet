@@ -335,6 +335,26 @@ class _AppSettingsScreen extends State<AppSettingsScreen> {
                           );
                         },
                       ),
+                      Selector<PreferenceProvider, bool>(
+                        selector: (_, provider) => provider.fiatAmountInput,
+                        builder:
+                            (context, isOn, _) => SingleButton(
+                              title: t.settings_screen.fiat_amount_input,
+                              subtitle: t.settings_screen.fiat_amount_input_description,
+                              isVerticalSubtitle: true,
+                              // Keeps a long title or description, shrunk at large text sizes, off the switch.
+                              rightElement: Padding(
+                                padding: const EdgeInsets.only(left: 8),
+                                child: _buildSwitch(
+                                  isOn: isOn,
+                                  onChanged: (isOn) {
+                                    context.read<PreferenceProvider>().setFiatAmountInput(isOn);
+                                    vibrateExtraLight();
+                                  },
+                                ),
+                              ),
+                            ),
+                      ),
                     ],
                   ),
                   CoconutLayout.spacing_400h,

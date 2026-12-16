@@ -109,6 +109,9 @@ class SharedPrefKeys {
 
   /// UTXO 수동선택 모드 여부
   static const String kIsManualUtxoSelectionMode = 'IS_MANUAL_UTXO_SELECTION_MODE';
+
+  /// 보내기와 받기에서 금액을 법정 화폐로도 입력할 수 있게 할지
+  static const String kFiatAmountInput = 'FIAT_AMOUNT_INPUT';
   static const String kDefaultFeeLevel = 'DEFAULT_FEE_LEVEL';
 
   /// 테마 variant

@@ -56,6 +56,8 @@ class _Preferences extends ChangeNotifier implements PreferenceProvider {
   @override
   bool get isManualUtxoSelectionMode => false;
   @override
+  bool get fiatAmountInput => false;
+  @override
   Future<void> setManualUtxoSelectionMode(bool value) async {
     writes++;
   }

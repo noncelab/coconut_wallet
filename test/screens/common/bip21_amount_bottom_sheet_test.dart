@@ -14,6 +14,7 @@ import 'package:coconut_wallet/utils/address_util.dart';
 import 'package:coconut_wallet/utils/fiat_input_quote.dart';
 import 'package:coconut_wallet/utils/integer_amount_edit_guard.dart';
 import 'package:coconut_wallet/utils/numeric_input_formatters.dart';
+import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_swap_line.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/cupertino.dart';
@@ -40,6 +41,7 @@ void main() {
     int? initial,
     BitcoinUnit unit = BitcoinUnit.btc,
     FiatCode fiat = FiatCode.KRW,
+    bool fiatInput = true,
     AppLocale locale = AppLocale.ko,
     PriceProvider? prices,
     QuoteConnectivity? connectivity,
@@ -54,6 +56,7 @@ void main() {
         locale: locale,
         connectivity: connectivity,
         unit: unit,
+        fiatInput: fiatInput,
         analytics: analytics,
       ),
     );
@@ -158,6 +161,19 @@ void main() {
     await selectRange(tester, 0, 2);
     await replaceSelection(tester, '.');
     expect(field(tester).controller.text, '12');
+  });
+
+  sheetTest('with fiat input off the sheet takes bitcoin only, with no unit button or conversion', (tester) async {
+    Bip21AmountBottomSheetResult? result;
+    await open(tester, fiatInput: false, onResult: (value) => result = value);
+    expect(button, findsNothing);
+    expect(find.byType(FiatSwapLine), findsNothing);
+    expect(find.descendant(of: find.byType(SingleTextFieldBottomSheet), matching: find.text('BTC')), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), '0.001');
+    await tester.pump();
+    await tester.tap(find.text(t.done));
+    await tester.pumpAndSettle();
+    expect((result?.didEdit, result?.amountInSats), (true, 100000));
   });
 
   for (final unit in [BitcoinUnit.sats, BitcoinUnit.bip177]) {

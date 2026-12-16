@@ -1200,6 +1200,8 @@ settings_screen:
   use_biometric: "Gunakan biometrik"
   change_password: "Ubah PIN"
   fiat: "Mata uang fiat"
+  fiat_amount_input: "Input dalam mata uang fiat"
+  fiat_amount_input_description: "Masukkan jumlah dalam fiat juga"
   language: "Bahasa"
   number_format: "Format angka"
   utxo_manual_selection: "Pilih UTXO secara manual"

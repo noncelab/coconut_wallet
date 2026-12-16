@@ -1200,6 +1200,8 @@ settings_screen:
   use_biometric: "Use Biometric Auth"
   change_password: "Change Password"
   fiat: "Fiat"
+  fiat_amount_input: "Fiat Input"
+  fiat_amount_input_description: "Enter amounts in bitcoin or fiat"
   language: "Language"
   number_format: "Number Format"
   utxo_manual_selection: "UTXO Manual Selection"

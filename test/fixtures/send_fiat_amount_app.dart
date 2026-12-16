@@ -100,6 +100,7 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
     this.language,
     this.isManualUtxoSelectionMode,
     this.hasSeenAddRecipientCard,
+    this.fiatAmountInput,
   );
   @override
   final FiatCode selectedFiat;
@@ -115,6 +116,8 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
   final bool isManualUtxoSelectionMode;
   @override
   final bool hasSeenAddRecipientCard;
+  @override
+  final bool fiatAmountInput;
   @override
   UtxoOrder get utxoSortOrder => UtxoOrder.byAmountDesc;
 }
@@ -148,6 +151,7 @@ class SendFiatFixture {
     this.enterPassphraseWhenSigning = true,
     this.preselected = true,
     this.seenAddRecipientCard = true,
+    this.fiatInput = true,
   }) : prices = prices ?? QuotePrices(fiat: fiat),
        connectivity = connectivity ?? QuoteConnectivity() {
     NetworkType.setNetworkType(NetworkType.regtest);
@@ -162,6 +166,7 @@ class SendFiatFixture {
 
   final FiatCode fiat;
   final bool seenAddRecipientCard;
+  final bool fiatInput;
   final QuotePrices prices;
   final PriceProvider? priceOverride;
   final QuoteConnectivity connectivity;
@@ -227,6 +232,7 @@ class SendFiatFixture {
       locale: locale,
       analytics: analytics,
       seenAddRecipientCard: seenAddRecipientCard,
+      fiatInput: fiatInput,
       theme: theme,
       builder: builder,
       args: SendRouteArgs(
@@ -257,6 +263,7 @@ Future<void> openSendTestApp(
   AnalyticsService? analytics,
   bool manualMode = false,
   bool seenAddRecipientCard = true,
+  bool fiatInput = true,
   ThemeData? theme,
   TransitionBuilder? builder,
 }) async {
@@ -268,7 +275,7 @@ Future<void> openSendTestApp(
         Provider<SendInfoProvider>.value(value: sendInfo ?? SendInfoProvider()),
         ChangeNotifierProvider<WalletProvider>(create: (_) => _Wallets(wallet, vault, utxos)),
         ChangeNotifierProvider<PreferenceProvider>(
-          create: (_) => _Preferences(unit, fiat, locale.languageCode, manualMode, seenAddRecipientCard),
+          create: (_) => _Preferences(unit, fiat, locale.languageCode, manualMode, seenAddRecipientCard, fiatInput),
         ),
         ChangeNotifierProvider<ConnectivityProvider>.value(value: connectivity ?? QuoteConnectivity()),
         ChangeNotifierProvider<NodeProvider>(create: (_) => _Node()),

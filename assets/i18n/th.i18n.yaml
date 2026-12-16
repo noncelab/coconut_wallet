@@ -1197,6 +1197,8 @@ settings_screen:
   use_biometric: "ใช้การยืนยันตัวตนด้วยชีวมิติ"
   change_password: "เปลี่ยนรหัสผ่าน"
   fiat: "สกุลเงินเฟียต"
+  fiat_amount_input: "ป้อนเป็นสกุลเงินเฟียต"
+  fiat_amount_input_description: "ป้อนจำนวนเป็นสกุลเงินเฟียตได้ด้วย"
   language: "ภาษา"
   number_format: "รูปแบบตัวเลข"
   utxo_manual_selection: "เลือก UTXO เอง"

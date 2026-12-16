@@ -1201,6 +1201,8 @@ settings_screen:
   use_biometric: "Usar autenticación biométrica"
   change_password: "Cambiar contraseña"
   fiat: "Fiat"
+  fiat_amount_input: "Entrada en fiat"
+  fiat_amount_input_description: "Ingresa la cantidad también en fiat"
   language: "Idioma"
   number_format: "Formato numérico"
   utxo_manual_selection: "Selección manual de UTXO"

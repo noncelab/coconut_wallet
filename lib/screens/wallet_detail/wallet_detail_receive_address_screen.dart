@@ -217,8 +217,9 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                             ),
                           ),
                           qrData: qrData,
+                          // With fiat input off, the amount shows only in the QR and the address box, as before.
                           amountInfo:
-                              _enteredReceiveAmountSats == null
+                              _enteredReceiveAmountSats == null || !context.read<PreferenceProvider>().fiatAmountInput
                                   ? null
                                   : ReceiveAmountInfo(amountSats: _enteredReceiveAmountSats!),
                           embedWidget: const CoconutLogoIcon(size: 16),

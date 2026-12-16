@@ -81,6 +81,23 @@ void main() {
     }
   });
 
+  sendTest('with fiat input off the amount is bitcoin only, shown with its unit and no button or conversion', (
+    tester,
+  ) async {
+    final app = SendFiatFixture(unit: BitcoinUnit.btc, preselected: false, fiatInput: false);
+    await app.open(tester);
+    await _edit(tester, '0.001');
+    await pumpSendTransition(tester);
+    expect(find.byType(FiatSwapButton), findsNothing);
+    expect(_line, findsNothing);
+    expect(tester.getSize(find.byType(PageView)).height, 226); // develop's height, with no room for the line
+    final number = find.descendant(of: find.byType(PageView), matching: find.text('0.001'));
+    final row = find.ancestor(of: number, matching: find.byType(Row)).first;
+    expect(find.descendant(of: row, matching: find.text('BTC')), findsOneWidget);
+    expect(app.vm(tester).isFiatMode, isFalse);
+    expect(app.vm(tester).recipientList.single.amount, '0.001');
+  });
+
   sendTest('one unit button stays anchored to the fading numbers and follows typing on the first frame', (
     tester,
   ) async {

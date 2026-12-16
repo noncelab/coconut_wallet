@@ -14,12 +14,14 @@ import 'package:provider/provider.dart';
 import 'fiat_quote_providers.dart';
 
 class AmountPreferences extends Fake with ChangeNotifier implements PreferenceProvider {
-  AmountPreferences(this.selectedFiat, this.currentUnit);
+  AmountPreferences(this.selectedFiat, this.currentUnit, {this.fiatAmountInput = true});
 
   @override
   final FiatCode selectedFiat;
   @override
   final BitcoinUnit currentUnit;
+  @override
+  final bool fiatAmountInput;
 }
 
 Widget receiveAmountApp({
@@ -27,6 +29,7 @@ Widget receiveAmountApp({
   required PriceProvider prices,
   FiatCode fiat = FiatCode.KRW,
   BitcoinUnit unit = BitcoinUnit.btc,
+  bool fiatInput = true,
   QuoteConnectivity? connectivity,
   AnalyticsService? analytics,
   AppLocale locale = AppLocale.ko,
@@ -34,7 +37,9 @@ Widget receiveAmountApp({
   TransitionBuilder? builder,
 }) => MultiProvider(
   providers: [
-    ChangeNotifierProvider<PreferenceProvider>(create: (_) => AmountPreferences(fiat, unit)),
+    ChangeNotifierProvider<PreferenceProvider>(
+      create: (_) => AmountPreferences(fiat, unit, fiatAmountInput: fiatInput),
+    ),
     ChangeNotifierProvider<PriceProvider>.value(value: prices),
     ChangeNotifierProvider<ConnectivityProvider>.value(value: connectivity ?? QuoteConnectivity()),
     Provider<AnalyticsService>.value(value: analytics ?? AnalyticsService(null, true)),

@@ -1133,6 +1133,8 @@ settings_screen:
   use_biometric: "Biometrische Authentifizierung verwenden"
   change_password: "Passwort ändern"
   fiat: "Fiat"
+  fiat_amount_input: "Fiat-Eingabe"
+  fiat_amount_input_description: "Betrag optional in Fiat eingeben"
   language: "Sprache"
   number_format: "Zahlenformat"
   utxo_manual_selection: "Manuelle UTXO-Auswahl"
