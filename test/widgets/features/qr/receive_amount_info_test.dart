@@ -111,8 +111,45 @@ void main() {
     expect(tester.getTopLeft(info).dy - tester.getBottomLeft(image).dy, 16);
     expect(tester.getTopLeft(copy).dy - tester.getBottomLeft(info).dy, 16);
     await qr(null);
+    await tester.pumpAndSettle();
     expect(info, findsNothing);
     expect(tester.getTopLeft(copy).dy - tester.getBottomLeft(image).dy, 32);
+  });
+
+  testWidgets('QrCodeInfo: the block fades in and out while the copy box slides', (tester) async {
+    Future<void> qr(Widget? info) => tester.pumpWidget(
+      receiveAmountApp(
+        home: Scaffold(body: QrCodeInfo(qrData: receiveAmountTestAddress, amountInfo: info)),
+        prices: QuotePrices(),
+      ),
+    );
+    final info = find.byType(ReceiveAmountInfo);
+    final copy = find.byType(CopyTextContainer);
+    double copyTop() => tester.getTopLeft(copy).dy;
+    double infoOpacity() =>
+        tester
+            .widget<FadeTransition>(find.ancestor(of: info, matching: find.byType(FadeTransition)).first)
+            .opacity
+            .value;
+
+    await qr(null);
+    final closed = copyTop();
+    await qr(const ReceiveAmountInfo(amountSats: 103448));
+    await tester.pump(const Duration(milliseconds: 150));
+    final opening = copyTop();
+    expect(infoOpacity(), inExclusiveRange(0, 1));
+    await tester.pumpAndSettle();
+    final open = copyTop();
+    expect(opening, inExclusiveRange(closed, open));
+
+    await qr(null);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(info, findsOneWidget);
+    expect(infoOpacity(), inExclusiveRange(0, 1));
+    expect(copyTop(), inExclusiveRange(closed, open));
+    await tester.pumpAndSettle();
+    expect(info, findsNothing);
+    expect(copyTop(), closed);
   });
 
   testWidgets('wallet-detail receive confirms fiat in the amount block, QR and copy text', (tester) async {

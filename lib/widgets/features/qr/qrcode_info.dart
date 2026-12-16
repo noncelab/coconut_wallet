@@ -38,6 +38,17 @@ class QrCodeInfo extends StatefulWidget {
 }
 
 class _QrCodeInfoState extends State<QrCodeInfo> {
+  static const _amountTransitionDuration = Duration(milliseconds: 300);
+
+  // 사라지는 블록은 높이 계산에서 빼야 영역이 바로 줄기 시작한다. 줄어드는 동안 영역 밖으로 나온 부분은 아래 주소 박스가 덮는다.
+  static Widget _layoutAmountSlot(Widget? current, List<Widget> previous) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      for (final child in previous) Positioned(top: 0, left: 0, right: 0, child: child),
+      if (current != null) current,
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -55,12 +66,25 @@ class _QrCodeInfoState extends State<QrCodeInfo> {
             qrPadding: widget.qrPadding,
           ),
         ),
-        if (widget.amountInfo != null) ...[
-          const SizedBox(height: 16),
-          widget.amountInfo!,
-          const SizedBox(height: 16),
-        ] else
-          const SizedBox(height: 32),
+        AnimatedSize(
+          duration: _amountTransitionDuration,
+          curve: Curves.easeInOut,
+          alignment: Alignment.topCenter,
+          child: AnimatedSwitcher(
+            duration: _amountTransitionDuration,
+            switchInCurve: Curves.easeInOut,
+            switchOutCurve: Curves.easeInOut,
+            layoutBuilder: _layoutAmountSlot,
+            child:
+                widget.amountInfo == null
+                    ? const SizedBox(key: ValueKey('no-amount'), width: double.infinity, height: 32)
+                    : SizedBox(
+                      key: const ValueKey('amount'),
+                      width: double.infinity,
+                      child: Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: widget.amountInfo),
+                    ),
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: CopyTextContainer(
