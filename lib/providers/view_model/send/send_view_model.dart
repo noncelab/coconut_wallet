@@ -1251,9 +1251,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   /// Recheck quote freshness and transaction readiness at the tap for both signing paths.
   bool prepareToSend() {
     if (!canGoNext) return false;
-    _leaveFiatMode();
     saveSendInfo();
-    notifyListeners();
     return true;
   }
 

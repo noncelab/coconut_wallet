@@ -9,6 +9,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/price_provider.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
 import 'package:coconut_wallet/screens/send/hot_wallet_passphrase_input_sheet.dart';
+import 'package:coconut_wallet/screens/send/send_confirm_screen.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/services/web_socket_service.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_pulldown_menu.dart';
@@ -489,7 +490,7 @@ void main() {
     expect(vm.prepareToSend(), isTrue);
     expect(app.sendInfo.getRecipientMap(), {app.address(5): 103448, app.address(6): 200000});
     await pumpSendTransition(tester);
-    await _swap(tester);
+    expect((vm.isFiatMode, _controller(tester).text), (true, '290,000'));
     await tester.tap(find.text(t.send_screen.input_maximum_amount).hitTestable());
     await pumpSendTransition(tester);
     expect(vm.isMaxMode, isTrue);
@@ -544,7 +545,7 @@ void main() {
         prices.updatePriceForFiat(FiatCode.KRW, UpbitResponse(tradePrice: 290000000));
         await pumpSendTransition(tester);
         await tester.tap(action);
-        expect(vm.isFiatMode, isFalse);
+        expect(vm.isFiatMode, isTrue);
         expect(app.sendInfo.transaction!.outputs.where((o) => o.isChangeOutput != true).single.amount, 103448);
         expect(app.pushes.contains(AppRouteNames.sendConfirm), !hot);
         if (hot) {
@@ -553,6 +554,49 @@ void main() {
         }
       });
     }
+  }
+
+  for (final hot in [false, true]) {
+    sendTest('back from ${hot ? "signing" : "the confirm screen"} keeps the fiat input and its sats', (tester) async {
+      final app = SendFiatFixture(hotWallet: hot);
+      await app.open(tester);
+      final vm = app.vm(tester);
+      vm.setFeeRateText('1');
+      vm.setAddressText(app.address(), 0);
+      await _swap(tester);
+      await _edit(tester, '150000');
+      await _closeKeyboard(tester);
+      final action = find.text(hot ? t.sign : t.next);
+      final next = find.byType(hot ? HotWalletPassphraseInputSheet : SendConfirmScreen);
+      await tester.tap(action);
+      if (hot) {
+        await pumpUntilSigningShows(tester, next);
+      } else {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+      expect(next, findsOneWidget);
+      // The app bar back arrow and the sheet's close button both pop their route.
+      Navigator.of(tester.element(next)).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(next, findsNothing);
+      app.prices.publish(290000000);
+      await pumpSendTransition(tester);
+      expect(tester.widget<FiatSwapLine>(_line).fiatMode, isTrue);
+      expect(_controller(tester).text, '150,000');
+      expect(vm.recipientList.single.amount, '103448');
+      await tester.tap(action);
+      if (hot) {
+        await pumpUntilSigningShows(tester, next);
+      } else {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(app.pushes.where((name) => name == AppRouteNames.sendConfirm), hasLength(2));
+      }
+      expect(next, findsOneWidget);
+      expect(app.sendInfo.getRecipientMap(), {app.address(): 103448});
+    });
   }
 
   sendTest('taps on the hidden button and conversion keep the amount keyboard closed during hot-wallet signing', (
