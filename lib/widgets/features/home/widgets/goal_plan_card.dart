@@ -1,66 +1,82 @@
-import 'package:coconut_design_system/coconut_design_system.dart' show CoconutLayout, CoconutTypography;
+import 'package:coconut_design_system/coconut_design_system.dart'
+    show
+        CoconutButton,
+        CoconutOptionPicker,
+        CoconutPulldown,
+        CoconutDatePicker,
+        CoconutSegmentedControl,
+        CoconutLayout,
+        CoconutTypography,
+        CoconutToast,
+        CoconutToastLevel;
+import 'package:coconut_wallet/providers/view_model/home/goal_amount_view_model.dart';
+import 'package:coconut_wallet/services/home/saving_plan.dart';
+import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/providers/view_model/home/goal_plan_view_model.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/services/home/goal_plan_math.dart';
-import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_dropdown.dart';
+import 'package:coconut_wallet/widgets/common/dialogs/dialog.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:coconut_wallet/providers/wallet_appearance_provider.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart' show HomePressableRow;
+import 'package:coconut_wallet/widgets/features/home/widgets/wallet_widget_views.dart' show BalanceByWalletView;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 // 계획 enum·계산은 서비스로 옮겼다. 이 위젯 파일을 거쳐 쓰던 곳이 그대로 컴파일되게 다시 내보낸다.
 export 'package:coconut_wallet/services/home/goal_plan_math.dart';
 
-/// 목표 수량 화면의 세 번째 카드. 기간과 주기를 고르면 한 번에 모을 수량을 보여 준다.
-/// 고른 값은 기기에 저장해 화면을 다시 열어도 그대로다.
-class GoalPlanCard extends StatefulWidget {
-  final int remainingSats;
+// 공통 시트의 기본 여백(20)과 별도로 시스템 내비게이션 영역을 스크롤 바깥에 둔다.
+Future<T?> _showPlanSheet<T>({
+  required BuildContext context,
+  required String screenName,
+  required String title,
+  required Widget child,
+}) => CommonBottomSheets.showBottomSheet<T>(
+  context: context,
+  screenName: screenName,
+  title: title,
+  showCloseButton: true,
+  child: SafeArea(top: false, left: false, right: false, child: child),
+);
+
+String _formatDate(DateTime date) => '${date.year}.${date.month}.${date.day}';
+
+/// 명시적으로 시작하기 전까지는 화면 안의 임시 선택만 변경한다.
+class GoalPlanEditor extends StatefulWidget {
+  final HomeGoalShare share;
   final DateTime today;
-  final String Function(int sats) amountText;
+  final String Function(int) amountText;
+  final String? Function(int) fiatText;
+  final GoalPlanViewModel defaults;
+  final SavingPlan? current;
 
-  /// 법정화폐 환산 문구. 시세가 없으면 null
-  final String? Function(int sats) fiatText;
-
-  /// 모으기 알림과 함께 쓰려면 넘긴다. 없으면 카드가 직접 만든다.
-  final GoalPlanViewModel? controller;
-
-  const GoalPlanCard({
+  const GoalPlanEditor({
     super.key,
-    required this.remainingSats,
+    required this.share,
     required this.today,
     required this.amountText,
     required this.fiatText,
-    this.controller,
+    required this.defaults,
+    required this.current,
   });
 
   @override
-  State<GoalPlanCard> createState() => _GoalPlanCardState();
+  State<GoalPlanEditor> createState() => _GoalPlanEditorState();
 }
 
-class _GoalPlanCardState extends State<GoalPlanCard> {
-  late final GoalPlanViewModel _controller = widget.controller ?? GoalPlanViewModel(today: widget.today);
-
-  GoalPlanPeriod get _period => _controller.period;
-  GoalPlanCycle get _cycle => _controller.cycle;
-  DateTime? get _customDate => _controller.customDate;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller.addListener(_onChanged);
-  }
-
-  void _onChanged() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() {
-    _controller.removeListener(_onChanged);
-    if (widget.controller == null) _controller.dispose();
-    super.dispose();
-  }
+class _GoalPlanEditorState extends State<GoalPlanEditor> {
+  int _pickerRevision = 0;
+  late final _previousDate = widget.current?.end ?? widget.defaults.customDate;
+  late DateTime? _customDate =
+      _previousDate?.isAfter(GoalPlanMath.dateOnly(widget.today)) == true ? _previousDate : null;
+  late GoalPlanPeriod _period =
+      widget.current == null && widget.defaults.period != GoalPlanPeriod.custom
+          ? widget.defaults.period
+          : (_customDate != null ? GoalPlanPeriod.custom : GoalPlanPeriod.threeMonths);
+  late GoalPlanCycle _cycle = widget.current?.cycle ?? widget.defaults.cycle;
 
   Future<void> _selectPeriod(GoalPlanPeriod period) async {
     if (period == GoalPlanPeriod.custom) {
@@ -70,121 +86,156 @@ class _GoalPlanCardState extends State<GoalPlanCard> {
         today: widget.today,
         initial: _customDate ?? GoalPlanMath.deadline(widget.today, _period),
       );
-      if (picked == null || !mounted) return;
-      _controller.selectCustomDate(picked);
+      if (!mounted) return;
+      if (picked == null) {
+        // 취소하면 내부 선택 상태도 원래 기간으로 복원한다.
+        setState(() => _pickerRevision++);
+        return;
+      }
+      setState(() {
+        _period = period;
+        _customDate = picked;
+      });
       return;
     }
-    _controller.selectPeriod(period);
+    setState(() => _period = period);
   }
 
-  void _selectCycle(GoalPlanCycle cycle) => _controller.selectCycle(cycle);
-
-  static String _formatDate(DateTime date) => '${date.year}.${date.month}.${date.day}';
+  void _selectCycle(GoalPlanCycle cycle) => setState(() => _cycle = cycle);
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final copy = t.hodl_insights;
-    final reached = widget.remainingSats <= 0;
-    final count = GoalPlanMath.installments(widget.today, _period, _cycle, customDate: _customDate);
-    final per = GoalPlanMath.perInstallment(widget.remainingSats, count);
+    final remaining = widget.share.target! - widget.share.balance;
     final end = GoalPlanMath.deadline(widget.today, _period, customDate: _customDate);
+    final plan = SavingPlan(
+      start: widget.today,
+      end: end,
+      initial: widget.share.balance,
+      target: widget.share.target!,
+      cycle: _cycle,
+    );
+    final count = plan.remainingCount(widget.today);
+    final per = plan.per(widget.today, widget.share.balance);
     final fiat = widget.fiatText(per);
     final questionStyle = CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong);
-    return Container(
-      key: const Key('goal-plan-card'),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: colors.homeSurface, borderRadius: BorderRadius.circular(20)),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(copy.goal_plan_title, style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText)),
-          CoconutLayout.spacing_400h,
-          if (reached)
-            Text(copy.goal_plan_reached, key: const Key('goal-plan-reached'), style: questionStyle)
-          else ...[
-            Text(copy.goal_plan_period_question, style: questionStyle),
-            CoconutLayout.spacing_200h,
-            _Segments<GoalPlanPeriod>(
-              keyPrefix: 'goal-plan-period',
-              values: GoalPlanPeriod.values,
-              selected: _period,
-              label: (value) => value.label,
-              onSelected: _selectPeriod,
-            ),
-            if (_period == GoalPlanPeriod.custom && _customDate != null) ...[
-              CoconutLayout.spacing_200h,
-              ShrinkAnimationButton(
-                key: const Key('goal-plan-custom-date'),
-                onPressed: () => _selectPeriod(GoalPlanPeriod.custom),
-                defaultColor: colors.homeBackground,
-                pressedOverlayColor: colors.primaryText,
-                pressedOverlayOpacity: 0.16,
-                borderRadius: 10,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  child: Row(
-                    children: [
-                      Icon(CupertinoIcons.calendar, size: 16, color: colors.secondaryTextStrong),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(copy.goal_plan_custom_date, style: questionStyle)),
-                      Text(
-                        _formatDate(_customDate!),
-                        key: const Key('goal-plan-custom-date-text'),
-                        style: CoconutTypography.body3_12_Bold.copyWith(color: colors.primaryText),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(CupertinoIcons.chevron_right, size: 14, color: colors.tertiaryText),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-            CoconutLayout.spacing_400h,
-            Text(copy.goal_plan_cycle_question, style: questionStyle),
-            CoconutLayout.spacing_200h,
-            _Segments<GoalPlanCycle>(
-              keyPrefix: 'goal-plan-cycle',
-              values: GoalPlanCycle.values,
-              selected: _cycle,
-              label: (value) => value.label,
-              onSelected: _selectCycle,
-            ),
-            CoconutLayout.spacing_400h,
-            Container(
-              key: const Key('goal-plan-result'),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: colors.homeBackground, borderRadius: BorderRadius.circular(12)),
+          Flexible(
+            child: SingleChildScrollView(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Text(widget.share.name, style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText)),
+                  const SizedBox(height: 8),
+                  for (final item in [
+                    (copy.goal_amount, widget.share.target!),
+                    (copy.goal_plan_actual, widget.share.balance),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 8,
+                        children: [
+                          Text(item.$1, style: questionStyle),
+                          Text(widget.amountText(item.$2), style: questionStyle),
+                        ],
+                      ),
+                    ),
                   Text(
-                    copy.goal_plan_until(date: _formatDate(end), cycle: _cycle.label),
-                    key: const Key('goal-plan-until'),
-                    style: questionStyle,
+                    copy.goal_plan_more(amount: widget.amountText(remaining)),
+                    style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText),
                   ),
-                  CoconutLayout.spacing_100h,
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      widget.amountText(per),
-                      key: const Key('goal-plan-per'),
-                      style: CoconutTypography.heading3_21_NumberBold.copyWith(color: colors.primaryText),
+                  const SizedBox(height: 20),
+                  Text(copy.goal_plan_period_question, style: questionStyle),
+                  CoconutLayout.spacing_200h,
+                  _Segments<GoalPlanPeriod>(
+                    key: ValueKey(_pickerRevision),
+                    keyPrefix: 'goal-plan-period',
+                    values: GoalPlanPeriod.values,
+                    selected: _period,
+                    label: (value) => value.label,
+                    onSelected: _selectPeriod,
+                  ),
+                  if (_period == GoalPlanPeriod.custom && _customDate != null) ...[
+                    CoconutLayout.spacing_200h,
+                    CoconutOptionPicker(
+                      key: const Key('goal-plan-custom-date'),
+                      label: copy.goal_plan_custom_date,
+                      text: _formatDate(_customDate!),
+                      textColor: colors.primaryText,
+                      labelColor: colors.secondaryTextStrong,
+                      onTap: () => _selectPeriod(GoalPlanPeriod.custom),
+                    ),
+                  ],
+                  CoconutLayout.spacing_400h,
+                  Text(copy.goal_plan_cycle_question, style: questionStyle),
+                  CoconutLayout.spacing_200h,
+                  _Segments<GoalPlanCycle>(
+                    keyPrefix: 'goal-plan-cycle',
+                    values: GoalPlanCycle.values,
+                    selected: _cycle,
+                    label: (value) => value.label,
+                    onSelected: _selectCycle,
+                  ),
+                  CoconutLayout.spacing_400h,
+                  Container(
+                    key: const Key('goal-plan-result'),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(color: colors.homeBackground, borderRadius: BorderRadius.circular(12)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          copy.goal_plan_until(date: _formatDate(end), cycle: _cycle.label),
+                          key: const Key('goal-plan-until'),
+                          style: questionStyle,
+                        ),
+                        CoconutLayout.spacing_100h,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            widget.amountText(per),
+                            key: const Key('goal-plan-per'),
+                            style: CoconutTypography.heading3_21_NumberBold.copyWith(color: colors.primaryText),
+                          ),
+                        ),
+                        CoconutLayout.spacing_100h,
+                        Text(
+                          [if (fiat != null) '≈ $fiat', copy.goal_plan_count(count: count)].join(' · '),
+                          key: const Key('goal-plan-count'),
+                          style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
+                        ),
+                      ],
                     ),
                   ),
-                  CoconutLayout.spacing_100h,
-                  Text(
-                    [if (fiat != null) '≈ $fiat', copy.goal_plan_count(count: count)].join(' · '),
-                    key: const Key('goal-plan-count'),
-                    style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
-                  ),
+                  CoconutLayout.spacing_200h,
+                  Text(copy.goal_plan_note, style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText)),
+                  if (widget.current != null) ...[
+                    const SizedBox(height: 8),
+                    Text(copy.goal_plan_restart_note, style: questionStyle),
+                  ],
                 ],
               ),
             ),
-            CoconutLayout.spacing_200h,
-            Text(copy.goal_plan_note, style: CoconutTypography.caption_10.copyWith(color: colors.tertiaryText)),
-          ],
+          ),
+          const SizedBox(height: 16),
+          CoconutButton(
+            key: const Key('goal-plan-start'),
+            text: widget.current == null ? copy.goal_plan_start : copy.goal_plan_restart,
+            height: 48,
+            isExpand: true,
+            backgroundColor: colors.primaryText,
+            foregroundColor: colors.background,
+            onPressed: () => Navigator.of(context).pop((plan: plan, period: _period)),
+          ),
         ],
       ),
     );
@@ -199,6 +250,7 @@ class _Segments<T extends Enum> extends StatelessWidget {
   final ValueChanged<T> onSelected;
 
   const _Segments({
+    super.key,
     required this.keyPrefix,
     required this.values,
     required this.selected,
@@ -209,36 +261,18 @@ class _Segments<T extends Enum> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
-    return Row(
-      children: [
-        for (var i = 0; i < values.length; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(
-            child: ShrinkAnimationButton(
-              key: ValueKey('$keyPrefix-${values[i].name}'),
-              onPressed: () => onSelected(values[i]),
-              defaultColor: values[i] == selected ? colors.primaryText : colors.homeBackground,
-              pressedOverlayColor: values[i] == selected ? colors.background : colors.primaryText,
-              pressedOverlayOpacity: values[i] == selected ? 0.12 : 0.16,
-              borderRadius: 10,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label(values[i]),
-                      maxLines: 1,
-                      style: (values[i] == selected ? CoconutTypography.body3_12_Bold : CoconutTypography.body3_12)
-                          .copyWith(color: values[i] == selected ? colors.background : colors.secondaryTextStrong),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
+    return CoconutSegmentedControl(
+      segmentKeys: [for (final value in values) ValueKey('$keyPrefix-${value.name}')],
+      isSelected: [for (final value in values) value == selected],
+      onPressed: (index) => onSelected(values[index]),
+      selectedColor: colors.primaryText,
+      selectedTextColor: colors.background,
+      unselectedTextColor: colors.secondaryTextStrong,
+      segmentedControlContainerColor: colors.homeBackground,
+      selectedTextStyle: CoconutTypography.body3_12_Bold,
+      unselectedTextStyle: CoconutTypography.body3_12,
+      labelPadding: const EdgeInsets.symmetric(vertical: 8),
+      children: [for (final value in values) FittedBox(fit: BoxFit.scaleDown, child: Text(label(value), maxLines: 1))],
     );
   }
 }
@@ -251,11 +285,10 @@ class _GoalDateSheet extends StatefulWidget {
   const _GoalDateSheet({required this.today, required this.initial});
 
   static Future<DateTime?> open(BuildContext context, {required DateTime today, required DateTime initial}) =>
-      CommonBottomSheets.showBottomSheet<DateTime>(
+      _showPlanSheet<DateTime>(
         context: context,
         screenName: '/goal-plan-date',
         title: t.hodl_insights.goal_plan_custom_title,
-        showCloseButton: true,
         child: _GoalDateSheet(today: today, initial: initial),
       );
 
@@ -264,7 +297,7 @@ class _GoalDateSheet extends StatefulWidget {
 }
 
 class _GoalDateSheetState extends State<_GoalDateSheet> {
-  late final DateTime _first = GoalPlanMath.dateOnly(widget.today).add(const Duration(days: 1));
+  late final DateTime _first = DateTime(widget.today.year, widget.today.month, widget.today.day + 1);
   late final DateTime _last = DateTime(_first.year + GoalPlanMath.maxCustomYears, _first.month, _first.day);
   late DateTime _value = _clamp(GoalPlanMath.dateOnly(widget.initial));
 
@@ -273,54 +306,344 @@ class _GoalDateSheetState extends State<_GoalDateSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 216,
-            // 앱은 기본(영어) Cupertino 문구만 등록한다. 날짜 휠만 앱 언어로 보여 준다.
-            child: Localizations.override(
-              context: context,
+          Localizations.override(
+            context: context,
+            locale: LocaleSettings.currentLocale.flutterLocale,
+            delegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate],
+            child: CoconutDatePicker(
+              key: const Key('goal-plan-date-picker'),
               locale: LocaleSettings.currentLocale.flutterLocale,
-              delegates: const [GlobalCupertinoLocalizations.delegate],
-              child: CupertinoTheme(
-                data: CupertinoThemeData(
-                  brightness: Theme.of(context).brightness,
-                  textTheme: CupertinoTextThemeData(
-                    dateTimePickerTextStyle: CoconutTypography.heading4_18.copyWith(color: colors.primaryText),
-                  ),
-                ),
-                child: CupertinoDatePicker(
-                  key: const Key('goal-plan-date-picker'),
-                  mode: CupertinoDatePickerMode.date,
-                  initialDateTime: _value,
-                  minimumDate: _first,
-                  maximumDate: _last,
-                  onDateTimeChanged: (date) => _value = _clamp(GoalPlanMath.dateOnly(date)),
-                ),
-              ),
+              initialDate: _value,
+              firstDate: _first,
+              lastDate: _last,
+              onDateChanged: (date) => _value = _clamp(GoalPlanMath.dateOnly(date)),
             ),
           ),
           CoconutLayout.spacing_400h,
-          ShrinkAnimationButton(
+          CoconutButton(
             key: const Key('goal-plan-date-done'),
+            text: t.complete,
+            height: 48,
+            isExpand: true,
+            backgroundColor: colors.primaryText,
+            foregroundColor: colors.background,
             onPressed: () => Navigator.of(context).pop(_value),
-            defaultColor: colors.primaryText,
-            pressedOverlayColor: colors.homeSurfacePressOverlay,
-            pressedOverlayOpacity: colors.homeSurfacePressOverlayOpacity,
-            borderRadius: 12,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Center(
-                child: Text(t.complete, style: CoconutTypography.body2_14_Bold.copyWith(color: colors.background)),
-              ),
-            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+enum _PlanAction { edit, delete }
+
+class GoalPlanCard extends StatelessWidget {
+  final GoalAmountViewModel model;
+  final String? Function(int) fiatText;
+  const GoalPlanCard({super.key, required this.model, required this.fiatText});
+
+  Future<void> _setup(BuildContext context, List<HomeGoalShare> pending) async {
+    final selected =
+        pending.length == 1
+            ? pending.single
+            : await _showPlanSheet<HomeGoalShare>(
+              context: context,
+              screenName: '/saving-plan-wallet',
+              title: t.hodl_insights.settings_heading,
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: pending.length,
+                itemBuilder: (ctx, index) {
+                  final share = pending[index];
+                  final colors = ctx.coconutColors;
+                  return Semantics(
+                    button: true,
+                    child: HomePressableRow(
+                      key: ValueKey('goal-plan-wallet-${share.walletId}'),
+                      onTap: () => Navigator.of(ctx).pop(share),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 16),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: BalanceByWalletView.colorOf(
+                                  ctx,
+                                  share.asBalanceShare,
+                                  appearances: ctx.watchWalletAppearance(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    share.name,
+                                    style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    t.hodl_insights.goal_plan_more(amount: model.text(share.target! - share.balance)),
+                                    style: CoconutTypography.body2_14.copyWith(color: colors.secondaryTextStrong),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Icon(Icons.keyboard_arrow_right_rounded, color: colors.iconSecondary),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            );
+    if (selected != null && context.mounted) await _edit(context, selected, null);
+  }
+
+  Widget _manage(BuildContext context, HomeGoalShare share, SavingPlan plan) {
+    final colors = context.coconutColors;
+    final actions = [if (share.balance < plan.target) _PlanAction.edit, _PlanAction.delete];
+    return MenuAnchor(
+      alignmentOffset: const Offset(-CoconutDropdown.menuWidth, 0),
+      style: const MenuStyle(
+        alignment: Alignment.bottomRight,
+        padding: WidgetStatePropertyAll(EdgeInsets.zero),
+        elevation: WidgetStatePropertyAll(0),
+        backgroundColor: WidgetStatePropertyAll(Colors.transparent),
+      ),
+      clipBehavior: Clip.none,
+      builder:
+          (ctx, menu, _) => CoconutPulldown(
+            key: ValueKey('goal-plan-actions-${share.walletId}'),
+            title: t.hodl_insights.goal_plan_manage,
+            fontSize: 14,
+            iconSize: 16,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            textColor: colors.secondaryTextStrong,
+            iconColor: colors.secondaryTextStrong,
+            isOpen: menu.isOpen,
+            onChanged: (open) => open ? menu.open() : menu.close(),
+          ),
+      menuChildren: [
+        Builder(
+          builder:
+              (ctx) => CoconutDropdown(
+                backgroundColor: colors.surfaceMuted,
+                buttons: [
+                  for (final action in actions) action == _PlanAction.edit ? t.edit : t.hodl_insights.goal_plan_stop,
+                ],
+                onTapButton: (int index) {
+                  MenuController.maybeOf(ctx)!.close();
+                  if (actions[index] == _PlanAction.edit) {
+                    _edit(context, share, plan);
+                  } else {
+                    _stop(context, share.walletId);
+                  }
+                },
+              ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _edit(BuildContext context, HomeGoalShare share, SavingPlan? current) async {
+    final result = await _showPlanSheet<({SavingPlan plan, GoalPlanPeriod period})>(
+      context: context,
+      screenName: '/saving-plan',
+      title: t.hodl_insights.goal_plan_title,
+      child: GoalPlanEditor(
+        share: share,
+        today: model.today,
+        amountText: model.text,
+        fiatText: fiatText,
+        defaults: model.plan,
+        current: current,
+      ),
+    );
+    if (result == null || !context.mounted) return;
+    try {
+      await model.savePlan(share.walletId, result.plan);
+      if (!context.mounted) return;
+      if (result.period == GoalPlanPeriod.custom) {
+        model.plan.selectCustomDate(result.plan.end);
+      } else {
+        model.plan.selectPeriod(result.period);
+      }
+      model.plan.selectCycle(result.plan.cycle);
+    } catch (_) {
+      if (context.mounted) _error(context);
+    }
+  }
+
+  void _error(BuildContext context) =>
+      CoconutToast.showToast(context: context, text: t.errors.storage_write_error, level: CoconutToastLevel.warning);
+
+  Future<void> _stop(BuildContext context, int id) async {
+    final copy = t.hodl_insights;
+    var confirmed = false;
+    await showConfirmDialog(
+      context,
+      Localizations.localeOf(context).languageCode,
+      copy.goal_plan_stop,
+      copy.goal_plan_stop_note,
+      leftButtonText: t.cancel,
+      rightButtonText: t.delete,
+      onTapRight: () {
+        confirmed = true;
+        Navigator.of(context).pop();
+      },
+    );
+    if (!context.mounted || !confirmed) return;
+    try {
+      await model.savePlan(id, null);
+    } catch (_) {
+      if (context.mounted) _error(context);
+    }
+  }
+
+  Widget _walletPlan(BuildContext context, HomeGoalShare share, SavingPlan? plan, {required bool multiple}) {
+    final c = context.coconutColors;
+    final copy = t.hodl_insights;
+    final today = model.today;
+    final remaining = share.target! - share.balance;
+    final label = CoconutTypography.body2_14.copyWith(color: c.secondaryTextStrong);
+    final value = CoconutTypography.body2_14_Bold.copyWith(color: c.primaryText);
+    final title = CoconutTypography.body1_16_Bold.copyWith(color: c.primaryText);
+    final active = plan != null && remaining > 0 && plan.daysLeft(today) >= 0;
+    final per = active ? plan.per(today, share.balance) : null;
+    final fiat = per == null ? null : fiatText(per);
+
+    Widget detail(String name, String text, {Key? key}) => Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: 12,
+      runSpacing: 4,
+      children: [Text(name, style: label), Text(text, key: key, style: value)],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(multiple ? share.name : copy.goal_plan_title, style: title)),
+            if (plan != null) _manage(context, share, plan),
+          ],
+        ),
+        if (plan != null && per != null) ...[
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(plan.cycle.label, style: title),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  model.text(per),
+                  key: ValueKey('goal-plan-per-${share.walletId}'),
+                  style: CoconutTypography.heading3_21_NumberBold.copyWith(color: c.primaryText),
+                ),
+              ),
+            ],
+          ),
+          if (fiat != null) ...[const SizedBox(height: 4), Text('≈ $fiat', style: label)],
+          const SizedBox(height: 16),
+          detail(copy.goal_plan_needed, model.text(remaining)),
+          const SizedBox(height: 8),
+          detail(copy.goal_plan_times_left, copy.goal_plan_count(count: plan.remainingCount(today))),
+        ] else ...[
+          const SizedBox(height: 12),
+          Text(
+            remaining <= 0 ? copy.goal_plan_reached : copy.goal_plan_more(amount: model.text(remaining)),
+            style: title,
+          ),
+        ],
+        if (plan != null) ...[
+          const SizedBox(height: 8),
+          detail(
+            copy.goal_plan_custom_date,
+            remaining <= 0
+                ? _formatDate(plan.end)
+                : '${_formatDate(plan.end)} · ${_deadlineLabel(plan.daysLeft(today))}',
+            key: ValueKey('goal-plan-until-${share.walletId}'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  String _deadlineLabel(int days) =>
+      days < 0
+          ? t.hodl_insights.goal_plan_expired
+          : days == 0
+          ? 'D-Day'
+          : 'D-$days';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.coconutColors;
+    final copy = t.hodl_insights;
+    final plans = model.plans;
+    final shares = model.included;
+    final multiple = shares.length > 1;
+    final pending = shares.where((s) => !plans.containsKey(s.walletId) && s.balance < s.target!).toList();
+    final total = shares.fold<int>(0, (sum, s) => sum + (s.target! - s.balance).clamp(0, s.target!));
+    return Column(
+      key: const Key('goal-plan-card'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (multiple || pending.isNotEmpty) ...[
+          Text(copy.goal_plan_title, style: CoconutTypography.body1_16_Bold.copyWith(color: c.primaryText)),
+          if (total > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              copy.goal_plan_more(amount: model.text(total)),
+              style: CoconutTypography.heading3_21_Bold.copyWith(color: c.primaryText),
+            ),
+          ],
+        ],
+        if (pending.isNotEmpty) ...[
+          if (multiple) ...[
+            const SizedBox(height: 8),
+            Text(
+              pending.length == 1
+                  ? copy.goal_plan_pending_one(wallet: pending.single.name)
+                  : copy.goal_plan_pending(count: pending.length),
+              style: CoconutTypography.body3_12.copyWith(color: c.secondaryTextStrong),
+            ),
+          ],
+          const SizedBox(height: 16),
+          CoconutButton(
+            key: const Key('goal-plan-setup'),
+            text: copy.goal_plan_setup,
+            height: 48,
+            isExpand: true,
+            backgroundColor: c.primaryText,
+            foregroundColor: c.background,
+            onPressed: () => _setup(context, pending),
+          ),
+        ],
+        for (final share in shares)
+          if (plans.containsKey(share.walletId) || share.balance >= share.target!) ...[
+            if (multiple) Divider(height: 32, color: c.border),
+            _walletPlan(context, share, plans[share.walletId], multiple: multiple),
+          ],
+      ],
     );
   }
 }

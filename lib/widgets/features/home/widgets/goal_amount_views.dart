@@ -63,30 +63,36 @@ class GoalSegmentsBar extends StatelessWidget {
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: SizedBox(
-                    key: const Key('goal-progress-fill'),
                     width: fillWidth,
                     height: height,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (singleColor != null)
-                          Expanded(key: const ValueKey('goal-segment-combined'), child: ColoredBox(color: singleColor!))
-                        else
-                          for (var i = 0; i < filled.length; i++) ...[
-                            if (i > 0) const SizedBox(width: segmentGap),
-                            SizedBox(
-                              key: ValueKey('goal-segment-${filled[i].walletId}'),
-                              width: balance <= 0 ? 0 : usable * filled[i].balance / balance,
-                              child: ColoredBox(
-                                color: BalanceByWalletView.colorOf(
-                                  context,
-                                  filled[i].asBalanceShare,
-                                  appearances: appearances,
+                    child: ClipRRect(
+                      key: const Key('goal-progress-fill'),
+                      borderRadius: BorderRadius.circular(height / 2),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (singleColor != null)
+                            Expanded(
+                              key: const ValueKey('goal-segment-combined'),
+                              child: ColoredBox(color: singleColor!),
+                            )
+                          else
+                            for (var i = 0; i < filled.length; i++) ...[
+                              if (i > 0) const SizedBox(width: segmentGap),
+                              SizedBox(
+                                key: ValueKey('goal-segment-${filled[i].walletId}'),
+                                width: balance <= 0 ? 0 : usable * filled[i].balance / balance,
+                                child: ColoredBox(
+                                  color: BalanceByWalletView.colorOf(
+                                    context,
+                                    filled[i].asBalanceShare,
+                                    appearances: appearances,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                      ],
+                            ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -111,9 +117,11 @@ class GoalAmountSummary extends StatelessWidget {
   final String Function(int sats) amountText;
 
   final bool showTitle;
+  final String? planSummary;
 
   const GoalAmountSummary({
     this.showTitle = true,
+    this.planSummary,
     super.key,
     required this.goal,
     required this.shares,
@@ -128,10 +136,6 @@ class GoalAmountSummary extends StatelessWidget {
       if (share.hasTarget) share,
   ];
 
-  /// 오른쪽 위 문구. 목표가 한 지갑에만 있으면 그 지갑 이름, 여러 지갑이면 '지갑 N개 합산'
-  static String scopeLabelOf(List<HomeGoalShare> targeted) =>
-      targeted.length == 1 ? targeted.single.name : t.hodl_insights.goal_wallet_count(count: targeted.length);
-
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
@@ -143,37 +147,54 @@ class GoalAmountSummary extends StatelessWidget {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final animatedBalance = (goal.balance * reveal).round();
-    final remaining = goal.target - goal.balance;
     final appearances = context.watchWalletAppearance();
     return Column(
       key: const Key('hodl-insights-goal'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            if (showTitle) ...[
-              Flexible(
-                child: HomeWidgetHeader(
-                  iconPath: FeatureWidgetIconPath.bullseyeArrow,
-                  title: t.hodl_insights.goal_amount,
-                  style: CoconutTypography.body1_16_Bold,
+        if (showTitle || targeted.length == 1 || planSummary != null) ...[
+          Row(
+            children: [
+              if (showTitle) ...[
+                Flexible(
+                  child: HomeWidgetHeader(
+                    iconPath: FeatureWidgetIconPath.bullseyeArrow,
+                    title: t.hodl_insights.goal_amount,
+                    style: CoconutTypography.body1_16_Bold,
+                  ),
                 ),
-              ),
-              CoconutLayout.spacing_200w,
+                if (targeted.length == 1) CoconutLayout.spacing_200w,
+              ],
+              if (targeted.length == 1)
+                Expanded(
+                  child: Text(
+                    targeted.single.name,
+                    key: const Key('goal-scope-label'),
+                    textAlign: showTitle ? TextAlign.end : TextAlign.start,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
+                  ),
+                ),
+              if (planSummary != null) ...[
+                if (targeted.length == 1) const SizedBox(width: 8),
+                Expanded(
+                  flex: 3,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      planSummary!,
+                      key: const Key('goal-plan-summary'),
+                      style: CoconutTypography.body3_12_Bold.copyWith(color: colors.primaryText),
+                    ),
+                  ),
+                ),
+              ],
             ],
-            Expanded(
-              child: Text(
-                scopeLabelOf(targeted),
-                key: const Key('goal-scope-label'),
-                textAlign: showTitle ? TextAlign.end : TextAlign.start,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
-              ),
-            ),
-          ],
-        ),
-        CoconutLayout.spacing_200h,
+          ),
+          CoconutLayout.spacing_200h,
+        ],
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
@@ -209,28 +230,6 @@ class GoalAmountSummary extends StatelessWidget {
               style: CoconutTypography.body2_14_NumberBold.copyWith(
                 color: colors.primaryText,
                 fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Divider(height: 1, thickness: 0.5, color: colors.border),
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                t.hodl_insights.goal_remaining,
-                style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
-              ),
-            ),
-            Text(
-              remaining > 0 ? amountText(remaining) : t.hodl_insights.goal_reached,
-              key: const Key('goal-remaining-amount'),
-              // 다 채우면 한글 문구라 숫자 글꼴을 쓰지 않는다.
-              style: (remaining > 0 ? CoconutTypography.body2_14_NumberBold : CoconutTypography.body2_14_Bold).copyWith(
-                color: colors.primaryText,
               ),
             ),
           ],

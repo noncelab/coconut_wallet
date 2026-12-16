@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:coconut_wallet/services/home/saving_plan.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/model/faucet/faucet_history.dart';
 import 'package:coconut_wallet/model/node/electrum_server.dart';
@@ -180,7 +181,43 @@ class SharedPrefsRepository {
     return decodedData.map((key, value) => MapEntry(int.parse(key), FaucetRecord.fromJson(value)));
   }
 
-  /// 지갑별 목표 수량 (sats)------------------------------------------------------
+  /// 모으기 계획을 읽지 못해도 기존 목표 수량 설정 및 지갑 삭제는 가능해야 한다.
+  Map<String, dynamic> _savingPlans() {
+    if (!isInitialized) return {};
+    final raw = _sharedPrefs.get(SharedPrefKeys.kWalletSavingPlans);
+    if (raw is! String || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : {};
+    } on FormatException {
+      return {};
+    }
+  }
+
+  Map<int, SavingPlan> walletSavingPlans() {
+    final result = <int, SavingPlan>{};
+    for (final entry in _savingPlans().entries) {
+      try {
+        result[int.parse(entry.key)] = SavingPlan.fromJson(entry.value as Map<String, dynamic>);
+      } catch (_) {
+        // 일부 지갑의 저장값이 잘못되어도 유효한 계획들은 계속 표시한다.
+        continue;
+      }
+    }
+    return result;
+  }
+
+  Future<void> saveWalletPlan(int id, SavingPlan? plan) async {
+    final values = _savingPlans();
+    if (plan == null) {
+      if (values.remove('$id') == null) return;
+    } else {
+      values['$id'] = plan.toJson();
+    }
+    await _persistTargetPreference(() => _sharedPrefs.setString(SharedPrefKeys.kWalletSavingPlans, jsonEncode(values)));
+  }
+
+  /// 지갑별 목표 수량 (sats)
   int? getWalletTargetSats(int walletId) {
     final String? encodedData = _sharedPrefs.getString(SharedPrefKeys.kWalletTargetSatsMap);
     if (encodedData == null || encodedData.isEmpty) return null;
@@ -201,11 +238,14 @@ class SharedPrefsRepository {
               (k, v) => MapEntry(k, v is int ? v : int.parse(v.toString())),
             )
             : {};
+    final changed = map[walletId.toString()] != targetSats;
     map[walletId.toString()] = targetSats;
     await _persistTargetPreference(() => _sharedPrefs.setString(SharedPrefKeys.kWalletTargetSatsMap, json.encode(map)));
+    if (changed) await saveWalletPlan(walletId, null);
   }
 
   Future<void> removeWalletTargetSats(int walletId) async {
+    await saveWalletPlan(walletId, null);
     final String? encodedData = _sharedPrefs.getString(SharedPrefKeys.kWalletTargetSatsMap);
     if (encodedData == null || encodedData.isEmpty) return;
     final Map<String, int> map = (json.decode(encodedData) as Map<String, dynamic>).map(

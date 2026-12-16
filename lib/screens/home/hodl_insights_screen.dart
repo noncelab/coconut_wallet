@@ -1241,6 +1241,21 @@ class _GoalCard extends StatelessWidget {
         ),
       );
     }
+    final plans = viewModel.savingPlans;
+    String? planSummary;
+    if (plans.length == 1) {
+      final plan = plans.values.single;
+      final share = viewModel.goalShares.firstWhere((s) => s.walletId == plans.keys.single);
+      final today = viewModel.data.now;
+      final left = plan.daysLeft(today);
+      final progress =
+          share.balance >= plan.target
+              ? t.hodl_insights.goal_plan_reached
+              : left < 0
+              ? t.hodl_insights.goal_plan_expired
+              : '${plan.cycle.label} ${_btcText(viewModel, plan.per(today, share.balance))} · ${left == 0 ? "D-Day" : "D-$left"}';
+      planSummary = viewModel.goalShares.where((s) => s.hasTarget).length > 1 ? '${share.name} · $progress' : progress;
+    }
     final card = _InsightCard(
       child: _OpenProgress(
         progress: 1,
@@ -1249,6 +1264,7 @@ class _GoalCard extends StatelessWidget {
         builder:
             (context, reveal) => GoalAmountSummary(
               showTitle: false,
+              planSummary: planSummary,
               goal: goal,
               shares: viewModel.goalShares,
               amountNumber: (sats) => _btcNumber(viewModel, sats),

@@ -37,6 +37,8 @@ class SharedPrefKeys {
   /// 모으기 계획 기간을 직접 고른 날(yyyy-MM-dd)
   static const String kGoalPlanCustomDate = 'GOAL_PLAN_CUSTOM_DATE';
 
+  static const String kWalletSavingPlans = 'WALLET_SAVING_PLANS';
+
   /// Home Features
   static const String kWalletOrder = "WALLET_ORDER"; // 지갑 순서
   static const String kFavoriteWalletIds = "FAVORITE_WALLET_IDS"; // 즐겨찾기된 지갑 목록
@@ -142,6 +144,7 @@ class SharedPrefKeys {
     kGoalPlanPeriod,
     kGoalPlanCycle,
     kGoalPlanCustomDate,
+    kWalletSavingPlans,
     kFavoriteWalletIds,
     kExcludedFromTotalBalanceWalletIds,
     kWalletTargetSatsMap,

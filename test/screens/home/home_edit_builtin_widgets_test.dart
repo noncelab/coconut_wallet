@@ -4,7 +4,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:coconut_design_system/coconut_design_system.dart' show CoconutChip, CoconutTypography;
+import 'package:coconut_design_system/coconut_design_system.dart'
+    show CoconutChip, CoconutTypography, CoconutDatePicker, CoconutButton, CoconutPulldown;
+import 'package:coconut_wallet/ui/coconut/coconut_dropdown.dart';
 import 'package:coconut_wallet/app.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/app/theme/app_cupertino_theme.dart';
@@ -61,12 +63,7 @@ import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.d
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:flutter/cupertino.dart'
-    show
-        CupertinoApp,
-        CupertinoDatePicker,
-        CupertinoPageScaffold,
-        CupertinoScrollBehavior,
-        DefaultCupertinoLocalizations;
+    show CupertinoApp, CupertinoPageScaffold, CupertinoScrollBehavior, DefaultCupertinoLocalizations;
 import 'package:coconut_wallet/providers/wallet_appearance_provider.dart';
 import 'package:coconut_wallet/repository/shared_preference/wallet_appearance_repository.dart';
 import 'package:coconut_wallet/services/wallet/wallet_background_photo_store.dart';
@@ -2649,10 +2646,20 @@ void main() {
         _widgetsViewModel!.wallets.firstWhere((wallet) => wallet.id == 1).name,
       );
 
+      void checkGoalSummary() {
+        final fill = find.byKey(const Key('goal-progress-fill'));
+        final radius = tester.getSize(fill).height / 2;
+        expect(tester.widget<ClipRRect>(fill).borderRadius, BorderRadius.circular(radius));
+        expect(find.text(t.hodl_insights.goal_remaining), findsNothing);
+        expect(find.byKey(const Key('goal-progress-percent')), findsOneWidget);
+      }
+
+      checkGoalSummary();
       await tester.tap(find.byKey(const Key('hodl-insights-goal-card')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byType(GoalAmountScreen), findsOneWidget);
+      checkGoalSummary();
       expect(find.byKey(const Key('goal-amount-wallet-chips')), findsNothing);
       expect(find.byKey(const Key('goal-amount-by-wallet')), findsNothing);
       expect(find.byKey(const ValueKey('goal-segment-combined')), findsOneWidget);
@@ -2714,10 +2721,7 @@ void main() {
         screen: insights,
       );
       await tester.pump(const Duration(milliseconds: 300));
-      expect(
-        tester.widget<Text>(find.byKey(const Key('goal-scope-label'))).data,
-        t.hodl_insights.goal_wallet_count(count: 2),
-      );
+      expect(find.byKey(const Key('goal-scope-label')), findsNothing);
 
       await tester.tap(find.byKey(const Key('hodl-insights-goal-card')));
       await tester.pumpAndSettle();
@@ -2756,7 +2760,7 @@ void main() {
       String label() => tester.widget<Text>(find.byKey(const Key('goal-scope-label'))).data!;
       String target() => tester.widget<Text>(find.byKey(const Key('goal-target-amount'))).data!;
       final wallet1 = _widgetsViewModel!.wallets.firstWhere((wallet) => wallet.id == 1).name;
-      expect(label(), t.hodl_insights.goal_wallet_count(count: 2));
+      expect(find.byKey(const Key('goal-scope-label')), findsNothing);
       final both = target();
 
       await tester.tap(find.byKey(const ValueKey('goal-amount-chip-2')));
@@ -2772,90 +2776,168 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('goal-amount-chip-2')));
       await tester.pump();
-      expect(label(), t.hodl_insights.goal_wallet_count(count: 2));
+      expect(find.byKey(const Key('goal-scope-label')), findsNothing);
       expect(target(), both);
       await _close(tester);
     });
 
-    testWidgets('the saving plan shows with one goal wallet and keeps its choices after reopening', (tester) async {
+    testWidgets('saving plan starts explicitly, survives reopening and deletes without changing the goal', (
+      tester,
+    ) async {
       await _openWidgetsTab(tester, fake: false, disableAnimations: true, screen: insights);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.byKey(const Key('hodl-insights-goal-card')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('goal-plan-card')), findsOneWidget);
-      String until() => tester.widget<Text>(find.byKey(const Key('goal-plan-until'))).data!;
-      expect(until(), contains(t.hodl_insights.goal_plan_weekly));
+      Future<void> tap(String key) async {
+        final finder = find.byKey(ValueKey(key));
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
 
-      await tester.ensureVisible(find.byKey(const ValueKey('goal-plan-cycle-daily')));
-      await tester.tap(find.byKey(const ValueKey('goal-plan-period-oneMonth')));
-      await tester.tap(find.byKey(const ValueKey('goal-plan-cycle-daily')));
-      await tester.pumpAndSettle();
-      expect(until(), contains(t.hodl_insights.goal_plan_daily));
-      final perAfterChange = tester.widget<Text>(find.byKey(const Key('goal-plan-per'))).data;
-
+      final prefs = SharedPrefsRepository();
+      await tap('hodl-insights-goal-card');
+      final target = tester.widget<Text>(find.byKey(const Key('goal-target-amount'))).data;
+      expect(find.byKey(const Key('saving-trend')), findsNothing);
+      await tap('goal-plan-setup');
+      await tap('goal-plan-period-oneMonth');
+      await tap('goal-plan-cycle-daily');
+      expect(prefs.walletSavingPlans(), isEmpty);
+      final per = tester.widget<Text>(find.byKey(const Key('goal-plan-per'))).data;
+      await tap('goal-plan-start');
+      final plan = prefs.walletSavingPlans()[1]!;
+      expect(plan.cycle, GoalPlanCycle.daily);
+      expect(plan.end, GoalPlanMath.deadline(plan.start, GoalPlanPeriod.oneMonth));
+      expect(find.byKey(const Key('saving-trend')), findsOneWidget);
       Navigator.of(tester.element(find.byType(GoalAmountScreen))).pop();
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('hodl-insights-goal-card')));
+      expect(find.byKey(const Key('goal-plan-summary')), findsOneWidget);
+      await tap('hodl-insights-goal-card');
+      expect(tester.widget<Text>(find.byKey(const Key('goal-plan-per-1'))).data, per);
+      expect(find.text(t.hodl_insights.goal_plan_needed), findsOneWidget);
+      expect(find.text(t.hodl_insights.goal_plan_times_left), findsOneWidget);
+      expect(find.text(t.hodl_insights.goal_plan_stop), findsNothing);
+      expect(find.byType(CoconutPulldown), findsOneWidget);
+      await tap('goal-plan-actions-1');
+      expect(find.byType(CoconutDropdown), findsOneWidget);
+      await tester.tap(find.descendant(of: find.byType(CoconutDropdown), matching: find.text(t.edit)));
       await tester.pumpAndSettle();
-      expect(until(), contains(t.hodl_insights.goal_plan_daily));
-      expect(tester.widget<Text>(find.byKey(const Key('goal-plan-per'))).data, perAfterChange);
-      expect(SharedPrefsRepository().getString(SharedPrefKeys.kGoalPlanPeriod), GoalPlanPeriod.oneMonth.name);
-      expect(SharedPrefsRepository().getString(SharedPrefKeys.kGoalPlanCycle), GoalPlanCycle.daily.name);
-      Navigator.of(tester.element(find.byType(GoalAmountScreen))).pop();
+      expect(find.text(t.hodl_insights.goal_plan_restart), findsOneWidget);
+      Navigator.of(tester.element(find.byKey(const Key('goal-plan-start')))).pop();
       await tester.pumpAndSettle();
+      await tap('goal-plan-actions-1');
+      await tester.tap(find.text(t.hodl_insights.goal_plan_stop));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t.delete));
+      await tester.pumpAndSettle();
+      expect(prefs.walletSavingPlans(), isEmpty);
+      expect(find.byKey(const Key('saving-trend')), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const Key('goal-target-amount'))).data, target);
       await _close(tester);
     });
 
-    testWidgets('a custom saving plan date is picked, kept after reopening and dropped once it passes', (tester) async {
+    for (final inset in [24.0, 48.0]) {
+      testWidgets('Android saving plan sheets keep wallet rows and restart above the ${inset}px navigation bar', (
+        tester,
+      ) async {
+        const size = Size(360, 640);
+        tester.view.padding = FakeViewPadding(bottom: inset);
+        tester.view.viewPadding = FakeViewPadding(bottom: inset);
+        await _openWidgetsTab(
+          tester,
+          fake: false,
+          disableAnimations: true,
+          platform: TargetPlatform.android,
+          size: size,
+          targetSatsOf: (id) => id * 100000000,
+          screen: (_) => GoalAmountScreen(viewModel: HodlInsightsViewModel(_widgetsViewModel!)),
+        );
+        await tester.pumpAndSettle();
+        Future<void> tap(String key) async {
+          final finder = find.byKey(Key(key));
+          await tester.ensureVisible(finder);
+          await tester.pumpAndSettle();
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+        }
+
+        void checkBottom(String key) {
+          final bottom = tester.getBottomLeft(find.byKey(Key(key))).dy;
+          expect(size.height - bottom, closeTo(inset + 20, 1), reason: key);
+        }
+
+        await tap('goal-plan-setup');
+        checkBottom('goal-plan-wallet-2');
+        await tap('goal-plan-wallet-2');
+        checkBottom('goal-plan-start');
+        await tap('goal-plan-start');
+        await tap('goal-plan-actions-2');
+        await tester.tap(find.descendant(of: find.byType(CoconutDropdown), matching: find.text(t.edit)));
+        await tester.pumpAndSettle();
+        expect(find.text(t.hodl_insights.goal_plan_restart), findsOneWidget);
+        checkBottom('goal-plan-start');
+        await _close(tester);
+      });
+    }
+
+    testWidgets('saving plan filters compare only included wallets with plans', (tester) async {
+      await _openWidgetsTab(
+        tester,
+        fake: false,
+        disableAnimations: true,
+        screen: insights,
+        targetSatsOf: (id) => id * 100000000,
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(String key) async {
+        final finder = find.byKey(ValueKey(key));
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('hodl-insights-goal-card');
+      expect(find.text(t.hodl_insights.goal_plan_setup), findsOneWidget);
+      expect(tester.widget(find.byKey(const Key('goal-plan-setup'))), isA<CoconutButton>());
+      await tap('goal-plan-setup');
+      expect(find.byKey(const Key('goal-plan-wallet-2')), findsOneWidget);
+      await tap('goal-plan-wallet-1');
+      await tap('goal-plan-start');
+      expect(find.text(t.hodl_insights.goal_plan_setup), findsOneWidget);
+      expect(find.byKey(const Key('saving-trend')), findsOneWidget);
+      await tap('goal-amount-chip-1');
+      expect(find.byKey(const Key('saving-trend')), findsNothing);
+      await tap('goal-plan-setup');
+      await tap('goal-plan-cycle-daily');
+      await tap('goal-plan-start');
+      await tap('goal-amount-chip-1');
+      expect(find.byKey(const Key('goal-plan-setup')), findsNothing);
+      expect(find.text(t.hodl_insights.goal_plan_active(count: 2)), findsNothing);
+      expect(SharedPrefsRepository().walletSavingPlans()[1]!.cycle, GoalPlanCycle.weekly);
+      expect(SharedPrefsRepository().walletSavingPlans()[2]!.cycle, GoalPlanCycle.daily);
+      expect(find.byKey(const Key('goal-plan-per-1')), findsOneWidget);
+      expect(find.byKey(const Key('goal-plan-per-2')), findsOneWidget);
+      await _close(tester);
+    });
+
+    testWidgets('custom saving plan dates are drafts until explicitly started', (tester) async {
       await _openWidgetsTab(tester, fake: false, disableAnimations: true, screen: insights);
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('hodl-insights-goal-card')));
       await tester.pumpAndSettle();
-      String until() => tester.widget<Text>(find.byKey(const Key('goal-plan-until'))).data!;
-      final custom = find.byKey(const ValueKey('goal-plan-period-custom'));
-      await tester.ensureVisible(custom);
-      expect(find.descendant(of: custom, matching: find.text(t.hodl_insights.goal_plan_custom)), findsOneWidget);
-
-      await tester.tap(custom);
+      final setup = find.byKey(const Key('goal-plan-setup'));
+      await tester.tap(setup);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('goal-plan-date-picker')), findsOneWidget);
-      final picker = tester.widget<CupertinoDatePicker>(find.byKey(const Key('goal-plan-date-picker')));
+      await tester.tap(find.byKey(const ValueKey('goal-plan-period-custom')));
+      await tester.pumpAndSettle();
+      final picker = tester.widget<CoconutDatePicker>(find.byKey(const Key('goal-plan-date-picker')));
       final today = _widgetsViewModel!.now;
-      expect(picker.minimumDate, DateTime(today.year, today.month, today.day).add(const Duration(days: 1)));
+      expect(picker.firstDate, DateTime(today.year, today.month, today.day + 1));
       await tester.tap(find.byKey(const Key('goal-plan-date-done')));
       await tester.pumpAndSettle();
-
-      final saved = DateTime.parse(SharedPrefsRepository().getString(SharedPrefKeys.kGoalPlanCustomDate));
-      expect(SharedPrefsRepository().getString(SharedPrefKeys.kGoalPlanPeriod), GoalPlanPeriod.custom.name);
-      expect(until(), contains('${saved.year}.${saved.month}.${saved.day}'));
-      expect(find.descendant(of: custom, matching: find.text(t.hodl_insights.goal_plan_custom)), findsOneWidget);
-      expect(
-        tester.widget<Text>(find.byKey(const Key('goal-plan-custom-date-text'))).data,
-        '${saved.year}.${saved.month}.${saved.day}',
-      );
-      await tester.tap(find.byKey(const Key('goal-plan-custom-date')));
+      expect(find.byKey(const Key('goal-plan-custom-date')), findsOneWidget);
+      Navigator.of(tester.element(find.byKey(const Key('goal-plan-start')))).pop();
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('goal-plan-date-picker')), findsOneWidget);
-      Navigator.of(tester.element(find.byKey(const Key('goal-plan-date-picker')))).pop();
-      await tester.pumpAndSettle();
-
-      Navigator.of(tester.element(find.byType(GoalAmountScreen))).pop();
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('hodl-insights-goal-card')));
-      await tester.pumpAndSettle();
-      expect(until(), contains('${saved.year}.${saved.month}.${saved.day}'));
-
-      // 고른 날이 지나면 기본 기간(3개월)으로 돌아간다.
-      Navigator.of(tester.element(find.byType(GoalAmountScreen))).pop();
-      await tester.pumpAndSettle();
-      await SharedPrefsRepository().setString(SharedPrefKeys.kGoalPlanCustomDate, DateTime(2000).toIso8601String());
-      await tester.tap(find.byKey(const Key('hodl-insights-goal-card')));
-      await tester.pumpAndSettle();
-      final fallback = GoalPlanMath.deadline(today, GoalPlanPeriod.threeMonths);
-      expect(until(), contains('${fallback.year}.${fallback.month}.${fallback.day}'));
-      expect(find.byKey(const Key('goal-plan-custom-date')), findsNothing);
-      Navigator.of(tester.element(find.byType(GoalAmountScreen))).pop();
-      await tester.pumpAndSettle();
+      expect(SharedPrefsRepository().walletSavingPlans(), isEmpty);
+      expect(setup, findsOneWidget);
       await _close(tester);
     });
 

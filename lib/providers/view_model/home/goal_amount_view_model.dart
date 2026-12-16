@@ -3,6 +3,7 @@ import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/providers/view_model/home/goal_plan_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:flutter/foundation.dart';
+import 'package:coconut_wallet/services/home/saving_plan.dart';
 
 /// 목표 수량 화면의 상태·집계. 칩으로 뺀 지갑, 목표 합계와 모으기 계획을 맡는다.
 /// 화면은 이 모델을 구독해 그리고 이동·시트만 맡는다.
@@ -52,6 +53,18 @@ class GoalAmountViewModel extends ChangeNotifier {
       target: shares.fold(0, (sum, share) => sum + share.target!),
     );
   }
+
+  Map<int, SavingPlan> get plans {
+    final saved = _source.savingPlans;
+    return {
+      for (final share in included)
+        if (saved[share.walletId] case final p?) share.walletId: p,
+    };
+  }
+
+  Future<void> savePlan(int id, SavingPlan? value) => _source.savePlan(id, value);
+
+  List<int> history(List<int> walletIds, int days) => _source.data.dailyBalances(walletIds: walletIds, days: days);
 
   DateTime get today => _source.data.now;
 

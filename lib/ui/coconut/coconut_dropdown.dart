@@ -5,6 +5,8 @@ import 'package:flutter_svg/svg.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 
 class CoconutDropdown extends StatefulWidget {
+  static const double menuWidth = 152;
+
   final List<String> buttons;
   final Function onTapButton;
   final int dividerIndex;
@@ -47,7 +49,7 @@ class _CoconutDropdownState extends State<CoconutDropdown> {
 
     return Container(
       margin: widget.margin,
-      width: 152,
+      width: CoconutDropdown.menuWidth,
       decoration: BoxDecoration(
         boxShadow: [
           BoxShadow(
@@ -113,7 +115,9 @@ class _CoconutDropdownState extends State<CoconutDropdown> {
             alignment: Alignment.centerLeft,
             decoration: BoxDecoration(
               borderRadius:
-                  isFirst
+                  isFirst && isLast
+                      ? BorderRadius.circular(16)
+                      : isFirst
                       ? const BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16))
                       : isLast
                       ? const BorderRadius.only(bottomLeft: Radius.circular(16), bottomRight: Radius.circular(16))
@@ -123,9 +127,17 @@ class _CoconutDropdownState extends State<CoconutDropdown> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  title,
-                  style: CoconutTypography.body2_14.copyWith(color: colors.primaryText, fontWeight: FontWeight.w500),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      title,
+                      style: CoconutTypography.body2_14.copyWith(
+                        color: colors.primaryText,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
                 ),
                 if (_selectedIndex == index) SvgPicture.asset(CommonActionIconPath.check),
               ],

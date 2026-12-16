@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:coconut_wallet/services/home/saving_plan.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
@@ -178,6 +179,21 @@ class HodlInsightsViewModel extends ChangeNotifier {
 
   /// 범위 안 지갑별 잔액과 목표. 목표 수량 막대와 지갑별 목표 목록에 쓴다.
   List<HomeGoalShare> get goalShares => _data.savingsGoalShares(walletIds: _walletIds);
+  Map<int, SavingPlan> get savingPlans {
+    final saved = SharedPrefsRepository().walletSavingPlans();
+    return {
+      for (final share in goalShares)
+        if (saved[share.walletId] case final plan? when plan.target == share.target) share.walletId: plan,
+    };
+  }
+
+  Future<void> savePlan(int id, SavingPlan? plan) async {
+    if (_disposed || !goalShares.any((s) => s.walletId == id && (plan == null || s.target == plan.target))) {
+      throw StateError('Goal changed');
+    }
+    await SharedPrefsRepository().saveWalletPlan(id, plan);
+    if (!_disposed) notifyListeners();
+  }
 
   List<HomeBalanceShare> balanceShares(String othersName) =>
       _data.balanceShares(walletIds: _walletIds, othersName: othersName);

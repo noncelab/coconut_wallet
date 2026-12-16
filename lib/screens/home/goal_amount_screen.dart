@@ -13,6 +13,7 @@ import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_amount_views.dart';
 import 'package:coconut_wallet/providers/view_model/home/goal_amount_view_model.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/saving_trend_card.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_plan_card.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/wallet_widget_views.dart';
@@ -113,7 +114,7 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> {
             bottom: false,
             child: ListView(
               key: const Key('goal-amount-list'),
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
               children: [
                 if (multiple) ...[
                   WalletSelectChips(
@@ -177,23 +178,21 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> {
                     ),
                   ),
                 ),
+                if (goal != null) ...[
+                  const SizedBox(height: 40),
+                  GoalPlanCard(model: _model, fiatText: _fiat),
+                  if (_model.plans.isNotEmpty) ...[
+                    const SizedBox(height: 48),
+                    SavingTrendCard(plans: _model.plans, model: _model),
+                  ],
+                ],
                 if (multiple) ...[
-                  CoconutLayout.spacing_400h,
+                  const SizedBox(height: 48),
                   _WalletGoalList(
                     shares: targeted,
                     excluded: _model.excluded,
                     amountNumber: _model.number,
                     amountText: _model.text,
-                  ),
-                ],
-                if (goal != null) ...[
-                  CoconutLayout.spacing_400h,
-                  GoalPlanCard(
-                    controller: _model.plan,
-                    remainingSats: goal.target - goal.balance,
-                    today: _model.today,
-                    amountText: _model.text,
-                    fiatText: _fiat,
                   ),
                 ],
               ],
@@ -225,33 +224,29 @@ class _WalletGoalList extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final appearances = context.watchWalletAppearance();
-    return Container(
+    return Column(
       key: const Key('goal-amount-by-wallet'),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-      decoration: BoxDecoration(color: colors.homeSurface, borderRadius: BorderRadius.circular(20)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            t.hodl_insights.goal_by_wallet,
-            style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText),
-          ),
-          CoconutLayout.spacing_200h,
-          for (var i = 0; i < shares.length; i++) ...[
-            if (i > 0) Divider(height: 1, thickness: 0.5, color: colors.border),
-            AnimatedOpacity(
-              opacity: excluded.contains(shares[i].walletId) ? 0.35 : 1,
-              duration: const Duration(milliseconds: 200),
-              child: _WalletGoalRow(
-                share: shares[i],
-                color: BalanceByWalletView.colorOf(context, shares[i].asBalanceShare, appearances: appearances),
-                amountNumber: amountNumber,
-                amountText: amountText,
-              ),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          t.hodl_insights.goal_by_wallet,
+          style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText),
+        ),
+        CoconutLayout.spacing_200h,
+        for (var i = 0; i < shares.length; i++) ...[
+          if (i > 0) Divider(height: 1, thickness: 0.5, color: colors.border),
+          AnimatedOpacity(
+            opacity: excluded.contains(shares[i].walletId) ? 0.35 : 1,
+            duration: const Duration(milliseconds: 200),
+            child: _WalletGoalRow(
+              share: shares[i],
+              color: BalanceByWalletView.colorOf(context, shares[i].asBalanceShare, appearances: appearances),
+              amountNumber: amountNumber,
+              amountText: amountText,
             ),
-          ],
+          ),
         ],
-      ),
+      ],
     );
   }
 }
