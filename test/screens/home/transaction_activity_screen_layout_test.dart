@@ -163,6 +163,26 @@ Future<void> _scrollTo(WidgetTester tester, Finder target) async {
 }
 
 void main() {
+  testWidgets('긴 BTC 수량은 짧은 라벨 옆의 남은 폭을 사용해 한 줄로 표시한다', (tester) async {
+    await _pump(
+      tester,
+      records: {
+        31: [_tx('long', TransactionType.received, at: DateTime(2026, 12, 3), amount: 123456789)],
+      },
+    );
+    final value = find.byKey(const Key('transaction-activity-detail-received'));
+    final text = tester.widget<Text>(value);
+    final painter = TextPainter(
+      text: TextSpan(text: text.data, style: DefaultTextStyle.of(tester.element(value)).style.merge(text.style)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    addTearDown(painter.dispose);
+    final summary = tester.getRect(find.byKey(const Key('transaction-activity-detail-summary')));
+    expect(painter.width, greaterThan(summary.width / 2));
+    expect(tester.getSize(value).width, greaterThanOrEqualTo(painter.width));
+    expect(tester.getSize(value).height, closeTo(painter.height, 1));
+  });
+
   group('QI-014 작은 화면·확대 글씨에서도 넘치지 않는다', () {
     // 21M BTC 금액(sats)과 일반 금액
     for (final amount in [-100000, -2100000000000000]) {

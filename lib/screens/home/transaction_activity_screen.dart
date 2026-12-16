@@ -808,21 +808,23 @@ class _SummaryCard extends StatelessWidget {
     Widget divider() => Container(height: 1, color: colors.divider);
     Widget line({required Widget label, required String value, Key? valueKey}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // 긴 번역·큰 글씨에서는 라벨도 줄바꿈한다.
-          Flexible(child: label),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              value,
-              key: valueKey,
-              textAlign: TextAlign.right,
-              style: CoconutTypography.body2_14_Number.copyWith(color: colors.primaryText),
+      child: LayoutBuilder(
+        builder:
+            (context, constraints) => Row(
+              children: [
+                // 짧은 라벨은 필요한 폭만 쓰고, 긴 번역은 절반 안에서 줄바꿈한다.
+                ConstrainedBox(constraints: BoxConstraints(maxWidth: (constraints.maxWidth - 8) / 2), child: label),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    value,
+                    key: valueKey,
+                    textAlign: TextAlign.right,
+                    style: CoconutTypography.body2_14_Number.copyWith(color: colors.primaryText),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
       ),
     );
     Widget kindLabel(Color color, String text) => _LegendDot(color: color, label: text);
