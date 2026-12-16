@@ -2946,7 +2946,14 @@ void main() {
       expect(picker.firstDate, DateTime(today.year, today.month, today.day + 1));
       await tester.tap(find.byKey(const Key('goal-plan-date-done')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('goal-plan-custom-date')), findsOneWidget);
+      final editDate = find.byKey(const Key('goal-plan-custom-date'));
+      await tester.tap(editDate);
+      await tester.pumpAndSettle();
+      final reopened = tester.widget<CoconutDatePicker>(find.byKey(const Key('goal-plan-date-picker')));
+      expect(reopened.initialDate, picker.initialDate);
+      Navigator.of(tester.element(find.byKey(const Key('goal-plan-date-done')))).pop();
+      await tester.pumpAndSettle();
+      expect(editDate, findsOneWidget);
       Navigator.of(tester.element(find.byKey(const Key('goal-plan-start')))).pop();
       await tester.pumpAndSettle();
       expect(SharedPrefsRepository().walletSavingPlans(), isEmpty);

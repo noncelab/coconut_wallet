@@ -143,17 +143,15 @@ class WalletBalanceDetailMath {
     return day.isAfter(startDay) && !day.isAfter(days.last) ? day : null;
   }
 
-  /// 정렬 기준에 맞게 줄을 늘어놓는다. 같은 값이면 잔액이 큰 쪽, 그것도 같으면 원래 순서를 지킨다.
+  /// 지갑 종류와 무관하게 선택한 값의 내림차순으로 정렬하고, 동점은 원래 순서를 지킨다.
   static List<WalletBalanceRow> sorted(List<WalletBalanceRow> rows, WalletBalanceSort sort) {
     final indexed = rows.indexed.toList();
     indexed.sort((a, b) {
-      final byBalance = b.$2.balance.compareTo(a.$2.balance);
       final primary = switch (sort) {
-        WalletBalanceSort.balance => byBalance,
+        WalletBalanceSort.balance => b.$2.balance.compareTo(a.$2.balance),
         WalletBalanceSort.change => b.$2.change.compareTo(a.$2.change),
       };
       if (primary != 0) return primary;
-      if (byBalance != 0) return byBalance;
       return a.$1.compareTo(b.$1);
     });
     return [for (final entry in indexed) entry.$2];

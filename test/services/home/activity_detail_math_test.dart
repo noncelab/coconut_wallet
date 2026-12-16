@@ -125,6 +125,19 @@ void main() {
       expect(ActivityDetailMath.totals(_entries(records)).averageFeeRate, closeTo(1500 / 500, 1e-9));
     });
 
+    test('크기를 모르는 거래는 낸 수수료에만 포함하고 가중 평균에서는 제외한다', () {
+      final totals = ActivityDetailMath.totals(
+        _entries({
+          1: [
+            _tx('known', TransactionType.sent, fee: 300, vSize: 100),
+            _tx('missing', TransactionType.sent, fee: 900, vSize: 0),
+          ],
+        }),
+      );
+      expect(totals.feeSats, 1200);
+      expect(totals.averageFeeRate, 3);
+    });
+
     test('정책으로 거래별 단순 평균을 쓸 수 있다', () {
       const policy = ActivityDetailPolicy(averageFeeRate: AverageFeeRateMode.meanOfRates);
       expect(

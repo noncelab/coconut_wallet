@@ -209,7 +209,15 @@ void main() {
     final fees = _fees();
     addTearDown(fees.dispose);
     final pushed = <RouteSettings>[];
-    await _pump(tester, wallets: [wallet1], utxos: basicUtxos(), fees: fees, pushed: pushed);
+    final utxos = basicUtxos();
+    utxos[21]!.add(_utxo(21, 7, 100000));
+    await _pump(tester, wallets: [wallet1], utxos: utxos, fees: fees, pushed: pushed);
+    final copy = t.utxo_summary_screen;
+    expect(find.text(copy.merge_sentence(count: 3)), findsOneWidget);
+    expect(find.text(copy.merge_cost_prefix), findsOneWidget);
+    expect(find.text(copy.merge_button(count: 3)), findsOneWidget);
+    final fee = tester.widget<Text>(find.byKey(const Key('utxo-summary-merge-fee-21')));
+    expect(fee.data, contains('sats'));
 
     await tester.ensureVisible(find.byKey(const Key('utxo-summary-merge-button-21')));
     await tester.tap(find.byKey(const Key('utxo-summary-merge-button-21')));

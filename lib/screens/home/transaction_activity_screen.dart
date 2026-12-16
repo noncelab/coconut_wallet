@@ -445,7 +445,13 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     final result = <WidgetBuilder>[
       (context) => KeyedSubtree(
         key: const Key('transaction-activity-detail-summary'),
-        child: _SummaryCard(totals: totals, textOf: _text, dateLabelOf: _dateLabel, onOpen: _openTransaction),
+        child: _SummaryCard(
+          hasPending: inPeriod.any((entry) => entry.isPending),
+          totals: totals,
+          textOf: _text,
+          dateLabelOf: _dateLabel,
+          onOpen: _openTransaction,
+        ),
       ),
       (context) => const SizedBox(height: 48),
       (context) => KeyedSubtree(
@@ -780,17 +786,25 @@ class _LegendDot extends StatelessWidget {
 }
 
 class _SummaryCard extends StatelessWidget {
+  final bool hasPending;
   final ActivityDetailTotals totals;
   final String Function(int sats) textOf;
   final String Function(DateTime day) dateLabelOf;
   final ValueChanged<ActivityEntry> onOpen;
 
-  const _SummaryCard({required this.totals, required this.textOf, required this.dateLabelOf, required this.onOpen});
+  const _SummaryCard({
+    required this.hasPending,
+    required this.totals,
+    required this.textOf,
+    required this.dateLabelOf,
+    required this.onOpen,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final copy = t.transaction_activity_screen;
+    Widget note(String text) => Text(text, style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText));
     Widget divider() => Container(height: 1, color: colors.divider);
     Widget line({required Widget label, required String value, Key? valueKey}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -825,6 +839,7 @@ class _SummaryCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(copy.summary_title, style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText)),
+        if (hasPending) ...[const SizedBox(height: 8), note(copy.pending_summary_note)],
         const SizedBox(height: 4),
         line(
           label: kindLabel(colors.receivingColor, copy.filter_received),
@@ -866,6 +881,7 @@ class _SummaryCard extends StatelessWidget {
             value: countAmount(totals.internalCount, totals.internalSats),
             valueKey: const Key('transaction-activity-detail-internal'),
           ),
+          note(copy.internal_summary_note),
         ],
         const SizedBox(height: 20),
         Text(copy.fee_paid, style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText)),
@@ -889,6 +905,7 @@ class _SummaryCard extends StatelessWidget {
           value: rate == null ? '-' : '${rate.toStringAsFixed(1)} ${copy.fee_rate_unit}',
           valueKey: const Key('transaction-activity-detail-fee-rate'),
         ),
+        if (rate != null) ...[note(copy.weighted_rate_note), const SizedBox(height: 12)],
         if (totals.largestReceived != null) ...[
           divider(),
           _LargestRow(

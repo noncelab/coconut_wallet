@@ -205,6 +205,7 @@ class ActivityDetailMath {
     var receivedCount = 0, receivedSats = 0, sentCount = 0, sentSats = 0;
     var organizedCount = 0, organizedSats = 0, organizedUnknown = 0, internalCount = 0, internalSats = 0;
     var feeSats = 0, unknownFee = 0, feeCount = 0;
+    var feeSatsWithSize = 0;
     var vSizeSum = 0.0, rateSum = 0.0;
     ActivityEntry? largestReceived, largestSent;
 
@@ -236,6 +237,8 @@ class ActivityDetailMath {
       }
       feeSats += entry.tx.fee;
       if (entry.tx.vSize > 0) {
+        // 가중 평균의 분자와 분모에는 크기를 알 수 있는 동일한 거래만 포함한다.
+        feeSatsWithSize += entry.tx.fee;
         feeCount++;
         vSizeSum += entry.tx.vSize;
         rateSum += entry.tx.fee / entry.tx.vSize;
@@ -243,7 +246,7 @@ class ActivityDetailMath {
     }
 
     final averageRate = switch (policy.averageFeeRate) {
-      AverageFeeRateMode.totalFeeOverTotalVSize => vSizeSum > 0 ? feeSats / vSizeSum : null,
+      AverageFeeRateMode.totalFeeOverTotalVSize => vSizeSum > 0 ? feeSatsWithSize / vSizeSum : null,
       AverageFeeRateMode.meanOfRates => feeCount > 0 ? rateSum / feeCount : null,
     };
     return ActivityDetailTotals(

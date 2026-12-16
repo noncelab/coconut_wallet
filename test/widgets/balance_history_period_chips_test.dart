@@ -158,10 +158,15 @@ void main() {
       'selection settles immediately with ${accessibleNavigation ? 'accessible navigation' : 'reduced motion'}',
       (tester) async {
         await _show(tester, disableAnimations: !accessibleNavigation, accessibleNavigation: accessibleNavigation);
+        final target = _localChipRect(tester, HomeWidgetPeriod.all);
         await tester.tap(_chip(HomeWidgetPeriod.all));
         await tester.pump();
-        _expectOnChip(await _paintedSelection(tester), _localChipRect(tester, HomeWidgetPeriod.all));
-        expect(tester.binding.hasScheduledFrame, isFalse);
+        // InkWell의 탭 효과와 무관하게 첫 프레임부터 선택 배경이 목표 위치에 머물러야 한다.
+        _expectOnChip(await _paintedSelection(tester), target);
+        await tester.pump(const Duration(milliseconds: 90));
+        _expectOnChip(await _paintedSelection(tester), target);
+        await tester.pumpAndSettle();
+        _expectOnChip(await _paintedSelection(tester), target);
       },
     );
   }

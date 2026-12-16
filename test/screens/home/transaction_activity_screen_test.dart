@@ -5,6 +5,7 @@ import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
+import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/wallet/balance.dart';
@@ -167,6 +168,9 @@ void main() {
   testWidgets('shows summary, fee totals and a date-grouped list with pending and unknown-fee marks', (tester) async {
     await _pump(tester, wallets: [walletA, walletB], records: sample());
 
+    expect(find.text(t.transaction_activity_screen.pending_summary_note), findsOneWidget);
+    expect(find.text(t.transaction_activity_screen.internal_summary_note), findsOneWidget);
+    expect(find.text(t.transaction_activity_screen.weighted_rate_note), findsOneWidget);
     expect(_text(tester, const Key('transaction-activity-detail-received')), '1회 · 0.002 BTC');
     // 확인된 보내기만 센다: bb22, ee55. 대기 중 cc33과 내 지갑 간 이동 ff66은 뺀다.
     expect(_text(tester, const Key('transaction-activity-detail-sent')).startsWith('2회'), isTrue);
@@ -185,6 +189,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a pending receipt alone shows only the pending summary note', (tester) async {
+    await _pump(
+      tester,
+      wallets: [walletA],
+      records: {
+        31: [_tx('pending', TransactionType.received, at: DateTime(2026, 12, 3), amount: 200000, blockHeight: 0)],
+      },
+    );
+    expect(find.text(t.transaction_activity_screen.pending_summary_note), findsOneWidget);
+    expect(find.text(t.transaction_activity_screen.internal_summary_note), findsNothing);
+    expect(find.text(t.transaction_activity_screen.weighted_rate_note), findsNothing);
+    expect(_text(tester, const Key('transaction-activity-detail-received')), '0회');
+  });
+
   testWidgets('summary lines with no transactions show only the count', (tester) async {
     await _pump(
       tester,
@@ -194,6 +212,9 @@ void main() {
       },
     );
 
+    expect(find.text(t.transaction_activity_screen.pending_summary_note), findsNothing);
+    expect(find.text(t.transaction_activity_screen.internal_summary_note), findsNothing);
+    expect(find.text(t.transaction_activity_screen.weighted_rate_note), findsNothing);
     expect(_text(tester, const Key('transaction-activity-detail-received')), '1회 · 0.002 BTC');
     for (final key in ['sent', 'organized']) {
       final text = _text(tester, Key('transaction-activity-detail-$key'));

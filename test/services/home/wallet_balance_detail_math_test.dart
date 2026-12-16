@@ -122,7 +122,7 @@ void main() {
       expect(result.rows.map((row) => row.walletId), [1, 2, 3, 4]);
     });
 
-    test('change order is signed descending, not absolute, and ties fall back to balance then position', () {
+    test('change order is signed descending, not absolute, and ties keep input order', () {
       final result = WalletBalanceDetailMath.compose(
         wallets: wallets,
         excluded: {},
@@ -132,7 +132,19 @@ void main() {
       expect(result.rows.map((row) => row.walletId), [3, 4, 1, 2]);
     });
 
-    test('equal change prefers the larger balance', () {
+    test('wallet type does not override balance or change rank', () {
+      final mixed = [
+        _wallet(1, [0, 0, 0, 10000000], tags: [WalletKindTag.watchOnly]),
+        _wallet(2, [0, 0, 0, 20000000], tags: [WalletKindTag.hot]),
+        _wallet(3, [0, 0, 0, 20000000], tags: [WalletKindTag.watchOnly]),
+      ];
+      for (final sort in WalletBalanceSort.values) {
+        final result = WalletBalanceDetailMath.compose(wallets: mixed, excluded: {}, days: days, sort: sort);
+        expect(result.rows.map((row) => row.walletId), [2, 3, 1]);
+      }
+    });
+
+    test('equal change keeps input order even with different balances', () {
       final result = WalletBalanceDetailMath.compose(
         wallets: [
           _wallet(1, [0, 0, 0, 5]),
@@ -142,7 +154,7 @@ void main() {
         days: days,
         sort: WalletBalanceSort.change,
       );
-      expect(result.rows.map((row) => row.walletId), [2, 1]);
+      expect(result.rows.map((row) => row.walletId), [1, 2]);
     });
   });
 
