@@ -1272,21 +1272,21 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                             }).toList(),
                       )
                       : null,
-              onButtonClicked: () {
+              onButtonClicked: () async {
                 FocusScope.of(context).unfocus();
                 if (isWalletWithoutMfp(_viewModel.selectedWalletItem)) return;
-                if (mounted) {
-                  _viewModel.saveSendInfo();
-                  if (isHotWallet) {
-                    _startHotWalletSigning();
-                    return;
-                  }
-                  Navigator.pushNamed(
-                    context,
-                    AppRouteNames.sendConfirm,
-                    arguments: SendConfirmRouteArgs(currentUnit: _viewModel.currentUnit),
-                  );
+                if (_viewModel.payjoinNeedsFallbackConfirm && !await _confirmSendWithoutPayjoin()) return;
+                if (!context.mounted) return;
+                _viewModel.saveSendInfo();
+                if (isHotWallet) {
+                  _startHotWalletSigning();
+                  return;
                 }
+                Navigator.pushNamed(
+                  context,
+                  AppRouteNames.sendConfirm,
+                  arguments: SendConfirmRouteArgs(currentUnit: _viewModel.currentUnit),
+                );
               },
               isActive:
                   !_isHotWalletSigning &&
@@ -2748,6 +2748,23 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
         backgroundColor: context.coconutColors.surfaceBottomSheet,
       ),
     );
+  }
+
+  Future<bool> _confirmSendWithoutPayjoin() async {
+    var confirmed = false;
+    await showConfirmDialog(
+      context,
+      context.read<PreferenceProvider>().language,
+      t.payjoin.send.cannot_join,
+      t.payjoin.send.low_balance_description,
+      rightButtonText: t.payjoin.send.send_as_normal,
+      onTapRight: () {
+        confirmed = true;
+        Navigator.pop(context);
+      },
+    );
+    if (confirmed) _viewModel.sendWithoutPayjoin();
+    return confirmed;
   }
 
   void _applyIncomingBitcoinUri(String scannedData, int index) {

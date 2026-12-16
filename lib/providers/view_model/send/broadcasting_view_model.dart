@@ -25,7 +25,8 @@ import 'package:coconut_wallet/screens/wallet_detail/transaction_fee_bumping_scr
 import 'package:coconut_wallet/repository/realm/payjoin_session_repository.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_send_attempt.dart';
-import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart' show PayjoinCheckedProposal;
+import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart'
+    show PayjoinCheckedProposal, payjoinSenderDustLimit, payjoinSenderFeeContribution;
 import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_signing_service.dart';
 import 'package:coconut_wallet/utils/balance_format_util.dart';
@@ -255,7 +256,13 @@ class BroadcastingViewModel extends ChangeNotifier {
   /// The receiver's BIP 21 URI when this send tries a payjoin first.
   String? get payjoinUri => _isPayjoinTurnedOff ? null : _offeredPayjoinUri;
 
-  String? get _offeredPayjoinUri => feeBumpingType == null && !isFromSignedDraft ? _sendInfoProvider.payjoinUri : null;
+  String? get _offeredPayjoinUri =>
+      feeBumpingType == null && !isFromSignedDraft && _changeCoversPayjoinFee ? _sendInfoProvider.payjoinUri : null;
+
+  bool get _changeCoversPayjoinFee {
+    final cap = payjoinSenderFeeContribution(feeRate ?? 1);
+    return _changeOutputAmounts.any((amount) => amount >= cap + payjoinSenderDustLimit);
+  }
 
   bool _isPayjoinTurnedOff = false;
 
@@ -263,8 +270,8 @@ class BroadcastingViewModel extends ChangeNotifier {
 
   /// 받는 사람 입력 하나(P2WPKH 68 vB)만큼, 보내는 쪽이 더 낼 수 있는 수수료 상한
   int get payjoinFeeCap {
-    if (payjoinUri == null || _changeOutputAmounts.isEmpty) return 0;
-    return (68 * (feeRate ?? 1)).ceil();
+    if (payjoinUri == null) return 0;
+    return payjoinSenderFeeContribution(feeRate ?? 1);
   }
 
   /// 사용자가 한 번 더 서명하는 지갑, 지갑을 아직 모르면 false

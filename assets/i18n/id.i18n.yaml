@@ -2320,6 +2320,8 @@ payjoin:
     no_answer: "Penerima tidak merespons"
     cannot_join: "Tidak dapat mengirim dengan Payjoin"
     same_wallet: "Ke dompet yang sama dikirim tanpa Payjoin"
+    low_balance_description: "Saldo tidak cukup untuk biaya tambahan dari koin penerima. Kirim sebagai transaksi biasa?"
+    send_as_normal: "Kirim biasa"
     done_fee(fee): "Anda membayar biaya tambahan sebesar $fee"
     fallback_reason: "Transaksi dikirim seperti biasa karena penerima tidak merespons"
     flow_receiver_coin: "Koin penerima"

@@ -2305,6 +2305,8 @@ payjoin:
     no_answer: "Der Empfänger antwortet nicht"
     cannot_join: "Senden mit Payjoin nicht möglich"
     same_wallet: "An dieselbe Wallet ohne Payjoin senden"
+    low_balance_description: "Dein Guthaben reicht nicht für die zusätzliche Gebühr durch die Coin des Empfängers. Als normale Transaktion senden?"
+    send_as_normal: "Normal senden"
     done_fee(fee): "$fee mehr Gebühr gezahlt"
     fallback_reason: "Der Empfänger hat nicht geantwortet, daher normal gesendet"
     flow_receiver_coin: "Münze des Empfängers"

@@ -140,6 +140,12 @@ void main() {
     expect(satPerVbToSatPerKwu(0.1), 25);
   });
 
+  test("the sender's fee contribution pays one P2WPKH input at its own fee rate", () {
+    expect(payjoinSenderFeeContribution(1), 68);
+    expect(payjoinSenderFeeContribution(0.85), 58);
+    expect(payjoinSenderFeeContribution(2.5), 170);
+  });
+
   test('a receiver session with no sender yet can be cancelled without a fallback', () async {
     receiverUri();
     final receiver = PayjoinReceiver(

@@ -2307,6 +2307,8 @@ payjoin:
     no_answer: "Quien recibe no responde"
     cannot_join: "No se puede enviar con Payjoin"
     same_wallet: "A la misma billetera se envía sin Payjoin"
+    low_balance_description: "Tu saldo no alcanza para la comisión extra por la moneda del destinatario. ¿Enviar como transacción normal?"
+    send_as_normal: "Enviar normal"
     done_fee(fee): "Pagaste $fee más de comisión"
     fallback_reason: "Quien recibe no respondió y se envió de forma normal"
     flow_receiver_coin: "Moneda de quien recibe"

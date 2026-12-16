@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart'
+    show payjoinSenderDustLimit, payjoinSenderFeeContribution;
 import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
 import 'package:coconut_wallet/constants/dust_constants.dart';
 import 'package:coconut_wallet/core/transaction/transaction_builder.dart';
@@ -832,6 +834,22 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     if (isPayjoinToSendingWallet(recipientIndex)) return null;
     final wallet = _selectedWalletItem;
     return _recipientList.length == 1 && wallet != null && payjoinSignerOf(wallet) != null;
+  }
+
+  bool get payjoinNeedsFallbackConfirm {
+    final transaction = _txBuildResult?.transaction;
+    if (_payjoinUriForSend == null || transaction == null) return false;
+    final cap = payjoinSenderFeeContribution(double.tryParse(_feeRateText) ?? 1);
+    return !transaction.outputs.any(
+      (output) => output.isChangeOutput == true && output.amount >= cap + payjoinSenderDustLimit,
+    );
+  }
+
+  void sendWithoutPayjoin() {
+    for (final recipient in _recipientList) {
+      recipient.payjoinUri = null;
+    }
+    notifyListeners();
   }
 
   bool isPayjoinToSendingWallet(int recipientIndex) {

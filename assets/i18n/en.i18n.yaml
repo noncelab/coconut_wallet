@@ -2305,6 +2305,8 @@ payjoin:
     no_answer: "The receiver isn't answering"
     cannot_join: "Can't send with Payjoin"
     same_wallet: "Sending to the same wallet without Payjoin"
+    low_balance_description: "Your balance can't cover the extra fee from the receiver's coin. Send as a regular transaction?"
+    send_as_normal: "Send as regular"
     done_fee(fee): "Paid $fee more in fees"
     fallback_reason: "The receiver didn't respond, so it was sent normally"
     flow_receiver_coin: "Receiver's coin"

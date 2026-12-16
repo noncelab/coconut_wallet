@@ -2304,6 +2304,8 @@ payjoin:
     no_answer: "受け取る人が応答していません"
     cannot_join: "Payjoinで送れません"
     same_wallet: "同じウォレットへはPayjoinなしで送ります"
+    low_balance_description: "受取人のコインが加わると増える手数料を払う残高が足りません。通常の取引で送りますか？"
+    send_as_normal: "通常の取引で送る"
     done_fee(fee): "手数料を $fee 多く払いました"
     fallback_reason: "受け取る人が応答しなかったため通常の送金で送りました"
     flow_receiver_coin: "受取人のコイン"

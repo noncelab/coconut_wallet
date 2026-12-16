@@ -2305,6 +2305,8 @@ payjoin:
     no_answer: "ผู้รับไม่ตอบกลับ"
     cannot_join: "ส่งด้วย Payjoin ไม่ได้"
     same_wallet: "ส่งไปยังกระเป๋าเดียวกันโดยไม่ใช้ Payjoin"
+    low_balance_description: "ยอดคงเหลือไม่พอจ่ายค่าธรรมเนียมที่เพิ่มขึ้นจากเหรียญของผู้รับ ส่งเป็นธุรกรรมปกติไหม"
+    send_as_normal: "ส่งแบบปกติ"
     done_fee(fee): "จ่ายค่าธรรมเนียมเพิ่ม $fee แล้ว"
     fallback_reason: "ผู้รับไม่ตอบกลับ จึงส่งแบบปกติแล้ว"
     flow_receiver_coin: "เหรียญของผู้รับ"

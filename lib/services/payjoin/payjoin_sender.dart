@@ -208,3 +208,10 @@ class PayjoinSessionExpired implements Exception {
 
 /// payjoin takes fee rates in sat/kwu; one virtual byte is four weight units.
 int satPerVbToSatPerKwu(double satPerVb) => (satPerVb * 250).ceil();
+
+int payjoinSenderFeeContribution(double feeRateSatPerVb) =>
+    (satPerVbToSatPerKwu(feeRateSatPerVb) * _p2wpkhInputWeight + 999) ~/ 1000;
+
+const _p2wpkhInputWeight = 272;
+
+const payjoinSenderDustLimit = 294;
