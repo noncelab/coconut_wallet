@@ -715,7 +715,7 @@ wallet_add_scanner_screen:
     step2: "2. "
     step2_em: " Export Wallet"
     step3: "3. "
-    step3_em: " Sparrow"
+    step3_em: " Sparrow Wallet"
     step4: "4. "
     step4_preposition: "กดปุ่ม "
     step4_em: "QR "
