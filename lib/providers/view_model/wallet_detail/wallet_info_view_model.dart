@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/core/bip/129/signer_bsms.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
@@ -301,7 +302,8 @@ class WalletInfoViewModel extends ChangeNotifier {
 
   PayjoinUnavailableReason? get payjoinBlocker => payjoinUnavailableReason(_walletItemBase);
 
-  bool get payjoinReceiveNeedsSignature => payjoinWaitsForUserSignature(_walletItemBase);
+  bool get payjoinReceiveNeedsSignature =>
+      payjoinReceiveWaitsForUser(_walletItemBase, isAppLocked: _sharedPrefs.getBool(SharedPrefKeys.kIsSetPin));
 
   bool get isPayjoinReceiveOn => payjoinBlocker == null && _sharedPrefs.isPayjoinReceiveEnabled(_walletId);
 

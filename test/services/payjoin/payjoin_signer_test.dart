@@ -56,6 +56,13 @@ void main() {
     expect(payjoinWaitsForUserSignature(singleSig()), isTrue);
   });
 
+  test('the app lock makes every receiver signature wait for the user', () {
+    expect(payjoinReceiveWaitsForUser(singleSig(passphraseAtSigning: false), isAppLocked: false), isFalse);
+    expect(payjoinReceiveWaitsForUser(singleSig(passphraseAtSigning: false), isAppLocked: true), isTrue);
+    expect(payjoinReceiveWaitsForUser(singleSig(passphraseAtSigning: true), isAppLocked: false), isTrue);
+    expect(payjoinReceiveWaitsForUser(singleSig(), isAppLocked: false), isTrue);
+  });
+
   test('a watch-only wallet from Coconut Vault signs with the vault', () {
     expect(payjoinSignerOf(singleSig()), PayjoinSigner.airGapped);
   });

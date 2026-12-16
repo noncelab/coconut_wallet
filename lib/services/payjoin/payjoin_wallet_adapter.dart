@@ -1,12 +1,14 @@
 import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/payjoin_session_repository.dart';
 import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
+import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_signing_service.dart';
@@ -22,9 +24,10 @@ abstract final class PayjoinReceiveValues {
 /// Answers a receive session's questions from one wallet's own data.
 ///
 /// Only single-signature P2WPKH wallets take part. A hot wallet that keeps
-/// its passphrase signs its input at once; a watch-only wallet, or a hot
-/// wallet that asks for its passphrase, returns no signature and leaves the
-/// session waiting for the user.
+/// its passphrase signs its input at once while the app has no lock; a
+/// watch-only wallet, a hot wallet that asks for its passphrase, or any hot
+/// wallet behind the app lock returns no signature and leaves the session
+/// waiting for the user.
 class WalletPayjoinReceiver implements PayjoinReceiverWallet {
   WalletPayjoinReceiver({
     required this.walletId,
@@ -33,10 +36,12 @@ class WalletPayjoinReceiver implements PayjoinReceiverWallet {
     required NodeProvider node,
     required PayjoinSessionRepository sessions,
     HotWalletSigningService? signer,
+    bool Function()? isAppLocked,
   }) : _wallets = wallets,
        _node = node,
        _sessions = sessions,
-       _signer = signer ?? HotWalletSigningService();
+       _signer = signer ?? HotWalletSigningService(),
+       _isAppLocked = isAppLocked ?? _appLockFromPrefs;
 
   final int walletId;
   final String sessionId;
@@ -44,6 +49,9 @@ class WalletPayjoinReceiver implements PayjoinReceiverWallet {
   final NodeProvider _node;
   final PayjoinSessionRepository _sessions;
   final HotWalletSigningService _signer;
+  final bool Function() _isAppLocked;
+
+  static bool _appLockFromPrefs() => SharedPrefsRepository().getBool(SharedPrefKeys.kIsSetPin);
 
   @override
   bool isOwnedOutpoint(String txid, int vout) => _wallets.getUtxoState(walletId, getUtxoId(txid, vout)) != null;
@@ -95,7 +103,10 @@ class WalletPayjoinReceiver implements PayjoinReceiverWallet {
   Future<String?> signProposal(String psbt) async {
     final walletItem = _wallets.getWalletById(walletId);
     final metadata = walletItem.hotWalletMetadata;
-    if (metadata == null || metadata.enterPassphraseWhenSigning || walletItem.walletBase is! SingleSignatureWallet) {
+    if (metadata == null ||
+        metadata.enterPassphraseWhenSigning ||
+        walletItem.walletBase is! SingleSignatureWallet ||
+        _isAppLocked()) {
       return null;
     }
     return signReceiverProposal(walletItem, psbt, signer: _signer);

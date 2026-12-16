@@ -41,6 +41,8 @@ mixin PayjoinReceiveSigning {
     }
   }
 
+  bool get signsWithAppLock => signingWallet != null && payjoinSignerOf(signingWallet!) == PayjoinSigner.hotWallet;
+
   Future<bool> validatePassphrase(Uint8List passphrase) {
     final metadata = signingWallet?.hotWalletMetadata;
     final wallet = signingWallet?.walletBase;
@@ -55,7 +57,11 @@ mixin PayjoinReceiveSigning {
   }
 
   /// 입력받은 패스프레이즈로 보낸 사람의 거래에 서명해 세션에 넘긴다
-  Future<void> signWithPassphrase(Uint8List passphrase) async {
+  Future<void> signWithPassphrase(Uint8List passphrase) => _signWithHotWallet(passphrase: passphrase);
+
+  Future<void> signWithStoredKey() => _signWithHotWallet();
+
+  Future<void> _signWithHotWallet({Uint8List? passphrase}) async {
     final wallet = signingWallet;
     final psbt = psbtToSign;
     if (wallet == null || psbt == null) return;

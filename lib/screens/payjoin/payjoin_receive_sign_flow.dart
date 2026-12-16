@@ -5,6 +5,7 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_receive_signing.dart';
+import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
 import 'package:coconut_wallet/screens/payjoin/payjoin_vault_sign_screen.dart';
 import 'package:coconut_wallet/screens/send/hot_wallet_passphrase_input_sheet.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_psbt.dart' show finalizeDeviceSignedPsbt;
@@ -18,6 +19,10 @@ Future<void> signPayjoinReceive(BuildContext context, PayjoinReceiveSigning payj
   if (psbtToSign == null || wallet == null || payjoin.isSigning) return;
   if (payjoin.signsWithPassphrase) {
     await _signWithPassphrase(context, payjoin);
+    return;
+  }
+  if (payjoin.signsWithAppLock) {
+    await _signWithAppLock(context, payjoin);
     return;
   }
   final signed = await Navigator.push<String>(
@@ -53,6 +58,14 @@ Future<void> _runSigning(BuildContext context, PayjoinReceiveSigning payjoin, Fu
       level: CoconutToastLevel.warning,
     );
   }
+}
+
+Future<void> _signWithAppLock(BuildContext context, PayjoinReceiveSigning payjoin) async {
+  final authenticated = await AppGuard.runWithoutPrivacyScreen(
+    () => FlutterHotWalletAuthenticator(context).authenticate(),
+  );
+  if (!authenticated || !context.mounted) return;
+  await _runSigning(context, payjoin, () => AppGuard.runWithoutPrivacyScreen(payjoin.signWithStoredKey));
 }
 
 Future<void> _signWithPassphrase(BuildContext context, PayjoinReceiveSigning payjoin) async {

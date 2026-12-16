@@ -135,19 +135,30 @@ void main() {
     expect(node.fetched, ['settled', 'mined']);
   });
 
-  WalletPayjoinReceiver receiverOf(SinglesigWalletItem wallet, _Signer signer) => WalletPayjoinReceiver(
-    walletId: 1,
-    sessionId: 's',
-    wallets: _Wallets({}, wallet),
-    node: _Node(),
-    sessions: _Sessions(),
-    signer: signer,
-  );
+  WalletPayjoinReceiver receiverOf(SinglesigWalletItem wallet, _Signer signer, {bool appLocked = false}) =>
+      WalletPayjoinReceiver(
+        walletId: 1,
+        sessionId: 's',
+        wallets: _Wallets({}, wallet),
+        node: _Node(),
+        sessions: _Sessions(),
+        signer: signer,
+        isAppLocked: () => appLocked,
+      );
 
   test('a hot wallet that keeps its passphrase signs the proposal at once', () async {
     final signer = _Signer();
     expect(await receiverOf(_hotWallet(passphraseAtSigning: false), signer).signProposal('psbt'), 'signed');
     expect(signer.requests.single.passphrase, isNull);
+  });
+
+  test('a hot wallet behind the app lock leaves the proposal for the user', () async {
+    final signer = _Signer();
+    expect(
+      await receiverOf(_hotWallet(passphraseAtSigning: false), signer, appLocked: true).signProposal('psbt'),
+      isNull,
+    );
+    expect(signer.requests, isEmpty);
   });
 
   test('a hot wallet that asks for its passphrase leaves the proposal for the user', () async {
