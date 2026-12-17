@@ -68,11 +68,8 @@ class ArkWalletSettingsScreen extends StatelessWidget {
                   title: t.ark_wallet.vtxos,
                   onPressed: () => ArkVtxoListScreen.open(context),
                   subWidget: Text(
-                    wallet.vtxosToRenew.isNotEmpty ? t.ark_wallet.renew_needed : '${wallet.vtxos.length}',
-                    style:
-                        wallet.vtxosToRenew.isNotEmpty
-                            ? CoconutTypography.body2_14_Bold.setColor(colors.appLockWarningBackground)
-                            : CoconutTypography.body2_14_Number.setColor(colors.tertiaryText),
+                    '${wallet.vtxos.length}',
+                    style: CoconutTypography.body2_14_Number.setColor(colors.tertiaryText),
                   ),
                 ),
                 InfoMenuRow(
@@ -102,7 +99,7 @@ class ArkWalletSettingsScreen extends StatelessWidget {
                     subWidget: Text(
                       wallet.remindersOff ? t.ark_wallet.reminder_off : t.ark_wallet.reminder_on,
                       style:
-                          wallet.remindersOff
+                          wallet.remindersOff && wallet.hasActiveExit
                               ? CoconutTypography.body2_14_Bold.setColor(colors.appLockWarningBackground)
                               : CoconutTypography.body2_14.setColor(colors.tertiaryText),
                     ),

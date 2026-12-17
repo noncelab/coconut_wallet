@@ -161,7 +161,9 @@ class _ArkFillViewState extends State<_ArkFillView> {
                   toBalance: sats(context.select<ArkWalletProvider, int>((wallet) => wallet.balance.spendable)),
                   arrival: viewModel.arrivalSats == null ? null : sats(viewModel.arrivalSats!),
                   arrivalDetail:
-                      confirmations == null ? null : t.ark_wallet.fill_wait(time: arkBlocksText(confirmations)),
+                      confirmations == null
+                          ? t.ark_wallet.fill_wait_plain
+                          : t.ark_wallet.fill_wait(time: arkBlocksText(confirmations)),
                 ),
               ],
             ),
@@ -181,7 +183,8 @@ class _ArkFillViewState extends State<_ArkFillView> {
   Future<void> _fill(ArkFillViewModel viewModel) {
     final unit = context.read<ArkWalletProvider>().unit;
     String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
-    final blocks = arkBlocksText(viewModel.requiredConfirmations ?? 1);
+    final confirmations = viewModel.requiredConfirmations;
+    final blocks = confirmations == null ? null : arkBlocksText(confirmations);
     final walletName = context.read<WalletProvider>().getWalletById(walletId).name;
     final boardFee = viewModel.boardFee ?? 0;
     Uint8List? passphrase;
@@ -194,7 +197,8 @@ class _ArkFillViewState extends State<_ArkFillView> {
           running: t.ark_wallet.fill_running,
           failed: t.ark_wallet.fill_result_failed,
           button: t.ark_wallet.fill,
-          doneDescription: t.ark_wallet.fill_result_desc(time: blocks),
+          doneDescription:
+              blocks == null ? t.ark_wallet.fill_result_desc_plain : t.ark_wallet.fill_result_desc(time: blocks),
         ),
         icon: FeatureArkIconPath.txFilling,
         amountSats: viewModel.arrivalSats ?? 0,
@@ -204,7 +208,10 @@ class _ArkFillViewState extends State<_ArkFillView> {
           if (boardFee > 0) ArkInfoRow(label: t.ark_wallet.fee_server, value: sats(boardFee), isNumber: true),
           ArkInfoRow(label: t.ark_wallet.move_total, value: sats(viewModel.spendSats ?? 0), isNumber: true),
         ],
-        arrivalRow: ArkInfoRow(label: t.ark_wallet.arrives, value: t.ark_wallet.after_blocks(blocks: blocks)),
+        arrivalRow: ArkInfoRow(
+          label: t.ark_wallet.arrives,
+          value: blocks == null ? t.ark_wallet.after_confirmed : t.ark_wallet.after_blocks(blocks: blocks),
+        ),
         authenticate: (context) async {
           if (!viewModel.source.needsPassphrase) return authenticateArkMove(context);
           passphrase = await _askPassphrase(context, viewModel);

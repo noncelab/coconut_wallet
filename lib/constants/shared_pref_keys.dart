@@ -170,6 +170,9 @@ class SharedPrefKeys {
   /// 진행 중이거나 끝난 서버 없이 출금 하나
   static const String kArkWalletExit = 'ark_wallet_exit_v1';
 
+  /// 아크 출금 알림 권한을 시스템 창으로 물은 적 있음
+  static const String kArkNotificationAsked = 'ark_notification_asked';
+
   /// 화면에서 치운 지난 서버 없이 출금들, 거래 상세에서 찾아 씀
   static const String kArkWalletExitHistory = 'ark_wallet_exit_history_v1';
 

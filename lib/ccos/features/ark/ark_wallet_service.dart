@@ -269,7 +269,7 @@ class ArkWalletService implements ArkWalletBackend {
   @override
   Future<void> sync(String fingerprint) => withWallet(fingerprint, (wallet) async {
     try {
-      await _limited(wallet.maintenanceDelegated());
+      await _limited(wallet.maintenance());
     } finally {
       await wallet.syncExits();
       await _closeClaimedExits(wallet);
@@ -305,18 +305,8 @@ class ArkWalletService implements ArkWalletBackend {
   }
 
   @override
-  Future<List<String>> expiringVtxoIds(String fingerprint, int withinBlocks) => withServer(
-    fingerprint,
-    (wallet) async => (await wallet.getExpiringVtxos(thresholdBlocks: withinBlocks)).map((vtxo) => vtxo.id).toList(),
-  );
-
-  @override
   Future<Set<String>> renewingVtxoIds(String fingerprint) =>
       withWallet(fingerprint, (wallet) async => (await wallet.pendingRoundInputVtxos()).map((vtxo) => vtxo.id).toSet());
-
-  @override
-  Future<int> estimateRenewFee(String fingerprint, List<String> vtxoIds) =>
-      withServer(fingerprint, (wallet) async => (await wallet.estimateRefreshFee(vtxoIds: vtxoIds)).feeSats);
 
   @override
   Future<ArkBoardTerms> boardTerms(String fingerprint) => withServer(fingerprint, (wallet) async {
@@ -333,7 +323,12 @@ class ArkWalletService implements ArkWalletBackend {
   @override
   Future<ArkBoardFunding> boardFunding(String fingerprint) => withServer(fingerprint, (wallet) async {
     final info = await wallet.boardFundingAddress(expiryHeight: null);
-    return ArkBoardFunding(address: info.address, expiryHeight: info.expiryHeight, userPubkey: info.userPubkey);
+    return ArkBoardFunding(
+      address: info.address,
+      expiryHeight: info.expiryHeight,
+      userPubkey: info.userPubkey,
+      barkInfo: info,
+    );
   });
 
   @override
@@ -342,17 +337,7 @@ class ArkWalletService implements ArkWalletBackend {
 
   @override
   Future<void> board(String fingerprint, {required String unsignedPsbtBase64, required ArkBoardFunding funding}) =>
-      withServer(
-        fingerprint,
-        (wallet) => wallet.boardPsbt(
-          psbtBase64: unsignedPsbtBase64,
-          funding: bark.BoardFundingInfo(
-            address: funding.address,
-            expiryHeight: funding.expiryHeight,
-            userPubkey: funding.userPubkey,
-          ),
-        ),
-      );
+      withServer(fingerprint, (wallet) => wallet.boardPsbt(psbtBase64: unsignedPsbtBase64, funding: funding.barkInfo!));
 
   @override
   Future<String> broadcastTx(String fingerprint, String txHex) =>
@@ -510,10 +495,6 @@ class ArkWalletService implements ArkWalletBackend {
       withServer(fingerprint, (wallet) async => (await wallet.arkInfo())?.vtxoLifetime);
 
   @override
-  Future<void> renew(String fingerprint, List<String> vtxoIds) =>
-      withServer(fingerprint, (wallet) => wallet.refreshVtxosDelegated(vtxoIds: vtxoIds));
-
-  @override
   Future<List<ArkMovement>> history(String fingerprint) => withWallet(fingerprint, (wallet) async {
     final history = (await wallet.history()).map(ArkMovement.fromBark).toList();
     return [
@@ -656,6 +637,7 @@ class ArkWalletService implements ArkWalletBackend {
       serverAddress: ArkServerConfig.serverUrl,
       esploraAddress: ArkServerConfig.esploraUrl,
       daemonManualSync: true,
+      autoRefreshStrategy: bark.AutoRefreshStrategy.delegated,
     );
     final exitFeeWallet = await bark.OnchainWallet.default_(
       network: _network(),

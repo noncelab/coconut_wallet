@@ -75,11 +75,10 @@ class _DeepLinkListenerState extends State<DeepLinkListener> {
   }
 
   void _onNotificationTap(String payload) {
-    final showExit = payload == LocalArkExpiryReminder.exitPayload;
-    if (!mounted || (payload != LocalArkExpiryReminder.payload && !showExit)) return;
+    if (!mounted || payload != LocalArkExpiryReminder.exitPayload) return;
     if (!context.read<ArkWalletProvider>().hasWallet) return;
     final navigator = widget.navigatorKey.currentState;
-    if (navigator != null) ArkFeature.openWalletFrom(navigator, showExit: showExit);
+    if (navigator != null) ArkFeature.openWalletFrom(navigator, showExit: true);
   }
 
   Future<void> _consumePendingBitcoinUri() async {

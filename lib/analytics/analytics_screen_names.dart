@@ -44,6 +44,7 @@ class AnalyticsScreenNames {
   static const String ccosArkWalletReceiveWays = 'ccos-ark-wallet-receive-ways';
   static const String ccosArkWalletReceiveAmount = 'ccos-ark-wallet-receive-amount';
   static const String ccosArkWalletConsent = 'ccos-ark-wallet-consent';
+  static const String ccosArkWalletExitReminders = 'ccos-ark-wallet-exit-reminders';
   static const String ccosArkWalletRestore = 'ccos-ark-wallet-restore';
 
   static const String glossary = 'glossary';

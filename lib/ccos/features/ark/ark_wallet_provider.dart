@@ -71,9 +71,6 @@ class ArkWalletProvider extends ChangeNotifier {
   final bool _autoSync;
   final ArkExpiryReminder? _reminder;
 
-  /// 알림을 맞춘 가장 이른 만료 높이, 지운 뒤면 0
-  String? _remindedHeights;
-
   ArkWalletInfo? _info;
   BitcoinUnit _unit;
   ArkExitSession? _exit;
@@ -193,7 +190,6 @@ class ArkWalletProvider extends ChangeNotifier {
   int? _tipHeight;
   int? _vtxoLifetime;
   bool _serverInfoMissing = false;
-  List<String> _expiringIds = const [];
   Set<String> _renewingIds = const {};
   Map<int, String>? _memos;
   ArkBoardTerms? _boardTerms;
@@ -204,8 +200,11 @@ class ArkWalletProvider extends ChangeNotifier {
   static const _normalSync = Duration(seconds: 30);
   static const _invoiceSync = Duration(seconds: 3);
 
-  /// 자동 갱신이 이만큼 남을 때까지 안 되면 직접 갱신하라고 안내, 메인넷 약 하루(Noah와 같음)
-  static const renewWindowBlocks = 144;
+  /// 서버가 예약된 갱신을 하는 때(만료 전 블록). bark 기본값 메인넷 216 - 72, 그 밖 36 - 12
+  static int get renewWindowBlocks => NetworkType.currentNetworkType.isTestnet ? 24 : 144;
+
+  /// 서버가 예약된 갱신을 이때까지 안 하면 서버 없이 출금해야 함. bark 기본값 메인넷 216 - 72 - 24, 그 밖 36 - 12 - 12
+  static int get renewMissedBlocks => NetworkType.currentNetworkType.isTestnet ? 12 : 120;
 
   ArkWalletInfo? get info => _info;
 
@@ -278,26 +277,27 @@ class ArkWalletProvider extends ChangeNotifier {
   int? get tipHeight => _tipHeight;
   bool isRenewing(String vtxoId) => _renewingIds.contains(vtxoId);
 
-  /// 하루 안에 만료되는데 아직 갱신되지 않은 VTXO. 이미 만료된 것도 넣음(서버가 받아 주면 갱신으로 되찾음)
-  List<ArkVtxo> get vtxosToRenew => [
-    for (final vtxo in _vtxos)
-      if (_expiringIds.contains(vtxo.id) && !vtxo.isLocked && !isRenewing(vtxo.id) && !isExiting(vtxo.id)) vtxo,
-  ];
+  /// 서버가 예약된 갱신을 하지 않아 서버 없이 출금해야 하는 VTXO 중 가장 먼저 만료되는 것까지 남은 블록.
+  /// 혼자 갱신할 수 없는 더스트는 뺌
+  int? get renewMissedBlocksLeft {
+    for (final vtxo in _vtxos) {
+      final left = vtxo.blocksLeft(_tipHeight);
+      if (left == null || left > renewMissedBlocks) return null;
+      if (left <= 0 || vtxo.isLocked || vtxo.amountSats < ArkVtxo.minRenewSats) continue;
+      if (isRenewing(vtxo.id) || isExiting(vtxo.id)) continue;
+      return left;
+    }
+    return null;
+  }
 
   /// 진행 중인 서버 없이 출금에 들어간 VTXO. 갱신하면 출금이 깨짐
   bool isExiting(String vtxoId) => (_exit?.isActive ?? false) && _exit!.vtxoIds.contains(vtxoId);
-  bool get hasExpiredToRenew => vtxosToRenew.any((vtxo) => (vtxo.blocksLeft(_tipHeight) ?? 1) <= 0);
 
   /// 서버가 새 VTXO에 주는 수명(블록), 수명 막대에 씀
   int? get vtxoLifetime => _vtxoLifetime;
 
   /// bark의 로컬 조회에서 서버 정보가 없다고 확인했는지
   bool get isServerInfoMissing => _serverInfoMissing;
-
-  int get renewAmount => vtxosToRenew.fold(0, (sum, vtxo) => sum + vtxo.amountSats);
-
-  /// 갱신이 필요한 VTXO만으로 갱신할 수 있음
-  bool get canRenewDue => vtxosToRenew.isNotEmpty && renewAmount >= ArkVtxo.minRenewSats;
 
   /// 인보이스를 보여 주는 동안은 받은 결제를 빨리 수령하도록 짧게
   Duration get syncInterval => _awaitedInvoices.isEmpty && !_hasPendingLightningSend ? _normalSync : _invoiceSync;
@@ -480,14 +480,9 @@ class ArkWalletProvider extends ChangeNotifier {
     } catch (error) {
       Logger.error('ArkWalletProvider: failed to read VTXOs: $error');
     }
-    try {
-      _expiringIds = await _server(() => _backend.expiringVtxoIds(fingerprint, renewWindowBlocks));
-    } catch (error) {
-      Logger.error('ArkWalletProvider: failed to read VTXO renewal from the server: $error');
-    }
     if (_vtxoLifetime == null) await _readServerInfo(fingerprint);
     notifyListeners();
-    await _updateReminder();
+    await _readRemindersAllowed();
   }
 
   Future<void> _readServerInfo(String fingerprint) async {
@@ -502,66 +497,32 @@ class ArkWalletProvider extends ChangeNotifier {
     }
   }
 
-  /// 갱신 알림을 띄울 수 없음. 앱이 꺼져 있으면 만료 전에 알려 줄 수 없어 홈에서 안내
-  bool get remindersOff => _remindersAllowed == false;
-  bool get remindersOn => _remindersAllowed == true;
-  bool? _remindersAllowed;
+  /// 서버 없이 출금 알림을 띄울 수 없음
+  bool get remindersOff => _notificationAccess != null && _notificationAccess != ArkNotificationAccess.allowed;
+  bool get remindersOn => _notificationAccess == ArkNotificationAccess.allowed;
 
-  /// 알림을 켜도록 물음(이미 거절했으면 앱 설정)
+  /// 시스템 권한 창을 다시 띄울 수 없어 앱 설정에서 켜야 함
+  bool get remindersBlocked => _notificationAccess == ArkNotificationAccess.blocked;
+  ArkNotificationAccess? _notificationAccess;
+
+  /// 알림 허용을 물음. 시스템 창을 다시 띄울 수 없으면 앱 설정을 염
   Future<void> allowReminders() async {
     final reminder = _reminder;
     if (reminder == null) return;
-    _remindersAllowed = await reminder.askToAllow();
-    notifyListeners();
+    if (_notificationAccess == ArkNotificationAccess.blocked) {
+      await reminder.openSettings();
+    } else {
+      await reminder.askToAllow();
+    }
+    await _readRemindersAllowed();
   }
 
   Future<void> _readRemindersAllowed() async {
-    final allowed = await _reminder?.isAllowed();
-    if (allowed == _remindersAllowed) return;
-    _remindersAllowed = allowed;
+    final access = await _reminder?.access();
+    if (access == _notificationAccess) return;
+    _notificationAccess = access;
     notifyListeners();
   }
-
-  /// 앱을 열면 갱신되는 구간(만료 [renewWindowBlocks] 전부터) 안에서 알리는 때. 만료까지 남은 블록
-  static const reminderBlocksBeforeExpiry = [renewWindowBlocks, 72, 36];
-
-  /// 아직 갱신이 필요한 VTXO 중 가장 먼저 만료되는 것에 맞춰 알림 여러 번(블록 하나 10분으로 셈). 지난 때는 빼고,
-  /// 모두 지났으면 만료까지 절반 남았을 때 한 번. 만료됐거나 혼자 갱신할 수 없는 더스트는 빼서 알림을 막지 않게 함
-  Future<void> _updateReminder() async {
-    await _readRemindersAllowed();
-    final tip = _tipHeight;
-    if (tip == null) return;
-    int? expiry;
-    for (final vtxo in _vtxos) {
-      final left = vtxo.expiryHeight - tip;
-      if (isRenewing(vtxo.id) || left < 2 || vtxo.amountSats < ArkVtxo.minRenewSats) continue;
-      if (expiry == null || vtxo.expiryHeight < expiry) expiry = vtxo.expiryHeight;
-    }
-    final heights = <int>[];
-    if (expiry != null) {
-      heights.addAll(reminderBlocksBeforeExpiry.map((blocks) => expiry! - blocks).where((height) => height > tip));
-      if (heights.isEmpty) heights.add(tip + (expiry - tip) ~/ 2);
-    }
-    final key = heights.join(',');
-    if (key == _remindedHeights) return;
-    _remindedHeights = key;
-    final now = DateTime.now();
-    await _reminder?.remindAt([for (final height in heights) now.add(const Duration(minutes: 10) * (height - tip))]);
-  }
-
-  Future<int> estimateRenewFee(List<String> vtxoIds) =>
-      _serial(() => _server(() => _backend.estimateRenewFee(_info!.fingerprint, vtxoIds)));
-
-  Future<void> renew(List<String> vtxoIds) => _serial(() async {
-    final fingerprint = _info!.fingerprint;
-    final renewable = [
-      for (final id in vtxoIds)
-        if (!isExiting(id)) id,
-    ];
-    if (renewable.isEmpty) return;
-    await _server(() => _backend.renew(fingerprint, renewable));
-    await _loadVtxos(fingerprint);
-  });
 
   /// 복구가 다시 찾은 출금은 동기화를 거쳐야 끝난 것으로 바뀌고, 한 번으로는 다 바뀌지 않음. 부풀려진 잔액이 머무는 시간을 줄이려고 출금 중 금액이 그대로일 때까지 되풀이
   Future<void> _syncRecovered(String fingerprint) async {
@@ -803,9 +764,11 @@ class ArkWalletProvider extends ChangeNotifier {
       _boardTerms ??= await _server<ArkBoardTerms>(() => _backend.boardTerms(_info!.fingerprint));
 
   /// 보딩 주소. 보딩을 등록할 때까지 같은 주소(새로 받을 때마다 아크 키를 하나 씀)
-  Future<ArkBoardFunding> boardFunding() => _serial(
-    () async => _boardFunding ??= await _server<ArkBoardFunding>(() => _backend.boardFunding(_info!.fingerprint)),
-  );
+  /// bark 0.9.2부터 주소를 받은 뒤 10분 안에 등록해야 하고 주소 하나에 등록 한 번이라, 등록 직전에는 [fresh]로 새로 받음
+  Future<ArkBoardFunding> boardFunding({bool fresh = false}) => _serial(() async {
+    if (fresh) _boardFunding = null;
+    return _boardFunding ??= await _server<ArkBoardFunding>(() => _backend.boardFunding(_info!.fingerprint));
+  });
 
   Future<int> estimateBoardFee(int amountSats) =>
       _serial(() => _server(() => _backend.estimateBoardFee(_info!.fingerprint, amountSats)));
@@ -1008,7 +971,6 @@ class ArkWalletProvider extends ChangeNotifier {
     _tipHeight = null;
     _vtxoLifetime = null;
     _serverInfoMissing = false;
-    _expiringIds = const [];
     _renewingIds = const {};
     _memos = null;
     _boardTerms = null;
@@ -1016,11 +978,9 @@ class ArkWalletProvider extends ChangeNotifier {
     _exit = null;
     _exitHistory = const [];
     _settledIncomingIds = null;
-    _remindedHeights = null;
     _serverStatus = ArkServerStatus.unknown;
     _serverFailures = 0;
     _serverCheckedAt = null;
-    await _reminder?.remindAt(const []);
     await _reminder?.remindExitAt(const [], claimable: false);
     await _backend.wipeAll();
     await _store.clear();

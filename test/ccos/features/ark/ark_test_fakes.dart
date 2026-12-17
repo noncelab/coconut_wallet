@@ -138,12 +138,9 @@ class FakeBarkSendWallet extends Fake implements bark.WalletInterface {
 mixin FakeArkVtxos implements ArkWalletBackend {
   List<ArkVtxo> vtxoList = [];
   int? tip = 1000;
-  List<String> expiring = [];
   Set<String> renewing = {};
-  int renewFee = 0;
   int? lifetime;
   bool failServerInfoRead = false;
-  final List<List<String>> renewed = [];
 
   @override
   Future<List<ArkVtxo>> vtxos(String fingerprint) async => vtxoList;
@@ -159,12 +156,6 @@ mixin FakeArkVtxos implements ArkWalletBackend {
   }
 
   @override
-  Future<List<String>> expiringVtxoIds(String fingerprint, int withinBlocks) async {
-    throwIfServerTimesOut();
-    return expiring;
-  }
-
-  @override
   Future<Set<String>> renewingVtxoIds(String fingerprint) async => renewing;
 
   @override
@@ -172,25 +163,13 @@ mixin FakeArkVtxos implements ArkWalletBackend {
     if (failServerInfoRead) throw StateError('cached server info unavailable');
     return lifetime;
   }
-
-  @override
-  Future<int> estimateRenewFee(String fingerprint, List<String> vtxoIds) async => renewFee;
-
-  @override
-  Future<void> renew(String fingerprint, List<String> vtxoIds) async {
-    renewed.add(vtxoIds);
-    renewing = {...renewing, ...vtxoIds};
-  }
 }
 
 class FakeArkReminder implements ArkExpiryReminder {
-  final List<List<DateTime>> calls = [];
-  bool allowed = true;
+  ArkNotificationAccess access_ = ArkNotificationAccess.allowed;
   bool grantOnAsk = false;
   int asked = 0;
-
-  @override
-  Future<void> remindAt(List<DateTime> times) async => calls.add(times);
+  int settingsOpened = 0;
 
   final List<(List<DateTime>, bool)> exitCalls = [];
 
@@ -198,14 +177,17 @@ class FakeArkReminder implements ArkExpiryReminder {
   Future<void> remindExitAt(List<DateTime> times, {required bool claimable}) async => exitCalls.add((times, claimable));
 
   @override
-  Future<bool> isAllowed() async => allowed;
+  Future<ArkNotificationAccess> access() async => access_;
 
   @override
   Future<bool> askToAllow() async {
     asked++;
-    if (grantOnAsk) allowed = true;
-    return allowed;
+    access_ = grantOnAsk ? ArkNotificationAccess.allowed : ArkNotificationAccess.blocked;
+    return grantOnAsk;
   }
+
+  @override
+  Future<void> openSettings() async => settingsOpened++;
 }
 
 /// 채우기·내보내기 쪽 가짜 bark
@@ -244,8 +226,16 @@ mixin FakeArkMoves implements ArkWalletBackend {
   final List<String> broadcasted = [];
   final List<(String, int?)> exported = [];
 
+  int termsFailures = 0;
+
   @override
-  Future<ArkBoardTerms> boardTerms(String fingerprint) async => terms;
+  Future<ArkBoardTerms> boardTerms(String fingerprint) async {
+    if (termsFailures > 0) {
+      termsFailures--;
+      throw StateError('terms unavailable');
+    }
+    return terms;
+  }
 
   @override
   Future<ArkBoardFunding> boardFunding(String fingerprint) async {
@@ -404,6 +394,7 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
   Future<void> sync(String fingerprint) async {
     syncCount++;
     await syncGate?.future;
+    throwIfServerTimesOut();
   }
 
   @override

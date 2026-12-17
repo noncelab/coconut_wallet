@@ -86,7 +86,7 @@ List<SingleChildWidget> buildAppProviders({
           (_) => ArkWalletProvider(
             store: ArkWalletStore(SharedPrefsRepository(), HotWalletSecretRepository(namespace: 'ark_wallet')),
             backend: ArkWalletService(),
-            reminder: const LocalArkExpiryReminder(),
+            reminder: LocalArkExpiryReminder(),
           ),
     ),
     ChangeNotifierProvider<CcosFeatureStatusRegistry>(

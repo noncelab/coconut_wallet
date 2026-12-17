@@ -142,7 +142,6 @@ class _ArkAboutScreenState extends State<ArkAboutScreen> {
                   n: terms.requiredConfirmations,
                   amount: unit.displayBitcoinAmount(terms.minimumSats, withUnit: true),
                 ),
-            t.ark_wallet.about_fill_2,
           ],
         ),
         _Section(

@@ -13,9 +13,10 @@ class BarkPrintLogger extends BarkLogger {
 
 /// Install a default [BarkPrintLogger].
 ///
-/// The underlying logger bridge can only be installed once per process;
-/// calling this more than once throws the [BarkException] returned by
-/// [setLogger].
+/// Calling this again replaces the current logger and level; the replaced
+/// logger is never released. [clearLogger] turns logging off. Throws the
+/// [ErrorException] returned by [setLogger] if another logger for Rust's
+/// `log` crate was installed in this process first.
 BarkLogger barkAttachPrintLogger({LogLevel maxLevel = LogLevel.info}) {
   final logger = BarkPrintLogger();
   setLogger(logger: logger, maxLevel: maxLevel);

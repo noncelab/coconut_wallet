@@ -1,3 +1,4 @@
+import 'package:coconut_lib/coconut_lib.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -31,6 +32,8 @@ import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/widgets/common/buttons/button_group.dart';
 import 'package:coconut_wallet/widgets/common/buttons/copy_text_container.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_exit_screen.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_expiry_reminder.dart';
 import 'package:coconut_wallet/widgets/common/info/info_section.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_received_toast.dart';
@@ -157,24 +160,14 @@ void main() {
     expect(isActive(tester, 'ark-wallet-send'), isTrue);
   });
 
-  testWidgets('with VTXOs but notifications off, home says renew reminders are off and asks to turn them on', (
-    tester,
-  ) async {
-    final reminder = FakeArkReminder()..allowed = false;
+  testWidgets('home no longer nudges to turn on notifications, as renewal needs none', (tester) async {
+    final reminder = FakeArkReminder()..access_ = ArkNotificationAccess.askable;
     final backend = FakeArkBackend()..vtxoList = [fakeVtxo('a', expiry: 5000)];
     final wallet = await fakeArkWalletProvider(backend: backend, reminder: reminder);
     await wallet.restore(Uint8List.fromList(utf8.encode('${'abandon ' * 11}about')));
     await wallet.syncNow();
     await pump(tester, wallet);
 
-    expect(find.byKey(const Key('ark-reminder-nudge')), findsOneWidget);
-    reminder.grantOnAsk = true;
-    await tester.tap(
-      find.descendant(of: find.byKey(const Key('ark-reminder-nudge')), matching: find.byType(CoconutButton)),
-    );
-    await tester.pumpAndSettle();
-
-    expect(reminder.asked, 1);
     expect(find.byKey(const Key('ark-reminder-nudge')), findsNothing);
   });
 
@@ -500,8 +493,8 @@ void main() {
     expect(RegExp(r'version: .*\+bark-(\S+)').firstMatch(pubspec)!.group(1), arkBarkVersion);
   });
 
-  testWidgets('settings show whether renew reminders are on, and a tap turns them on when off', (tester) async {
-    final reminder = FakeArkReminder()..allowed = false;
+  testWidgets('settings show whether notifications are on, and a tap turns them on when off', (tester) async {
+    final reminder = FakeArkReminder()..access_ = ArkNotificationAccess.askable;
     final wallet = await fakeArkWalletProvider(backend: FakeArkBackend(), reminder: reminder);
     await wallet.restore(Uint8List.fromList(utf8.encode('${'abandon ' * 11}about')));
     await wallet.syncNow();
@@ -633,48 +626,58 @@ void main() {
     expect(find.descendant(of: card, matching: find.text(t.ark_wallet.server_down_exit_button)), findsNothing);
   });
 
-  group('renew', () {
+  group('VTXOs', () {
+    setUp(() => NetworkType.setNetworkType(NetworkType.mainnet));
+    tearDown(() => NetworkType.setNetworkType(NetworkType.regtest));
+
     void dueSoon(FakeArkBackend backend) {
       backend
         ..vtxoList = [fakeVtxo('due', sats: 2000, expiry: 1060), fakeVtxo('fine', expiry: 5000)]
-        ..expiring = ['due']
         ..tip = 1000
-        ..lifetime = 4320
-        ..renewFee = 30;
+        ..lifetime = 4320;
     }
 
-    testWidgets('VTXOs due within a day take the nudge before the backup prompt', (tester) async {
+    testWidgets('funds the server should have renewed take the exit nudge before the backup prompt', (tester) async {
       await pump(tester, await walletWith(restored: false, setup: dueSoon));
 
-      expect(find.byKey(const Key('ark-renew-nudge')), findsOneWidget);
+      expect(find.byKey(const Key('ark-renew-missed')), findsOneWidget);
       expect(find.text(arkWrapWords(t.ark_wallet.backup_title)), findsNothing);
-      expect(find.text(arkWrapWords(t.ark_wallet.renew_line(time: t.ark_wallet.expiry_hours(n: 10)))), findsOneWidget);
-    });
-
-    testWidgets('renewing shows the fee and only renews after confirming', (tester) async {
-      late FakeArkBackend fake;
-      await pump(tester, await walletWith(restored: true, setup: (backend) => dueSoon(fake = backend)));
+      expect(
+        find.text(arkWrapWords(t.ark_wallet.renew_missed_line(time: t.ark_wallet.expiry_hours(n: 10)))),
+        findsOneWidget,
+      );
 
       await tester.tap(
-        find.descendant(of: find.byKey(const Key('ark-renew-nudge')), matching: find.byType(CoconutButton)),
+        find.descendant(of: find.byKey(const Key('ark-renew-missed')), matching: find.byType(CoconutButton)),
       );
       await tester.pumpAndSettle();
-      expect(fake.renewed, isEmpty);
-      expect(find.text(t.ark_wallet.renew_sheet_title), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('ark-renew-confirm')));
-      await tester.pumpAndSettle();
-
-      expect(fake.renewed.single, ['due']);
-      expect(find.byKey(const Key('ark-renew-nudge')), findsNothing);
+      expect(find.byType(ArkExitScreen), findsOneWidget);
     });
 
-    testWidgets('settings show VTXOs needing renewal and no switch to turn auto renew off', (tester) async {
+    testWidgets('funds still waiting for the scheduled renewal get no nudge', (tester) async {
+      await pump(
+        tester,
+        await walletWith(
+          restored: true,
+          setup: (backend) {
+            dueSoon(backend);
+            backend.vtxoList = [fakeVtxo('due', expiry: 1000 + ArkWalletProvider.renewMissedBlocks + 1)];
+          },
+        ),
+      );
+
+      expect(find.byKey(const Key('ark-renew-missed')), findsNothing);
+    });
+
+    testWidgets('settings show the VTXO count and no switch to turn auto renew off', (tester) async {
       await pump(tester, await walletWith(restored: true, setup: dueSoon));
       await tester.tap(find.byKey(const Key('ark-wallet-settings')));
       await tester.pumpAndSettle();
 
-      expect(find.text(t.ark_wallet.renew_needed), findsOneWidget);
+      expect(
+        find.descendant(of: find.byKey(const Key('ark-settings-vtxos')), matching: find.text('2')),
+        findsOneWidget,
+      );
       expect(find.byType(CoconutSwitch), findsNothing);
     });
 
@@ -712,7 +715,7 @@ void main() {
       expect(tester.widget<Text>(summary).data, count);
     });
 
-    testWidgets('the VTXO list groups VTXOs and renews the due ones', (tester) async {
+    testWidgets('the VTXO list groups VTXOs with nothing to renew by hand', (tester) async {
       await pump(tester, await walletWith(restored: true, setup: dueSoon));
       await openList(tester);
 
@@ -727,7 +730,8 @@ void main() {
       expect(find.text(t.ark_wallet.vtxo_row_detail(block: '5,000', id: 'fine…')), findsOneWidget);
       expect(find.text('${t.ark_wallet.group_expiring} · 1'), findsOneWidget);
       expect(find.text('${t.ark_wallet.group_spendable} · 1'), findsOneWidget);
-      expect(find.textContaining(t.ark_wallet.renew_button), findsWidgets);
+      expect(find.byKey(const Key('ark-vtxo-select')), findsNothing);
+      expect(find.byType(FixedBottomButton), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('ark-vtxo-fine')));
       await tester.pumpAndSettle();
@@ -800,116 +804,6 @@ void main() {
         expect(line, findsNothing);
       }
     });
-
-    testWidgets('an expired VTXO still gets the renew nudge, saying it already expired', (tester) async {
-      await pump(
-        tester,
-        await walletWith(
-          restored: true,
-          setup: (backend) {
-            dueSoon(backend);
-            backend.vtxoList = [fakeVtxo('due', expiry: 990)];
-          },
-        ),
-      );
-
-      expect(find.text(arkWrapWords(t.ark_wallet.renew_line_expired)), findsOneWidget);
-    });
-
-    testWidgets('picking VTXOs starts with the due ones and renews what is picked', (tester) async {
-      late FakeArkBackend fake;
-      await pump(tester, await walletWith(restored: true, setup: (backend) => dueSoon(fake = backend)));
-      await tester.tap(find.byKey(const Key('ark-wallet-settings')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('ark-settings-vtxos')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('ark-vtxo-select')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('ark-vtxo-fine')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(t.ark_wallet.renew_selected(n: 2)));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('ark-renew-confirm')));
-      await tester.pumpAndSettle();
-
-      expect(fake.renewed.single, ['due', 'fine']);
-    });
-    group('a due VTXO under the round minimum', () {
-      void dustDue(FakeArkBackend backend) {
-        dueSoon(backend);
-        backend.vtxoList = [fakeVtxo('due', sats: 310, expiry: 1060), fakeVtxo('fine', expiry: 5000)];
-      }
-
-      testWidgets('gets no home nudge and the list asks to pick at least the minimum together', (tester) async {
-        late FakeArkBackend fake;
-        await pump(tester, await walletWith(restored: true, setup: (backend) => dustDue(fake = backend)));
-        expect(find.byKey(const Key('ark-renew-nudge')), findsNothing);
-
-        await openList(tester);
-        expect(find.byKey(const ValueKey('ark-vtxo-renew-due')), findsNothing);
-
-        await tester.tap(find.byKey(const Key('ark-vtxo-select')));
-        await tester.pumpAndSettle();
-        final minimum = TextUtils.preventLineBreakInsideWords(t.ark_wallet.renew_min_total(amount: '330 sats'));
-        expect(find.text(minimum), findsOneWidget);
-        await tester.tap(find.text(t.ark_wallet.renew_selected(n: 1)));
-        await tester.pumpAndSettle();
-        expect(find.text(t.ark_wallet.renew_sheet_title), findsNothing);
-
-        await tester.tap(find.byKey(const ValueKey('ark-vtxo-fine')));
-        await tester.pumpAndSettle();
-        expect(find.text(minimum), findsNothing);
-        await tester.tap(find.text(t.ark_wallet.renew_selected(n: 2)));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('ark-renew-confirm')));
-        await tester.pumpAndSettle();
-        expect(fake.renewed.single, ['due', 'fine']);
-      });
-
-      testWidgets('its detail says it cannot be renewed alone', (tester) async {
-        await pump(tester, await walletWith(restored: true, setup: dustDue));
-        await openList(tester);
-        await tester.tap(find.byKey(const ValueKey('ark-vtxo-due')));
-        await tester.pumpAndSettle();
-
-        expect(
-          find.text(TextUtils.preventLineBreakInsideWords(t.ark_wallet.renew_alone_too_small(amount: '330 sats'))),
-          findsOneWidget,
-        );
-        await tester.tap(find.text(t.ark_wallet.renew_button));
-        await tester.pumpAndSettle();
-        expect(find.text(t.ark_wallet.renew_sheet_title), findsNothing);
-      });
-    });
-  });
-
-  testWidgets('a payment shows a toast on any screen of the app, not only inside the Ark wallet', (tester) async {
-    late FakeArkBackend fake;
-    final wallet = await walletWith(restored: true, setup: (backend) => fake = backend);
-    await tester.pumpWidget(
-      ChangeNotifierProvider<ArkWalletProvider>.value(
-        value: wallet,
-        child: MaterialApp(
-          theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
-          home: const ArkReceivedToast(child: Scaffold(body: Text('home'))),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    fake.movements = [_movement(1, sats: 3000)];
-    await wallet.syncNow();
-    await tester.pump();
-
-    expect(find.text(t.ark_wallet.received(amount: '3,000 sats')), findsOneWidget);
-    await tester.pumpAndSettle(const Duration(seconds: 5));
-
-    fake.movements = [_movement(2, sats: 50000, subsystem: 'bark.board'), _movement(1, sats: 3000)];
-    await wallet.syncNow();
-    await tester.pump();
-    expect(find.text(t.ark_wallet.filled(amount: '50,000 sats')), findsOneWidget);
-    await tester.pumpAndSettle(const Duration(seconds: 5));
   });
 
   group('exit without the server', () {
@@ -1506,5 +1400,33 @@ void main() {
       await frames(tester);
       expect(wallet.exit?.acknowledged, isTrue, reason: 'filed once the leftover fee is back');
     });
+  });
+
+  testWidgets('a payment shows a toast on any screen of the app, not only inside the Ark wallet', (tester) async {
+    late FakeArkBackend fake;
+    final wallet = await walletWith(restored: true, setup: (backend) => fake = backend);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ArkWalletProvider>.value(
+        value: wallet,
+        child: MaterialApp(
+          theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+          home: const ArkReceivedToast(child: Scaffold(body: Text('home'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    fake.movements = [_movement(1, sats: 3000)];
+    await wallet.syncNow();
+    await tester.pump();
+
+    expect(find.text(t.ark_wallet.received(amount: '3,000 sats')), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+
+    fake.movements = [_movement(2, sats: 50000, subsystem: 'bark.board'), _movement(1, sats: 3000)];
+    await wallet.syncNow();
+    await tester.pump();
+    expect(find.text(t.ark_wallet.filled(amount: '50,000 sats')), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
   });
 }

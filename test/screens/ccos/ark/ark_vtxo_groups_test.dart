@@ -12,7 +12,7 @@ void main() {
 
     final groups = groupArkVtxos(
       [due, fine, locked, renewing],
-      toRenew: [due],
+      expiringWithin: 144,
       isRenewing: (id) => id == 'renewing',
       tipHeight: 1000,
     );
@@ -26,7 +26,7 @@ void main() {
     expect(groups[1].vtxos, [fine]);
     expect(groups[2].vtxos, [locked, renewing]);
     expect(
-      groupArkVtxos([fine], toRenew: const [], isRenewing: (_) => false, tipHeight: 1000).single.kind,
+      groupArkVtxos([fine], expiringWithin: 144, isRenewing: (_) => false, tipHeight: 1000).single.kind,
       ArkVtxoGroupKind.spendable,
     );
   });
@@ -35,20 +35,11 @@ void main() {
     final expired = fakeVtxo('expired', expiry: 1000);
     final due = fakeVtxo('due', expiry: 1100);
 
-    final groups = groupArkVtxos([due, expired], toRenew: [expired, due], isRenewing: (_) => false, tipHeight: 1000);
+    final groups = groupArkVtxos([due, expired], expiringWithin: 144, isRenewing: (_) => false, tipHeight: 1000);
 
     expect(groups.map((group) => group.kind), [ArkVtxoGroupKind.expired, ArkVtxoGroupKind.expiring]);
     expect(groups[0].vtxos, [expired]);
     expect(groups[1].vtxos, [due]);
-  });
-
-  test('locked and renewing VTXOs cannot be picked for renewal, expired ones can', () {
-    bool canRenew(vtxo) => canRenewArkVtxo(vtxo, tipHeight: 1000, isRenewing: (id) => id == 'renewing');
-
-    expect(canRenew(fakeVtxo('ok', expiry: 1001)), isTrue);
-    expect(canRenew(fakeVtxo('locked', locked: true)), isFalse);
-    expect(canRenew(fakeVtxo('renewing')), isFalse);
-    expect(canRenew(fakeVtxo('expired', expiry: 1000)), isTrue);
   });
 
   test('the lifetime used so far runs from expiry minus the server lifetime to expiry', () {

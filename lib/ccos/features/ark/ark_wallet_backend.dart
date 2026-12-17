@@ -91,18 +91,11 @@ abstract interface class ArkWalletBackend {
   /// 아크 서버가 보는 체인의 현재 블록 높이
   Future<int?> tipHeight();
 
-  /// [withinBlocks] 블록 안에 만료되는 갱신할 수 있는 VTXO
-  Future<List<String>> expiringVtxoIds(String fingerprint, int withinBlocks);
-
   /// 갱신 라운드에 들어가 있는 VTXO
   Future<Set<String>> renewingVtxoIds(String fingerprint);
-  Future<int> estimateRenewFee(String fingerprint, List<String> vtxoIds);
 
   /// 아크 서버가 새 VTXO에 주는 수명(블록)
   Future<int?> vtxoLifetime(String fingerprint);
-
-  /// 갱신을 서버에 맡김(위임 라운드), 앱이 켜져 있지 않아도 됨
-  Future<void> renew(String fingerprint, List<String> vtxoIds);
 
   Future<ArkBoardTerms> boardTerms(String fingerprint);
 

@@ -11,7 +11,6 @@ import 'package:coconut_wallet/screens/ccos/ark/ark_backup_flow.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_backup_nudge.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_onboarding_flow.dart';
-import 'package:coconut_wallet/screens/ccos/ark/ark_renew_sheet.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_progress_view.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_settings_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_welcome_view.dart';
@@ -294,37 +293,18 @@ class _ArkWalletBodyState extends State<_ArkWalletBody> {
                                 : t.ark_wallet.server_down_retry,
                         onPressed: exitBlocksLeft != null ? () => ArkExitScreen.open(context) : wallet.retryServer,
                       ),
-                    ] else if (wallet.canRenewDue) ...[
+                    ] else if (wallet.renewMissedBlocksLeft != null) ...[
                       CoconutLayout.spacing_500h,
                       ArkNudgeCard(
-                        key: const Key('ark-renew-nudge'),
-                        title: t.ark_wallet.renew_title(
-                          amount: unit.displayBitcoinAmount(wallet.renewAmount, withUnit: true),
-                        ),
-                        line:
-                            wallet.hasExpiredToRenew
-                                ? t.ark_wallet.renew_line_expired
-                                : t.ark_wallet.renew_line(
-                                  time: arkExpiryText(
-                                    wallet.vtxosToRenew.first.blocksLeft(wallet.tipHeight) ??
-                                        ArkWalletProvider.renewWindowBlocks,
-                                  ),
-                                ),
-                        buttonText: t.ark_wallet.renew_button,
-                        onPressed: () => showArkRenewSheet(context, wallet.vtxosToRenew),
+                        key: const Key('ark-renew-missed'),
+                        title: t.ark_wallet.renew_missed_title,
+                        line: t.ark_wallet.renew_missed_line(time: arkExpiryText(wallet.renewMissedBlocksLeft!)),
+                        buttonText: t.ark_wallet.server_down_exit_button,
+                        onPressed: () => ArkExitScreen.open(context),
                       ),
                     ] else if (wallet.needsBackup) ...[
                       CoconutLayout.spacing_500h,
                       ArkBackupNudge(onBackup: () => startArkWalletBackup(context, wallet)),
-                    ] else if (wallet.remindersOff && wallet.vtxos.isNotEmpty) ...[
-                      CoconutLayout.spacing_500h,
-                      ArkNudgeCard(
-                        key: const Key('ark-reminder-nudge'),
-                        title: t.ark_wallet.reminder_off_title,
-                        line: t.ark_wallet.reminder_off_line,
-                        buttonText: t.ark_wallet.reminder_off_button,
-                        onPressed: wallet.allowReminders,
-                      ),
                     ],
                   ],
                 ),

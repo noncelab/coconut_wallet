@@ -5,9 +5,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
-import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
-import 'package:coconut_wallet/screens/ccos/ark/ark_renew_sheet.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_vtxo_detail_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_vtxo_groups.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -22,7 +20,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:provider/provider.dart';
 
-/// 아크 지갑의 VTXO. 곧 만료·사용 가능·사용 중으로 묶고, 하루 안에 만료되는 것이 있으면 갱신 버튼
+/// 아크 지갑의 VTXO. 곧 만료·사용 가능·사용 중으로 묶음
 class ArkVtxoListScreen extends StatefulWidget {
   const ArkVtxoListScreen({super.key});
 
@@ -40,7 +38,6 @@ class ArkVtxoListScreen extends StatefulWidget {
 class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
   static const _minimumRefreshDuration = Duration(milliseconds: 700);
 
-  Set<String>? _selected;
   bool _refreshing = false;
 
   /// 당겨서 새로 고침, 앱바에 업데이트 표시(코코넛 거래 상세와 같은 방식)
@@ -57,66 +54,29 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
     }
   }
 
-  void _startSelecting(ArkWalletProvider wallet) =>
-      setState(() => _selected = {for (final vtxo in wallet.vtxosToRenew) vtxo.id});
-
-  Future<void> _renew(ArkWalletProvider wallet, List<ArkVtxo> vtxos) async {
-    await showArkRenewSheet(context, vtxos);
-    if (mounted) setState(() => _selected = null);
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final wallet = context.watch<ArkWalletProvider>();
     final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
     final vtxos = wallet.vtxos;
-    final selected = _selected;
     final total = vtxos.fold(0, (sum, vtxo) => sum + vtxo.amountSats);
     final groups = groupArkVtxos(
       vtxos,
-      toRenew: wallet.vtxosToRenew,
+      expiringWithin: ArkWalletProvider.renewWindowBlocks,
       isRenewing: wallet.isRenewing,
       tipHeight: wallet.tipHeight,
     );
     final tip = wallet.tipHeight;
     final nextExpiry =
         tip == null ? null : vtxos.map((vtxo) => vtxo.expiryHeight - tip).where((left) => left > 0).firstOrNull;
-    bool canPick(ArkVtxo vtxo) => canRenewArkVtxo(vtxo, tipHeight: wallet.tipHeight, isRenewing: wallet.isRenewing);
-    final toRenew = wallet.canRenewDue ? wallet.vtxosToRenew : const <ArkVtxo>[];
-    final picked = selected == null ? const <ArkVtxo>[] : vtxos.where((vtxo) => selected.contains(vtxo.id)).toList();
-    final pickedSats = picked.fold(0, (sum, vtxo) => sum + vtxo.amountSats);
-    final pickedTooSmall = picked.isNotEmpty && pickedSats < ArkVtxo.minRenewSats;
-    final warning =
-        pickedTooSmall
-            ? arkMoveProblemText(
-              context,
-              t.ark_wallet.renew_min_total(amount: unit.displayBitcoinAmount(ArkVtxo.minRenewSats, withUnit: true)),
-            )
-            : null;
     return Scaffold(
       backgroundColor: colors.background,
       appBar: CoconutAppBar.build(
         context: context,
         backgroundColor: colors.background,
         title: t.ark_wallet.vtxos,
-        actionButtonList: [
-          WalletRefreshIndicator(isRefreshing: _refreshing),
-          if (vtxos.any(canPick))
-            CupertinoButton(
-              key: const Key('ark-vtxo-select'),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              onPressed: () => selected == null ? _startSelecting(wallet) : setState(() => _selected = null),
-              child: AnimatedSwitcher(
-                duration: _selectAnimation,
-                child: Text(
-                  selected == null ? t.ark_wallet.vtxo_select : t.cancel,
-                  key: ValueKey(selected == null),
-                  style: CoconutTypography.body2_14.setColor(colors.primaryText),
-                ),
-              ),
-            ),
-        ],
+        actionButtonList: [WalletRefreshIndicator(isRefreshing: _refreshing)],
       ),
       body: Stack(
         children: [
@@ -206,16 +166,8 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
                                       ? t.ark_wallet.vtxo_renewing
                                       : arkVtxoExpiryLine(vtxo.blocksLeft(tip)),
                               urgent: group.kind == ArkVtxoGroupKind.expired || group.kind == ArkVtxoGroupKind.expiring,
-                              selected: selected?.contains(vtxo.id),
-                              onTap: () {
-                                if (selected == null) {
-                                  ArkVtxoDetailScreen.open(context, vtxo);
-                                } else if (canPick(vtxo)) {
-                                  setState(
-                                    () => selected.contains(vtxo.id) ? selected.remove(vtxo.id) : selected.add(vtxo.id),
-                                  );
-                                }
-                              },
+                              selected: null,
+                              onTap: () => ArkVtxoDetailScreen.open(context, vtxo),
                             ),
                         ],
                       ),
@@ -224,39 +176,6 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
                 ),
               ),
             ],
-          ),
-          Positioned.fill(
-            child: AnimatedSwitcher(
-              duration: _selectAnimation,
-              switchInCurve: Curves.easeOut,
-              switchOutCurve: Curves.easeIn,
-              transitionBuilder:
-                  (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween(begin: const Offset(0, 0.04), end: Offset.zero).animate(animation),
-                      child: child,
-                    ),
-                  ),
-              child:
-                  selected != null
-                      ? FixedBottomButton(
-                        key: const ValueKey('ark-vtxo-renew-picked'),
-                        text: t.ark_wallet.renew_selected(n: selected.length),
-                        isActive: picked.isNotEmpty && !pickedTooSmall,
-                        subWidget: warning,
-                        onButtonClicked: () => _renew(wallet, picked),
-                      )
-                      : toRenew.isNotEmpty
-                      ? FixedBottomButton(
-                        key: const ValueKey('ark-vtxo-renew-due'),
-                        text: t.ark_wallet.renew_title(
-                          amount: unit.displayBitcoinAmount(wallet.renewAmount, withUnit: true),
-                        ),
-                        onButtonClicked: () => _renew(wallet, toRenew),
-                      )
-                      : const SizedBox.shrink(key: ValueKey('ark-vtxo-renew-none')),
-            ),
           ),
         ],
       ),

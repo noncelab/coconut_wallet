@@ -14,6 +14,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_exit_reminder_sheet.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_exit_fee_return_row.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_backup_nudge.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_exit_vtxo_sheet.dart';
@@ -371,6 +372,15 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
     return null;
   }
 
+  /// 알림이 꺼져 있으면 왜 필요한지 먼저 알림
+  Future<void> _startWithReminders() async {
+    if (context.read<ArkWalletProvider>().remindersOff) {
+      final proceed = await showArkExitReminderSheet(context);
+      if (!proceed || !mounted) return;
+    }
+    await _start();
+  }
+
   /// 인증 뒤 수수료를 수수료 지갑으로 보내고 출금을 시작
   Future<void> _start() {
     final quote = widget.quote;
@@ -579,7 +589,7 @@ class _ArkExitReviewScreenState extends State<_ArkExitReviewScreen> {
             text: t.ark_wallet.exit_start,
             isActive: problem == null && destinationId != null && !_running,
             subWidget: warning,
-            onButtonClicked: _start,
+            onButtonClicked: _startWithReminders,
           ),
         ],
       ),
@@ -730,6 +740,16 @@ class _ArkExitProgressView extends StatelessWidget {
               child: ArkSignedAmount(unit: unit, sats: session.receiveSats, struck: failed, signed: false),
             ),
             CoconutLayout.spacing_500h,
+            if (session.isActive && wallet.remindersOff) ...[
+              ArkNudgeCard(
+                key: const Key('ark-exit-reminders-off'),
+                title: t.ark_wallet.exit_reminders_off,
+                buttonText:
+                    wallet.remindersBlocked ? t.ark_wallet.exit_reminders_settings : t.ark_wallet.exit_reminders_allow,
+                onPressed: wallet.allowReminders,
+              ),
+              CoconutLayout.spacing_500h,
+            ],
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 300),
               switchInCurve: Curves.easeOut,

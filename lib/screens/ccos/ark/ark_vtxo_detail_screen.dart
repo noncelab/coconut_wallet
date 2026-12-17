@@ -5,9 +5,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
-import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
-import 'package:coconut_wallet/screens/ccos/ark/ark_renew_sheet.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_vtxo_groups.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/common/amount/bitcoin_amount_unit.dart';
@@ -44,19 +42,9 @@ class ArkVtxoDetailScreen extends StatelessWidget {
             ? t.ark_wallet.group_locked
             : (blocksLeft ?? 1) <= 0
             ? t.ark_wallet.expiry_expired
-            : wallet.vtxosToRenew.any((due) => due.id == current.id)
+            : (blocksLeft ?? ArkWalletProvider.renewWindowBlocks + 1) <= ArkWalletProvider.renewWindowBlocks
             ? t.ark_wallet.group_expiring
             : t.ark_wallet.group_spendable;
-    final canRenew = canRenewArkVtxo(current, tipHeight: wallet.tipHeight, isRenewing: wallet.isRenewing);
-    final warning =
-        canRenew && current.amountSats < ArkVtxo.minRenewSats
-            ? arkMoveProblemText(
-              context,
-              t.ark_wallet.renew_alone_too_small(
-                amount: unit.displayBitcoinAmount(ArkVtxo.minRenewSats, withUnit: true),
-              ),
-            )
-            : null;
     final used = arkVtxoLifetimeUsed(current, tipHeight: wallet.tipHeight, lifetime: wallet.vtxoLifetime);
     final dueSoon = blocksLeft != null && blocksLeft <= ArkWalletProvider.renewWindowBlocks;
     return Scaffold(
@@ -138,13 +126,6 @@ class ArkVtxoDetailScreen extends StatelessWidget {
               ),
             ],
           ),
-          if (canRenew)
-            FixedBottomButton(
-              text: t.ark_wallet.renew_button,
-              isActive: current.amountSats >= ArkVtxo.minRenewSats,
-              subWidget: warning,
-              onButtonClicked: () => showArkRenewSheet(context, [current]),
-            ),
         ],
       ),
     );

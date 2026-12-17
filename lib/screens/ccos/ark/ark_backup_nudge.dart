@@ -10,14 +10,14 @@ class ArkNudgeCard extends StatelessWidget {
   const ArkNudgeCard({
     super.key,
     required this.title,
-    required this.line,
+    this.line,
     required this.buttonText,
     required this.onPressed,
     this.isActive = true,
   });
 
   final String title;
-  final String line;
+  final String? line;
   final String buttonText;
   final VoidCallback onPressed;
 
@@ -28,13 +28,16 @@ class ArkNudgeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final titleText = arkWrapWords(title);
-    final bodyText = arkWrapWords(line);
+    final bodyText = line == null ? null : arkWrapWords(line!);
     final titleStyle = CoconutTypography.body1_16_Bold.setColor(colors.primaryText);
     final bodyStyle = CoconutTypography.body3_12.setColor(colors.secondaryText);
     final copy = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [Text(titleText, style: titleStyle), CoconutLayout.spacing_100h, Text(bodyText, style: bodyStyle)],
+      children: [
+        Text(titleText, style: titleStyle),
+        if (bodyText != null) ...[CoconutLayout.spacing_100h, Text(bodyText, style: bodyStyle)],
+      ],
     );
     const buttonPadding = EdgeInsets.symmetric(horizontal: 16);
     final button = CoconutButton(
@@ -78,7 +81,9 @@ class ArkNudgeCard extends StatelessWidget {
               return exceeds;
             }
 
-            if (textWidth <= 0 || exceedsLines(titleText, titleStyle, 2) || exceedsLines(bodyText, bodyStyle, 3)) {
+            if (textWidth <= 0 ||
+                exceedsLines(titleText, titleStyle, 2) ||
+                (bodyText != null && exceedsLines(bodyText, bodyStyle, 3))) {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,

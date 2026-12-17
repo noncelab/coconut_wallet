@@ -1,6 +1,6 @@
 # Coconut patch to bark_bitcoin
 
-This is `bark_bitcoin 0.28.0+bark-0.9.0` from pub.dev (without its `example/`), with these changes.
+This is `bark_bitcoin 0.30.0+bark-0.9.2` from pub.dev (without its `example/`), with these changes.
 
 ## Logcat logger (`rust/src/lib.rs`, `rust/Cargo.toml`)
 

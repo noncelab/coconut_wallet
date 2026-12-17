@@ -113,8 +113,9 @@ void main() {
 
     await viewModel.fill();
 
-    expect(source.signed.single, ('bcrt1pboard1', 10000, false));
+    expect(source.signed.single, ('bcrt1pboard2', 10000, false));
     expect(backend.boarded.single.$1, 'psbt');
+    expect(backend.boarded.single.$2.address, 'bcrt1pboard2');
     expect(source.broadcasted, ['txid']);
     expect(source.marked, ['txid']);
     expect(backend.broadcasted, isEmpty);
@@ -169,5 +170,35 @@ void main() {
     expect(failing.feeRate, isNull);
     expect(failing.problem, ArkFillProblem.estimateFailed);
     expect(failing.canFill, isFalse);
+  });
+
+  test('terms missed on open are fetched again with the amount, so the confirmations still show', () async {
+    final offline = FakeArkBackend()..termsFailures = 1;
+    final fresh = await fakeArkWalletProvider(backend: offline);
+    await fresh.restore(Uint8List.fromList(utf8.encode('${'abandon ' * 11}about')));
+    final retrying = ArkFillViewModel(fresh, source, feeRate: () async => 2, estimateDelay: Duration.zero);
+    addTearDown(retrying.dispose);
+    await retrying.ready;
+    expect(retrying.requiredConfirmations, isNull);
+
+    await retrying.setAmount(10000);
+
+    expect(retrying.requiredConfirmations, 2);
+    expect(retrying.canFill, isTrue);
+  });
+
+  test('terms that stay unavailable do not block the fill or show a problem', () async {
+    final offline = FakeArkBackend()..termsFailures = 2;
+    final fresh = await fakeArkWalletProvider(backend: offline);
+    await fresh.restore(Uint8List.fromList(utf8.encode('${'abandon ' * 11}about')));
+    final retrying = ArkFillViewModel(fresh, source, feeRate: () async => 2, estimateDelay: Duration.zero);
+    addTearDown(retrying.dispose);
+    await retrying.ready;
+
+    await retrying.setAmount(10000);
+
+    expect(retrying.requiredConfirmations, isNull);
+    expect(retrying.problem, isNull);
+    expect(retrying.canFill, isTrue);
   });
 }

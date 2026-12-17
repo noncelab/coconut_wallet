@@ -29,10 +29,12 @@ services:
       # The faucet's dummy secrets plus the GitHub login files it requires (see regtest.sh)
       - ${COCONUT_FAUCET_SECRETS_DIR}:/secrets
 
-  # bark 0.9.0 from Second's images, like ark.second.tech, ahead of the faucet repo (bark 0.8.0)
+  # bark 0.9.2 from Second's images, like ark.second.tech, ahead of the faucet repo (bark 0.8.0)
   captaind:
     build:
       dockerfile: ${COCONUT_REGTEST_DIR}/captaind.Dockerfile
+    volumes:
+      - ${COCONUT_REGTEST_DIR}/captaind.regtest.toml:/config/captaind.toml
   watchmand:
     build:
       dockerfile: ${COCONUT_REGTEST_DIR}/captaind.Dockerfile

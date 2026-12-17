@@ -30,7 +30,7 @@ fi
 FAUCET_DIR="$(cd "$FAUCET_DIR" && pwd)"
 
 # Faucet commit the stack and configs come from (master, bark 0.8.0). captaind, watchmand and
-# bark come from Second's 0.9.0 images (./captaind.Dockerfile, ./bark.Dockerfile), matching the app
+# bark come from Second's 0.9.2 images (./captaind.Dockerfile, ./bark.Dockerfile), matching the app
 FAUCET_REV=aaf655c
 if [[ "$(git -C "$FAUCET_DIR" rev-parse --short=7 HEAD 2>/dev/null)" != "$FAUCET_REV" ]]; then
     echo "Warning: faucet repo is not at $FAUCET_REV (faucet master). Run: git -C \"$FAUCET_DIR\" checkout $FAUCET_REV" >&2

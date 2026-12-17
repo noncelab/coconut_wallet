@@ -167,26 +167,11 @@ void main() {
     );
   });
 
-  testWidgets('lists VTXOs with expiry and renews one through the server', (tester) async {
+  testWidgets('lists VTXOs with expiry', (tester) async {
     final tip = (await service.tipHeight())!;
     final vtxos = await service.vtxos(fp);
     expect(vtxos, isNotEmpty);
     expect(vtxos.every((vtxo) => vtxo.expiryHeight > tip), isTrue);
-
-    final lifetime = (await service.vtxoLifetime(fp))!;
-    final expiring = await service.expiringVtxoIds(fp, lifetime + 10);
-    expect(expiring, isNotEmpty);
-    expect(await service.estimateRenewFee(fp, [expiring.first]), greaterThanOrEqualTo(0));
-
-    await _mine(3);
-    await service.renew(fp, [expiring.first]);
-    await waitFor(
-      'the renewal round',
-      () async => !(await service.vtxos(fp)).any((vtxo) => vtxo.id == expiring.first),
-      mineEvery: 3,
-      timeout: const Duration(minutes: 5),
-    );
-    expect(await movement((m) => m.kind == ArkMovementKind.refresh), isNotNull);
   });
 
   testWidgets('exports part of the balance on-chain', (tester) async {

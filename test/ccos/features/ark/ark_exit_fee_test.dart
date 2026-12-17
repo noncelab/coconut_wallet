@@ -115,7 +115,7 @@ class _FeeWallet extends Fake implements bark.OnchainWallet {
       bark.FeeRates(fastSatPerKwu: 250, regularSatPerKwu: 250, slowSatPerKwu: 250);
   @override
   Future<bark.OnchainBalance> balance() async =>
-      bark.OnchainBalance(confirmedSats: 1000, pendingSats: 0, totalSats: 1000);
+      bark.OnchainBalance(confirmedSats: 1000, pendingSats: 0, immatureSats: 0, totalSats: 1000);
   @override
   Future<List<bark.OnchainUtxo>> utxos() async => [
     if (inputSats > 0)

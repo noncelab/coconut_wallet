@@ -10,14 +10,17 @@ import "package:ffi/ffi.dart";
 
 class Config {
   final String serverAddress;
-  final String? serverAccessToken;
   final String? esploraAddress;
   final String? bitcoindAddress;
   final String? bitcoindCookiefile;
   final String? bitcoindUser;
   final String? bitcoindPass;
   final int? vtxoRefreshExpiryThreshold;
+  final int? vtxoRefreshScheduleMargin;
+  final int? vtxoRefreshParticipationDelta;
+  final int? vtxoRefreshScheduleGrace;
   final int? vtxoExitMargin;
+  final AutoRefreshStrategy? autoRefreshStrategy;
   final int? boardLifetime;
   final int? htlcRecvClaimDelta;
   final int? fallbackFeeRate;
@@ -30,14 +33,17 @@ class Config {
   final int? vtxoKeyGapLimit;
   Config({
     required this.serverAddress,
-    this.serverAccessToken,
     this.esploraAddress,
     this.bitcoindAddress,
     this.bitcoindCookiefile,
     this.bitcoindUser,
     this.bitcoindPass,
     this.vtxoRefreshExpiryThreshold,
+    this.vtxoRefreshScheduleMargin,
+    this.vtxoRefreshParticipationDelta,
+    this.vtxoRefreshScheduleGrace,
     this.vtxoExitMargin,
+    this.autoRefreshStrategy,
     this.boardLifetime,
     this.htlcRecvClaimDelta,
     this.fallbackFeeRate,
@@ -63,11 +69,6 @@ class FfiConverterConfig {
     );
     final serverAddress = serverAddress_lifted.value;
     new_offset += serverAddress_lifted.bytesRead;
-    final serverAccessToken_lifted = FfiConverterOptionalString.read(
-      Uint8List.view(buf.buffer, new_offset),
-    );
-    final serverAccessToken = serverAccessToken_lifted.value;
-    new_offset += serverAccessToken_lifted.bytesRead;
     final esploraAddress_lifted = FfiConverterOptionalString.read(
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -98,11 +99,32 @@ class FfiConverterConfig {
     );
     final vtxoRefreshExpiryThreshold = vtxoRefreshExpiryThreshold_lifted.value;
     new_offset += vtxoRefreshExpiryThreshold_lifted.bytesRead;
+    final vtxoRefreshScheduleMargin_lifted = FfiConverterOptionalUInt16.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final vtxoRefreshScheduleMargin = vtxoRefreshScheduleMargin_lifted.value;
+    new_offset += vtxoRefreshScheduleMargin_lifted.bytesRead;
+    final vtxoRefreshParticipationDelta_lifted =
+        FfiConverterOptionalUInt16.read(Uint8List.view(buf.buffer, new_offset));
+    final vtxoRefreshParticipationDelta =
+        vtxoRefreshParticipationDelta_lifted.value;
+    new_offset += vtxoRefreshParticipationDelta_lifted.bytesRead;
+    final vtxoRefreshScheduleGrace_lifted = FfiConverterOptionalUInt16.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final vtxoRefreshScheduleGrace = vtxoRefreshScheduleGrace_lifted.value;
+    new_offset += vtxoRefreshScheduleGrace_lifted.bytesRead;
     final vtxoExitMargin_lifted = FfiConverterOptionalUInt16.read(
       Uint8List.view(buf.buffer, new_offset),
     );
     final vtxoExitMargin = vtxoExitMargin_lifted.value;
     new_offset += vtxoExitMargin_lifted.bytesRead;
+    final autoRefreshStrategy_lifted =
+        FfiConverterOptionalAutoRefreshStrategy.read(
+          Uint8List.view(buf.buffer, new_offset),
+        );
+    final autoRefreshStrategy = autoRefreshStrategy_lifted.value;
+    new_offset += autoRefreshStrategy_lifted.bytesRead;
     final boardLifetime_lifted = FfiConverterOptionalUInt16.read(
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -158,14 +180,17 @@ class FfiConverterConfig {
     return LiftRetVal(
       Config(
         serverAddress: serverAddress,
-        serverAccessToken: serverAccessToken,
         esploraAddress: esploraAddress,
         bitcoindAddress: bitcoindAddress,
         bitcoindCookiefile: bitcoindCookiefile,
         bitcoindUser: bitcoindUser,
         bitcoindPass: bitcoindPass,
         vtxoRefreshExpiryThreshold: vtxoRefreshExpiryThreshold,
+        vtxoRefreshScheduleMargin: vtxoRefreshScheduleMargin,
+        vtxoRefreshParticipationDelta: vtxoRefreshParticipationDelta,
+        vtxoRefreshScheduleGrace: vtxoRefreshScheduleGrace,
         vtxoExitMargin: vtxoExitMargin,
+        autoRefreshStrategy: autoRefreshStrategy,
         boardLifetime: boardLifetime,
         htlcRecvClaimDelta: htlcRecvClaimDelta,
         fallbackFeeRate: fallbackFeeRate,
@@ -184,7 +209,6 @@ class FfiConverterConfig {
   static RustBuffer lower(Config value) {
     final total_length =
         FfiConverterString.allocationSize(value.serverAddress) +
-        FfiConverterOptionalString.allocationSize(value.serverAccessToken) +
         FfiConverterOptionalString.allocationSize(value.esploraAddress) +
         FfiConverterOptionalString.allocationSize(value.bitcoindAddress) +
         FfiConverterOptionalString.allocationSize(value.bitcoindCookiefile) +
@@ -193,7 +217,19 @@ class FfiConverterConfig {
         FfiConverterOptionalUInt16.allocationSize(
           value.vtxoRefreshExpiryThreshold,
         ) +
+        FfiConverterOptionalUInt16.allocationSize(
+          value.vtxoRefreshScheduleMargin,
+        ) +
+        FfiConverterOptionalUInt16.allocationSize(
+          value.vtxoRefreshParticipationDelta,
+        ) +
+        FfiConverterOptionalUInt16.allocationSize(
+          value.vtxoRefreshScheduleGrace,
+        ) +
         FfiConverterOptionalUInt16.allocationSize(value.vtxoExitMargin) +
+        FfiConverterOptionalAutoRefreshStrategy.allocationSize(
+          value.autoRefreshStrategy,
+        ) +
         FfiConverterOptionalUInt16.allocationSize(value.boardLifetime) +
         FfiConverterOptionalUInt16.allocationSize(value.htlcRecvClaimDelta) +
         FfiConverterOptionalUInt64.allocationSize(value.fallbackFeeRate) +
@@ -225,10 +261,6 @@ class FfiConverterConfig {
       Uint8List.view(buf.buffer, new_offset),
     );
     new_offset += FfiConverterOptionalString.write(
-      value.serverAccessToken,
-      Uint8List.view(buf.buffer, new_offset),
-    );
-    new_offset += FfiConverterOptionalString.write(
       value.esploraAddress,
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -253,7 +285,23 @@ class FfiConverterConfig {
       Uint8List.view(buf.buffer, new_offset),
     );
     new_offset += FfiConverterOptionalUInt16.write(
+      value.vtxoRefreshScheduleMargin,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt16.write(
+      value.vtxoRefreshParticipationDelta,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt16.write(
+      value.vtxoRefreshScheduleGrace,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt16.write(
       value.vtxoExitMargin,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalAutoRefreshStrategy.write(
+      value.autoRefreshStrategy,
       Uint8List.view(buf.buffer, new_offset),
     );
     new_offset += FfiConverterOptionalUInt16.write(
@@ -301,7 +349,6 @@ class FfiConverterConfig {
 
   static int allocationSize(Config value) {
     return FfiConverterString.allocationSize(value.serverAddress) +
-        FfiConverterOptionalString.allocationSize(value.serverAccessToken) +
         FfiConverterOptionalString.allocationSize(value.esploraAddress) +
         FfiConverterOptionalString.allocationSize(value.bitcoindAddress) +
         FfiConverterOptionalString.allocationSize(value.bitcoindCookiefile) +
@@ -310,7 +357,19 @@ class FfiConverterConfig {
         FfiConverterOptionalUInt16.allocationSize(
           value.vtxoRefreshExpiryThreshold,
         ) +
+        FfiConverterOptionalUInt16.allocationSize(
+          value.vtxoRefreshScheduleMargin,
+        ) +
+        FfiConverterOptionalUInt16.allocationSize(
+          value.vtxoRefreshParticipationDelta,
+        ) +
+        FfiConverterOptionalUInt16.allocationSize(
+          value.vtxoRefreshScheduleGrace,
+        ) +
         FfiConverterOptionalUInt16.allocationSize(value.vtxoExitMargin) +
+        FfiConverterOptionalAutoRefreshStrategy.allocationSize(
+          value.autoRefreshStrategy,
+        ) +
         FfiConverterOptionalUInt16.allocationSize(value.boardLifetime) +
         FfiConverterOptionalUInt16.allocationSize(value.htlcRecvClaimDelta) +
         FfiConverterOptionalUInt64.allocationSize(value.fallbackFeeRate) +
@@ -591,6 +650,7 @@ class FfiConverterAddressWithIndex {
 class ArkInfo {
   final Network network;
   final String serverPubkey;
+  final String mailboxPubkey;
   final int roundIntervalSecs;
   final int nbRoundNonces;
   final int vtxoExitDelta;
@@ -602,13 +662,19 @@ class ArkInfo {
   final int requiredBoardConfirmations;
   final int maxUserInvoiceCltvDelta;
   final int minBoardAmountSats;
+  final int? maxBoardAmountSats;
+  final int maxOffboardInputs;
   final bool lnReceiveAntiDosRequired;
   final FeeSchedule feeSchedule;
   final int maxVtxoExitDepth;
   final int maxRoundParticipationOutputs;
+  final int? maxRoundParticipationInputs;
+  final int? maxRoundAmountSats;
+  final String? tosLink;
   ArkInfo({
     required this.network,
     required this.serverPubkey,
+    required this.mailboxPubkey,
     required this.roundIntervalSecs,
     required this.nbRoundNonces,
     required this.vtxoExitDelta,
@@ -620,10 +686,15 @@ class ArkInfo {
     required this.requiredBoardConfirmations,
     required this.maxUserInvoiceCltvDelta,
     required this.minBoardAmountSats,
+    this.maxBoardAmountSats,
+    required this.maxOffboardInputs,
     required this.lnReceiveAntiDosRequired,
     required this.feeSchedule,
     required this.maxVtxoExitDepth,
     required this.maxRoundParticipationOutputs,
+    this.maxRoundParticipationInputs,
+    this.maxRoundAmountSats,
+    this.tosLink,
   });
 }
 
@@ -644,6 +715,11 @@ class FfiConverterArkInfo {
     );
     final serverPubkey = serverPubkey_lifted.value;
     new_offset += serverPubkey_lifted.bytesRead;
+    final mailboxPubkey_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final mailboxPubkey = mailboxPubkey_lifted.value;
+    new_offset += mailboxPubkey_lifted.bytesRead;
     final roundIntervalSecs_lifted = FfiConverterUInt64.read(
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -699,6 +775,16 @@ class FfiConverterArkInfo {
     );
     final minBoardAmountSats = minBoardAmountSats_lifted.value;
     new_offset += minBoardAmountSats_lifted.bytesRead;
+    final maxBoardAmountSats_lifted = FfiConverterOptionalUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final maxBoardAmountSats = maxBoardAmountSats_lifted.value;
+    new_offset += maxBoardAmountSats_lifted.bytesRead;
+    final maxOffboardInputs_lifted = FfiConverterUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final maxOffboardInputs = maxOffboardInputs_lifted.value;
+    new_offset += maxOffboardInputs_lifted.bytesRead;
     final lnReceiveAntiDosRequired_lifted = FfiConverterBool.read(
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -720,10 +806,27 @@ class FfiConverterArkInfo {
     final maxRoundParticipationOutputs =
         maxRoundParticipationOutputs_lifted.value;
     new_offset += maxRoundParticipationOutputs_lifted.bytesRead;
+    final maxRoundParticipationInputs_lifted = FfiConverterOptionalUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final maxRoundParticipationInputs =
+        maxRoundParticipationInputs_lifted.value;
+    new_offset += maxRoundParticipationInputs_lifted.bytesRead;
+    final maxRoundAmountSats_lifted = FfiConverterOptionalUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final maxRoundAmountSats = maxRoundAmountSats_lifted.value;
+    new_offset += maxRoundAmountSats_lifted.bytesRead;
+    final tosLink_lifted = FfiConverterOptionalString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final tosLink = tosLink_lifted.value;
+    new_offset += tosLink_lifted.bytesRead;
     return LiftRetVal(
       ArkInfo(
         network: network,
         serverPubkey: serverPubkey,
+        mailboxPubkey: mailboxPubkey,
         roundIntervalSecs: roundIntervalSecs,
         nbRoundNonces: nbRoundNonces,
         vtxoExitDelta: vtxoExitDelta,
@@ -735,10 +838,15 @@ class FfiConverterArkInfo {
         requiredBoardConfirmations: requiredBoardConfirmations,
         maxUserInvoiceCltvDelta: maxUserInvoiceCltvDelta,
         minBoardAmountSats: minBoardAmountSats,
+        maxBoardAmountSats: maxBoardAmountSats,
+        maxOffboardInputs: maxOffboardInputs,
         lnReceiveAntiDosRequired: lnReceiveAntiDosRequired,
         feeSchedule: feeSchedule,
         maxVtxoExitDepth: maxVtxoExitDepth,
         maxRoundParticipationOutputs: maxRoundParticipationOutputs,
+        maxRoundParticipationInputs: maxRoundParticipationInputs,
+        maxRoundAmountSats: maxRoundAmountSats,
+        tosLink: tosLink,
       ),
       new_offset - buf.offsetInBytes,
     );
@@ -748,6 +856,7 @@ class FfiConverterArkInfo {
     final total_length =
         FfiConverterNetwork.allocationSize(value.network) +
         FfiConverterString.allocationSize(value.serverPubkey) +
+        FfiConverterString.allocationSize(value.mailboxPubkey) +
         FfiConverterUInt64.allocationSize(value.roundIntervalSecs) +
         FfiConverterUInt32.allocationSize(value.nbRoundNonces) +
         FfiConverterUInt32.allocationSize(value.vtxoExitDelta) +
@@ -759,10 +868,17 @@ class FfiConverterArkInfo {
         FfiConverterUInt32.allocationSize(value.requiredBoardConfirmations) +
         FfiConverterUInt16.allocationSize(value.maxUserInvoiceCltvDelta) +
         FfiConverterUInt64.allocationSize(value.minBoardAmountSats) +
+        FfiConverterOptionalUInt64.allocationSize(value.maxBoardAmountSats) +
+        FfiConverterUInt32.allocationSize(value.maxOffboardInputs) +
         FfiConverterBool.allocationSize(value.lnReceiveAntiDosRequired) +
         FfiConverterFeeSchedule.allocationSize(value.feeSchedule) +
         FfiConverterUInt16.allocationSize(value.maxVtxoExitDepth) +
         FfiConverterUInt32.allocationSize(value.maxRoundParticipationOutputs) +
+        FfiConverterOptionalUInt32.allocationSize(
+          value.maxRoundParticipationInputs,
+        ) +
+        FfiConverterOptionalUInt64.allocationSize(value.maxRoundAmountSats) +
+        FfiConverterOptionalString.allocationSize(value.tosLink) +
         0;
     final buf = Uint8List(total_length);
     write(value, buf);
@@ -777,6 +893,10 @@ class FfiConverterArkInfo {
     );
     new_offset += FfiConverterString.write(
       value.serverPubkey,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.mailboxPubkey,
       Uint8List.view(buf.buffer, new_offset),
     );
     new_offset += FfiConverterUInt64.write(
@@ -823,6 +943,14 @@ class FfiConverterArkInfo {
       value.minBoardAmountSats,
       Uint8List.view(buf.buffer, new_offset),
     );
+    new_offset += FfiConverterOptionalUInt64.write(
+      value.maxBoardAmountSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt32.write(
+      value.maxOffboardInputs,
+      Uint8List.view(buf.buffer, new_offset),
+    );
     new_offset += FfiConverterBool.write(
       value.lnReceiveAntiDosRequired,
       Uint8List.view(buf.buffer, new_offset),
@@ -839,12 +967,25 @@ class FfiConverterArkInfo {
       value.maxRoundParticipationOutputs,
       Uint8List.view(buf.buffer, new_offset),
     );
+    new_offset += FfiConverterOptionalUInt32.write(
+      value.maxRoundParticipationInputs,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalUInt64.write(
+      value.maxRoundAmountSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterOptionalString.write(
+      value.tosLink,
+      Uint8List.view(buf.buffer, new_offset),
+    );
     return new_offset - buf.offsetInBytes;
   }
 
   static int allocationSize(ArkInfo value) {
     return FfiConverterNetwork.allocationSize(value.network) +
         FfiConverterString.allocationSize(value.serverPubkey) +
+        FfiConverterString.allocationSize(value.mailboxPubkey) +
         FfiConverterUInt64.allocationSize(value.roundIntervalSecs) +
         FfiConverterUInt32.allocationSize(value.nbRoundNonces) +
         FfiConverterUInt32.allocationSize(value.vtxoExitDelta) +
@@ -856,10 +997,17 @@ class FfiConverterArkInfo {
         FfiConverterUInt32.allocationSize(value.requiredBoardConfirmations) +
         FfiConverterUInt16.allocationSize(value.maxUserInvoiceCltvDelta) +
         FfiConverterUInt64.allocationSize(value.minBoardAmountSats) +
+        FfiConverterOptionalUInt64.allocationSize(value.maxBoardAmountSats) +
+        FfiConverterUInt32.allocationSize(value.maxOffboardInputs) +
         FfiConverterBool.allocationSize(value.lnReceiveAntiDosRequired) +
         FfiConverterFeeSchedule.allocationSize(value.feeSchedule) +
         FfiConverterUInt16.allocationSize(value.maxVtxoExitDepth) +
         FfiConverterUInt32.allocationSize(value.maxRoundParticipationOutputs) +
+        FfiConverterOptionalUInt32.allocationSize(
+          value.maxRoundParticipationInputs,
+        ) +
+        FfiConverterOptionalUInt64.allocationSize(value.maxRoundAmountSats) +
+        FfiConverterOptionalString.allocationSize(value.tosLink) +
         0;
   }
 }
@@ -1482,6 +1630,71 @@ class FfiConverterBlockRef {
   }
 }
 
+class BoardCosignSession {
+  final String ephemeralServerPubkey;
+  final String serverPubNonce;
+  BoardCosignSession({
+    required this.ephemeralServerPubkey,
+    required this.serverPubNonce,
+  });
+}
+
+class FfiConverterBoardCosignSession {
+  static BoardCosignSession lift(RustBuffer buf) {
+    return FfiConverterBoardCosignSession.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<BoardCosignSession> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final ephemeralServerPubkey_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final ephemeralServerPubkey = ephemeralServerPubkey_lifted.value;
+    new_offset += ephemeralServerPubkey_lifted.bytesRead;
+    final serverPubNonce_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final serverPubNonce = serverPubNonce_lifted.value;
+    new_offset += serverPubNonce_lifted.bytesRead;
+    return LiftRetVal(
+      BoardCosignSession(
+        ephemeralServerPubkey: ephemeralServerPubkey,
+        serverPubNonce: serverPubNonce,
+      ),
+      new_offset - buf.offsetInBytes,
+    );
+  }
+
+  static RustBuffer lower(BoardCosignSession value) {
+    final total_length =
+        FfiConverterString.allocationSize(value.ephemeralServerPubkey) +
+        FfiConverterString.allocationSize(value.serverPubNonce) +
+        0;
+    final buf = Uint8List(total_length);
+    write(value, buf);
+    return toRustBuffer(buf);
+  }
+
+  static int write(BoardCosignSession value, Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    new_offset += FfiConverterString.write(
+      value.ephemeralServerPubkey,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterString.write(
+      value.serverPubNonce,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset - buf.offsetInBytes;
+  }
+
+  static int allocationSize(BoardCosignSession value) {
+    return FfiConverterString.allocationSize(value.ephemeralServerPubkey) +
+        FfiConverterString.allocationSize(value.serverPubNonce) +
+        0;
+  }
+}
+
 class BoardFees {
   final int minFeeSats;
   final int baseFeeSats;
@@ -1561,10 +1774,12 @@ class BoardFundingInfo {
   final String address;
   final int expiryHeight;
   final String userPubkey;
+  final BoardCosignSession? session;
   BoardFundingInfo({
     required this.address,
     required this.expiryHeight,
     required this.userPubkey,
+    this.session = null,
   });
 }
 
@@ -1590,11 +1805,17 @@ class FfiConverterBoardFundingInfo {
     );
     final userPubkey = userPubkey_lifted.value;
     new_offset += userPubkey_lifted.bytesRead;
+    final session_lifted = FfiConverterOptionalBoardCosignSession.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final session = session_lifted.value;
+    new_offset += session_lifted.bytesRead;
     return LiftRetVal(
       BoardFundingInfo(
         address: address,
         expiryHeight: expiryHeight,
         userPubkey: userPubkey,
+        session: session,
       ),
       new_offset - buf.offsetInBytes,
     );
@@ -1605,6 +1826,7 @@ class FfiConverterBoardFundingInfo {
         FfiConverterString.allocationSize(value.address) +
         FfiConverterUInt32.allocationSize(value.expiryHeight) +
         FfiConverterString.allocationSize(value.userPubkey) +
+        FfiConverterOptionalBoardCosignSession.allocationSize(value.session) +
         0;
     final buf = Uint8List(total_length);
     write(value, buf);
@@ -1625,6 +1847,10 @@ class FfiConverterBoardFundingInfo {
       value.userPubkey,
       Uint8List.view(buf.buffer, new_offset),
     );
+    new_offset += FfiConverterOptionalBoardCosignSession.write(
+      value.session,
+      Uint8List.view(buf.buffer, new_offset),
+    );
     return new_offset - buf.offsetInBytes;
   }
 
@@ -1632,6 +1858,7 @@ class FfiConverterBoardFundingInfo {
     return FfiConverterString.allocationSize(value.address) +
         FfiConverterUInt32.allocationSize(value.expiryHeight) +
         FfiConverterString.allocationSize(value.userPubkey) +
+        FfiConverterOptionalBoardCosignSession.allocationSize(value.session) +
         0;
   }
 }
@@ -4278,10 +4505,12 @@ class FfiConverterOffboardResult {
 class OnchainBalance {
   final int confirmedSats;
   final int pendingSats;
+  final int immatureSats;
   final int totalSats;
   OnchainBalance({
     required this.confirmedSats,
     required this.pendingSats,
+    required this.immatureSats,
     required this.totalSats,
   });
 }
@@ -4303,6 +4532,11 @@ class FfiConverterOnchainBalance {
     );
     final pendingSats = pendingSats_lifted.value;
     new_offset += pendingSats_lifted.bytesRead;
+    final immatureSats_lifted = FfiConverterUInt64.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final immatureSats = immatureSats_lifted.value;
+    new_offset += immatureSats_lifted.bytesRead;
     final totalSats_lifted = FfiConverterUInt64.read(
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -4312,6 +4546,7 @@ class FfiConverterOnchainBalance {
       OnchainBalance(
         confirmedSats: confirmedSats,
         pendingSats: pendingSats,
+        immatureSats: immatureSats,
         totalSats: totalSats,
       ),
       new_offset - buf.offsetInBytes,
@@ -4322,6 +4557,7 @@ class FfiConverterOnchainBalance {
     final total_length =
         FfiConverterUInt64.allocationSize(value.confirmedSats) +
         FfiConverterUInt64.allocationSize(value.pendingSats) +
+        FfiConverterUInt64.allocationSize(value.immatureSats) +
         FfiConverterUInt64.allocationSize(value.totalSats) +
         0;
     final buf = Uint8List(total_length);
@@ -4340,6 +4576,10 @@ class FfiConverterOnchainBalance {
       Uint8List.view(buf.buffer, new_offset),
     );
     new_offset += FfiConverterUInt64.write(
+      value.immatureSats,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    new_offset += FfiConverterUInt64.write(
       value.totalSats,
       Uint8List.view(buf.buffer, new_offset),
     );
@@ -4349,6 +4589,7 @@ class FfiConverterOnchainBalance {
   static int allocationSize(OnchainBalance value) {
     return FfiConverterUInt64.allocationSize(value.confirmedSats) +
         FfiConverterUInt64.allocationSize(value.pendingSats) +
+        FfiConverterUInt64.allocationSize(value.immatureSats) +
         FfiConverterUInt64.allocationSize(value.totalSats) +
         0;
   }
@@ -5844,6 +6085,44 @@ class FfiConverterWalletTransaction {
         FfiConverterOptionalBlockRef.allocationSize(value.confirmation) +
         FfiConverterBool.allocationSize(value.isCpfp) +
         0;
+  }
+}
+
+enum AutoRefreshStrategy { delegated, selfSigned, disabled }
+
+class FfiConverterAutoRefreshStrategy {
+  static LiftRetVal<AutoRefreshStrategy> read(Uint8List buf) {
+    final index = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    switch (index) {
+      case 1:
+        return LiftRetVal(AutoRefreshStrategy.delegated, 4);
+      case 2:
+        return LiftRetVal(AutoRefreshStrategy.selfSigned, 4);
+      case 3:
+        return LiftRetVal(AutoRefreshStrategy.disabled, 4);
+      default:
+        throw UniffiInternalError(
+          UniffiInternalError.unexpectedEnumCase,
+          "Unable to determine enum variant",
+        );
+    }
+  }
+
+  static AutoRefreshStrategy lift(RustBuffer buffer) {
+    return FfiConverterAutoRefreshStrategy.read(buffer.asUint8List()).value;
+  }
+
+  static RustBuffer lower(AutoRefreshStrategy input) {
+    return toRustBuffer(createUint8ListFromInt(input.index + 1));
+  }
+
+  static int allocationSize(AutoRefreshStrategy _value) {
+    return 4;
+  }
+
+  static int write(AutoRefreshStrategy value, Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.index + 1);
+    return 4;
   }
 }
 
@@ -7393,6 +7672,130 @@ class FfiConverterLogLevel {
   }
 }
 
+abstract class MaintenanceRefresh {
+  RustBuffer lower();
+  int allocationSize();
+  int write(Uint8List buf);
+}
+
+class FfiConverterMaintenanceRefresh {
+  static MaintenanceRefresh lift(RustBuffer buffer) {
+    return FfiConverterMaintenanceRefresh.read(buffer.asUint8List()).value;
+  }
+
+  static LiftRetVal<MaintenanceRefresh> read(Uint8List buf) {
+    final index = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    final subview = Uint8List.view(buf.buffer, buf.offsetInBytes + 4);
+    switch (index) {
+      case 1:
+        final lifted = SelfSignedMaintenanceRefresh.read(subview);
+        return LiftRetVal<MaintenanceRefresh>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 2:
+        final lifted = DelegatedMaintenanceRefresh.read(subview);
+        return LiftRetVal<MaintenanceRefresh>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      default:
+        throw UniffiInternalError(
+          UniffiInternalError.unexpectedEnumCase,
+          "Unable to determine enum variant",
+        );
+    }
+  }
+
+  static RustBuffer lower(MaintenanceRefresh value) {
+    return value.lower();
+  }
+
+  static int allocationSize(MaintenanceRefresh value) {
+    return value.allocationSize();
+  }
+
+  static int write(MaintenanceRefresh value, Uint8List buf) {
+    return value.write(buf) - buf.offsetInBytes;
+  }
+}
+
+class SelfSignedMaintenanceRefresh extends MaintenanceRefresh {
+  final RoundStatus status;
+  SelfSignedMaintenanceRefresh(RoundStatus this.status);
+  SelfSignedMaintenanceRefresh._(RoundStatus this.status);
+  static LiftRetVal<SelfSignedMaintenanceRefresh> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final status_lifted = FfiConverterRoundStatus.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final status = status_lifted.value;
+    new_offset += status_lifted.bytesRead;
+    return LiftRetVal(SelfSignedMaintenanceRefresh._(status), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterRoundStatus.allocationSize(status) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 1);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterRoundStatus.write(
+      status,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class DelegatedMaintenanceRefresh extends MaintenanceRefresh {
+  final int roundStateId;
+  DelegatedMaintenanceRefresh(int this.roundStateId);
+  DelegatedMaintenanceRefresh._(int this.roundStateId);
+  static LiftRetVal<DelegatedMaintenanceRefresh> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final roundStateId_lifted = FfiConverterUInt32.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final roundStateId = roundStateId_lifted.value;
+    new_offset += roundStateId_lifted.bytesRead;
+    return LiftRetVal(DelegatedMaintenanceRefresh._(roundStateId), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterUInt32.allocationSize(roundStateId) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 2);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterUInt32.write(
+      roundStateId,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
 enum Network { bitcoin, testnet, signet, regtest }
 
 class FfiConverterNetwork {
@@ -8906,6 +9309,242 @@ class FfiConverterRoundFlowKind {
   static int write(RoundFlowKind value, Uint8List buf) {
     buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, value.index + 1);
     return 4;
+  }
+}
+
+abstract class RoundStatus {
+  RustBuffer lower();
+  int allocationSize();
+  int write(Uint8List buf);
+}
+
+class FfiConverterRoundStatus {
+  static RoundStatus lift(RustBuffer buffer) {
+    return FfiConverterRoundStatus.read(buffer.asUint8List()).value;
+  }
+
+  static LiftRetVal<RoundStatus> read(Uint8List buf) {
+    final index = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+    final subview = Uint8List.view(buf.buffer, buf.offsetInBytes + 4);
+    switch (index) {
+      case 1:
+        final lifted = ConfirmedRoundStatus.read(subview);
+        return LiftRetVal<RoundStatus>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 2:
+        final lifted = UnconfirmedRoundStatus.read(subview);
+        return LiftRetVal<RoundStatus>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 3:
+        final lifted = PendingRoundStatus.read(subview);
+        return LiftRetVal<RoundStatus>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 4:
+        final lifted = FailedRoundStatus.read(subview);
+        return LiftRetVal<RoundStatus>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      case 5:
+        final lifted = CanceledRoundStatus.read(subview);
+        return LiftRetVal<RoundStatus>(
+          lifted.value,
+          lifted.bytesRead - subview.offsetInBytes + 4,
+        );
+      default:
+        throw UniffiInternalError(
+          UniffiInternalError.unexpectedEnumCase,
+          "Unable to determine enum variant",
+        );
+    }
+  }
+
+  static RustBuffer lower(RoundStatus value) {
+    return value.lower();
+  }
+
+  static int allocationSize(RoundStatus value) {
+    return value.allocationSize();
+  }
+
+  static int write(RoundStatus value, Uint8List buf) {
+    return value.write(buf) - buf.offsetInBytes;
+  }
+}
+
+class ConfirmedRoundStatus extends RoundStatus {
+  final String fundingTxid;
+  ConfirmedRoundStatus(String this.fundingTxid);
+  ConfirmedRoundStatus._(String this.fundingTxid);
+  static LiftRetVal<ConfirmedRoundStatus> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final fundingTxid_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final fundingTxid = fundingTxid_lifted.value;
+    new_offset += fundingTxid_lifted.bytesRead;
+    return LiftRetVal(ConfirmedRoundStatus._(fundingTxid), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(fundingTxid) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 1);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      fundingTxid,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class UnconfirmedRoundStatus extends RoundStatus {
+  final String fundingTxid;
+  UnconfirmedRoundStatus(String this.fundingTxid);
+  UnconfirmedRoundStatus._(String this.fundingTxid);
+  static LiftRetVal<UnconfirmedRoundStatus> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final fundingTxid_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final fundingTxid = fundingTxid_lifted.value;
+    new_offset += fundingTxid_lifted.bytesRead;
+    return LiftRetVal(UnconfirmedRoundStatus._(fundingTxid), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(fundingTxid) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 2);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      fundingTxid,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class PendingRoundStatus extends RoundStatus {
+  PendingRoundStatus();
+  PendingRoundStatus._();
+  static LiftRetVal<PendingRoundStatus> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    return LiftRetVal(PendingRoundStatus._(), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 3);
+    int new_offset = buf.offsetInBytes + 4;
+    return new_offset;
+  }
+}
+
+class FailedRoundStatus extends RoundStatus {
+  final String error;
+  FailedRoundStatus(String this.error);
+  FailedRoundStatus._(String this.error);
+  static LiftRetVal<FailedRoundStatus> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    final error_lifted = FfiConverterString.read(
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    final error = error_lifted.value;
+    new_offset += error_lifted.bytesRead;
+    return LiftRetVal(FailedRoundStatus._(error), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return FfiConverterString.allocationSize(error) + 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 4);
+    int new_offset = buf.offsetInBytes + 4;
+    new_offset += FfiConverterString.write(
+      error,
+      Uint8List.view(buf.buffer, new_offset),
+    );
+    return new_offset;
+  }
+}
+
+class CanceledRoundStatus extends RoundStatus {
+  CanceledRoundStatus();
+  CanceledRoundStatus._();
+  static LiftRetVal<CanceledRoundStatus> read(Uint8List buf) {
+    int new_offset = buf.offsetInBytes;
+    return LiftRetVal(CanceledRoundStatus._(), new_offset);
+  }
+
+  @override
+  RustBuffer lower() {
+    final buf = Uint8List(allocationSize());
+    write(buf);
+    return toRustBuffer(buf);
+  }
+
+  @override
+  int allocationSize() {
+    return 4;
+  }
+
+  @override
+  int write(Uint8List buf) {
+    buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, 5);
+    int new_offset = buf.offsetInBytes + 4;
+    return new_offset;
   }
 }
 
@@ -10757,8 +11396,7 @@ abstract class WalletInterface {
   String mailboxAuthorization({required int expirySecs});
   String mailboxIdentifier();
   Future<void> maintenance();
-  Future<void> maintenanceDelegated();
-  Future<String?> maintenanceRefresh();
+  Future<MaintenanceRefresh?> maintenanceRefresh();
   Future<Network> network();
   Future<String> newAddress();
   Future<AddressWithIndex> newAddressWithIndex();
@@ -10815,14 +11453,14 @@ abstract class WalletInterface {
   });
   Future<void> progressPendingRounds();
   Future<WalletProperties> properties();
+  Future<void> reconnectServer();
   Future<RecoveryReport> recoverVtxos({
     required List<String> vtxoIds,
     required int? gapLimit,
   });
   RecoveryReport? recoveryReport();
   RecoveryStatus recoveryStatus();
-  Future<void> refreshServer();
-  Future<String?> refreshVtxos({required List<String> vtxoIds});
+  Future<RoundStatus?> refreshVtxos({required List<String> vtxoIds});
   Future<RoundState?> refreshVtxosDelegated({required List<String> vtxoIds});
   Future<RoundState?> refreshVtxosScheduled({
     required List<String> vtxoIds,
@@ -10876,6 +11514,7 @@ abstract class WalletInterface {
   Future<bool> validateArkoorAddress({required String address});
   Future<String> vtxoEncoded({required String vtxoId});
   Future<List<Vtxo>> vtxos();
+  Future<void> wakeDaemon();
 }
 
 final _WalletFinalizer = Finalizer<Pointer<Void>>((ptr) {
@@ -11829,20 +12468,7 @@ class Wallet implements WalletInterface {
     );
   }
 
-  Future<void> maintenanceDelegated() {
-    return uniffiRustCallAsync(
-      () => uniffi_bark_ffi_fn_method_wallet_maintenance_delegated(
-        uniffiClonePointer(),
-      ),
-      ffi_bark_ffi_rust_future_poll_void,
-      ffi_bark_ffi_rust_future_complete_void,
-      ffi_bark_ffi_rust_future_free_void,
-      (_) {},
-      errorExceptionErrorHandler,
-    );
-  }
-
-  Future<String?> maintenanceRefresh() {
+  Future<MaintenanceRefresh?> maintenanceRefresh() {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_maintenance_refresh(
         uniffiClonePointer(),
@@ -11850,7 +12476,7 @@ class Wallet implements WalletInterface {
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
       ffi_bark_ffi_rust_future_free_rust_buffer,
-      FfiConverterOptionalString.lift,
+      FfiConverterOptionalMaintenanceRefresh.lift,
       errorExceptionErrorHandler,
     );
   }
@@ -12240,6 +12866,19 @@ class Wallet implements WalletInterface {
     );
   }
 
+  Future<void> reconnectServer() {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_reconnect_server(
+        uniffiClonePointer(),
+      ),
+      ffi_bark_ffi_rust_future_poll_void,
+      ffi_bark_ffi_rust_future_complete_void,
+      ffi_bark_ffi_rust_future_free_void,
+      (_) {},
+      errorExceptionErrorHandler,
+    );
+  }
+
   Future<RecoveryReport> recoverVtxos({
     required List<String> vtxoIds,
     required int? gapLimit,
@@ -12280,19 +12919,7 @@ class Wallet implements WalletInterface {
     );
   }
 
-  Future<void> refreshServer() {
-    return uniffiRustCallAsync(
-      () =>
-          uniffi_bark_ffi_fn_method_wallet_refresh_server(uniffiClonePointer()),
-      ffi_bark_ffi_rust_future_poll_void,
-      ffi_bark_ffi_rust_future_complete_void,
-      ffi_bark_ffi_rust_future_free_void,
-      (_) {},
-      errorExceptionErrorHandler,
-    );
-  }
-
-  Future<String?> refreshVtxos({required List<String> vtxoIds}) {
+  Future<RoundStatus?> refreshVtxos({required List<String> vtxoIds}) {
     return uniffiRustCallAsync(
       () => uniffi_bark_ffi_fn_method_wallet_refresh_vtxos(
         uniffiClonePointer(),
@@ -12301,7 +12928,7 @@ class Wallet implements WalletInterface {
       ffi_bark_ffi_rust_future_poll_rust_buffer,
       ffi_bark_ffi_rust_future_complete_rust_buffer,
       ffi_bark_ffi_rust_future_free_rust_buffer,
-      FfiConverterOptionalString.lift,
+      FfiConverterOptionalRoundStatus.lift,
       errorExceptionErrorHandler,
     );
   }
@@ -12684,6 +13311,17 @@ class Wallet implements WalletInterface {
       errorExceptionErrorHandler,
     );
   }
+
+  Future<void> wakeDaemon() {
+    return uniffiRustCallAsync(
+      () => uniffi_bark_ffi_fn_method_wallet_wake_daemon(uniffiClonePointer()),
+      ffi_bark_ffi_rust_future_poll_void,
+      ffi_bark_ffi_rust_future_complete_void,
+      ffi_bark_ffi_rust_future_free_void,
+      (_) {},
+      errorExceptionErrorHandler,
+    );
+  }
 }
 
 class UniffiInternalError implements Exception {
@@ -13020,6 +13658,60 @@ class FfiConverterOptionalArkInfo {
   }
 }
 
+class FfiConverterOptionalAutoRefreshStrategy {
+  static AutoRefreshStrategy? lift(RustBuffer buf) {
+    return FfiConverterOptionalAutoRefreshStrategy.read(
+      buf.asUint8List(),
+    ).value;
+  }
+
+  static LiftRetVal<AutoRefreshStrategy?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterAutoRefreshStrategy.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<AutoRefreshStrategy?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([AutoRefreshStrategy? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterAutoRefreshStrategy.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(AutoRefreshStrategy? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalAutoRefreshStrategy.allocationSize(
+      value,
+    );
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalAutoRefreshStrategy.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(AutoRefreshStrategy? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterAutoRefreshStrategy.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
 class FfiConverterOptionalAvailablePaymentMethod {
   static AvailablePaymentMethod? lift(RustBuffer buf) {
     return FfiConverterOptionalAvailablePaymentMethod.read(
@@ -13120,6 +13812,56 @@ class FfiConverterOptionalBlockRef {
     }
     buf[0] = 1;
     return FfiConverterBlockRef.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalBoardCosignSession {
+  static BoardCosignSession? lift(RustBuffer buf) {
+    return FfiConverterOptionalBoardCosignSession.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<BoardCosignSession?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterBoardCosignSession.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<BoardCosignSession?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([BoardCosignSession? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterBoardCosignSession.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(BoardCosignSession? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalBoardCosignSession.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalBoardCosignSession.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(BoardCosignSession? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterBoardCosignSession.write(
           value,
           Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
         ) +
@@ -13591,6 +14333,56 @@ class FfiConverterOptionalLightningInvoice {
   }
 }
 
+class FfiConverterOptionalMaintenanceRefresh {
+  static MaintenanceRefresh? lift(RustBuffer buf) {
+    return FfiConverterOptionalMaintenanceRefresh.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<MaintenanceRefresh?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterMaintenanceRefresh.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<MaintenanceRefresh?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([MaintenanceRefresh? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterMaintenanceRefresh.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(MaintenanceRefresh? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalMaintenanceRefresh.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalMaintenanceRefresh.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(MaintenanceRefresh? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterMaintenanceRefresh.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
 class FfiConverterOptionalOnchainWallet {
   static OnchainWallet? lift(RustBuffer buf) {
     return FfiConverterOptionalOnchainWallet.read(buf.asUint8List()).value;
@@ -13734,6 +14526,56 @@ class FfiConverterOptionalRoundState {
     }
     buf[0] = 1;
     return FfiConverterRoundState.write(
+          value,
+          Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+        ) +
+        1;
+  }
+}
+
+class FfiConverterOptionalRoundStatus {
+  static RoundStatus? lift(RustBuffer buf) {
+    return FfiConverterOptionalRoundStatus.read(buf.asUint8List()).value;
+  }
+
+  static LiftRetVal<RoundStatus?> read(Uint8List buf) {
+    if (ByteData.view(buf.buffer, buf.offsetInBytes).getInt8(0) == 0) {
+      return LiftRetVal(null, 1);
+    }
+    final result = FfiConverterRoundStatus.read(
+      Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
+    );
+    return LiftRetVal<RoundStatus?>(result.value, result.bytesRead + 1);
+  }
+
+  static int allocationSize([RoundStatus? value]) {
+    if (value == null) {
+      return 1;
+    }
+    return FfiConverterRoundStatus.allocationSize(value) + 1;
+  }
+
+  static RustBuffer lower(RoundStatus? value) {
+    if (value == null) {
+      return toRustBuffer(Uint8List.fromList([0]));
+    }
+    final length = FfiConverterOptionalRoundStatus.allocationSize(value);
+    final Pointer<Uint8> frameData = calloc<Uint8>(length);
+    final buf = frameData.asTypedList(length);
+    FfiConverterOptionalRoundStatus.write(value, buf);
+    final bytes = calloc<ForeignBytes>();
+    bytes.ref.len = length;
+    bytes.ref.data = frameData;
+    return RustBuffer.fromBytes(bytes.ref);
+  }
+
+  static int write(RoundStatus? value, Uint8List buf) {
+    if (value == null) {
+      buf[0] = 0;
+      return 1;
+    }
+    buf[0] = 1;
+    return FfiConverterRoundStatus.write(
           value,
           Uint8List.view(buf.buffer, buf.offsetInBytes + 1),
         ) +
@@ -16506,11 +17348,6 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_maintenance(
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
-external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_maintenance_delegated(
-  Pointer<Void> ptr,
-);
-
-@Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_maintenance_refresh(
   Pointer<Void> ptr,
 );
@@ -16716,6 +17553,11 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_properties(
   Pointer<Void> ptr,
 );
 
+@Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_reconnect_server(
+  Pointer<Void> ptr,
+);
+
 @Native<Pointer<Void> Function(Pointer<Void>, RustBuffer, RustBuffer)>(
   assetId: _uniffiAssetId,
 )
@@ -16739,11 +17581,6 @@ external RustBuffer uniffi_bark_ffi_fn_method_wallet_recovery_report(
 external RustBuffer uniffi_bark_ffi_fn_method_wallet_recovery_status(
   Pointer<Void> ptr,
   Pointer<RustCallStatus> uniffiStatus,
-);
-
-@Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
-external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_refresh_server(
-  Pointer<Void> ptr,
 );
 
 @Native<Pointer<Void> Function(Pointer<Void>, RustBuffer)>(
@@ -16941,6 +17778,11 @@ external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_vtxo_encoded(
 
 @Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
 external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_vtxos(
+  Pointer<Void> ptr,
+);
+
+@Native<Pointer<Void> Function(Pointer<Void>)>(assetId: _uniffiAssetId)
+external Pointer<Void> uniffi_bark_ffi_fn_method_wallet_wake_daemon(
   Pointer<Void> ptr,
 );
 
@@ -17696,9 +18538,6 @@ external int uniffi_bark_ffi_checksum_method_wallet_mailbox_identifier();
 external int uniffi_bark_ffi_checksum_method_wallet_maintenance();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
-external int uniffi_bark_ffi_checksum_method_wallet_maintenance_delegated();
-
-@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_maintenance_refresh();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
@@ -17782,6 +18621,9 @@ external int uniffi_bark_ffi_checksum_method_wallet_progress_pending_rounds();
 external int uniffi_bark_ffi_checksum_method_wallet_properties();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_reconnect_server();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_recover_vtxos();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
@@ -17789,9 +18631,6 @@ external int uniffi_bark_ffi_checksum_method_wallet_recovery_report();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_recovery_status();
-
-@Native<Uint16 Function()>(assetId: _uniffiAssetId)
-external int uniffi_bark_ffi_checksum_method_wallet_refresh_server();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_method_wallet_refresh_vtxos();
@@ -17881,6 +18720,9 @@ external int uniffi_bark_ffi_checksum_method_wallet_vtxo_encoded();
 external int uniffi_bark_ffi_checksum_method_wallet_vtxos();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
+external int uniffi_bark_ffi_checksum_method_wallet_wake_daemon();
+
+@Native<Uint16 Function()>(assetId: _uniffiAssetId)
 external int uniffi_bark_ffi_checksum_constructor_onchainwallet_custom();
 
 @Native<Uint16 Function()>(assetId: _uniffiAssetId)
@@ -17927,10 +18769,10 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_func_read_datadir_info() != 62647) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_func_wallet_exists() != 29370) {
+  if (uniffi_bark_ffi_checksum_func_wallet_exists() != 59311) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_func_clear_logger() != 48287) {
+  if (uniffi_bark_ffi_checksum_func_clear_logger() != 558) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_func_set_logger() != 17909) {
@@ -17948,7 +18790,7 @@ void _checkApiChecksums() {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_customonchainwalletcallbacks_get_balance() !=
-      22074) {
+      64837) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_customonchainwalletcallbacks_prepare_tx() !=
@@ -18008,7 +18850,7 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_onchainwallet_send() != 30495) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_onchainwallet_sync() != 4373) {
+  if (uniffi_bark_ffi_checksum_method_onchainwallet_sync() != 31738) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_onchainwallet_tip_height() != 12254) {
@@ -18053,10 +18895,10 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_board_amount() != 52165) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_board_funding_address() != 44995) {
+  if (uniffi_bark_ffi_checksum_method_wallet_board_funding_address() != 6305) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_board_psbt() != 24319) {
+  if (uniffi_bark_ffi_checksum_method_wallet_board_psbt() != 36979) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_bolt11_invoice() != 32731) {
@@ -18216,10 +19058,7 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_maintenance() != 33161) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_maintenance_delegated() != 31668) {
-    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
-  }
-  if (uniffi_bark_ffi_checksum_method_wallet_maintenance_refresh() != 34548) {
+  if (uniffi_bark_ffi_checksum_method_wallet_maintenance_refresh() != 2460) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_network() != 2007) {
@@ -18308,6 +19147,9 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_properties() != 9773) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
+  if (uniffi_bark_ffi_checksum_method_wallet_reconnect_server() != 21485) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
   if (uniffi_bark_ffi_checksum_method_wallet_recover_vtxos() != 57570) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
@@ -18317,10 +19159,7 @@ void _checkApiChecksums() {
   if (uniffi_bark_ffi_checksum_method_wallet_recovery_status() != 60997) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_refresh_server() != 41162) {
-    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
-  }
-  if (uniffi_bark_ffi_checksum_method_wallet_refresh_vtxos() != 52101) {
+  if (uniffi_bark_ffi_checksum_method_wallet_refresh_vtxos() != 8313) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_refresh_vtxos_delegated() !=
@@ -18365,10 +19204,10 @@ void _checkApiChecksums() {
       27907) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_stop_daemon() != 7109) {
+  if (uniffi_bark_ffi_checksum_method_wallet_stop_daemon() != 6995) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
-  if (uniffi_bark_ffi_checksum_method_wallet_stop_daemon_wait() != 53241) {
+  if (uniffi_bark_ffi_checksum_method_wallet_stop_daemon_wait() != 479) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_stuck_failed_lightning_sends() !=
@@ -18410,6 +19249,9 @@ void _checkApiChecksums() {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_method_wallet_vtxos() != 33207) {
+    throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
+  }
+  if (uniffi_bark_ffi_checksum_method_wallet_wake_daemon() != 8475) {
     throw UniffiInternalError.panicked("UniFFI API checksum mismatch");
   }
   if (uniffi_bark_ffi_checksum_constructor_onchainwallet_custom() != 33645) {

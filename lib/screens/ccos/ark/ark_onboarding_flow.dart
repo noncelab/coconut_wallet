@@ -4,7 +4,6 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_backup_flow.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_consent_sheet.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/hot_wallet_restore_screen.dart';
-import 'package:coconut_wallet/services/notification/local_notification_service.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:flutter/material.dart';
@@ -67,6 +66,5 @@ class ArkOnboardingFlow {
         wallet.finishCreateBackup();
       }
     }
-    await LocalNotificationService.instance.requestPermission();
   }
 }

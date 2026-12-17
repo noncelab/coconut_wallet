@@ -100,6 +100,15 @@ class ArkFillViewModel extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  Future<ArkBoardTerms?> _retryTerms() async {
+    try {
+      return await _wallet.boardTerms();
+    } catch (error) {
+      Logger.error('ArkFillViewModel: board terms still unavailable: $error');
+      return null;
+    }
+  }
+
   Future<void> setAmount(int? amountSats, {bool isMax = false}) {
     _timer?.cancel();
     _seq++;
@@ -129,6 +138,7 @@ class ArkFillViewModel extends ChangeNotifier {
     try {
       await ready;
       final funding = _funding ??= await _wallet.boardFunding();
+      _terms ??= await _retryTerms();
       final feeRate = _feeRate ??= await _loadFeeRate();
       onchainFee = source.quoteFee(funding.address, amount, feeRate, sweep: _isMax);
       if (onchainFee == null) {
@@ -159,8 +169,8 @@ class ArkFillViewModel extends ChangeNotifier {
   /// 인증을 마친 뒤 부름. 서명 → 보딩 등록(이후 거래 ID 고정) → 코코넛 노드 전송, 실패하면 bark로 전송
   Future<void> fill({Uint8List? passphrase}) async {
     final amount = _amountSats;
-    final funding = _funding;
-    if (amount == null || funding == null || !canFill) throw StateError('Nothing to fill');
+    if (amount == null || _funding == null || !canFill) throw StateError('Nothing to fill');
+    final funding = await _wallet.boardFunding(fresh: true);
     final signed = await source.sign(funding.address, amount, _feeRate!, sweep: _isMax, passphrase: passphrase);
     await _wallet.board(unsignedPsbtBase64: signed.unsignedPsbt, funding: funding);
     _funding = null;
