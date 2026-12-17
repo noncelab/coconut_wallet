@@ -18,7 +18,7 @@ import '../fixtures/thai_test_font.dart';
 import 'p2p_calculator_test.dart'
     show FakePreferenceProvider, FakeConnectivityProvider, FakePriceProvider, FakeWalletProvider;
 
-class _LivePrices extends FakePriceProvider with ChangeNotifier {
+class _LivePrices extends ChangeNotifier implements PriceProvider {
   _LivePrices(this.price);
 
   int price;
@@ -31,6 +31,15 @@ class _LivePrices extends FakePriceProvider with ChangeNotifier {
 
   @override
   bool isPriceStale(FiatCode fiatCode) => false;
+
+  @override
+  void setCalculatorFiat(Object owner, FiatCode? fiat) {}
+
+  @override
+  void refreshCoinGeckoNow() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 
   void update(int value) {
     price = value;
