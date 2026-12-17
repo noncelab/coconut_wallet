@@ -18,11 +18,32 @@ import '../fixtures/thai_test_font.dart';
 import 'p2p_calculator_test.dart'
     show FakePreferenceProvider, FakeConnectivityProvider, FakePriceProvider, FakeWalletProvider;
 
+class _LivePrices extends FakePriceProvider with ChangeNotifier {
+  _LivePrices(this.price);
+
+  int price;
+
+  @override
+  int getBitcoinPriceForFiat(FiatCode fiatCode) => price;
+
+  @override
+  DateTime priceReceivedAt(FiatCode fiatCode) => DateTime.now();
+
+  @override
+  bool isPriceStale(FiatCode fiatCode) => false;
+
+  void update(int value) {
+    price = value;
+    notifyListeners();
+  }
+}
+
 /// 계산기에 [input]을 넣고 거래 계산서를 연다(시세는 [price] 하나)
 Future<void> _openBill(
   WidgetTester tester, {
   required FiatCode fiat,
   required int price,
+  PriceProvider? prices,
   required String input,
   Size size = const Size(390, 844),
   double scale = 1,
@@ -36,7 +57,7 @@ Future<void> _openBill(
       providers: [
         ChangeNotifierProvider<PreferenceProvider>.value(value: FakePreferenceProvider(selectedFiat: fiat)),
         ChangeNotifierProvider<ConnectivityProvider>.value(value: FakeConnectivityProvider()),
-        ChangeNotifierProvider<PriceProvider>.value(value: FakePriceProvider.withPrices({fiat: price})),
+        ChangeNotifierProvider<PriceProvider>.value(value: prices ?? FakePriceProvider.withPrices({fiat: price})),
         ChangeNotifierProvider<WalletProvider>.value(value: FakeWalletProvider()),
       ],
       child: MaterialApp(
@@ -79,6 +100,39 @@ Future<void> _loadAppFonts() async {
 }
 
 void main() {
+  testWidgets('an open bill keeps its original quote after a price update and resize', (tester) async {
+    final prices = _LivePrices(100000000);
+    addTearDown(prices.dispose);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await _openBill(
+      tester,
+      fiat: FiatCode.KRW,
+      price: prices.price,
+      prices: prices,
+      input: '1300',
+      size: const Size(430, 932),
+    );
+    final quote = find.textContaining('100,000,000 / BTC');
+    expect(quote, findsOneWidget);
+    prices.update(120000000);
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(460, 932);
+    await tester.pumpAndSettle();
+    expect(quote, findsOneWidget);
+    await tester.tap(find.text(t.utility.p2p_calculator.copy_all));
+    await tester.pump();
+    expect(copied, contains('100,000,000 / BTC'));
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   setUp(() => LocaleSettings.setLocaleSync(AppLocale.ko));
 
   // A-C1: 계산서의 프리미엄은 통화의 소수 자리를 따른다. 소수 3자리 통화(KWD·BHD)는 0.013까지 보이고, 괄호 안 sats와 같은
