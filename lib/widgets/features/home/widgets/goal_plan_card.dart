@@ -10,6 +10,7 @@ import 'package:coconut_design_system/coconut_design_system.dart'
         CoconutToast,
         CoconutToastLevel;
 import 'package:coconut_wallet/providers/view_model/home/goal_amount_view_model.dart';
+import 'package:coconut_wallet/providers/view_model/home/goal_plan_editor_view_model.dart';
 import 'package:coconut_wallet/services/home/saving_plan.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/providers/view_model/home/goal_plan_view_model.dart';
@@ -69,55 +70,43 @@ class GoalPlanEditor extends StatefulWidget {
 
 class _GoalPlanEditorState extends State<GoalPlanEditor> {
   int _pickerRevision = 0;
-  late final _previousDate = widget.current?.end ?? widget.defaults.customDate;
-  late DateTime? _customDate =
-      _previousDate?.isAfter(GoalPlanMath.dateOnly(widget.today)) == true ? _previousDate : null;
-  late GoalPlanPeriod _period =
-      widget.current == null && widget.defaults.period != GoalPlanPeriod.custom
-          ? widget.defaults.period
-          : (_customDate != null ? GoalPlanPeriod.custom : GoalPlanPeriod.threeMonths);
-  late GoalPlanCycle _cycle = widget.current?.cycle ?? widget.defaults.cycle;
-
-  Future<void> _selectPeriod(GoalPlanPeriod period) async {
-    if (period == GoalPlanPeriod.custom) {
-      // 이미 직접 고른 상태여도 다시 눌러 날짜를 바꿀 수 있다.
-      final picked = await _GoalDateSheet.open(
-        context,
-        today: widget.today,
-        initial: _customDate ?? GoalPlanMath.deadline(widget.today, _period),
-      );
-      if (!mounted) return;
-      if (picked == null) {
-        // 취소하면 내부 선택 상태도 원래 기간으로 복원한다.
-        setState(() => _pickerRevision++);
-        return;
-      }
-      setState(() {
-        _period = period;
-        _customDate = picked;
-      });
-      return;
-    }
-    setState(() => _period = period);
-  }
-
-  void _selectCycle(GoalPlanCycle cycle) => setState(() => _cycle = cycle);
+  late final _editor = GoalPlanEditorViewModel(
+    today: widget.today,
+    balance: widget.share.balance,
+    target: widget.share.target!,
+    defaults: widget.defaults,
+    current: widget.current,
+  );
 
   @override
-  Widget build(BuildContext context) {
+  void dispose() {
+    _editor.dispose();
+    super.dispose();
+  }
+
+  Future<void> _selectPeriod(GoalPlanPeriod period) async {
+    if (period != GoalPlanPeriod.custom) {
+      _editor.selectPeriod(period);
+      return;
+    }
+    final picked = await _GoalDateSheet.open(context, today: _editor.today, initial: _editor.pickerInitialDate);
+    if (!mounted) return;
+    if (picked == null) {
+      // 취소하면 디자인 시스템 선택 위젯의 내부 상태만 초기화한다.
+      setState(() => _pickerRevision++);
+      return;
+    }
+    _editor.selectCustomDate(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: _editor, builder: (context, _) => _buildForm(context));
+
+  Widget _buildForm(BuildContext context) {
     final colors = context.coconutColors;
     final copy = t.hodl_insights;
-    final remaining = widget.share.target! - widget.share.balance;
-    final end = GoalPlanMath.deadline(widget.today, _period, customDate: _customDate);
-    final plan = SavingPlan(
-      start: widget.today,
-      end: end,
-      initial: widget.share.balance,
-      target: widget.share.target!,
-      cycle: _cycle,
-    );
-    final count = plan.remainingCount(widget.today);
-    final per = plan.per(widget.today, widget.share.balance);
+    final per = _editor.perInstallment;
     final fiat = widget.fiatText(per);
     final questionStyle = CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong);
     return Padding(
@@ -133,10 +122,7 @@ class _GoalPlanEditorState extends State<GoalPlanEditor> {
                 children: [
                   Text(widget.share.name, style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText)),
                   const SizedBox(height: 8),
-                  for (final item in [
-                    (copy.goal_amount, widget.share.target!),
-                    (copy.goal_plan_actual, widget.share.balance),
-                  ])
+                  for (final item in [(copy.goal_amount, _editor.target), (copy.goal_plan_actual, _editor.balance)])
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: Wrap(
@@ -149,7 +135,7 @@ class _GoalPlanEditorState extends State<GoalPlanEditor> {
                       ),
                     ),
                   Text(
-                    copy.goal_plan_more(amount: widget.amountText(remaining)),
+                    copy.goal_plan_more(amount: widget.amountText(_editor.remaining)),
                     style: CoconutTypography.body1_16_Bold.copyWith(color: colors.primaryText),
                   ),
                   const SizedBox(height: 20),
@@ -159,16 +145,16 @@ class _GoalPlanEditorState extends State<GoalPlanEditor> {
                     key: ValueKey(_pickerRevision),
                     keyPrefix: 'goal-plan-period',
                     values: GoalPlanPeriod.values,
-                    selected: _period,
+                    selected: _editor.period,
                     label: (value) => value.label,
                     onSelected: _selectPeriod,
                   ),
-                  if (_period == GoalPlanPeriod.custom && _customDate != null) ...[
+                  if (_editor.period == GoalPlanPeriod.custom) ...[
                     CoconutLayout.spacing_200h,
                     CoconutOptionPicker(
                       key: const Key('goal-plan-custom-date'),
                       label: copy.goal_plan_custom_date,
-                      text: _formatDate(_customDate!),
+                      text: _formatDate(_editor.deadline),
                       textColor: colors.primaryText,
                       labelColor: colors.secondaryTextStrong,
                       onTap: () => _selectPeriod(GoalPlanPeriod.custom),
@@ -180,9 +166,9 @@ class _GoalPlanEditorState extends State<GoalPlanEditor> {
                   _Segments<GoalPlanCycle>(
                     keyPrefix: 'goal-plan-cycle',
                     values: GoalPlanCycle.values,
-                    selected: _cycle,
+                    selected: _editor.cycle,
                     label: (value) => value.label,
-                    onSelected: _selectCycle,
+                    onSelected: _editor.selectCycle,
                   ),
                   CoconutLayout.spacing_400h,
                   Container(
@@ -193,7 +179,7 @@ class _GoalPlanEditorState extends State<GoalPlanEditor> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          copy.goal_plan_until(date: _formatDate(end), cycle: _cycle.label),
+                          copy.goal_plan_until(date: _formatDate(_editor.deadline), cycle: _editor.cycle.label),
                           key: const Key('goal-plan-until'),
                           style: questionStyle,
                         ),
@@ -209,7 +195,7 @@ class _GoalPlanEditorState extends State<GoalPlanEditor> {
                         ),
                         CoconutLayout.spacing_100h,
                         Text(
-                          [if (fiat != null) '≈ $fiat', copy.goal_plan_count(count: count)].join(' · '),
+                          [if (fiat != null) '≈ $fiat', copy.goal_plan_count(count: _editor.installments)].join(' · '),
                           key: const Key('goal-plan-count'),
                           style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
                         ),
@@ -234,7 +220,7 @@ class _GoalPlanEditorState extends State<GoalPlanEditor> {
             isExpand: true,
             backgroundColor: colors.primaryText,
             foregroundColor: colors.background,
-            onPressed: () => Navigator.of(context).pop((plan: plan, period: _period)),
+            onPressed: () => Navigator.of(context).pop(_editor.result),
           ),
         ],
       ),
