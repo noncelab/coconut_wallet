@@ -89,16 +89,20 @@ Future<_TagProvider> _openTagSheet(
 
 void main() {
   for (final edit in [false, true]) {
-    testWidgets('Android 태그 ${edit ? '수정' : '생성'} 시 앞 공백을 제외한 이름을 유지하고 저장한다', (tester) async {
+    testWidgets('Android 태그 ${edit ? '수정' : '생성'} 시 직접 입력과 붙여넣기 모두 공백을 제거한다', (tester) async {
       final provider = await _openTagSheet(tester, platform: TargetPlatform.android, safeArea: 0, edit: edit);
       final field = find.byType(EditableText);
-      await tester.enterText(field, '  여행 저축');
+      await tester.enterText(field, '여행 ');
+      await tester.pump();
+      expect(tester.widget<EditableText>(field).controller.text, '여행');
+
+      await tester.enterText(field, '  여행  저축 ');
       await tester.pumpAndSettle();
-      expect(tester.widget<EditableText>(field).controller.text, '여행 저축');
+      expect(tester.widget<EditableText>(field).controller.text, '여행저축');
 
       await tester.tap(find.byType(InlineActionButton));
       await tester.pumpAndSettle();
-      expect(provider.savedTag?.name, '여행 저축');
+      expect(provider.savedTag?.name, '여행저축');
     });
   }
 
@@ -122,7 +126,7 @@ void main() {
         );
         final button = find.byType(InlineActionButton);
         final editable = find.byType(EditableText);
-        final enteredName = edit ? 'Updated tag' : 'New tag';
+        final enteredName = edit ? 'UpdatedTag' : 'NewTag';
         await tester.enterText(editable, enteredName);
         _setBottomInsets(tester, configuration.safeArea, keyboardOpen: true);
         await tester.pumpAndSettle();

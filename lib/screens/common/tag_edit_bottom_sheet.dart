@@ -137,15 +137,11 @@ class _TagEditBottomSheetState extends State<TagEditBottomSheet> {
   }
 
   void _onTextChanged(String text) {
-    var updatedText = text.replaceAll('#', '').trimLeft();
+    var updatedText = text.replaceAll(RegExp(r'[#\s]'), '');
 
     // 글자 수 제한
     if (updatedText.runes.length > 30) {
       updatedText = String.fromCharCodes(updatedText.runes.take(30));
-    }
-
-    if (updatedText.endsWith(' ')) {
-      updatedText = updatedText.trimRight();
     }
 
     // TextEditingController의 값을 안전하게 업데이트
@@ -177,10 +173,7 @@ class _TagEditBottomSheetState extends State<TagEditBottomSheet> {
           !widget.existingTags.any((tag) => tag.name == _tagName && tag.id != originalTag.id);
     } else {
       // 생성 모드: 유효한 이름이고 중복되지 않으면 활성화
-      isActive =
-          _tagName.isNotEmpty &&
-          !_controller.text.endsWith(' ') &&
-          !widget.existingTags.any((tag) => tag.name == _tagName);
+      isActive = _tagName.isNotEmpty && !widget.existingTags.any((tag) => tag.name == _tagName);
     }
 
     setState(() {
