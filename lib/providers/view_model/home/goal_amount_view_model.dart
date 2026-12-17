@@ -1,9 +1,26 @@
+import 'dart:math' as math;
+
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/providers/view_model/home/goal_plan_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:flutter/foundation.dart';
 import 'package:coconut_wallet/services/home/saving_plan.dart';
+
+enum SavingTrendStatus { ahead, behind, steady }
+
+typedef SavingTrend =
+    ({
+      DateTime today,
+      int duration,
+      Set<int> deadlines,
+      Map<int, DateTime> dates,
+      Map<int, int> planned,
+      List<int> actual,
+      int expectedToday,
+      int difference,
+      SavingTrendStatus status,
+    });
 
 /// 목표 수량 화면의 상태·집계. 칩으로 뺀 지갑, 목표 합계와 모으기 계획을 맡는다.
 /// 화면은 이 모델을 구독해 그리고 이동·시트만 맡는다.
@@ -64,7 +81,45 @@ class GoalAmountViewModel extends ChangeNotifier {
 
   Future<void> savePlan(int id, SavingPlan? value) => _source.savePlan(id, value);
 
-  List<int> history(List<int> walletIds, int days) => _source.data.dailyBalances(walletIds: walletIds, days: days);
+  /// 가장 늦게 시작한 계획부터 같은 지갑 집합의 실제 잔액과 계획을 비교한다.
+  SavingTrend? get savingTrend {
+    final selected = plans;
+    if (selected.isEmpty) return null;
+    final now = today;
+    final start = selected.values.map((p) => p.start).reduce((a, b) => a.isAfter(b) ? a : b);
+    final startDay = SavingPlan.day(start);
+    final elapsed = math.max(0, SavingPlan.day(now) - startDay);
+    final deadlines = {
+      for (final p in selected.values)
+        if (!p.end.isBefore(start)) SavingPlan.day(p.end) - startDay,
+    };
+    final duration = deadlines.fold(math.max(1, elapsed), math.max);
+    DateTime date(int offset) => DateTime(start.year, start.month, start.day + offset);
+    int expected(DateTime day) => selected.values.fold(0, (sum, p) => sum + p.expected(day));
+    final points = {0, duration, elapsed, ...deadlines}.toList()..sort();
+    final actual = _source.data.dailyBalances(walletIds: selected.keys.toList(), days: elapsed + 1, asOf: now);
+    final target = expected(now);
+    final diff = actual.last - target;
+    return (
+      today: now,
+      duration: duration,
+      deadlines: deadlines,
+      dates: {
+        for (final i in points)
+          if (i == 0 || i == duration || deadlines.contains(i)) i: date(i),
+      },
+      planned: {for (final i in points) i: expected(date(i))},
+      actual: actual,
+      expectedToday: target,
+      difference: diff,
+      status:
+          diff > 0
+              ? SavingTrendStatus.ahead
+              : diff < 0
+              ? SavingTrendStatus.behind
+              : SavingTrendStatus.steady,
+    );
+  }
 
   DateTime get today => _source.data.now;
 

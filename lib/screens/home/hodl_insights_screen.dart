@@ -1242,20 +1242,16 @@ class _GoalCard extends StatelessWidget {
         ),
       );
     }
-    final plans = viewModel.savingPlans;
+    final summary = viewModel.goalPlanSummary;
     String? planSummary;
-    if (plans.length == 1) {
-      final plan = plans.values.single;
-      final share = viewModel.goalShares.firstWhere((s) => s.walletId == plans.keys.single);
-      final today = viewModel.data.now;
-      final left = plan.daysLeft(today);
-      final progress =
-          share.balance >= plan.target
-              ? t.hodl_insights.goal_plan_reached
-              : left < 0
-              ? goalPlanDeadlineLabel(left)
-              : '${plan.cycle.label} ${_btcText(viewModel, plan.per(today, share.balance))} · ${goalPlanDeadlineLabel(left)}';
-      planSummary = viewModel.goalShares.where((s) => s.hasTarget).length > 1 ? '${share.name} · $progress' : progress;
+    if (summary != null) {
+      final progress = switch (summary.status) {
+        GoalPlanStatus.reached => t.hodl_insights.goal_plan_reached,
+        GoalPlanStatus.expired => t.hodl_insights.goal_plan_expired,
+        GoalPlanStatus.active =>
+          '${summary.cycle.label} ${_btcText(viewModel, summary.perInstallment)} · ${goalPlanDeadlineLabel(summary.daysLeft)}',
+      };
+      planSummary = [if (summary.walletName != null) summary.walletName, progress].join(' · ');
     }
     final card = _InsightCard(
       child: _OpenProgress(

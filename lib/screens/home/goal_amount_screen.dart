@@ -181,9 +181,9 @@ class _GoalAmountScreenState extends State<GoalAmountScreen> {
                 if (goal != null) ...[
                   const SizedBox(height: 40),
                   GoalPlanCard(model: _model, fiatText: _fiat),
-                  if (_model.plans.isNotEmpty) ...[
+                  if (_model.savingTrend case final trend?) ...[
                     const SizedBox(height: 48),
-                    SavingTrendCard(plans: _model.plans, model: _model),
+                    SavingTrendCard(trend: trend, amountText: _model.text),
                   ],
                 ],
                 if (multiple) ...[

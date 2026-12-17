@@ -4,44 +4,27 @@ import 'package:coconut_design_system/coconut_design_system.dart' show CoconutTy
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/view_model/home/goal_amount_view_model.dart';
-import 'package:coconut_wallet/services/home/saving_plan.dart';
 import 'package:flutter/material.dart';
 
 /// 선택한 계획들이 모두 존재하는 시점부터 동일한 지갑들의 일별 잔액을 비교한다.
 class SavingTrendCard extends StatelessWidget {
-  final Map<int, SavingPlan> plans;
-  final GoalAmountViewModel model;
-  const SavingTrendCard({super.key, required this.plans, required this.model});
+  final SavingTrend trend;
+  final String Function(int) amountText;
+  const SavingTrendCard({super.key, required this.trend, required this.amountText});
 
   @override
   Widget build(BuildContext context) {
     final c = context.coconutColors;
     final copy = t.hodl_insights;
-    final today = model.today;
-    final start = plans.values.map((p) => p.start).reduce((a, b) => a.isAfter(b) ? a : b);
-    final end = plans.values.map((p) => p.end).reduce((a, b) => a.isAfter(b) ? a : b);
-    final elapsed = math.max(0, SavingPlan.day(today) - SavingPlan.day(start));
-    final duration = math.max(1, math.max(elapsed, SavingPlan.day(end) - SavingPlan.day(start)));
-    int expected(DateTime date) => plans.values.fold(0, (sum, p) => sum + p.expected(date));
-    final target = expected(today);
-    final actual = model.history(plans.keys.toList(), elapsed + 1);
-    final diff = actual.last - target;
-    final amount = model.text(diff.abs());
-    final status =
-        diff > 0
-            ? copy.goal_plan_ahead(amount: amount)
-            : diff < 0
-            ? copy.goal_plan_behind(amount: amount)
-            : copy.goal_plan_steady;
+    final amount = amountText(trend.difference.abs());
+    final status = switch (trend.status) {
+      SavingTrendStatus.ahead => copy.goal_plan_ahead(amount: amount),
+      SavingTrendStatus.behind => copy.goal_plan_behind(amount: amount),
+      SavingTrendStatus.steady => copy.goal_plan_steady,
+    };
     final label = CoconutTypography.body3_12.copyWith(color: c.secondaryTextStrong);
     final title = CoconutTypography.body1_16_Bold.copyWith(color: c.primaryText);
     String date(DateTime day) => '${day.year}.${day.month}.${day.day}';
-    final deadlines = {
-      for (final plan in plans.values)
-        if (!plan.end.isBefore(start)) SavingPlan.day(plan.end) - SavingPlan.day(start),
-    };
-    final points = {0, duration, elapsed, ...deadlines}.toList()..sort();
-    final planned = {for (final i in points) i: expected(DateTime(start.year, start.month, start.day + i))};
     return Column(
       key: const Key('saving-trend'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -53,10 +36,10 @@ class SavingTrendCard extends StatelessWidget {
         CustomPaint(
           size: const Size(double.infinity, 136),
           painter: _TrendPainter(
-            actual: actual,
-            planned: planned,
-            deadlines: deadlines,
-            duration: duration,
+            actual: trend.actual,
+            planned: trend.planned,
+            deadlines: trend.deadlines,
+            duration: trend.duration,
             accent: c.success,
             muted: c.secondaryTextStrong,
             grid: c.border,
@@ -64,19 +47,15 @@ class SavingTrendCard extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         _TrendDates(
-          duration: duration,
-          dates: {
-            for (final day in points)
-              if (day == 0 || day == duration || deadlines.contains(day))
-                day: date(DateTime(start.year, start.month, start.day + day)),
-          },
+          duration: trend.duration,
+          dates: trend.dates.map((day, value) => MapEntry(day, date(value))),
           style: label,
         ),
         const SizedBox(height: 16),
-        Text('${copy.goal_plan_today} · ${date(today)}', style: label),
+        Text('${copy.goal_plan_today} · ${date(trend.today)}', style: label),
         for (final row in [
-          (copy.goal_plan_planned, target, c.secondaryTextStrong),
-          (copy.goal_plan_actual, actual.last, c.success),
+          (copy.goal_plan_planned, trend.expectedToday, c.secondaryTextStrong),
+          (copy.goal_plan_actual, trend.actual.last, c.success),
         ])
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -98,7 +77,7 @@ class SavingTrendCard extends StatelessWidget {
                     Text(row.$1, style: label.copyWith(color: row.$3)),
                   ],
                 ),
-                Text(model.text(row.$2), style: CoconutTypography.body2_14_NumberBold.copyWith(color: c.primaryText)),
+                Text(amountText(row.$2), style: CoconutTypography.body2_14_NumberBold.copyWith(color: c.primaryText)),
               ],
             ),
           ),
