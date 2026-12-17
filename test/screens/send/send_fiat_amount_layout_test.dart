@@ -314,5 +314,71 @@ void main() {
         skip: (locale == AppLocale.ja && !hasCjkTestFont) || (locale == AppLocale.th && !hasThaiTestFont),
       );
     }
+
+    testWidgets(
+      '${locale.name} 320 × 568 at 2× fits a long ₿ amount with its button before it, and KRW after it',
+      (tester) async {
+        final app = SendFiatFixture(locale: locale, unit: BitcoinUnit.bip177, preselected: false);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(320, 568);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await loadReceiveAmountFonts(tester);
+        Rect bounds(Finder finder) {
+          final box = tester.renderObject<RenderBox>(finder);
+          return MatrixUtils.transformRect(box.getTransformTo(null), Offset.zero & box.size);
+        }
+
+        void fits(Finder text, Rect available) {
+          final actual = bounds(text);
+          expect(available.inflate(0.1).contains(actual.topLeft), isTrue, reason: '$actual in $available');
+          expect(available.inflate(0.1).contains(actual.bottomRight), isTrue, reason: '$actual in $available');
+          expect(tester.renderObject<RenderParagraph>(text).didExceedMaxLines, isFalse);
+        }
+
+        try {
+          await app.open(tester, theme: receiveAmountFontTheme(CoconutThemeVariant.dark));
+          final amount = find.byWidgetPredicate(
+            (w) => w is EditableText && w.showCursor == false && w.keyboardType.index == TextInputType.number.index,
+          );
+          await tester.showKeyboard(amount);
+          tester.view.viewInsets = const FakeViewPadding(bottom: 291);
+          await tester.pump();
+          const sats = 2000000000;
+          await tester.enterText(amount, '$sats');
+          await pumpSendTransition(tester);
+          final line = find.byType(FiatSwapLine);
+          final card = bounds(find.byType(PageView));
+          final room = Rect.fromLTRB(card.left + 16, card.top, card.right - 16, bounds(line).top + 8);
+          final swap = find.descendant(of: find.byType(FiatSwapButton), matching: find.byType(ShrinkAnimationButton));
+          for (final (label, text) in [
+            ('₿', BitcoinUnit.bip177.displayBitcoinAmount(sats)),
+            ('KRW', const FiatInputQuote(FiatCode.KRW, 145000000).fiatInputText(sats)),
+          ]) {
+            if (label == 'KRW') {
+              await tester.tap(swap);
+              await pumpSendTransition(tester);
+            }
+            final number = find.byWidgetPredicate((w) => w is Text && w.data == text);
+            final code = find.descendant(of: find.byType(FiatSwapButton), matching: find.text(label));
+            fits(number, room);
+            fits(code, room);
+            expect(swap.hitTestable(), findsOneWidget);
+            if (label == '₿') {
+              expect(bounds(swap).right, lessThan(bounds(number).left));
+            } else {
+              expect(bounds(swap).left - bounds(number).right, closeTo(8, 0.01));
+            }
+          }
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+          tester.view.resetViewInsets();
+        }
+      },
+      skip: (locale == AppLocale.ja && !hasCjkTestFont) || (locale == AppLocale.th && !hasThaiTestFont),
+    );
   }
 }

@@ -17,7 +17,9 @@ import 'package:coconut_wallet/utils/numeric_input_formatters.dart';
 import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_swap_line.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
+import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -101,6 +103,18 @@ void main() {
   Future<void> swap(WidgetTester tester) async {
     await tester.tap(button);
     await tester.pumpAndSettle();
+  }
+
+  // ₿ puts its button before the amount, and a fiat code after it.
+  bool buttonFirst(WidgetTester tester) => tester.getCenter(button).dx < tester.getCenter(find.byType(EditableText)).dx;
+
+  // The field's last control, the clear button or a unit button after it, sits about 16 from the edge as elsewhere.
+  double trailingGap(WidgetTester tester) {
+    final last =
+        buttonFirst(tester)
+            ? find.descendant(of: find.byType(CoconutTextField), matching: find.byType(CupertinoButton))
+            : find.descendant(of: button, matching: find.byType(ShrinkAnimationButton));
+    return tester.getRect(find.byType(CoconutTextField)).right - tester.getRect(last).right;
   }
 
   AnalyticsService recordingAnalytics(Sink sink) {
@@ -439,7 +453,8 @@ void main() {
       final prices = QuotePrices(fiat: fiat, price: 1000);
       await open(tester, initial: 100001, unit: BitcoinUnit.bip177, fiat: fiat, prices: prices);
       expect(find.descendant(of: button, matching: find.text('₿')), findsOneWidget);
-      expect(tester.widget<CoconutTextField>(find.byType(CoconutTextField)).prefix, isNull);
+      expect(buttonFirst(tester), isTrue);
+      expect(trailingGap(tester), closeTo(16, 1));
       expect(
         field(tester).inputFormatters!.whereType<IntegerAmountEditGuard>().single.inner,
         isA<SatoshiAmountInputFormatter>(),
@@ -447,7 +462,8 @@ void main() {
       await swap(tester);
       expect(find.text(fiat.symbol), findsNothing);
       expect(find.descendant(of: button, matching: find.text(fiat.code)), findsOneWidget);
-      expect(tester.widget<CoconutTextField>(find.byType(CoconutTextField)).prefix, isNull);
+      expect(buttonFirst(tester), isFalse);
+      expect(trailingGap(tester), closeTo(16, 1));
       expect(find.text('₿'), findsNothing);
       expect(field(tester).keyboardType.decimal, fiat == FiatCode.USD);
       expect(
@@ -458,11 +474,44 @@ void main() {
       expect(done(tester), isFalse);
       await swap(tester);
       expect(find.descendant(of: button, matching: find.text('₿')), findsOneWidget);
-      expect(tester.widget<CoconutTextField>(find.byType(CoconutTextField)).prefix, isNull);
+      expect(buttonFirst(tester), isTrue);
+      expect(trailingGap(tester), closeTo(16, 1));
       expect(field(tester).controller.text, '100,001'); // Rounded fiat text would yield 100,000.
       expect(done(tester), isFalse);
     });
   }
+
+  sheetTest('₿ keeps one unit button that a screen reader stays on while it moves sides', (tester) async {
+    await open(tester, initial: 100000, unit: BitcoinUnit.bip177);
+    final node = find.semantics.byLabel(t.swap_input_unit);
+    final id = node.evaluate().single.id;
+    for (final first in [false, true]) {
+      await tester.tap(button);
+      for (final step in [Duration.zero, const Duration(milliseconds: 150)]) {
+        await tester.pump(step);
+        expect(node.evaluate().single.id, id);
+        // The moving button shows its new label at once. Only the side fading out keeps the old one.
+        final oldLabel = find.text(first ? 'KRW' : '₿');
+        expect(find.descendant(of: find.byType(FiatSwapButton), matching: oldLabel), findsOneWidget);
+      }
+      await tester.pumpAndSettle();
+      expect(node.evaluate().single.id, id);
+      expect(buttonFirst(tester), first);
+    }
+  });
+
+  sheetTest('₿ keeps keyboard focus on the unit button while it moves sides', (tester) async {
+    await open(tester, initial: 100000, unit: BitcoinUnit.bip177);
+    final node = Focus.of(tester.element(find.descendant(of: button, matching: find.text('₿'))));
+    node.requestFocus();
+    await tester.pump();
+    for (final first in [false, true]) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(node.hasPrimaryFocus, isTrue);
+      expect(buttonFirst(tester), first);
+    }
+  });
 
   sheetTest('over-cap keystroke is ignored; stale edit then swap back stays blocked until an edit', (tester) async {
     final prices = QuotePrices(price: 150000000);

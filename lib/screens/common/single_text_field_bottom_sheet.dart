@@ -41,6 +41,7 @@ class SingleTextFieldBottomSheet extends StatefulWidget {
     this.belowField,
     this.textOverlayBuilder,
     this.textColor,
+    this.fieldPadding = const EdgeInsets.symmetric(horizontal: 16),
   });
 
   final TextEditingController? controller;
@@ -48,6 +49,8 @@ class SingleTextFieldBottomSheet extends StatefulWidget {
   final Widget? belowField;
   final CoconutTextOverlayBuilder? textOverlayBuilder;
   final Color? textColor;
+  // A prefix that brings its own room before the text passes a left padding of 0.
+  final EdgeInsets fieldPadding;
   final String? originalText;
   final void Function(String) onComplete;
   final String placeholder;
@@ -334,7 +337,7 @@ class _SingleTextFieldBottomSheetState extends State<SingleTextFieldBottomSheet>
       textColor: widget.textColor,
       textOverlayBuilder: widget.textOverlayBuilder,
       height: 54,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: widget.fieldPadding,
       textInputType: widget.keyboardType,
       textInputFormatter: formatters,
       placeholderText: widget.placeholder,

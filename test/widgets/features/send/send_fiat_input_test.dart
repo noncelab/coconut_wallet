@@ -20,6 +20,7 @@ import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.da
 import 'package:coconut_wallet/widgets/features/send/send_amount_header.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -170,6 +171,52 @@ void main() {
         expect(find.text(next.isBtcUnit ? '≈ 0.0010 3448 BTC' : '≈ 103,448 sats'), findsOneWidget);
       }
       expect(tester.widget<TextField>(_amount).focusNode!.hasFocus, isTrue);
+    }
+  });
+
+  sendTest('₿ shows its button before a bitcoin amount and after a fiat amount', (tester) async {
+    final app = SendFiatFixture(unit: BitcoinUnit.bip177, preselected: false);
+    await app.open(tester);
+    await _edit(tester, '100000');
+    await pumpSendTransition(tester);
+    final bitcoin = find.descendant(of: find.byType(PageView), matching: find.text('100,000'));
+    final fiat = find.descendant(of: find.byType(PageView), matching: find.text('145,000'));
+    final node = find.semantics.byLabel(t.swap_input_unit);
+    final id = node.evaluate().single.id;
+    for (final toFiat in [false, true, false]) {
+      if (toFiat != app.vm(tester).isFiatMode) {
+        await tester.tap(_button);
+        await tester.pump();
+        // A screen reader stays on the one unit button while it moves sides.
+        expect(node.evaluate().single.id, id);
+        // The moving button shows its new label at once. Only the side fading out keeps the old one.
+        await tester.pump(const Duration(milliseconds: 150));
+        final oldLabel = find.text(toFiat ? '₿' : 'KRW');
+        expect(find.descendant(of: find.byType(FiatSwapButton), matching: oldLabel), findsOneWidget);
+        await pumpSendTransition(tester);
+      }
+      expect(node.evaluate().single.id, id);
+      expect(find.byType(FiatSwapButton), findsOneWidget);
+      expect(find.descendant(of: _button, matching: find.text(toFiat ? 'KRW' : '₿')), findsOneWidget);
+      final buttonX = tester.getCenter(_button).dx;
+      final amountX = tester.getCenter(toFiat ? fiat : bitcoin).dx;
+      expect(buttonX < amountX, !toFiat);
+    }
+  });
+
+  sendTest('₿ keeps keyboard focus on the unit button while it moves sides', (tester) async {
+    final app = SendFiatFixture(unit: BitcoinUnit.bip177, preselected: false);
+    await app.open(tester);
+    await _edit(tester, '100000');
+    await pumpSendTransition(tester);
+    final node = Focus.of(tester.element(find.descendant(of: _button, matching: find.text('₿'))));
+    node.requestFocus();
+    await tester.pump();
+    for (final toFiat in [true, false]) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pumpSendTransition(tester);
+      expect(node.hasPrimaryFocus, isTrue);
+      expect(app.vm(tester).isFiatMode, toFiat);
     }
   });
 

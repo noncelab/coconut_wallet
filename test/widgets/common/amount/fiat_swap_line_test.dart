@@ -55,6 +55,72 @@ void main() {
     expect(swaps, 3);
   });
 
+  testWidgets('a slot fades its button out while the room closes, ignores taps on the way, then drops it', (
+    tester,
+  ) async {
+    var swaps = 0;
+    Future<void> pumpSlot(bool visible) => tester.pumpWidget(
+      MaterialApp(
+        theme: buildCoconutThemeData(),
+        home: Scaffold(
+          body: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FiatSwapSlot(
+                  visible: visible,
+                  alignment: Alignment.centerRight,
+                  child: FiatSwapButton(
+                    label: '₿',
+                    fiatMode: false,
+                    enabled: true,
+                    onSwap: () => swaps++,
+                    height: 44,
+                    spacing: 8,
+                    leading: true,
+                  ),
+                ),
+                const Text('100,000'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final slot = find.byType(FiatSwapSlot);
+    final button = find.byType(FiatSwapButton);
+    double opacity() => tester.widget<Opacity>(find.ancestor(of: button, matching: find.byType(Opacity)).first).opacity;
+
+    await pumpSlot(true);
+    expect(find.semantics.byLabel(t.swap_input_unit), findsOne);
+    final room = tester.getSize(slot).width;
+    final rect = tester.getRect(button);
+    expect(rect.right, tester.getRect(find.text('100,000')).left);
+
+    await pumpSlot(false);
+    // Still whole on the first frame, so the button never cuts out.
+    expect(tester.getSize(slot).width, room);
+    expect(opacity(), 1);
+    expect(find.semantics.byLabel(t.swap_input_unit), findsNothing);
+    await tester.tapAt(rect.center);
+    expect(swaps, 0);
+
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(tester.getSize(slot).width, inExclusiveRange(0, room));
+    expect(opacity(), inExclusiveRange(0, 1));
+    await tester.pumpAndSettle();
+    expect(button, findsNothing);
+    expect(tester.getSize(slot).width, 0);
+
+    await pumpSlot(true);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(tester.getSize(slot).width, inExclusiveRange(0, room));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(slot).width, room);
+    await tester.tap(button);
+    expect(swaps, 1);
+  });
+
   testWidgets('bitcoin mode without a price: gray message, dimmed disabled button, taps do nothing', (tester) async {
     var swaps = 0;
     await pumpLine(tester, onSwap: () => swaps++);

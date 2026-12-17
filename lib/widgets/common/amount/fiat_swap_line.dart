@@ -63,6 +63,7 @@ class FiatSwapGlide extends StatefulWidget {
     this.fiatMode,
     this.switchKey,
     this.maxWidth = double.infinity,
+    this.anchor = Alignment.centerRight,
   });
 
   final String text;
@@ -72,6 +73,8 @@ class FiatSwapGlide extends StatefulWidget {
   // A button label cross-fades only when this changes; other label changes (a new bitcoin unit) swap at once.
   final Object? switchKey;
   final double maxWidth;
+  // The amount's edge next to the unit button, which stays put while the width glides.
+  final Alignment anchor;
 
   Object get _switchKey => fiatMode ?? switchKey ?? text;
 
@@ -94,7 +97,7 @@ class _FiatSwapGlideState extends State<FiatSwapGlide> {
   @override
   Widget build(BuildContext context) {
     final fiat = widget.fiatMode;
-    final alignment = fiat == null ? Alignment.center : Alignment.centerRight;
+    final alignment = fiat == null ? Alignment.center : widget.anchor;
     return AnimatedSize(
       key: _sizeKey,
       duration: FiatSwapTransition.duration,
@@ -136,6 +139,8 @@ class FiatSwapButton extends StatelessWidget {
     required this.height,
     required this.spacing,
     this.contentHeight,
+    this.leading = false,
+    this.fadesLabel = true,
   });
 
   final String label;
@@ -145,10 +150,16 @@ class FiatSwapButton extends StatelessWidget {
   final double height;
   final double spacing;
   final double? contentHeight;
+  // Before the amount, as with ₿, so the spacing goes on the right.
+  final bool leading;
+  // The label crossfades in place on a swap. ₿ moves one button between the amount's sides instead, and the sides
+  // fade it, so its label changes at once.
+  final bool fadesLabel;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
+    final text = Text(label, maxLines: 1, style: CoconutTypography.body2_14_Bold.setColor(colors.surfaceButtonText));
     final button = ShrinkAnimationButton(
       isActive: enabled,
       onPressed: onSwap,
@@ -163,11 +174,7 @@ class FiatSwapButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Center(
           widthFactor: 1,
-          child: FiatSwapGlide(
-            text: label,
-            switchKey: fiatMode,
-            child: Text(label, maxLines: 1, style: CoconutTypography.body2_14_Bold.setColor(colors.surfaceButtonText)),
-          ),
+          child: fadesLabel ? FiatSwapGlide(text: label, switchKey: fiatMode, child: text) : text,
         ),
       ),
     );
@@ -188,7 +195,7 @@ class FiatSwapButton extends StatelessWidget {
           child: Container(
             height: height,
             constraints: const BoxConstraints(minWidth: 44),
-            padding: EdgeInsets.only(left: spacing),
+            padding: leading ? EdgeInsets.only(right: spacing) : EdgeInsets.only(left: spacing),
             child: Align(
               alignment: Alignment.topCenter,
               widthFactor: 1,
@@ -205,6 +212,46 @@ class FiatSwapButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One side of the amount whose unit button shows in one mode only. ₿ puts the button before a bitcoin amount and
+/// after a fiat one, so on a swap one side's button fades out while its room closes and the other side's opens.
+/// Give the shown button a GlobalKey so it moves here as the same button, and focus stays on it.
+class FiatSwapSlot extends StatelessWidget {
+  const FiatSwapSlot({super.key, required this.visible, required this.alignment, required this.child});
+
+  final bool visible;
+  // The edge the button keeps while its room opens or closes.
+  final Alignment alignment;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: !visible,
+    child: ExcludeSemantics(
+      excluding: !visible,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: visible ? 1 : 0),
+        duration: FiatSwapTransition.duration,
+        curve: FiatSwapTransition.curve,
+        // Leaves the tree once hidden, so only the shown button can be found. The shown one stays announced from
+        // its first frame, so a screen reader keeps its focus on it.
+        builder:
+            (_, value, button) =>
+                value == 0 && !visible
+                    ? const SizedBox.shrink()
+                    : Align(
+                      alignment: alignment,
+                      widthFactor: value,
+                      heightFactor: 1,
+                      child: Opacity(opacity: value, alwaysIncludeSemantics: visible, child: button),
+                    ),
+        // Only the hidden copy is kept from keyboard focus. Around the shown button, turning this on for the swap
+        // would drop its focus before the button moves to the other side.
+        child: visible ? child : ExcludeFocus(child: child),
+      ),
+    ),
+  );
 }
 
 class FiatSwapLine extends StatelessWidget {

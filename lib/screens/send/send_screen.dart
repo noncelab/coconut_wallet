@@ -194,6 +194,8 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   List<WalletAddress> _vaultReceivingAddresses = [];
   String _receivingVaultName = '';
   final List<FocusNode> _addressFocusNodeList = [];
+  // Each recipient's unit button, which moves between the amount's sides with ₿ as the same button.
+  final _unitButtonKeys = <int, GlobalKey>{};
   final List<VoidCallback> _addressTextListenerList = [];
   // 주소 입력란이 focus된 시점의 텍스트 기록, focus out 시점 텍스트와 비교하기 위함
   final List<String> _addressFocusInTextList = [];
@@ -2006,6 +2008,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   }
 
   Widget _buildRecipientAmount({
+    required Key buttonKey,
     required String amountText,
     required BitcoinUnit unit,
     required FiatSwapLine line,
@@ -2038,6 +2041,20 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
     );
     final idle = _hotWalletSigningStage == _SendHotWalletSigningStage.idle;
     if (!_fiatInput) return Opacity(opacity: idle ? 1 : 0, child: IgnorePointer(child: number));
+    // ₿ keeps its button before a bitcoin amount and moves it after a fiat one. BTC and sats keep it after.
+    final unitFirst = unit.isPrefixSymbol;
+    Widget button({required bool fiatButton, bool leading = false}) => FiatSwapButton(
+      key: fiatButton == fiat ? buttonKey : null,
+      label: fiatButton ? _viewModel.fiat.code : unit.symbol,
+      fiatMode: fiatButton,
+      enabled: line.canSwap,
+      onSwap: _swapAmountUnit,
+      height: 44,
+      contentHeight: kAmountHeight,
+      spacing: 8,
+      leading: leading,
+      fadesLabel: !unitFirst,
+    );
     // The tap target extends into the space above the conversion without pushing the text down.
     final lineTop = kAmountHeight - _conversionLift;
     return AbsorbPointer(
@@ -2068,6 +2085,12 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (!readOnly && unitFirst)
+                        FiatSwapSlot(
+                          visible: !fiat,
+                          alignment: Alignment.centerRight,
+                          child: button(fiatButton: false, leading: true),
+                        ),
                       Flexible(
                         child: IgnorePointer(
                           child:
@@ -2079,21 +2102,20 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                                           text: value,
                                           fiatMode: fiat,
                                           maxWidth: constraints.maxWidth,
+                                          anchor: unitFirst && !fiat ? Alignment.centerLeft : Alignment.centerRight,
                                           child: number,
                                         ),
                                   ),
                         ),
                       ),
                       if (!readOnly)
-                        FiatSwapButton(
-                          label: fiat ? _viewModel.fiat.code : unit.symbol,
-                          fiatMode: fiat,
-                          enabled: line.canSwap,
-                          onSwap: _swapAmountUnit,
-                          height: 44,
-                          contentHeight: kAmountHeight,
-                          spacing: 8,
-                        ),
+                        unitFirst
+                            ? FiatSwapSlot(
+                              visible: fiat,
+                              alignment: Alignment.centerLeft,
+                              child: button(fiatButton: true),
+                            )
+                            : button(fiatButton: fiat),
                     ],
                   ),
                 ),
@@ -2173,6 +2195,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                   return Column(
                     children: [
                       _buildRecipientAmount(
+                        buttonKey: _unitButtonKeys.putIfAbsent(index, GlobalKey.new),
                         amountText: amountText,
                         unit: unit,
                         color: amountTextColor,

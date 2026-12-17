@@ -122,6 +122,8 @@ class _Bip21AmountInputState extends State<_Bip21AmountInput> with SingleTickerP
   late final _swapAnimation = AnimationController(vsync: this, duration: FiatSwapTransition.duration, value: 1);
   late final _progress = _swapAnimation.drive(CurveTween(curve: FiatSwapTransition.curve));
   late final _changes = Listenable.merge([_vm, _progress]);
+  // The unit button, which moves between the field's sides with ₿ as the same button.
+  final _unitButtonKey = GlobalKey();
   String _previousInput = '';
 
   @override
@@ -188,6 +190,20 @@ class _Bip21AmountInputState extends State<_Bip21AmountInput> with SingleTickerP
         lineHeight: 36,
         padding: const EdgeInsets.only(left: 16, bottom: 8),
       );
+      // ₿ keeps its button before a bitcoin amount and moves it after a fiat one. BTC and sats keep it after.
+      final unitFirst = unit.isPrefixSymbol;
+      Widget button({required bool fiatButton, bool leading = false}) => FiatSwapButton(
+        key: fiatButton == fiat ? _unitButtonKey : null,
+        label: fiatButton ? _vm.fiat.code : unit.symbol,
+        fiatMode: fiatButton,
+        enabled: line.canSwap,
+        onSwap: _swap,
+        height: 52,
+        // The prefix holds the gap before the text, so it stays when the button is gone.
+        spacing: leading ? 0 : 4,
+        leading: leading,
+        fadesLabel: !unitFirst,
+      );
       return SingleTextFieldBottomSheet(
         controller: _vm.amountController,
         onChanged: _vm.onTextChanged,
@@ -207,14 +223,36 @@ class _Bip21AmountInputState extends State<_Bip21AmountInput> with SingleTickerP
         textOverlayBuilder: _buildPreviousValue,
         textColor:
             _swapAnimation.isCompleted ? null : context.coconutColors.primaryText.withValues(alpha: _progress.value),
-        suffix: FiatSwapButton(
-          label: fiat ? _vm.fiat.code : unit.symbol,
-          fiatMode: fiat,
-          enabled: line.canSwap,
-          onSwap: _swap,
-          height: 52,
-          spacing: 4,
-        ),
+        // With ₿ the button moves between the two sides, and each side's room opens or closes with it. The field's
+        // gaps move into those rooms, so the text, the previous value, and the clear button keep their usual places.
+        fieldPadding: unitFirst ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 16),
+        prefix:
+            unitFirst
+                ? Padding(
+                  padding: const EdgeInsets.only(left: 12, right: 4),
+                  // Stays inside the field while the text glides over it.
+                  child: FiatSwapSlot(
+                    visible: !fiat,
+                    alignment: Alignment.centerLeft,
+                    child: button(fiatButton: false, leading: true),
+                  ),
+                )
+                : null,
+        suffix:
+            unitFirst
+                // Slides in from under the field's edge, so it never covers the clear button while the room opens.
+                // The edge gap stays inside the clip, so a screen reader still finds the button on the first frame.
+                ? ClipRect(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FiatSwapSlot(
+                      visible: fiat,
+                      alignment: Alignment.centerLeft,
+                      child: Padding(padding: const EdgeInsets.only(right: 8), child: button(fiatButton: true)),
+                    ),
+                  ),
+                )
+                : button(fiatButton: fiat),
         belowField: line,
         onComplete: (_) {},
         resultBuilder:
