@@ -19,8 +19,8 @@ const _senderInput = 55164;
 const _payment = 10000;
 const _receiverCoin = 512509;
 
-String _originalPayload({required double senderFeeRate, required int change}) {
-  final contribution = payjoinSenderFeeContribution(senderFeeRate);
+String _originalPayload({required double senderFeeRate, required int change, int? contribution}) {
+  contribution ??= payjoinSenderFeeContribution(senderFeeRate);
   final psbtOutput = {
     'redeem_script': null,
     'witness_script': null,
@@ -115,6 +115,28 @@ void main() {
       expect(byScript[_senderChangeScript], change - payjoinSenderFeeContribution(senderFeeRate));
     });
   }
+
+  test('the receiver refuses to pay its own input above 1 sat/vB', () async {
+    const change = _senderInput - _payment - 300;
+    final store =
+        InMemoryPayjoinEventStore()
+          ..events['r'] = [
+            kMonitorSessionEvents.first,
+            _originalPayload(senderFeeRate: 50, change: change, contribution: payjoinSenderFeeContribution(1)),
+          ];
+    final errors = <Object>[];
+    final receiver = PayjoinReceiver(
+      store: store,
+      relays: OhttpRelayPool(['https://relay.example']),
+      directoryUrls: ['https://example.com'],
+      post: (url, body, contentType) => throw StateError('nothing is posted when the fee is refused'),
+    )..onTransitionError = (_, error) => errors.add(error);
+
+    await expectLater(receiver.step('r', _Receiver()), throwsStateError);
+
+    expect(errors, isNotEmpty);
+    expect(errors.first.toString(), contains('exceeds maximum allowed feerate: 12250 > 250'));
+  });
 }
 
 class _Receiver implements PayjoinReceiverWallet {

@@ -327,7 +327,7 @@ class PayjoinReceiver {
 
       case pj.WantsFeeRangeReceiveSession(:final inner):
         // 내 입력 수수료율은 보낸 사람의 minfeerate 기준
-        inner.applyFeeRange(minFeeRateSatPerVb: 0, maxEffectiveFeeRateSatPerVb: null).save(persister: persister);
+        inner.applyFeeRange(minFeeRateSatPerVb: 0, maxEffectiveFeeRateSatPerVb: 1).save(persister: persister);
         return null;
 
       case pj.ProvisionalProposalReceiveSession(:final inner):
