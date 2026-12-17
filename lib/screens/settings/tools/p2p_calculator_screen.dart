@@ -806,16 +806,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen>
     final premiumRateValueStr = _formatLocaleDecimalText(_premiumController.text);
     final premiumRateStr = '$premiumRateValueStr%';
 
-    final premiumRate = _parsePremiumRate();
-    // input/result는 통화 최소단위(minor unit) 정수이므로, whole unit(달러/원 등)으로 환산한 뒤 프리미엄을 계산한다.
-    final fiatMinorUnitsAmount = _viewModel.inputAssetType == InputAssetType.fiat ? input : result;
-    final fiatWholeUnitsAmount = fiatMinorUnitsAmount / _viewModel.fiatCode.minorUnitsPerWhole;
-    final double premiumAmount = fiatWholeUnitsAmount * premiumRate / 100;
-
-    // premiumAmount를 BTC 가격으로 변환하여 sats로 표시
-    final btcPrice = _viewModel.btcPrice ?? 0;
-    final premiumSats = btcPrice > 0 ? ((premiumAmount / btcPrice) * 100000000).round() : 0;
-
+    final (premiumAmount, premiumSats) = _viewModel.calculateBillPremium(input);
     final premiumAmountStr = _formatPremiumAmount(premiumAmount);
     final premiumSatsStr = premiumSats.toThousandsSeparatedString();
 
