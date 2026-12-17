@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar, CoconutTextField;
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
@@ -139,22 +137,7 @@ class _TagEditBottomSheetState extends State<TagEditBottomSheet> {
   }
 
   void _onTextChanged(String text) {
-    String updatedText = text;
-
-    if (Platform.isIOS) {
-      if (text.startsWith(' ')) {
-        updatedText = text.trimLeft();
-      }
-      if (text.contains('#')) {
-        updatedText = updatedText.replaceAll('#', '');
-      }
-    } else {
-      if (text.startsWith(' ')) {
-        updatedText = '';
-      } else if (text.contains('#')) {
-        updatedText = updatedText.replaceAll('#', '');
-      }
-    }
+    var updatedText = text.replaceAll('#', '').trimLeft();
 
     // 글자 수 제한
     if (updatedText.runes.length > 30) {
