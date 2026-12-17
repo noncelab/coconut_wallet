@@ -28,7 +28,7 @@ import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/utils/wallet_util.dart';
 import 'package:decimal/decimal.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 typedef WalletInfoUpdateCallback =
     void Function(WalletItemBase walletItem, List<UtxoState> selectedUtxoList, bool isUtxoSelectionAuto);
@@ -880,7 +880,12 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
         : '≈ ${quote.formatFiat(sats)}';
   }
 
-  bool get amountInputsValid => (!_isFiatMode || readQuote() != null) && _hasFixedAmounts;
+  /// Sats at the last Next or Sign tap. Coming back with the same sats goes on even while the price is out.
+  List<int?>? _sentSats;
+
+  bool get amountInputsValid =>
+      (!_isFiatMode || readQuote() != null || listEquals(_sentSats, _recipientList.map(_sats).toList())) &&
+      _hasFixedAmounts;
 
   bool get _hasFixedAmounts {
     for (final recipient in _recipientList) {
@@ -1251,6 +1256,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   /// Recheck quote freshness and transaction readiness at the tap for both signing paths.
   bool prepareToSend() {
     if (!canGoNext) return false;
+    _sentSats = _recipientList.map(_sats).toList();
     saveSendInfo();
     return true;
   }

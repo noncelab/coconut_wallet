@@ -616,6 +616,71 @@ void main() {
     });
   }
 
+  for (final hot in [false, true]) {
+    for (final offline in [false, true]) {
+      sendTest('back from ${hot ? "signing" : "the confirm screen"} after ${offline ? "a disconnect" : "90 s expiry"} '
+          'goes on with the same sats, and a new amount waits for a fresh price', (tester) async {
+        var now = DateTime.utc(2026);
+        final connection = QuoteConnectivity()..isInternetOn = false;
+        final prices = PriceProvider(connection, AmountPreferences(FiatCode.KRW, BitcoinUnit.sats), now: () => now);
+        addTearDown(prices.dispose);
+        connection.isInternetOn = true; // Without a notification, so no real price sockets open.
+        prices.updatePriceForFiat(FiatCode.KRW, UpbitResponse(tradePrice: 145000000));
+        final app = SendFiatFixture(hotWallet: hot, priceOverride: prices, connectivity: connection);
+        await app.open(tester);
+        final vm = app.vm(tester);
+        vm.setFeeRateText('1');
+        vm.setAddressText(app.address(), 0);
+        await _swap(tester);
+        await _edit(tester, '150000');
+        await _closeKeyboard(tester);
+        final action = find.text(hot ? t.sign : t.next);
+        final next = find.byType(hot ? HotWalletPassphraseInputSheet : SendConfirmScreen);
+        bool isActive() => tester.widget<FixedBottomButton>(find.byType(FixedBottomButton)).isActive;
+        Future<void> priceGoesOut() async {
+          if (offline) {
+            connection.isInternetOn = false;
+          } else {
+            now = now.add(PriceProvider.staleAfter + const Duration(microseconds: 1));
+          }
+          await tester.pump(const Duration(seconds: 1));
+        }
+
+        Future<void> goAndComeBack() async {
+          await tester.tap(action);
+          if (hot) {
+            await pumpUntilSigningShows(tester, next);
+          } else {
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 600));
+          }
+          expect(next, findsOneWidget);
+          await priceGoesOut();
+          Navigator.of(tester.element(next)).pop();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(next, findsNothing);
+        }
+
+        await goAndComeBack();
+        expect(vm.readQuote(), isNull);
+        expect((vm.isFiatMode, _controller(tester).text, isActive()), (true, '150,000', true));
+        await goAndComeBack();
+        expect(app.sendInfo.getRecipientMap(), {app.address(): 103448});
+
+        connection.isInternetOn = true;
+        prices.updatePriceForFiat(FiatCode.KRW, UpbitResponse(tradePrice: 145000000));
+        await pumpSendTransition(tester);
+        await _edit(tester, '160000');
+        await _closeKeyboard(tester);
+        expect(isActive(), isTrue);
+        await priceGoesOut();
+        expect(isActive(), isFalse);
+        expect(vm.prepareToSend(), isFalse);
+      });
+    }
+  }
+
   sendTest('taps on the hidden button and conversion keep the amount keyboard closed during hot-wallet signing', (
     tester,
   ) async {
