@@ -10,7 +10,9 @@ import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_feature.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_vtxo.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_background_sync.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_expiry_reminder.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_store.dart';
@@ -151,13 +153,17 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
   @override
   bool isOpen(String fingerprint) => opened.contains(fingerprint);
 
+  @override
+  Future<void> close(String fingerprint) async => opened.remove(fingerprint);
+
   void Function()? onBalance;
+  ArkBalance balanceValue = ArkBalance.zero;
 
   @override
   Future<ArkBalance> balance(String fingerprint) async {
     onBalance?.call();
     if (failBalance) throw StateError('balance failed');
-    return ArkBalance.zero;
+    return balanceValue;
   }
 
   @override
@@ -192,11 +198,20 @@ void main() {
     reminder = FakeArkReminder();
   });
 
-  ArkWalletProvider create({DateTime Function()? now, ArkWalletStore? store}) {
+  ArkWalletProvider create({
+    DateTime Function()? now,
+    ArkWalletStore? store,
+    ArkBackgroundSync? backgroundSync,
+    bool remindToOpen = false,
+    bool releaseInBackground = false,
+  }) {
     final provider = ArkWalletProvider(
       store: store ?? ArkWalletStore(prefs, secrets),
       backend: backend,
       reminder: reminder,
+      backgroundSync: backgroundSync,
+      remindToOpen: remindToOpen,
+      releaseInBackground: releaseInBackground,
       generateMnemonic: () async => Uint8List.fromList(utf8.encode(created)),
       now: now,
     );
@@ -986,6 +1001,116 @@ void main() {
 
       expect(reminder.asked, 0);
       expect(reminder.settingsOpened, 1);
+    });
+
+    test(
+      'a wallet schedules the daily background sync and wiping it cancels both the sync and the open reminder',
+      () async {
+        final background = FakeArkBackgroundSync();
+        final provider = create(backgroundSync: background);
+        await provider.createNew();
+
+        expect(background.scheduled, 1);
+
+        await provider.wipe();
+
+        expect(background.cancelled, 1);
+        expect(reminder.openCalls.last, isNull);
+      },
+    );
+
+    test('where background sync is not relied on, each sync moves the open reminder', () async {
+      NetworkType.setNetworkType(NetworkType.mainnet);
+      final now = DateTime(2026, 12, 17);
+      backend
+        ..lifetime = 4320
+        ..tip = 1000
+        ..vtxoList = [const ArkVtxo(id: 'a', amountSats: 5000, expiryHeight: 5000, kind: 'Pubkey', isLocked: false)];
+      final provider = create(now: () => now, remindToOpen: true);
+      await provider.createNew();
+      await provider.syncNow();
+
+      expect(reminder.openCalls.last, now.add(const Duration(minutes: 10) * (4000 - 144 + 4320 - 288)));
+    });
+
+    test('right after the first fill there is no VTXO yet, so the open reminder comes within a day', () async {
+      NetworkType.setNetworkType(NetworkType.mainnet);
+      final now = DateTime(2026, 12, 17);
+      backend
+        ..lifetime = 4320
+        ..balanceValue = const ArkBalance(
+          spendable: 0,
+          pendingInRound: 0,
+          pendingBoard: 100000,
+          pendingExit: 0,
+          pendingLightningSend: 0,
+          claimableLightningReceive: 0,
+          needsRefresh: 0,
+          pendingArkoorSend: 0,
+          pendingOffboard: 0,
+        );
+      final provider = create(now: () => now, remindToOpen: true);
+      await provider.createNew();
+      await provider.syncNow();
+
+      expect(reminder.openCalls.last, now.add(const Duration(minutes: 10) * 144));
+    });
+
+    test('the open reminder is set as soon as a fill is registered, before any sync', () async {
+      NetworkType.setNetworkType(NetworkType.mainnet);
+      final now = DateTime(2026, 12, 17);
+      backend.lifetime = 4320;
+      final provider = create(now: () => now, remindToOpen: true);
+      await provider.createNew();
+      await provider.syncNow();
+      reminder.openCalls.clear();
+
+      await provider.board(unsignedPsbtBase64: 'psbt', funding: await provider.boardFunding());
+
+      expect(reminder.openCalls.last, now.add(const Duration(minutes: 10) * 144));
+    });
+
+    test('without it, syncing leaves the open reminder alone', () async {
+      backend
+        ..lifetime = 4320
+        ..vtxoList = [const ArkVtxo(id: 'a', amountSats: 5000, expiryHeight: 5000, kind: 'Pubkey', isLocked: false)];
+      final provider = create();
+      await provider.createNew();
+      await provider.syncNow();
+
+      expect(reminder.openCalls, isEmpty);
+    });
+
+    test('the open reminder is not asked for where background sync is relied on', () async {
+      reminder.access_ = ArkNotificationAccess.askable;
+      final provider = create();
+      await provider.createNew();
+      await provider.syncNow();
+
+      expect(provider.shouldAskOpenReminder, isFalse);
+    });
+
+    test('where it is used, it is asked for once', () async {
+      reminder.access_ = ArkNotificationAccess.askable;
+      final provider = create(remindToOpen: true);
+      await provider.createNew();
+      await provider.syncNow();
+      expect(provider.shouldAskOpenReminder, isTrue);
+
+      await provider.askOpenReminder();
+
+      expect(reminder.asked, 1);
+      expect(provider.shouldAskOpenReminder, isFalse);
+    });
+
+    test('releasing for the background closes the bark wallet so the background sync can open it', () async {
+      final provider = create(releaseInBackground: true);
+      await provider.createNew();
+      final fingerprint = backend.opened.single;
+
+      await provider.releaseForBackground();
+
+      expect(backend.isOpen(fingerprint), isFalse);
     });
 
     test('wiping clears the exit reminders', () async {

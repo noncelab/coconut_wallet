@@ -41,6 +41,7 @@ class ArkMoveConfirmScreen extends StatefulWidget {
     required this.arrivalRow,
     required this.authenticate,
     required this.run,
+    this.afterDone,
   });
 
   static Future<void> open(BuildContext context, {required String routeName, required ArkMoveConfirmScreen screen}) =>
@@ -61,6 +62,9 @@ class ArkMoveConfirmScreen extends StatefulWidget {
 
   /// 끝까지 했으면 true, 미뤄져 이어서 진행되면 false
   final Future<bool> Function() run;
+
+  /// 끝까지 한 뒤 닫기 전에 한 번
+  final Future<void> Function(BuildContext context)? afterDone;
 
   @override
   State<ArkMoveConfirmScreen> createState() => _ArkMoveConfirmScreenState();
@@ -85,9 +89,14 @@ class _ArkMoveConfirmScreenState extends State<ArkMoveConfirmScreen> {
     if (mounted) setState(() => _stage = next);
   }
 
-  void _close() => Navigator.of(
-    context,
-  ).popUntil((route) => route.settings.name == AnalyticsScreenNames.ccosArkWalletHome || route.isFirst);
+  Future<void> _close() async {
+    final afterDone = widget.afterDone;
+    if (_stage == ArkMoveStage.done && afterDone != null) await afterDone(context);
+    if (!mounted) return;
+    Navigator.of(
+      context,
+    ).popUntil((route) => route.settings.name == AnalyticsScreenNames.ccosArkWalletHome || route.isFirst);
+  }
 
   @override
   Widget build(BuildContext context) {

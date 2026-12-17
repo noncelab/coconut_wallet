@@ -13,6 +13,7 @@ import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_confirm_screen.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_open_reminder_sheet.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
@@ -216,6 +217,9 @@ class _ArkFillViewState extends State<_ArkFillView> {
           if (!viewModel.source.needsPassphrase) return authenticateArkMove(context);
           passphrase = await _askPassphrase(context, viewModel);
           return passphrase != null;
+        },
+        afterDone: (context) async {
+          if (context.read<ArkWalletProvider>().shouldAskOpenReminder) await showArkOpenReminderSheet(context);
         },
         run: () async {
           try {

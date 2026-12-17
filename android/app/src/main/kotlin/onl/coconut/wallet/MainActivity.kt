@@ -24,6 +24,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val CHANNEL_OPEN_APP_SETTINGS = "app-settings"
     private val CHANNEL_BITBOX02 = "bitbox02"
     private val CHANNEL_DEVICE_DEK = "onl.coconut.wallet/device-dek"
+    private val CHANNEL_ARK_SYNC_SCHEDULE = "onl.coconut.wallet/ark-sync-schedule"
     private var osChannel: MethodChannel? = null
     private var pendingBitcoinUri: String? = null
     private var bitbox02Handler: Bitbox02MethodHandler? = null
@@ -120,6 +121,19 @@ class MainActivity : FlutterFragmentActivity() {
             CHANNEL_DEVICE_DEK,
         ).setMethodCallHandler(DeviceDekKeystoreHandler())
         trezorHandler = TrezorMethodHandler(this, this, flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_ARK_SYNC_SCHEDULE).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "schedule" -> {
+                    ArkSyncWorker.schedule(applicationContext, call.argument<Int>("minutes"))
+                    result.success(null)
+                }
+                "cancel" -> {
+                    ArkSyncWorker.cancel(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_OPEN_APP_SETTINGS).setMethodCallHandler { call, result ->
             if (call.method == "openAppSettings") {
                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)

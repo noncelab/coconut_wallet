@@ -277,6 +277,16 @@ class ArkWalletService implements ArkWalletBackend {
     }
   });
 
+  /// 백그라운드 작업용. 서버가 갱신한 VTXO를 받아 오고 다음 갱신을 예약하는 가벼운 동기화
+  Future<void> syncInBackground(String fingerprint) => withServer(fingerprint, (wallet) => wallet.sync_());
+
+  @override
+  Future<void> close(String fingerprint) => _lock(fingerprint).synchronized(() async {
+    final wallet = _openWallets.remove(_key(fingerprint));
+    if (wallet != null) await _close(wallet);
+    _exitFeeWallets.remove(_key(fingerprint))?.dispose();
+  });
+
   /// bark 0.9.0부터 복구가 지갑을 연 뒤에도 이어짐. 끝나면 복구 대기 표시를 지움
   Future<void> _clearFinishedRecovery(String fingerprint, bark.Wallet wallet) async {
     if (wallet.recoveryStatus() is! bark.CompletedRecoveryStatus) return;
@@ -630,7 +640,27 @@ class ArkWalletService implements ArkWalletBackend {
     }
   }
 
+  /// 백그라운드 동기화가 datadir을 잡고 있으면 끝날 때까지 기다림
+  static const _datadirBusyWait = Duration(seconds: 2);
+  static const _datadirBusyTries = 30;
+
   Future<void> _open(String fingerprint, Uint8List mnemonic, {required bool create, required bool runRecovery}) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await _openOnce(fingerprint, mnemonic, create: create, runRecovery: runRecovery);
+      } catch (error) {
+        if (attempt >= _datadirBusyTries || !error.toString().contains('already using datadir')) rethrow;
+        await Future<void>.delayed(_datadirBusyWait);
+      }
+    }
+  }
+
+  Future<void> _openOnce(
+    String fingerprint,
+    Uint8List mnemonic, {
+    required bool create,
+    required bool runRecovery,
+  }) async {
     final datadir = await _datadir(fingerprint);
     await datadir.create(recursive: true);
     final config = bark.Config(
@@ -645,18 +675,24 @@ class ArkWalletService implements ArkWalletBackend {
       config: config,
       datadir: datadir.path,
     );
-    final wallet = await bark.Wallet.open(
-      network: _network(),
-      mnemonicOrSeed: utf8.decode(mnemonic),
-      config: config,
-      args: bark.WalletOpenArgs(
-        datadir: datadir.path,
-        onchain: exitFeeWallet,
-        createIfNotExists: create,
-        createWithoutServer: create,
-        skipRecovery: !runRecovery,
-      ),
-    );
+    final bark.Wallet wallet;
+    try {
+      wallet = await bark.Wallet.open(
+        network: _network(),
+        mnemonicOrSeed: utf8.decode(mnemonic),
+        config: config,
+        args: bark.WalletOpenArgs(
+          datadir: datadir.path,
+          onchain: exitFeeWallet,
+          createIfNotExists: create,
+          createWithoutServer: create,
+          skipRecovery: !runRecovery,
+        ),
+      );
+    } catch (_) {
+      exitFeeWallet.dispose();
+      rethrow;
+    }
     _openWallets[_key(fingerprint)] = wallet;
     _exitFeeWallets[_key(fingerprint)] = exitFeeWallet;
     Logger.log('ArkWalletService: ${create ? 'created' : 'opened'} Ark wallet $fingerprint');

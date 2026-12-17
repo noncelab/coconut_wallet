@@ -63,7 +63,7 @@ class ArkFeatureCopySource {
     authorIntent: '내 키를 직접 가진 사람도 수탁 없이, 채널 관리 없이 라이트닝과 아크 결제를 쓰게 하고 싶었어요.',
     whyItBelongs: '코코넛의 다른 기능처럼 Bark Wallet도 셀프 커스터디 방식이에요. 아크 서버가 멈춰도 서버 없이 비트코인을 온체인으로 옮길 수 있어요.',
     featureHelp: 'Bark Wallet을 추가하면 코코넛 홈 화면의 바로가기나 위젯으로 열 수 있어요.',
-    tags: ['라이트닝', '아크'],
+    tags: ['라이트닝', '아크', '바크월렛'],
     subtitle: '라이트닝과 아크 결제',
     screenshotCaptions: [
       '코코넛 안에서 라이트닝과 아크로 결제해요',

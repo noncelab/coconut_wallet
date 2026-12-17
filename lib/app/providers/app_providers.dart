@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:coconut_wallet/ccos/ccos_feature_status.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_feature.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_background_sync.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_expiry_reminder.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_service.dart';
@@ -84,9 +87,15 @@ List<SingleChildWidget> buildAppProviders({
     ChangeNotifierProvider<ArkWalletProvider>(
       create:
           (_) => ArkWalletProvider(
-            store: ArkWalletStore(SharedPrefsRepository(), HotWalletSecretRepository(namespace: 'ark_wallet')),
+            store: ArkWalletStore(
+              SharedPrefsRepository(),
+              HotWalletSecretRepository(namespace: ArkWalletStore.secretNamespace),
+            ),
             backend: ArkWalletService(),
             reminder: LocalArkExpiryReminder(),
+            backgroundSync: const PlatformArkBackgroundSync(),
+            remindToOpen: true,
+            releaseInBackground: Platform.isAndroid,
           ),
     ),
     ChangeNotifierProvider<CcosFeatureStatusRegistry>(

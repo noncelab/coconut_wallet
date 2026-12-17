@@ -6,7 +6,9 @@ import 'package:coconut_wallet/ccos/features/ark/ark_exit_addresses.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_balance.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_background_sync.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_expiry_reminder.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_open_reminder.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_vtxo.dart';
@@ -52,11 +54,17 @@ class ArkWalletProvider extends ChangeNotifier {
     required ArkWalletBackend backend,
     Future<Uint8List> Function()? generateMnemonic,
     ArkExpiryReminder? reminder,
+    ArkBackgroundSync? backgroundSync,
+    bool remindToOpen = false,
+    bool releaseInBackground = false,
     bool autoSync = true,
     DateTime Function()? now,
   }) : _store = store,
        _now = now ?? DateTime.now,
        _reminder = reminder,
+       _backgroundSync = backgroundSync,
+       _remindToOpen = remindToOpen,
+       _releaseInBackground = releaseInBackground,
        _autoSync = autoSync,
        _backend = backend,
        _generateMnemonic = generateMnemonic ?? _generateMnemonicInIsolate,
@@ -70,6 +78,13 @@ class ArkWalletProvider extends ChangeNotifier {
   final Future<Uint8List> Function() _generateMnemonic;
   final bool _autoSync;
   final ArkExpiryReminder? _reminder;
+  final ArkBackgroundSync? _backgroundSync;
+
+  /// 백그라운드 동기화가 끊겨도 앱을 열라고 알릴지
+  final bool _remindToOpen;
+
+  /// 앱이 뒤로 가면 bark 지갑을 닫아 백그라운드 동기화가 열 수 있게 하는 Android
+  final bool _releaseInBackground;
 
   ArkWalletInfo? _info;
   BitcoinUnit _unit;
@@ -356,6 +371,7 @@ class ArkWalletProvider extends ChangeNotifier {
       await _loadActivity(fingerprint);
       await _readRemindersAllowed();
       _startSync();
+      unawaited(_backgroundSync?.schedule());
       unawaited(syncNow());
     } catch (_) {
       await _backend.wipeAll();
@@ -414,6 +430,7 @@ class ArkWalletProvider extends ChangeNotifier {
     notifyListeners();
     if (!await _checkServer()) await _checkServer();
     _startSync();
+    unawaited(_backgroundSync?.schedule());
     final opened = _info;
     if (opened != null) unawaited(_prepareAddress(opened.fingerprint).catchError((Object _) {}));
     unawaited(syncNow());
@@ -452,10 +469,12 @@ class ArkWalletProvider extends ChangeNotifier {
         final info = _info;
         if (info == null || !_backend.isOpen(info.fingerprint)) return;
         final recovering = _serverStatus == ArkServerStatus.down;
+        var synced = false;
         if (await _serverUsable()) {
           try {
             await _server(() => _backend.sync(info.fingerprint), recovering: recovering);
             _serverAnswered();
+            synced = true;
           } catch (error) {
             Logger.error('ArkWalletProvider: sync failed: $error');
           }
@@ -470,6 +489,7 @@ class ArkWalletProvider extends ChangeNotifier {
         await _loadVtxos(info.fingerprint);
         await _advanceExit(info.fingerprint);
         await _updateExitReminder();
+        if (synced) await _updateOpenReminder();
       });
 
   Future<void> _loadVtxos(String fingerprint) async {
@@ -603,13 +623,41 @@ class ArkWalletProvider extends ChangeNotifier {
       onPause: () {
         _syncTimer?.cancel();
         _syncTimer = null;
+        unawaited(_updateOpenReminder());
+        if (_releaseInBackground) unawaited(releaseForBackground());
       },
       onResume: () {
         if (_state != ArkWalletState.open) return;
-        _startSync();
-        syncNow();
+        unawaited(_resumeFromBackground());
       },
     );
+  }
+
+  Future<void> releaseForBackground() => _serial(() async {
+    final info = _info;
+    if (_state != ArkWalletState.open || info == null || !_backend.isOpen(info.fingerprint)) return;
+    try {
+      await _backend.close(info.fingerprint);
+    } catch (error) {
+      Logger.error('ArkWalletProvider: failed to release the Ark wallet: $error');
+    }
+  });
+
+  Future<void> _resumeFromBackground() async {
+    await _serial(() async {
+      final info = _info;
+      if (info == null || _backend.isOpen(info.fingerprint)) return;
+      final mnemonic = await _store.readMnemonic(info);
+      try {
+        await _backend.open(info.fingerprint, mnemonic);
+      } catch (error) {
+        Logger.error('ArkWalletProvider: failed to reopen the Ark wallet: $error');
+      } finally {
+        mnemonic.fillRange(0, mnemonic.length, 0);
+      }
+    });
+    _startSync();
+    await syncNow();
   }
 
   void _stopSync() {
@@ -776,6 +824,7 @@ class ArkWalletProvider extends ChangeNotifier {
   Future<void> board({required String unsignedPsbtBase64, required ArkBoardFunding funding}) => _serial(() async {
     await _server(() => _backend.board(_info!.fingerprint, unsignedPsbtBase64: unsignedPsbtBase64, funding: funding));
     _boardFunding = null;
+    await _updateOpenReminder(fillPending: true);
   });
 
   Future<String> broadcastTx(String txHex) => _serial(() => _backend.broadcastTx(_info!.fingerprint, txHex));
@@ -892,6 +941,32 @@ class ArkWalletProvider extends ChangeNotifier {
   /// 서버 없이 출금이 다음 단계를 기다릴 때 알리는 때. 앱이 열려 있으면 동기화마다 다시 잡아 쓰는 중에는 울리지 않음
   static const exitReminderDelays = [Duration(minutes: 20), Duration(hours: 1), Duration(hours: 3)];
 
+  /// 첫 채우기를 마친 뒤 앱을 열어야 할 때 알릴 수 있게 물어볼지
+  bool get shouldAskOpenReminder => _remindToOpen && _notificationAccess == ArkNotificationAccess.askable;
+
+  Future<void> askOpenReminder() async {
+    await _reminder?.askToAllow();
+    await _readRemindersAllowed();
+    await _updateOpenReminder();
+  }
+
+  Future<void> _updateOpenReminder({bool fillPending = false}) async {
+    final reminder = _reminder;
+    final tip = _tipHeight;
+    final lifetime = _vtxoLifetime;
+    if (!_remindToOpen || reminder == null || tip == null || lifetime == null) return;
+    await reminder.remindToOpenAt(
+      arkOpenReminderAt(
+        vtxos: _vtxos,
+        tipHeight: tip,
+        lifetimeBlocks: lifetime,
+        windowBlocks: renewWindowBlocks,
+        now: _now(),
+        fillPending: fillPending || _balance.pendingBoard > 0,
+      ),
+    );
+  }
+
   Future<void> _updateExitReminder() async {
     final reminder = _reminder;
     if (reminder == null) return;
@@ -982,6 +1057,8 @@ class ArkWalletProvider extends ChangeNotifier {
     _serverFailures = 0;
     _serverCheckedAt = null;
     await _reminder?.remindExitAt(const [], claimable: false);
+    await _reminder?.remindToOpenAt(null);
+    await _backgroundSync?.cancel();
     await _backend.wipeAll();
     await _store.clear();
     _info = null;

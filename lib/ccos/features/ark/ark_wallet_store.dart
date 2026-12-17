@@ -54,6 +54,8 @@ class ArkWalletInfo {
 class ArkWalletStore {
   ArkWalletStore(this._prefs, this._secrets);
 
+  static const secretNamespace = 'ark_wallet';
+
   final SharedPrefsRepository _prefs;
   final HotWalletSecretRepository _secrets;
 

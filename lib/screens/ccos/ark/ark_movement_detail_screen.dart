@@ -1,13 +1,17 @@
+import 'dart:math';
+
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar;
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_vtxo.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_exit_fee_return_row.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_movement_labels.dart';
 import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
@@ -88,6 +92,20 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
     final exit = context.select<ArkWalletProvider, ArkExitSession?>((wallet) => wallet.exitOf(movement));
     final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
     String sats(int value) => unit.displayBitcoinAmount(value, withUnit: true);
+    final isRenewal = movement.kind == ArkMovementKind.refresh;
+    final renewed =
+        isRenewal
+            ? context.select<ArkWalletProvider, List<ArkVtxo>>(
+              (wallet) => [
+                for (final vtxo in wallet.vtxos)
+                  if (movement.outputVtxoIds.contains(vtxo.id)) vtxo,
+              ],
+            )
+            : const <ArkVtxo>[];
+    final tip = context.select<ArkWalletProvider, int?>((wallet) => wallet.tipHeight);
+    final renewedSats = renewed.fold<int>(0, (sum, vtxo) => sum + vtxo.amountSats);
+    final newExpiry = renewed.isEmpty ? null : renewed.map((vtxo) => vtxo.expiryHeight).reduce(min);
+    final blocksLeft = newExpiry == null || tip == null ? null : max(0, newExpiry - tip);
     final amount = movement.displaySats.abs();
     final fee = movement.offchainFeeSats;
     final counterparty = movement.counterparty;
@@ -134,6 +152,11 @@ class _ArkMovementDetailScreenState extends State<ArkMovementDetailScreen> with 
             children: [
               ArkInfoRow(label: t.ark_wallet.route, value: arkMovementRouteLabel(movement)),
               ArkInfoRow(label: t.ark_wallet.date, value: date, isNumber: true),
+              if (renewedSats > 0)
+                ArkInfoRow(label: t.ark_wallet.renew_amount, value: sats(renewedSats), isNumber: true),
+              if (newExpiry != null) ArkInfoRow(label: t.ark_wallet.vtxo_expires, value: arkExpiryText(blocksLeft)),
+              if (blocksLeft != null)
+                ArkInfoRow(label: t.ark_wallet.vtxo_blocks_left, value: arkBlockText(blocksLeft), isNumber: true),
               if (lightningMemo != null) ArkInfoRow(label: t.ark_wallet.lightning_memo, value: lightningMemo),
               GestureDetector(
                 key: const Key('ark-movement-memo'),

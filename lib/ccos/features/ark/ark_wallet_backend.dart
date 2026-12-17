@@ -61,6 +61,9 @@ abstract interface class ArkWalletBackend {
   Future<void> create(String fingerprint, Uint8List mnemonic, {required bool restore});
   Future<void> open(String fingerprint, Uint8List mnemonic);
   bool isOpen(String fingerprint);
+
+  /// 백그라운드 동기화가 열 수 있게 bark 지갑을 닫아 데이터 폴더 잠금을 풂
+  Future<void> close(String fingerprint);
   Future<ArkBalance> balance(String fingerprint);
   Future<bool> isRecoveryPending(String fingerprint);
   Future<List<String>> listFingerprints();

@@ -7,6 +7,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_payment_request.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_background_sync.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_expiry_reminder.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
@@ -188,6 +189,22 @@ class FakeArkReminder implements ArkExpiryReminder {
 
   @override
   Future<void> openSettings() async => settingsOpened++;
+
+  final List<DateTime?> openCalls = [];
+
+  @override
+  Future<void> remindToOpenAt(DateTime? at) async => openCalls.add(at);
+}
+
+class FakeArkBackgroundSync implements ArkBackgroundSync {
+  int scheduled = 0;
+  int cancelled = 0;
+
+  @override
+  Future<void> schedule() async => scheduled++;
+
+  @override
+  Future<void> cancel() async => cancelled++;
 }
 
 /// 채우기·내보내기 쪽 가짜 bark
@@ -504,6 +521,9 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
 
   @override
   bool isOpen(String fingerprint) => opened.contains(fingerprint);
+
+  @override
+  Future<void> close(String fingerprint) async => opened.remove(fingerprint);
 
   @override
   Future<ArkBalance> balance(String fingerprint) async => currentBalance;

@@ -103,6 +103,27 @@ void main() {
     expect(registry.all.where((item) => item.id.contains(ArkFeature.id)), isEmpty);
   });
 
+  for (final query in ['바크', '바크 월렛', '바크월렛']) {
+    for (final added in [false, true]) {
+      testWidgets('searching $query finds the Bark Wallet detail, and the wallet too once added (added=$added)', (
+        tester,
+      ) async {
+        final preferences = FakeStorePreferences();
+        if (added) preferences.activated.add(ArkFeature.id);
+        final context = await _pump(tester, preferences);
+
+        final results = FeatureRegistry.builtin().search(
+          query,
+          isAvailable: (item) => item.ccosFeatureId == null || (item.isAvailable?.call(context) ?? true),
+        );
+
+        final store = results.singleWhere((result) => result.item.id == FeatureIds.openStore);
+        expect(store.matchedItem.id, '${FeatureIds.openStore}.${ArkFeature.id}');
+        expect(results.where((result) => result.item.ccosFeatureId == ArkFeature.id), hasLength(added ? 1 : 0));
+      });
+    }
+  }
+
   for (final added in [false, true]) {
     testWidgets('the ark wallet is searchable only once added (added=$added)', (tester) async {
       final preferences = FakeStorePreferences();

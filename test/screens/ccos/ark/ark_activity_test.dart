@@ -1,6 +1,7 @@
 import 'package:bark_bitcoin/bark_bitcoin.dart' as bark;
 import 'package:coconut_wallet/ccos/features/ark/ark_exit.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_movement.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_vtxo.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_activity_groups.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
@@ -282,6 +283,60 @@ void main() {
     startedAt: DateTime(2026, 11, 18),
     fundingFeeSats: 141,
   );
+
+  testWidgets('a renewal keeps its 0 sats cost on top and lists the renewed amount, expiry and blocks left', (
+    tester,
+  ) async {
+    LocaleSettings.setLocaleSync(AppLocale.ko);
+    tester.view.physicalSize = const Size(430, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final backend =
+        FakeArkBackend()
+          ..tip = 1000
+          ..vtxoList = [
+            const ArkVtxo(
+              id: 'renewed:0',
+              amountSats: 2000,
+              expiryHeight: 1000 + 4320,
+              kind: 'Pubkey',
+              isLocked: false,
+            ),
+          ];
+    final wallet = await fakeArkWalletProvider(backend: backend);
+    await wallet.createNew();
+    await wallet.syncNow();
+    final movement = _movement(
+      9,
+      DateTime(2026, 12, 17, 16, 59),
+      subsystem: 'bark.round',
+      amount: 0,
+      outputs: const ['renewed:0'],
+    );
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<PreferenceProvider>.value(value: FakeStorePreferences()),
+          ChangeNotifierProvider<ArkWalletProvider>.value(value: wallet),
+          ...fakeArkPriceProviders(),
+        ],
+        child: MaterialApp(
+          theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+          home: ArkMovementDetailScreen(movement: movement),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('0'), findsOneWidget);
+    final box = find.byType(ArkInfoBox);
+    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.renew_amount)), findsOneWidget);
+    expect(find.descendant(of: box, matching: find.textContaining('2,000')), findsOneWidget);
+    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.vtxo_expires)), findsOneWidget);
+    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.expiry_days(n: 30))), findsOneWidget);
+    expect(find.descendant(of: box, matching: find.text(t.ark_wallet.vtxo_blocks_left)), findsOneWidget);
+    expect(find.descendant(of: box, matching: find.textContaining('4,320')), findsOneWidget);
+  });
 
   testWidgets('a Lightning receive shows the invoice memo apart from my own memo, and names the invoice', (
     tester,
