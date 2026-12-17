@@ -106,6 +106,35 @@ void main() {
     });
   }
 
+  testWidgets('공백과 #을 먼저 제거한 뒤 유효한 글자만 30자로 제한한다', (tester) async {
+    final provider = await _openTagSheet(tester, platform: TargetPlatform.android, safeArea: 0, edit: false);
+    final field = find.byType(EditableText);
+    const letters = 'abcdefghijklmnopqrst';
+    await tester.enterText(field, letters.split('').join(' '));
+    await tester.pump();
+    expect(tester.widget<EditableText>(field).controller.text, letters);
+    await tester.enterText(field, '#\u00a0\u3000\t${letters.split('').join(' ')}1234567890끝');
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(field).controller.text, '${letters}1234567890');
+    await tester.tap(find.byType(InlineActionButton));
+    await tester.pumpAndSettle();
+    expect(provider.savedTag?.name, '${letters}1234567890');
+  });
+
+  testWidgets('중간에 공백을 입력해도 커서가 입력 위치에 남는다', (tester) async {
+    await _openTagSheet(tester, platform: TargetPlatform.android, safeArea: 0, edit: true);
+    final field = find.byType(EditableText);
+    await tester.enterText(field, '여행저축');
+    final controller = tester.widget<EditableText>(field).controller;
+    controller.selection = const TextSelection.collapsed(offset: 2);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(text: '여행 저축', selection: TextSelection.collapsed(offset: 3)),
+    );
+    await tester.pump();
+    expect(controller.text, '여행저축');
+    expect(controller.selection, const TextSelection.collapsed(offset: 2));
+  });
+
   final configurations = [
     (name: 'Android three-button navigation', platform: TargetPlatform.android, safeArea: 48.0),
     (name: 'Android gesture navigation', platform: TargetPlatform.android, safeArea: 24.0),

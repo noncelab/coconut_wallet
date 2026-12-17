@@ -7,6 +7,7 @@ import 'package:coconut_wallet/model/utxo/utxo_tag.dart';
 import 'package:coconut_wallet/widgets/features/utxo/tag/custom_tag_chip_color_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 class TagEditBottomSheet extends StatefulWidget {
@@ -106,6 +107,8 @@ class _TagEditBottomSheetState extends State<TagEditBottomSheet> {
                   child: CoconutTextField(
                     controller: _controller,
                     focusNode: _focusNode,
+                    // 길이 제한 전에 공백과 #을 제거하고 커서 위치를 보정한다.
+                    textInputFormatter: [FilteringTextInputFormatter.deny(RegExp(r'[#\s]'))],
                     maxLength: 30,
                     prefix: Padding(
                       padding: const EdgeInsets.only(left: 16),
@@ -137,25 +140,7 @@ class _TagEditBottomSheetState extends State<TagEditBottomSheet> {
   }
 
   void _onTextChanged(String text) {
-    var updatedText = text.replaceAll(RegExp(r'[#\s]'), '');
-
-    // 글자 수 제한
-    if (updatedText.runes.length > 30) {
-      updatedText = String.fromCharCodes(updatedText.runes.take(30));
-    }
-
-    // TextEditingController의 값을 안전하게 업데이트
-    if (_controller.text != updatedText) {
-      _controller.value = TextEditingValue(
-        text: updatedText,
-        selection: TextSelection.collapsed(offset: updatedText.length),
-      );
-    }
-
-    setState(() {
-      _tagName = updatedText;
-    });
-
+    _tagName = text;
     _checkButtonEnabled();
   }
 
