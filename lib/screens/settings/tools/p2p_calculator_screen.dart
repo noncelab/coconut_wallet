@@ -828,6 +828,8 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen>
       ),
     );
 
+    vibrateLight();
+
     showDialog(
       context: context,
       barrierDismissible: false,
