@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/services/home/goal_plan_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// slang.yaml에 선언된 지원 언어 전체(기준 언어 제외)를 읽는다. 언어를 하드코딩하지 않는다.
@@ -78,6 +79,18 @@ void main() {
 
   test('지원 언어가 slang.yaml 선언과 생성 코드에서 일치한다', () {
     expect(AppLocale.values.map((l) => l.languageTag).toSet(), {'ko', ..._supportedLocales()});
+  });
+
+  test('모든 언어에서 목표일과 남은 날짜는 D-Day 형식이고 만료 문구는 현지화된다', () {
+    final original = LocaleSettings.currentLocale;
+    addTearDown(() => LocaleSettings.setLocaleSync(original));
+    for (final locale in AppLocale.values) {
+      LocaleSettings.setLocaleSync(locale);
+      expect(goalPlanDeadlineLabel(-1), locale.buildSync().hodl_insights.goal_plan_expired);
+      expect(goalPlanDeadlineLabel(0), 'D-Day');
+      expect(goalPlanDeadlineLabel(1), 'D-1');
+      expect(goalPlanDeadlineLabel(70), 'D-70');
+    }
   });
 
   group('hodl_insights goal_* 키', () {

@@ -579,20 +579,13 @@ class GoalPlanCard extends StatelessWidget {
             copy.goal_plan_custom_date,
             remaining <= 0
                 ? _formatDate(plan.end)
-                : '${_formatDate(plan.end)} · ${_deadlineLabel(plan.daysLeft(today))}',
+                : '${_formatDate(plan.end)} · ${goalPlanDeadlineLabel(plan.daysLeft(today))}',
             key: ValueKey('goal-plan-until-${share.walletId}'),
           ),
         ],
       ],
     );
   }
-
-  String _deadlineLabel(int days) =>
-      days < 0
-          ? t.hodl_insights.goal_plan_expired
-          : days == 0
-          ? 'D-Day'
-          : 'D-$days';
 
   @override
   Widget build(BuildContext context) {

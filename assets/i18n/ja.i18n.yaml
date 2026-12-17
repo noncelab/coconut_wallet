@@ -261,6 +261,8 @@ hodl_insights:
   goal_plan_ahead: "計画より${amount}多いです"
   goal_plan_behind: "計画より${amount}少ないです"
   goal_plan_steady: "計画どおりです"
+  goal_plan_due_today: "D-Day"
+  goal_plan_days_left: "D-${days}"
   goal_plan_expired: "目標日を過ぎました"
   goal_plan_restart_note: "本日の残高で計画とグラフを作り直します。目標額は変わりません。"
   goal_plan_today: "今日"

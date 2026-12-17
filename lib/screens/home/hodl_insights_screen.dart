@@ -17,6 +17,7 @@ import 'package:coconut_wallet/screens/home/goal_amount_screen.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_amount_views.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_period_chips.dart';
+import 'package:coconut_wallet/services/home/goal_plan_math.dart' show goalPlanDeadlineLabel;
 import 'package:coconut_wallet/services/home/wallet_widget_definitions.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/widgets/features/home/wallet_onboarding_view.dart';
@@ -1252,8 +1253,8 @@ class _GoalCard extends StatelessWidget {
           share.balance >= plan.target
               ? t.hodl_insights.goal_plan_reached
               : left < 0
-              ? t.hodl_insights.goal_plan_expired
-              : '${plan.cycle.label} ${_btcText(viewModel, plan.per(today, share.balance))} · ${left == 0 ? "D-Day" : "D-$left"}';
+              ? goalPlanDeadlineLabel(left)
+              : '${plan.cycle.label} ${_btcText(viewModel, plan.per(today, share.balance))} · ${goalPlanDeadlineLabel(left)}';
       planSummary = viewModel.goalShares.where((s) => s.hasTarget).length > 1 ? '${share.name} · $progress' : progress;
     }
     final card = _InsightCard(

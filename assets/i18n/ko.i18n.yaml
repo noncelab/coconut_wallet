@@ -261,6 +261,8 @@ hodl_insights:
   goal_plan_ahead: "계획보다 ${amount} 앞서고 있어요"
   goal_plan_behind: "계획보다 ${amount} 부족해요"
   goal_plan_steady: "계획대로 모으고 있어요"
+  goal_plan_due_today: "D-Day"
+  goal_plan_days_left: "D-${days}"
   goal_plan_expired: "목표일이 지났어요"
   goal_plan_restart_note: "다시 시작하면 오늘 잔액을 기준으로 기존 계획과 추이를 대체해요. 목표 수량은 그대로예요."
   goal_plan_today: "오늘"

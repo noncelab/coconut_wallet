@@ -262,6 +262,8 @@ hodl_insights:
   goal_plan_ahead: "${amount} por encima del plan"
   goal_plan_behind: "${amount} por debajo del plan"
   goal_plan_steady: "Según lo previsto"
+  goal_plan_due_today: "D-Day"
+  goal_plan_days_left: "D-${days}"
   goal_plan_expired: "Fecha objetivo superada"
   goal_plan_restart_note: "Al reiniciar se reemplazan el plan y el gráfico con el saldo de hoy. Se mantiene la meta."
   goal_plan_today: "Hoy"

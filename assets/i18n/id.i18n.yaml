@@ -254,6 +254,8 @@ hodl_insights:
   goal_plan_ahead: "${amount} di atas rencana"
   goal_plan_behind: "${amount} di bawah rencana"
   goal_plan_steady: "Sesuai rencana"
+  goal_plan_due_today: "D-Day"
+  goal_plan_days_left: "D-${days}"
   goal_plan_expired: "Tanggal target terlewat"
   goal_plan_restart_note: "Memulai ulang mengganti rencana dan grafik dengan saldo hari ini. Target tetap sama."
   goal_plan_today: "Hari ini"
