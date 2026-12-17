@@ -37,6 +37,7 @@ class SharedPrefKeys {
   /// 모으기 계획 기간을 직접 고른 날(yyyy-MM-dd)
   static const String kGoalPlanCustomDate = 'GOAL_PLAN_CUSTOM_DATE';
 
+  static const String kWalletGoalsV1 = 'WALLET_GOALS_V1';
   static const String kWalletSavingPlans = 'WALLET_SAVING_PLANS';
 
   /// Home Features
@@ -91,7 +92,8 @@ class SharedPrefKeys {
   static String walletTargetSuggestionHiddenUntil(int walletId) => 'WALLET_TARGET_SUGGESTION_HIDDEN_UNTIL_$walletId';
 
   /// 목표 수량 사용 안 함 여부 (지갑별)
-  static String walletTargetDisabled(int walletId) => 'WALLET_TARGET_DISABLED_$walletId';
+  static const walletTargetDisabledPrefix = 'WALLET_TARGET_DISABLED_';
+  static String walletTargetDisabled(int walletId) => '$walletTargetDisabledPrefix$walletId';
 
   /// 지갑별 마지막 재동기화 완료 시각 - Map<walletId, epochMillis> JSON
   static const String kWalletLastResyncMap = "WALLET_LAST_RESYNC_MAP";
@@ -145,6 +147,7 @@ class SharedPrefKeys {
     kGoalPlanCycle,
     kGoalPlanCustomDate,
     kWalletSavingPlans,
+    kWalletGoalsV1,
     kFavoriteWalletIds,
     kExcludedFromTotalBalanceWalletIds,
     kWalletTargetSatsMap,

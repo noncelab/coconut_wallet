@@ -9,6 +9,8 @@ import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/model/home/home_widget_settings.dart';
+import 'package:coconut_wallet/providers/view_model/home/widget_configure_view_model.dart';
 import 'package:coconut_wallet/model/node/wallet_update_info.dart';
 import 'package:coconut_wallet/model/feature/feature_navigation_target.dart';
 import 'package:coconut_wallet/model/utxo/utxo_tag.dart';
@@ -119,8 +121,17 @@ void main() {
   late SharedPrefsRepository preferences;
   late _WalletProvider walletProvider;
 
+  final savedPlan = {
+    'start': '2026-01-01T00:00:00.000',
+    'end': '2026-04-01T00:00:00.000',
+    'initial': 2,
+    'target': 10,
+    'cycle': 'weekly',
+  };
+
   Future<void> initialize({int? target, bool disabled = false}) async {
     final values = <String, Object>{
+      if (target == 10) SharedPrefKeys.kWalletSavingPlans: jsonEncode({'1': savedPlan}),
       if (target != null) SharedPrefKeys.kWalletTargetSatsMap: jsonEncode({'1': target, '2': 7}),
       SharedPrefKeys.walletTargetDisabled(1): disabled,
     };
@@ -145,7 +156,7 @@ void main() {
   for (final throwOnWrite in [false, true]) {
     test('target persistence failure restores cached value (throws=$throwOnWrite)', () async {
       await initialize(target: 10);
-      store.rejectedKey = 'flutter.${SharedPrefKeys.kWalletTargetSatsMap}';
+      store.rejectedKey = 'flutter.${SharedPrefKeys.kWalletGoalsV1}';
       store.throwOnWrite = throwOnWrite;
       final model = viewModel();
       addTearDown(model.dispose);
@@ -153,33 +164,131 @@ void main() {
       await expectLater(model.setTargetSats(20), throwsStateError);
 
       expect(model.targetSats, 10);
+      expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
       expect(preferences.getWalletTargetSats(2), 7);
     });
   }
 
   test('a failed enable restores the previous target and disabled state', () async {
     await initialize(target: 10, disabled: true);
-    store.rejectedKey = 'flutter.${SharedPrefKeys.walletTargetDisabled(1)}';
+    store.rejectedKey = 'flutter.${SharedPrefKeys.kWalletGoalsV1}';
     final model = viewModel();
     addTearDown(model.dispose);
 
     await expectLater(model.setTargetSats(20), throwsStateError);
 
     expect(model.targetSats, 10);
+    expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
     expect(model.isTargetDisabled, isTrue);
     expect(preferences.getWalletTargetSats(2), 7);
   });
 
   test('a failed enable also restores a flag already applied by the platform', () async {
     await initialize(target: 10, disabled: true);
-    store.rejectedKey = 'flutter.${SharedPrefKeys.walletTargetDisabled(1)}';
+    store.rejectedKey = 'flutter.${SharedPrefKeys.kWalletGoalsV1}';
     store.rejectAfterApplying = true;
     final model = viewModel();
     addTearDown(model.dispose);
 
     await expectLater(model.setTargetSats(20), throwsStateError);
     expect(model.targetSats, 10);
+    expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
     expect(model.isTargetDisabled, isTrue);
+  });
+
+  test('migration keeps disabled-only wallets and the entire plan across reload', () async {
+    await initialize(target: 10);
+    await preferences.sharedPrefs.setBool(SharedPrefKeys.walletTargetDisabled(3), true);
+    await preferences.updateWalletTarget(2, 8);
+    await preferences.sharedPrefs.reload();
+    expect(preferences.sharedPrefs.containsKey(SharedPrefKeys.kWalletGoalsV1), isTrue);
+    expect(preferences.sharedPrefs.containsKey(SharedPrefKeys.kWalletSavingPlans), isFalse);
+    expect(preferences.getWalletTargetSats(1), 10);
+    expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
+    expect(preferences.getWalletTargetSats(2), 8);
+    expect(preferences.isWalletTargetDisabled(3), isTrue);
+    await preferences.deleteMultipleKeys(SharedPrefKeys.keysToReset);
+    expect(preferences.isWalletTargetDisabled(3), isFalse);
+    expect(preferences.getWalletTargetSats(1), isNull);
+    expect(preferences.walletSavingPlans(), isEmpty);
+  });
+
+  for (final applied in [false, true]) {
+    test('failed batch keeps both wallets and the saved plan after reload (applied=$applied)', () async {
+      await initialize(target: 10);
+      await preferences.updateWalletTarget(1, 10);
+      store.rejectedKey = 'flutter.${SharedPrefKeys.kWalletGoalsV1}';
+      store.rejectAfterApplying = applied;
+      await expectLater(preferences.updateWalletTargets({1: null, 2: 99}), throwsStateError);
+      await preferences.sharedPrefs.reload();
+      expect(preferences.getWalletTargetSats(1), 10);
+      expect(preferences.isWalletTargetDisabled(1), isFalse);
+      expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
+      expect(preferences.getWalletTargetSats(2), 7);
+      store.rejectedKey = null;
+      await preferences.updateWalletTargets({1: null, 2: 99});
+      expect(preferences.getWalletTargetSats(1), isNull);
+      expect(preferences.isWalletTargetDisabled(1), isTrue);
+      expect(preferences.walletSavingPlans(), isEmpty);
+      expect(preferences.getWalletTargetSats(2), 99);
+    });
+  }
+
+  test('widget settings keep the plan on failure and can retry the same draft', () async {
+    await initialize(target: 10);
+    final settings = WidgetConfigureViewModel(
+      spec: const HomeWidgetSettingsSpec(wallets: true, goals: true),
+      wallets: walletProvider.walletItemList,
+      preferenceProvider: _PreferenceProvider(),
+      targetOf: preferences.getWalletTargetSats,
+      saveTargets: preferences.updateWalletTargets,
+    );
+    addTearDown(settings.dispose);
+    settings.setTarget(1, 25);
+    store.rejectedKey = 'flutter.${SharedPrefKeys.kWalletGoalsV1}';
+    await expectLater(settings.commitTargets(), throwsStateError);
+    expect(preferences.getWalletTargetSats(1), 10);
+    expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
+    expect(settings.targetOf(1), 25);
+    store.rejectedKey = null;
+    await settings.commitTargets();
+    expect(preferences.getWalletTargetSats(1), 25);
+    expect(preferences.walletSavingPlans(), isEmpty);
+  });
+
+  test('reset clears disabled-only legacy keys before migration', () async {
+    await initialize(target: 10, disabled: true);
+    await preferences.deleteMultipleKeys(SharedPrefKeys.keysToReset);
+    expect(preferences.isWalletTargetDisabled(1), isFalse);
+    expect(preferences.walletSavingPlans(), isEmpty);
+    expect(preferences.getWalletTargetSats(1), isNull);
+  });
+
+  test('reset waits for a pending save and does not resurrect a goal', () async {
+    await initialize(target: 10);
+    store.gate = Completer<void>();
+    final pending = preferences.updateWalletTarget(1, 20);
+    final reset = preferences.deleteMultipleKeys(SharedPrefKeys.keysToReset);
+    store.gate!.complete();
+    await Future.wait([pending, reset]);
+    await preferences.sharedPrefs.reload();
+    expect(preferences.getWalletTargetSats(1), isNull);
+    expect(preferences.walletSavingPlans(), isEmpty);
+  });
+
+  test('queued writes preserve other wallets and do not expose pending values', () async {
+    await initialize(target: 10);
+    store.gate = Completer<void>();
+    final first = preferences.updateWalletTarget(1, 20);
+    final second = preferences.updateWalletTarget(2, 30);
+    await Future<void>.delayed(Duration.zero);
+    expect(preferences.getWalletTargetSats(1), 10);
+    expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
+    store.gate!.complete();
+    await Future.wait([first, second]);
+    expect(preferences.getWalletTargetSats(1), 20);
+    expect(preferences.getWalletTargetSats(2), 30);
+    expect(preferences.walletSavingPlans(), isEmpty);
   });
 
   test('completion after leaving the screen does not notify a disposed view model', () async {
@@ -226,12 +335,13 @@ void main() {
 
   test('a failed disable restores a removed target', () async {
     await initialize(target: 10);
-    store.rejectedKey = 'flutter.${SharedPrefKeys.walletTargetDisabled(1)}';
+    store.rejectedKey = 'flutter.${SharedPrefKeys.kWalletGoalsV1}';
     final model = viewModel();
     addTearDown(model.dispose);
 
     await expectLater(model.removeTargetSats(), throwsStateError);
     expect(model.targetSats, 10);
+    expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
     expect(model.isTargetDisabled, isFalse);
     expect(preferences.getWalletTargetSats(2), 7);
   });
@@ -413,7 +523,7 @@ void main() {
 
   testWidgets('storage failure reports failure and never reports success', (tester) async {
     final analytics = await openTargetSheet(tester);
-    store.rejectedKey = 'flutter.${SharedPrefKeys.kWalletTargetSatsMap}';
+    store.rejectedKey = 'flutter.${SharedPrefKeys.kWalletGoalsV1}';
     final sheet = tester.widget<SingleTextFieldBottomSheet>(find.byType(SingleTextFieldBottomSheet));
     sheet.onComplete('1');
     await tester.pump();

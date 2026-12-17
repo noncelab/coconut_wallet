@@ -31,7 +31,7 @@ class WidgetConfigureViewModel extends ChangeNotifier {
   late int? _fakeBalance = _savedFakeBalance;
 
   final int? Function(int walletId) _targetOf;
-  final Future<void> Function(int walletId, int? targetSats) _saveTarget;
+  final Future<void> Function(Map<int, int?> changes) _saveTargets;
   late final Map<int, int?> _savedTargets = {for (final wallet in wallets) wallet.id: _targetOf(wallet.id)};
   late final Map<int, int?> _targets = Map.of(_savedTargets);
 
@@ -42,10 +42,10 @@ class WidgetConfigureViewModel extends ChangeNotifier {
     HomeWidgetSettings? initial,
     HomeSpan? initialSpan,
     int? Function(int walletId)? targetOf,
-    Future<void> Function(int walletId, int? targetSats)? saveTarget,
+    Future<void> Function(Map<int, int?> changes)? saveTargets,
   }) : _preferenceProvider = preferenceProvider,
        _targetOf = targetOf ?? ((_) => null),
-       _saveTarget = saveTarget ?? ((_, __) async {}),
+       _saveTargets = saveTargets ?? ((_) async {}),
        isNew = initial == null {
     // null은 전체 지갑. 저장된 목록이 비었거나 id가 모두 사라져도 남은 지갑으로 넓히지 않는다.
     final savedIds = initial?.walletIds;
@@ -163,9 +163,11 @@ class WidgetConfigureViewModel extends ChangeNotifier {
   /// 바뀐 지갑 목표만 저장한다.
   Future<void> commitTargets() async {
     if (!spec.goals) return;
-    for (final wallet in wallets) {
-      if (_targets[wallet.id] != _savedTargets[wallet.id]) await _saveTarget(wallet.id, _targets[wallet.id]);
-    }
+    final changes = {
+      for (final wallet in wallets)
+        if (_targets[wallet.id] != _savedTargets[wallet.id]) wallet.id: _targets[wallet.id],
+    };
+    if (changes.isNotEmpty) await _saveTargets(changes);
   }
 
   HomeWidgetSettings get settings => HomeWidgetSettings(

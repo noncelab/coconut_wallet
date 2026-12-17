@@ -1,13 +1,11 @@
 import 'package:coconut_wallet/core/exceptions/wallet_name_conflict_exception.dart';
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:cbor/simple.dart';
 import 'package:ur/ur.dart';
 import 'package:coconut_wallet/services/wallet_add_service.dart';
 import 'package:coconut_wallet/utils/migration/taproot_legacy_inheritance_migration.dart';
 import 'package:coconut_wallet/utils/type_converter_utils.dart';
-import 'dart:ui';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/constants/address.dart';
@@ -408,11 +406,6 @@ class FakeSharedPrefsRepository extends Fake implements SharedPrefsRepository {
 
   @override
   Future<void> removeWalletTargetSats(int walletId) async {
-    removedWalletIds.add(walletId);
-  }
-
-  @override
-  Future<void> removeWalletTargetDisabled(int walletId) async {
     removedWalletIds.add(walletId);
   }
 

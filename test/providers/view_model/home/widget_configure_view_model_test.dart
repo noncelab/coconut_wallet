@@ -233,14 +233,14 @@ void main() {
 
   test('wallet goals start from the saved targets, block a goal over the supply, and save only what changed', () async {
     final saved = <int, int?>{1: 100000000, 2: null, 3: 5000000};
-    final writes = <(int, int?)>[];
+    final writes = <Map<int, int?>>[];
     final viewModel = WidgetConfigureViewModel(
       spec: const HomeWidgetSettingsSpec(wallets: true, goals: true),
       wallets: wallets,
       preferenceProvider: preferences,
       initial: const HomeWidgetSettings(),
       targetOf: (id) => saved[id],
-      saveTarget: (id, sats) async => writes.add((id, sats)),
+      saveTargets: (changes) async => writes.add(changes),
     );
     expect(viewModel.targetOf(1), 100000000);
     viewModel.setTarget(2, 30000000);
@@ -250,6 +250,8 @@ void main() {
     viewModel.setTarget(1, 100000000);
     expect(viewModel.canSubmit, isTrue);
     await viewModel.commitTargets();
-    expect(writes, [(2, 30000000), (3, null)]);
+    expect(writes, [
+      {2: 30000000, 3: null},
+    ]);
   });
 }

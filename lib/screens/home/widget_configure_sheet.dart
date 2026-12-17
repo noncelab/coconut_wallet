@@ -1,5 +1,5 @@
 import 'package:coconut_design_system/coconut_design_system.dart'
-    show CoconutLayout, CoconutSwitch, CoconutTypography, Sizes;
+    show CoconutToast, CoconutToastLevel, CoconutLayout, CoconutSwitch, CoconutTypography, Sizes;
 import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
@@ -133,7 +133,7 @@ class _WidgetConfigureSheetState extends State<WidgetConfigureSheet> {
     initial: widget.initial,
     initialSpan: widget.initialSpan,
     targetOf: widget.spec.goals ? SharedPrefsRepository().getWalletTargetSats : null,
-    saveTarget: widget.spec.goals ? SharedPrefsRepository().updateWalletTarget : null,
+    saveTargets: widget.spec.goals ? SharedPrefsRepository().updateWalletTargets : null,
   );
   final TextEditingController _fakeBalanceController = TextEditingController();
   final Map<int, TextEditingController> _targetControllers = {};
@@ -235,9 +235,22 @@ class _WidgetConfigureSheetState extends State<WidgetConfigureSheet> {
     super.dispose();
   }
 
+  bool _submitting = false;
+
   Future<void> _submit() async {
-    await _viewModel.commitFakeBalance();
-    await _viewModel.commitTargets();
+    if (_submitting) return;
+    _submitting = true;
+    try {
+      await _viewModel.commitFakeBalance();
+      await _viewModel.commitTargets();
+    } catch (_) {
+      if (mounted) {
+        CoconutToast.showToast(context: context, text: t.errors.storage_write_error, level: CoconutToastLevel.warning);
+      }
+      return;
+    } finally {
+      _submitting = false;
+    }
     if (!mounted) return;
     Navigator.pop(context, _viewModel.settings);
   }

@@ -80,9 +80,9 @@ class SharedPrefsRepository {
   }
 
   /// Common--------------------------------------------------------------------
-  Future clearSharedPref() async {
+  Future<void> clearSharedPref() => _serializeGoalWrite(() async {
     await _sharedPrefs.clear();
-  }
+  });
 
   bool isContainsKey(String key) {
     return _sharedPrefs.containsKey(key);
@@ -140,8 +140,17 @@ class SharedPrefsRepository {
 
   /// Delete multiple keys at once
   Future<void> deleteMultipleKeys(List<String> keys) async {
-    for (final key in keys) {
-      await _sharedPrefs.remove(key);
+    Future<void> removeKeys(Iterable<String> entries) async {
+      for (final key in entries) {
+        await _sharedPrefs.remove(key);
+      }
+    }
+
+    if (keys.contains(SharedPrefKeys.kWalletGoalsV1)) {
+      // 초기화 직전의 지연된 저장이 이전 목표를 되살리지 않도록 같은 큐에서 처리한다.
+      await _serializeGoalWrite(() => removeKeys({..._legacyGoalKeys, ...keys}));
+    } else {
+      await removeKeys(keys);
     }
   }
 
@@ -181,108 +190,178 @@ class SharedPrefsRepository {
     return decodedData.map((key, value) => MapEntry(int.parse(key), FaucetRecord.fromJson(value)));
   }
 
-  /// 모으기 계획을 읽지 못해도 기존 목표 수량 설정 및 지갑 삭제는 가능해야 한다.
-  Map<String, dynamic> _savingPlans() {
-    if (!isInitialized) return {};
-    final raw = _sharedPrefs.get(SharedPrefKeys.kWalletSavingPlans);
-    if (raw is! String || raw.isEmpty) return {};
-    try {
-      final decoded = jsonDecode(raw);
-      return decoded is Map<String, dynamic> ? decoded : {};
-    } on FormatException {
+  // 기존 세 종류의 키는 첫 통합 저장이 확인될 때까지 그대로 둔다.
+  Iterable<String> get _legacyGoalKeys => _sharedPrefs.getKeys().where(
+    (key) =>
+        key == SharedPrefKeys.kWalletTargetSatsMap ||
+        key == SharedPrefKeys.kWalletSavingPlans ||
+        key.startsWith(SharedPrefKeys.walletTargetDisabledPrefix),
+  );
+
+  Map<String, dynamic> _legacyGoals() {
+    final goals = <String, dynamic>{};
+    Map<String, dynamic> row(String id) => goals.putIfAbsent(id, () => <String, dynamic>{});
+    Map<String, dynamic> readMap(String key) {
+      final raw = _sharedPrefs.get(key);
+      if (raw is! String || raw.isEmpty) return {};
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) return decoded;
+      } on FormatException {
+        // 손상된 계획이 다른 목표의 조회·수정을 막지 않게 한다.
+      }
       return {};
+    }
+
+    readMap(SharedPrefKeys.kWalletTargetSatsMap).forEach((id, value) {
+      final target = int.tryParse('$value');
+      if (target != null) row(id)['target'] = target;
+    });
+    readMap(SharedPrefKeys.kWalletSavingPlans).forEach((id, value) => row(id)['plan'] = value);
+    const prefix = SharedPrefKeys.walletTargetDisabledPrefix;
+    for (final key in _legacyGoalKeys) {
+      if (key.startsWith(prefix) && _sharedPrefs.get(key) == true) row(key.substring(prefix.length))['disabled'] = true;
+    }
+    return goals;
+  }
+
+  Future<void>? _goalWrites;
+  Map<String, dynamic>? _beforeGoalWrite;
+
+  Map<String, dynamic> _goals({bool forWrite = false}) {
+    if (!isInitialized) return {};
+    // SharedPreferences는 저장 결과를 받기 전에 캐시부터 갱신한다.
+    if (_beforeGoalWrite != null) return _beforeGoalWrite!;
+    final raw = _sharedPrefs.get(SharedPrefKeys.kWalletGoalsV1);
+    if (raw == null) return _legacyGoals();
+    if (raw is String) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) return decoded;
+      } on FormatException {
+        // 손상된 통합 데이터는 빈 값으로 덮어쓰지 않는다.
+      }
+    }
+    if (forWrite) throw StateError('Invalid wallet goals');
+    return {};
+  }
+
+  Map<String, dynamic> _goalRow(Map<String, dynamic> goals, int id) {
+    final row = goals['$id'];
+    return row is Map<String, dynamic> ? row : {};
+  }
+
+  // 지갑별 변경이 서로 덮어쓰지 않도록 읽기부터 쓰기까지 직렬화한다.
+  Future<void> _editGoals(void Function(Map<String, dynamic> goals) edit) =>
+      _serializeGoalWrite(() => _writeGoals(edit));
+
+  Future<void> _serializeGoalWrite(Future<void> Function() write) async {
+    final previous = _goalWrites;
+    final done = Completer<void>();
+    _goalWrites = done.future;
+    try {
+      if (previous != null) await previous;
+      await write();
+    } finally {
+      if (_goalWrites == done.future) _goalWrites = null;
+      done.complete();
+    }
+  }
+
+  Future<void> _writeGoals(void Function(Map<String, dynamic> goals) edit) async {
+    const key = SharedPrefKeys.kWalletGoalsV1;
+    final previous = _sharedPrefs.getString(key);
+    final before = _goals(forWrite: true);
+    final next = Map<String, dynamic>.of(before);
+    edit(next);
+    final encoded = jsonEncode(next);
+    if (encoded == previous) return;
+    _beforeGoalWrite = before;
+    try {
+      if (!await _sharedPrefs.setString(key, encoded)) throw StateError('Failed to save wallet goals');
+    } catch (_) {
+      await _sharedPrefs.reload();
+      // 플랫폼이 쓰기를 적용한 뒤 실패를 반환한 경우에만 이전 레코드를 복원한다.
+      if (_sharedPrefs.getString(key) == encoded) {
+        try {
+          final restored =
+              previous == null ? await _sharedPrefs.remove(key) : await _sharedPrefs.setString(key, previous);
+          if (!restored) throw StateError('Failed to restore wallet goals');
+        } finally {
+          await _sharedPrefs.reload();
+        }
+      }
+      rethrow;
+    } finally {
+      _beforeGoalWrite = null;
+    }
+    if (previous == null) {
+      for (final oldKey in _legacyGoalKeys.toList()) {
+        try {
+          await _sharedPrefs.remove(oldKey);
+        } catch (_) {
+          // 이미 통합 키가 저장되었으므로 정리 실패가 저장 결과를 바꾸지 않는다.
+          Logger.error('Failed to clean up legacy wallet goals');
+        }
+      }
     }
   }
 
   Map<int, SavingPlan> walletSavingPlans() {
-    final result = <int, SavingPlan>{};
-    for (final entry in _savingPlans().entries) {
+    final plans = <int, SavingPlan>{};
+    for (final entry in _goals().entries) {
+      final row = entry.value;
+      if (row is! Map || row['plan'] == null) continue;
       try {
-        result[int.parse(entry.key)] = SavingPlan.fromJson(entry.value as Map<String, dynamic>);
+        plans[int.parse(entry.key)] = SavingPlan.fromJson(row['plan'] as Map<String, dynamic>);
       } catch (_) {
         // 일부 지갑의 저장값이 잘못되어도 유효한 계획들은 계속 표시한다.
-        continue;
       }
     }
-    return result;
+    return plans;
   }
 
-  Future<void> saveWalletPlan(int id, SavingPlan? plan) async {
-    final values = _savingPlans();
+  Future<void> saveWalletPlan(int id, SavingPlan? plan) => _editGoals((goals) {
+    final row = Map<String, dynamic>.of(_goalRow(goals, id));
     if (plan == null) {
-      if (values.remove('$id') == null) return;
+      row.remove('plan');
     } else {
-      values['$id'] = plan.toJson();
+      row['plan'] = plan.toJson();
     }
-    await _persistTargetPreference(() => _sharedPrefs.setString(SharedPrefKeys.kWalletSavingPlans, jsonEncode(values)));
-  }
+    if (row.isEmpty) {
+      goals.remove('$id');
+    } else {
+      goals['$id'] = row;
+    }
+  });
 
-  /// 지갑별 목표 수량 (sats)
   int? getWalletTargetSats(int walletId) {
-    final String? encodedData = _sharedPrefs.getString(SharedPrefKeys.kWalletTargetSatsMap);
-    if (encodedData == null || encodedData.isEmpty) return null;
-    try {
-      final Map<String, dynamic> decoded = json.decode(encodedData);
-      final value = decoded[walletId.toString()];
-      return value is int ? value : (value != null ? int.tryParse(value.toString()) : null);
-    } catch (_) {
-      return null;
-    }
+    final target = _goalRow(_goals(), walletId)['target'];
+    return target is int ? target : null;
   }
 
-  Future<void> setWalletTargetSats(int walletId, int targetSats) async {
-    final String? encodedData = _sharedPrefs.getString(SharedPrefKeys.kWalletTargetSatsMap);
-    final Map<String, int> map =
-        encodedData != null && encodedData.isNotEmpty
-            ? (json.decode(encodedData) as Map<String, dynamic>).map(
-              (k, v) => MapEntry(k, v is int ? v : int.parse(v.toString())),
-            )
-            : {};
-    final changed = map[walletId.toString()] != targetSats;
-    map[walletId.toString()] = targetSats;
-    await _persistTargetPreference(() => _sharedPrefs.setString(SharedPrefKeys.kWalletTargetSatsMap, json.encode(map)));
-    if (changed) await saveWalletPlan(walletId, null);
-  }
+  bool isWalletTargetDisabled(int walletId) => _goalRow(_goals(), walletId)['disabled'] == true;
 
-  Future<void> removeWalletTargetSats(int walletId) async {
-    await saveWalletPlan(walletId, null);
-    final String? encodedData = _sharedPrefs.getString(SharedPrefKeys.kWalletTargetSatsMap);
-    if (encodedData == null || encodedData.isEmpty) return;
-    final Map<String, int> map = (json.decode(encodedData) as Map<String, dynamic>).map(
-      (k, v) => MapEntry(k, v is int ? v : int.parse(v.toString())),
-    );
-    map.remove(walletId.toString());
-    await _persistTargetPreference(() => _sharedPrefs.setString(SharedPrefKeys.kWalletTargetSatsMap, json.encode(map)));
-  }
+  Future<void> setWalletTargetSats(int walletId, int targetSats) => updateWalletTarget(walletId, targetSats);
 
-  /// 지갑 목표 수량을 바꾼다. null이면 목표를 지우고 꺼 둔다(지갑 정보 화면과 같은 규칙).
-  Future<void> updateWalletTarget(int walletId, int? targetSats) async {
-    if (targetSats == null) {
-      await removeWalletTargetSats(walletId);
-    } else {
-      await setWalletTargetSats(walletId, targetSats);
-    }
-    await setWalletTargetDisabled(walletId, targetSats == null);
-  }
+  /// 지갑 자체를 삭제할 때는 비활성화 표시도 남기지 않는다.
+  Future<void> removeWalletTargetSats(int walletId) => _editGoals((goals) => goals.remove('$walletId'));
 
-  bool isWalletTargetDisabled(int walletId) => getBool(SharedPrefKeys.walletTargetDisabled(walletId));
+  Future<void> updateWalletTarget(int walletId, int? targetSats) => updateWalletTargets({walletId: targetSats});
 
-  Future<void> setWalletTargetDisabled(int walletId, bool disabled) async {
-    await _persistTargetPreference(() => _sharedPrefs.setBool(SharedPrefKeys.walletTargetDisabled(walletId), disabled));
-  }
-
-  Future<void> _persistTargetPreference(Future<bool> Function() write) async {
-    try {
-      if (!await write()) throw StateError('Failed to save wallet target');
-    } catch (_) {
-      // SharedPreferences updates its cache before the platform confirms persistence.
-      await _sharedPrefs.reload();
-      rethrow;
-    }
-  }
-
-  Future<void> removeWalletTargetDisabled(int walletId) async {
-    await deleteSharedPrefsWithKey(SharedPrefKeys.walletTargetDisabled(walletId));
+  Future<void> updateWalletTargets(Map<int, int?> changes) {
+    if (changes.isEmpty) return Future.value();
+    final targets = Map<int, int?>.of(changes);
+    return _editGoals((goals) {
+      targets.forEach((id, target) {
+        if (target != null && target <= 0) throw ArgumentError('Wallet target must be positive');
+        final old = _goalRow(goals, id);
+        goals['$id'] = {
+          if (target == null) 'disabled': true else 'target': target,
+          if (target != null && old['target'] == target && old['plan'] != null) 'plan': old['plan'],
+        };
+      });
+    });
   }
 
   /// 지갑별 마지막 재동기화 완료 시각------------------------------------------------
