@@ -38,6 +38,7 @@ class SharedPrefKeys {
   static const String kGoalPlanCustomDate = 'GOAL_PLAN_CUSTOM_DATE';
 
   static const String kWalletGoalsV1 = 'WALLET_GOALS_V1';
+  static const String kWalletGoalsCorruptBackup = 'WALLET_GOALS_V1_CORRUPT_BACKUP';
   static const String kWalletSavingPlans = 'WALLET_SAVING_PLANS';
 
   /// Home Features
@@ -148,6 +149,7 @@ class SharedPrefKeys {
     kGoalPlanCustomDate,
     kWalletSavingPlans,
     kWalletGoalsV1,
+    kWalletGoalsCorruptBackup,
     kFavoriteWalletIds,
     kExcludedFromTotalBalanceWalletIds,
     kWalletTargetSatsMap,

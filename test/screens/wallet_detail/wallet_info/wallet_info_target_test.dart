@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:coconut_wallet/services/home/saving_plan.dart';
 import 'package:coconut_wallet/analytics/analytics_event_names.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
@@ -152,6 +153,57 @@ void main() {
   });
 
   tearDown(() => walletProvider.dispose());
+
+  group('손상된 통합 목표 복구', () {
+    const key = SharedPrefKeys.kWalletGoalsV1;
+    const backup = SharedPrefKeys.kWalletGoalsCorruptBackup;
+
+    for (final raw in ['{broken', '[]', 'null']) {
+      test('조회는 원본을 유지하고 첫 저장 때 백업한다 ($raw)', () async {
+        await preferences.sharedPrefs.setString(key, raw);
+        expect(preferences.getWalletTargetSats(1), isNull);
+        expect(preferences.walletSavingPlans(), isEmpty);
+        expect(preferences.sharedPrefs.get(key), raw);
+        expect(preferences.sharedPrefs.containsKey(backup), isFalse);
+        await preferences.updateWalletTarget(1, 10);
+        await preferences.saveWalletPlan(1, SavingPlan.fromJson(savedPlan));
+        await preferences.sharedPrefs.reload();
+        expect(preferences.sharedPrefs.get(backup), raw);
+        expect(preferences.getWalletTargetSats(1), 10);
+        expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
+        await preferences.deleteMultipleKeys(SharedPrefKeys.keysToReset);
+        expect(preferences.sharedPrefs.containsKey(backup), isFalse);
+      });
+    }
+
+    test('계획 저장과 지갑 삭제도 각각 첫 복구 작업이 될 수 있다', () async {
+      await preferences.sharedPrefs.setString(key, 'broken');
+      await preferences.saveWalletPlan(1, SavingPlan.fromJson(savedPlan));
+      expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
+      expect(preferences.sharedPrefs.get(backup), 'broken');
+      await preferences.sharedPrefs.setInt(key, 42);
+      await preferences.removeWalletTargetSats(1);
+      await preferences.sharedPrefs.reload();
+      expect(preferences.sharedPrefs.get(key), '{}');
+      expect(preferences.sharedPrefs.get(backup), 42);
+    });
+
+    for (final failedKey in [backup, key]) {
+      test('$failedKey 쓰기 실패 시 원본을 보존하고 재시도한다', () async {
+        await preferences.sharedPrefs.setString(key, 'broken');
+        store.rejectedKey = 'flutter.$failedKey';
+        store.rejectAfterApplying = failedKey == key;
+        await expectLater(preferences.updateWalletTarget(1, 10), throwsStateError);
+        expect(preferences.sharedPrefs.get(key), 'broken');
+        await preferences.sharedPrefs.reload();
+        expect(preferences.sharedPrefs.get(key), 'broken');
+        store.rejectedKey = null;
+        await preferences.updateWalletTarget(1, 10);
+        expect(preferences.getWalletTargetSats(1), 10);
+        expect(preferences.sharedPrefs.get(backup), 'broken');
+      });
+    }
+  });
 
   for (final throwOnWrite in [false, true]) {
     test('target persistence failure restores cached value (throws=$throwOnWrite)', () async {

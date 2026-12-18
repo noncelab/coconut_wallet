@@ -228,23 +228,34 @@ class SharedPrefsRepository {
   Future<void>? _goalWrites;
   Map<String, dynamic>? _beforeGoalWrite;
 
-  Map<String, dynamic> _goals({bool forWrite = false}) {
+  Map<String, dynamic> _goals() {
     if (!isInitialized) return {};
     // SharedPreferences는 저장 결과를 받기 전에 캐시부터 갱신한다.
     if (_beforeGoalWrite != null) return _beforeGoalWrite!;
-    final raw = _sharedPrefs.get(SharedPrefKeys.kWalletGoalsV1);
-    if (raw == null) return _legacyGoals();
-    if (raw is String) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map<String, dynamic>) return decoded;
-      } on FormatException {
-        // 손상된 통합 데이터는 빈 값으로 덮어쓰지 않는다.
-      }
-    }
-    if (forWrite) throw StateError('Invalid wallet goals');
-    return {};
+    return _decodeGoals(_sharedPrefs.get(SharedPrefKeys.kWalletGoalsV1)) ?? {};
   }
+
+  /// 키가 없으면 이전 형식을 읽고, 통합 레코드가 손상된 경우에만 null을 반환한다.
+  Map<String, dynamic>? _decodeGoals(Object? raw) {
+    if (raw == null) return _legacyGoals();
+    if (raw is! String) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  // 손상된 값도 백업과 롤백 시에는 원래 저장 타입을 유지한다.
+  Future<bool> _writeGoalRecord(String key, Object value) => switch (value) {
+    String text => _sharedPrefs.setString(key, text),
+    int number => _sharedPrefs.setInt(key, number),
+    double number => _sharedPrefs.setDouble(key, number),
+    bool flag => _sharedPrefs.setBool(key, flag),
+    List values => _sharedPrefs.setStringList(key, values.cast<String>()),
+    _ => throw StateError('Unsupported wallet goals type'),
+  };
 
   Map<String, dynamic> _goalRow(Map<String, dynamic> goals, int id) {
     final row = goals['$id'];
@@ -270,22 +281,26 @@ class SharedPrefsRepository {
 
   Future<void> _writeGoals(void Function(Map<String, dynamic> goals) edit) async {
     const key = SharedPrefKeys.kWalletGoalsV1;
-    final previous = _sharedPrefs.getString(key);
-    final before = _goals(forWrite: true);
+    final previous = _sharedPrefs.get(key);
+    final decoded = _decodeGoals(previous);
+    final before = decoded ?? <String, dynamic>{};
     final next = Map<String, dynamic>.of(before);
     edit(next);
     final encoded = jsonEncode(next);
     if (encoded == previous) return;
     _beforeGoalWrite = before;
     try {
+      // 읽기만 할 때는 복구하지 않는다. 최근 손상 원본의 백업이 성공해야 새 레코드를 쓴다.
+      if (decoded == null && !await _writeGoalRecord(SharedPrefKeys.kWalletGoalsCorruptBackup, previous!)) {
+        throw StateError('Failed to back up wallet goals');
+      }
       if (!await _sharedPrefs.setString(key, encoded)) throw StateError('Failed to save wallet goals');
     } catch (_) {
       await _sharedPrefs.reload();
       // 플랫폼이 쓰기를 적용한 뒤 실패를 반환한 경우에만 이전 레코드를 복원한다.
-      if (_sharedPrefs.getString(key) == encoded) {
+      if (_sharedPrefs.get(key) == encoded) {
         try {
-          final restored =
-              previous == null ? await _sharedPrefs.remove(key) : await _sharedPrefs.setString(key, previous);
+          final restored = previous == null ? await _sharedPrefs.remove(key) : await _writeGoalRecord(key, previous);
           if (!restored) throw StateError('Failed to restore wallet goals');
         } finally {
           await _sharedPrefs.reload();
