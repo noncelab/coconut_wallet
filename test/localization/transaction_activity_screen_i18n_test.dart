@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:coconut_wallet/app/bootstrap/localization_bootstrap.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/services/home/goal_plan_math.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,15 +82,26 @@ void main() {
     expect(AppLocale.values.map((l) => l.languageTag).toSet(), {'ko', ..._supportedLocales()});
   });
 
-  test('모든 언어에서 목표일과 남은 날짜는 D-Day 형식이고 만료 문구는 현지화된다', () {
+  test('목표일과 남은 일수의 단수·복수 및 만료 문구를 언어별로 표시한다', () {
+    setupPluralResolvers();
     final original = LocaleSettings.currentLocale;
     addTearDown(() => LocaleSettings.setLocaleSync(original));
+    final expected = {
+      AppLocale.ko: ('D-Day', 'D-1', 'D-60'),
+      AppLocale.en: ('Today', '1 day left', '60 days left'),
+      AppLocale.ja: ('今日', 'あと1日', 'あと60日'),
+      AppLocale.de: ('Heute', 'Noch 1 Tag', 'Noch 60 Tage'),
+      AppLocale.es: ('Hoy', 'Queda 1 día', 'Quedan 60 días'),
+      AppLocale.id: ('Hari ini', '1 hari lagi', '60 hari lagi'),
+      AppLocale.th: ('วันนี้', 'อีก 1 วัน', 'อีก 60 วัน'),
+    };
     for (final locale in AppLocale.values) {
       LocaleSettings.setLocaleSync(locale);
+      final (today, one, many) = expected[locale]!;
       expect(goalPlanDeadlineLabel(-1), locale.buildSync().hodl_insights.goal_plan_expired);
-      expect(goalPlanDeadlineLabel(0), 'D-Day');
-      expect(goalPlanDeadlineLabel(1), 'D-1');
-      expect(goalPlanDeadlineLabel(70), 'D-70');
+      expect(goalPlanDeadlineLabel(0), today);
+      expect(goalPlanDeadlineLabel(1), one);
+      expect(goalPlanDeadlineLabel(60), many);
     }
   });
 

@@ -232,14 +232,11 @@ class GoalAmountSummary extends StatelessWidget {
                 if (targeted.length == 1) const SizedBox(width: 8),
                 Expanded(
                   flex: 3,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      planSummary!,
-                      key: const Key('goal-plan-summary'),
-                      style: CoconutTypography.body3_12_Bold.copyWith(color: colors.primaryText),
-                    ),
+                  child: Text(
+                    planSummary!,
+                    key: const Key('goal-plan-summary'),
+                    textAlign: TextAlign.end,
+                    style: CoconutTypography.body3_12_Bold.copyWith(color: colors.primaryText),
                   ),
                 ),
               ],

@@ -5,7 +5,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 String goalPlanDeadlineLabel(int days) => switch (days) {
   < 0 => t.hodl_insights.goal_plan_expired,
   0 => t.hodl_insights.goal_plan_due_today,
-  _ => t.hodl_insights.goal_plan_days_left(days: days),
+  _ => t.hodl_insights.goal_plan_days_left(n: days),
 };
 
 /// 모으기 계획: 언제까지 채울지

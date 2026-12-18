@@ -263,8 +263,10 @@ hodl_insights:
   goal_plan_ahead: "${amount} über Plan"
   goal_plan_behind: "${amount} unter Plan"
   goal_plan_steady: "Im Plan"
-  goal_plan_due_today: "D-Day"
-  goal_plan_days_left: "D-${days}"
+  goal_plan_due_today: "Heute"
+  goal_plan_days_left(cardinal):
+    one: "Noch 1 Tag"
+    other: "Noch ${n} Tage"
   goal_plan_expired: "Zieldatum überschritten"
   goal_plan_restart_note: "Beim Neustart werden Plan und Diagramm mit dem heutigen Guthaben ersetzt. Das Ziel bleibt gleich."
   goal_plan_today: "Heute"

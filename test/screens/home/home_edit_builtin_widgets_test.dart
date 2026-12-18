@@ -44,6 +44,7 @@ import 'package:coconut_wallet/screens/home/transaction_activity_screen.dart';
 import 'package:coconut_wallet/screens/home/widget_configure_sheet.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_wallet_breakdown.dart';
+import 'package:coconut_wallet/services/home/saving_plan.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/goal_plan_card.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_period_chips.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
@@ -2882,6 +2883,44 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('goal-scope-label')), findsNothing);
       expect(target(), both);
+      await _close(tester);
+    });
+
+    testWidgets('long localized deadline fits the insights card and goal detail on a narrow screen', (tester) async {
+      final original = LocaleSettings.currentLocale;
+      addTearDown(() => LocaleSettings.setLocaleSync(original));
+      LocaleSettings.setLocaleSync(AppLocale.es);
+      final today = DateTime(2026, 1, 1);
+      await _openWidgetsTab(
+        tester,
+        fake: false,
+        disableAnimations: true,
+        screen: insights,
+        size: const Size(320, 800),
+        dataNow: today,
+      );
+      await SharedPrefsRepository().saveWalletPlan(
+        1,
+        SavingPlan(
+          start: today,
+          end: DateTime(2076, 1, 1),
+          initial: 10000000,
+          target: 100000000,
+          cycle: GoalPlanCycle.daily,
+        ),
+      );
+      _widgetsViewModel!.refresh();
+      await tester.pumpAndSettle();
+      final days = DateTime.utc(2076, 1, 1).difference(DateTime.utc(2026, 1, 1)).inDays;
+      final deadline = 'Quedan $days días';
+      final summary = find.byKey(const Key('goal-plan-summary'));
+      expect(tester.widget<Text>(summary).data, endsWith(deadline));
+      await tester.ensureVisible(summary);
+      await tester.pumpAndSettle();
+      await tester.tap(summary);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.byKey(const ValueKey('goal-plan-until-1'))).data, endsWith(deadline));
+      expect(tester.takeException(), isNull);
       await _close(tester);
     });
 

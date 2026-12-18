@@ -263,8 +263,10 @@ hodl_insights:
   goal_plan_ahead: "${amount} ahead of plan"
   goal_plan_behind: "${amount} behind plan"
   goal_plan_steady: "On track"
-  goal_plan_due_today: "D-Day"
-  goal_plan_days_left: "D-${days}"
+  goal_plan_due_today: "Today"
+  goal_plan_days_left(cardinal):
+    one: "1 day left"
+    other: "${n} days left"
   goal_plan_expired: "Target date passed"
   goal_plan_restart_note: "Restarting replaces this plan and chart using today’s balance. Your goal stays the same."
   goal_plan_today: "Today"

@@ -263,8 +263,10 @@ hodl_insights:
   goal_plan_ahead: "มากกว่าแผน ${amount}"
   goal_plan_behind: "น้อยกว่าแผน ${amount}"
   goal_plan_steady: "เป็นไปตามแผน"
-  goal_plan_due_today: "D-Day"
-  goal_plan_days_left: "D-${days}"
+  goal_plan_due_today: "วันนี้"
+  goal_plan_days_left(cardinal):
+    one: "อีก 1 วัน"
+    other: "อีก ${n} วัน"
   goal_plan_expired: "เลยวันเป้าหมายแล้ว"
   goal_plan_restart_note: "การเริ่มใหม่จะแทนที่แผนและกราฟด้วยยอดวันนี้ โดยคงเป้าหมายเดิม"
   goal_plan_today: "วันนี้"
