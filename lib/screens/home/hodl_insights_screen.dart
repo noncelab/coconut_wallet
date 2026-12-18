@@ -1427,7 +1427,7 @@ class _ActivityCardState extends State<_ActivityCard> {
               animateChanges: true,
               reveal: shown,
               days: bars.bars,
-              rangeEnd: DateTime.now(),
+              rangeEnd: viewModel.data.now,
               monthly: bars.monthly,
               amountTexts: [
                 totals.receivedSats == 0 ? '-' : '+ ${_btcNumber(viewModel, (totals.receivedSats * shown).round())}',

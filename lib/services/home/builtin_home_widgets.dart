@@ -114,7 +114,7 @@ void Function(BuildContext context, HomeItem item) _openInsights(HodlInsightsSec
   List<int>? walletIds,
   required HomeWidgetPeriod period,
 }) {
-  final now = DateTime.now();
+  final now = viewModel.now;
   final allDays = period == HomeWidgetPeriod.all ? viewModel.daysSinceFirstTransaction(walletIds: walletIds) : 0;
   final unit = switch (period) {
     HomeWidgetPeriod.all when allDays <= 7 => HomeWidgetPeriod.week,
@@ -381,7 +381,7 @@ List<HomeItemDefinition> builtinHomeWidgets() => [
         walletIds: settings.walletIds,
         period: settings.period ?? HomeWidgetPeriod.week,
       );
-      return TransactionActivityView(days: bars.bars, rangeEnd: DateTime.now(), monthly: bars.monthly);
+      return TransactionActivityView(days: bars.bars, rangeEnd: viewModel.now, monthly: bars.monthly);
     },
   ),
   BuiltinHomeWidget(

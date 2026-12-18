@@ -12,7 +12,7 @@ TransactionRecord _tx(DateTime time, int amount, [TransactionType type = Transac
 List<ActivityEntry> _entries(List<TransactionRecord> records) => ActivityDetailMath.entries(
   wallets: const [(id: 1, name: 'A')],
   records: {1: records},
-  start: DateTime(2026),
+  start: DateTime(2025),
   end: DateTime(2027),
 );
 
@@ -93,6 +93,15 @@ void main() {
     expect(HomeWidgetMath.changeRate(100, 105), closeTo(0.05, 1e-9));
     expect(HomeWidgetMath.changeRate(100, 90), closeTo(-0.1, 1e-9));
     expect(HomeWidgetMath.changeRate(0, 10), isNull);
+  });
+
+  test('1년 조회는 서머타임 경계를 지나도 첫 달 1일의 거래를 포함한다', () {
+    final today = DateTime(2026, 10, 15, 12);
+    final days = HomeWidgetMath.daysSinceMonthsAgo(today, 12);
+    final first = DateTime(2025, 11, 1);
+    final daily = HomeWidgetMath.dailyActivity(_entries([_tx(first, 100)]), today, days);
+    expect(daily.first.day, first);
+    expect(HomeWidgetMath.groupActivityByMonth(daily).first.received, 1);
   });
 
   test('daily activity counts received, sent and organized per day', () {

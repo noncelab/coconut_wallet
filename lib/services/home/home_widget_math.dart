@@ -123,8 +123,9 @@ class HomeWidgetMath {
 
   /// [today]가 든 달을 포함해 최근 [months]개 달의 첫날부터 오늘까지의 일수
   static int daysSinceMonthsAgo(DateTime today, int months) {
-    final start = DateTime(today.year, today.month - (months - 1));
-    return DateTime(today.year, today.month, today.day).difference(start).inDays + 1;
+    // 현지 달력의 날짜끼리 비교해 서머타임에 짧아진 하루도 포함한다.
+    final start = DateTime.utc(today.year, today.month - (months - 1));
+    return DateTime.utc(today.year, today.month, today.day).difference(start).inDays + 1;
   }
 
   static HomeUtxoBuckets utxoBuckets(Iterable<int> amounts) {
