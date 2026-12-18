@@ -219,6 +219,10 @@ NETWORK_TYPE=regtest
 ```env
 NETWORK_TYPE=mainnet
 
+# ------- Bark Wallet (Second's public Ark server) --------
+ARK_SERVER_URL=https://ark.second.tech
+ARK_ESPLORA_URL=https://mempool.second.tech
+
 # ------- Firebase (leave blank unless you have your own Firebase project) --------
 FIREBASE_MESSAGING_SENDER_ID=
 FIREBASE_PROJECT_ID=
