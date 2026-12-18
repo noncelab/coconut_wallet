@@ -63,6 +63,9 @@ class AnalyticsScreenNames {
   static const String walletHomeAddWatchOnlySourceSheet = 'wallet-home-add-watch-only-source-sheet';
   static const String walletHomeAddHotWalletActionSheet = 'wallet-home-add-hot-wallet-action-sheet';
   static const String bitbox02SignReconnectDeviceSheet = 'bitbox02-sign-reconnect-device-sheet';
+  static const String bitbox02Reconnect = 'bitbox02-reconnect';
+  static const String trezorUsbReconnect = 'trezor-usb-reconnect';
+  static const String trezorBleReconnect = 'trezor-ble-reconnect';
   static const String sendConfirmConnectBitbox02Sheet = 'send-confirm-connect-bitbox02-sheet';
   static const String sendSelectUtxoSheet = 'send-select-utxo-sheet';
   static const String sendSelectWalletSheet = 'send-select-wallet-sheet';
@@ -118,6 +121,7 @@ class AnalyticsScreenNames {
   static const String payjoinConsentSheet = 'payjoin-consent-sheet';
   static const String payjoinServersSheet = 'payjoin-servers-sheet';
   static const String payjoinAbout = 'payjoin-about';
+  static const String payjoinVaultSign = 'payjoin-vault-sign';
   static const String payjoinInfoSheet = 'payjoin-info-sheet';
   static const String payjoinPassphraseSheet = 'payjoin-passphrase-sheet';
   static const String walletResyncAuthSheet = 'wallet-resync-auth-sheet';
