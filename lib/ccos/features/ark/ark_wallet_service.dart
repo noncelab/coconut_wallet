@@ -19,6 +19,7 @@ import 'package:coconut_wallet/services/security/hot_wallet_lifecycle_lock.dart'
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 String _masterFingerprint(({Uint8List mnemonic, String networkType}) input) {
@@ -655,6 +656,15 @@ class ArkWalletService implements ArkWalletBackend {
     }
   }
 
+  static Future<String?> _userAgent() async {
+    try {
+      final version = (await PackageInfo.fromPlatform()).version;
+      return version.isEmpty ? null : 'coconut-wallet/$version';
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _openOnce(
     String fingerprint,
     Uint8List mnemonic, {
@@ -668,6 +678,7 @@ class ArkWalletService implements ArkWalletBackend {
       esploraAddress: ArkServerConfig.esploraUrl,
       daemonManualSync: true,
       autoRefreshStrategy: bark.AutoRefreshStrategy.delegated,
+      userAgent: await _userAgent(),
     );
     final exitFeeWallet = await bark.OnchainWallet.default_(
       network: _network(),
