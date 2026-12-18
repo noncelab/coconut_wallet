@@ -53,7 +53,7 @@ enum _CopiedSpot { qr, text }
 
 class _QrCodeInfoState extends State<QrCodeInfo> {
   static const _amountTransitionDuration = Duration(milliseconds: 300);
-  static const _copiedNoticeDuration = Duration(seconds: 3);
+  static const _copiedNoticeDuration = Duration(seconds: 2);
   static const _copyRevealDuration = Duration(milliseconds: 300);
 
   _CopiedSpot? _copiedSpot;

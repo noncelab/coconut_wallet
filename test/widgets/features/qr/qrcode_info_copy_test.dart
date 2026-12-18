@@ -78,15 +78,15 @@ void main() {
   }
 
   // 한 번에 넘기면 타이머가 일찍 끝나도 사라지는 첫 프레임이라 문구가 남아 있다. 나눠서 사라질 시간을 준다.
-  Future<void> passThreeSecondsFromShown(WidgetTester tester) async {
-    await tester.pump(const Duration(milliseconds: 2350));
+  Future<void> passTwoSecondsFromShown(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 1350));
     await tester.pump(const Duration(milliseconds: 250));
-    expect(notice, findsOne, reason: 'still shown just before 3 s');
+    expect(notice, findsOne, reason: 'still shown just before 2 s');
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 250));
   }
 
-  testWidgets('address QR: tap copies the QR data and frosts the QR with the notice for 3 s', (tester) async {
+  testWidgets('address QR: tap copies the QR data and frosts the QR with the notice for 2 s', (tester) async {
     await pumpQr(tester);
     expect(notice, findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);
@@ -98,7 +98,7 @@ void main() {
     expect(find.descendant(of: find.byType(AnimatedScale), matching: find.byType(BackdropFilter)), findsOne);
     expect(toast, findsNothing);
     expect(find.descendant(of: find.byKey(captureKey), matching: notice), findsNothing);
-    await passThreeSecondsFromShown(tester);
+    await passTwoSecondsFromShown(tester);
     expect(notice, findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);
   });
@@ -118,8 +118,8 @@ void main() {
     expect(copied, [uri, uri]);
     expect(qrNotice, findsOne);
     expect(boxNotice, findsNothing);
-    await passThreeSecondsFromShown(tester);
-    expect(notice, findsNothing, reason: 'a new copy restarts the 3 s');
+    await passTwoSecondsFromShown(tester);
+    expect(notice, findsNothing, reason: 'a new copy restarts the 2 s');
   });
 
   testWidgets('a new address or amount takes the notice down', (tester) async {
@@ -163,7 +163,9 @@ void main() {
       find.semantics.byLabel('주소가 복사됐어요').evaluate().single,
       containsSemantics(isLiveRegion: true, isImage: false),
     );
-    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 1800));
+    expect(find.semantics.byLabel('주소가 복사됐어요'), findsOne);
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.semantics.byLabel('주소가 복사됐어요'), findsNothing);
     semantics.dispose();
