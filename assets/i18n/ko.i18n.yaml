@@ -242,6 +242,7 @@ hodl_insights:
   goal: "목표"
   goal_reached: "목표 달성"
   goal_amount: "목표 수량"
+  goal_achieved_amount: "달성 수량"
   goal_wallet_count: "지갑 ${count}개 합산"
   goal_remaining: "남은 수량"
   goal_by_wallet: "지갑별 목표"

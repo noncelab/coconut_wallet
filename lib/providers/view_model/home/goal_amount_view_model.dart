@@ -62,14 +62,7 @@ class GoalAmountViewModel extends ChangeNotifier {
   }
 
   /// 합산한 목표. 목표를 정한 지갑이 없으면 null
-  HomeSavingsGoal? get goal {
-    final shares = included;
-    if (shares.isEmpty) return null;
-    return HomeSavingsGoal(
-      balance: shares.fold(0, (sum, share) => sum + share.balance),
-      target: shares.fold(0, (sum, share) => sum + share.target!),
-    );
-  }
+  HomeSavingsGoal? get goal => HomeSavingsGoal.aggregate(included);
 
   Map<int, SavingPlan> get plans {
     final saved = _source.savingPlans;

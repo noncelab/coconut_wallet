@@ -242,6 +242,7 @@ hodl_insights:
   goal: "目標"
   goal_reached: "目標達成"
   goal_amount: "目標数量"
+  goal_achieved_amount: "達成数量"
   goal_wallet_count: "ウォレット${count}個の合計"
   goal_remaining: "残り"
   goal_by_wallet: "ウォレット別の目標"

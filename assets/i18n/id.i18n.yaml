@@ -235,6 +235,7 @@ hodl_insights:
   goal_reached: "Target tercapai"
   goal_settings_title: "Atur jumlah target"
   goal_amount: "Jumlah target"
+  goal_achieved_amount: "Jumlah tercapai"
   goal_wallet_count: "Gabungan ${count} dompet"
   goal_remaining: "Sisa jumlah"
   goal_by_wallet: "Target per dompet"

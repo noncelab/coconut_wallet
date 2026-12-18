@@ -242,6 +242,7 @@ hodl_insights:
   goal_reached: "บรรลุเป้าหมายแล้ว"
   goal_settings_title: "ตั้งจำนวนเป้าหมาย"
   goal_amount: "จำนวนเป้าหมาย"
+  goal_achieved_amount: "จำนวนที่ทำได้"
   goal_wallet_count: "รวม ${count} กระเป๋า"
   goal_remaining: "จำนวนที่เหลือ"
   goal_by_wallet: "เป้าหมายแต่ละกระเป๋า"

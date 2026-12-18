@@ -179,6 +179,19 @@ void main() {
       expect(model.goal!.target, 4000);
     });
 
+    test('초과 달성분은 다른 지갑의 부족분을 줄이지 않는다', () async {
+      await prefs({});
+      final model = create(_Source([_share(1, 10000000, 5000000), _share(2, 20000000, 100000000)]));
+      final goal = model.goal!;
+      expect(goal.balance, 25000000);
+      expect(goal.target - goal.balance, 80000000);
+      expect(goal.percentText, '23.8%');
+      expect(model.included.first.goal!.ratio, 2);
+      model.toggleWallet(2);
+      expect(model.goal!.ratio, 1);
+      expect(model.goal!.balance, 5000000);
+    });
+
     test('목표가 없으면 합산 목표도 알림 수량도 없다', () async {
       await prefs({});
       final model = create(_Source([_share(1, 100, null)]));

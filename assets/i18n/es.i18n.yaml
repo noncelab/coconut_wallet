@@ -243,6 +243,7 @@ hodl_insights:
   goal: "Objetivo"
   goal_reached: "Objetivo alcanzado"
   goal_amount: "Cantidad objetivo"
+  goal_achieved_amount: "Cantidad alcanzada"
   goal_wallet_count: "${count} billeteras en total"
   goal_remaining: "Restante"
   goal_by_wallet: "Objetivo por billetera"

@@ -410,18 +410,8 @@ class HomeWidgetsViewModel extends ChangeNotifier {
     });
   }
 
-  /// 목표 수량이 있는 지갑들의 잔액 합계 / 목표 합계. 목표가 있는 지갑이 없으면 null.
-  HomeSavingsGoal? savingsGoal({List<int>? walletIds}) {
-    final withTarget = [
-      for (final id in _idsOf(walletIds))
-        if (_targetSatsOf(id) case final target? when target > 0) (id: id, target: target),
-    ];
-    if (withTarget.isEmpty) return null;
-    return HomeSavingsGoal(
-      balance: withTarget.fold(0, (sum, entry) => sum + balanceOf(entry.id)),
-      target: withTarget.fold(0, (sum, entry) => sum + entry.target),
-    );
-  }
+  HomeSavingsGoal? savingsGoal({List<int>? walletIds}) =>
+      HomeSavingsGoal.aggregate(savingsGoalShares(walletIds: walletIds));
 
   /// 범위 안 지갑마다 잔액과 목표 수량. 지갑 목록 순서이며 목표가 없는 지갑도 포함한다.
   List<HomeGoalShare> savingsGoalShares({List<int>? walletIds}) {

@@ -99,6 +99,18 @@ class HomeSavingsGoal {
 
   const HomeSavingsGoal({required this.balance, required this.target});
 
+  /// 한 지갑의 초과분으로 다른 지갑의 부족분을 채우지 않는다.
+  static HomeSavingsGoal? aggregate(Iterable<HomeGoalShare> shares) {
+    var achieved = 0;
+    var target = 0;
+    for (final share in shares) {
+      if (!share.hasTarget) continue;
+      achieved += share.achieved;
+      target += share.target!;
+    }
+    return target == 0 ? null : HomeSavingsGoal(balance: achieved, target: target);
+  }
+
   /// 막대를 채울 비율(최대 1)
   double get progress => ratio.clamp(0, 1).toDouble();
 
@@ -125,6 +137,8 @@ class HomeGoalShare {
   });
 
   bool get hasTarget => target != null && target! > 0;
+
+  int get achieved => hasTarget ? balance.clamp(0, target!) : 0;
 
   /// 지갑별 잔액 도넛과 같은 색을 쓰도록 [HomeBalanceShare]로 바꾼다.
   HomeBalanceShare get asBalanceShare =>
