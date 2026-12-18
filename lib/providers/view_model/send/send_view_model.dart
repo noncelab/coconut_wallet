@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:coconut_lib/coconut_lib.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart'
+    show payjoinSenderDustLimit, payjoinSenderFeeContribution;
+import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
 import 'package:coconut_wallet/constants/dust_constants.dart';
 import 'package:coconut_wallet/core/transaction/transaction_builder.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
@@ -817,6 +820,57 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     return true;
   }
 
+  void setPayjoinUri(String? bip21, int recipientIndex) {
+    if (recipientIndex < 0 || recipientIndex >= _recipientList.length) return;
+    _recipientList[recipientIndex].payjoinUri = bip21;
+  }
+
+  /// 받는 주소가 페이조인을 지원할 때 이 지갑이 쓸 수 있는지, 지원하지 않으면 null
+  bool? payjoinUsableFor(int recipientIndex) {
+    if (recipientIndex < 0 || recipientIndex >= _recipientList.length) return null;
+    final recipient = _recipientList[recipientIndex];
+    final uri = recipient.payjoinUri;
+    if (uri == null || parseBip21Uri(uri).address != recipient.address) return null;
+    if (isPayjoinToSendingWallet(recipientIndex)) return null;
+    final wallet = _selectedWalletItem;
+    return _recipientList.length == 1 && wallet != null && payjoinSignerOf(wallet) != null;
+  }
+
+  bool get payjoinNeedsFallbackConfirm {
+    final transaction = _txBuildResult?.transaction;
+    if (_payjoinUriForSend == null || transaction == null) return false;
+    final cap = payjoinSenderFeeContribution(double.tryParse(_feeRateText) ?? 1);
+    return !transaction.outputs.any(
+      (output) => output.isChangeOutput == true && output.amount >= cap + payjoinSenderDustLimit,
+    );
+  }
+
+  void sendWithoutPayjoin() {
+    for (final recipient in _recipientList) {
+      recipient.payjoinUri = null;
+    }
+    notifyListeners();
+  }
+
+  bool isPayjoinToSendingWallet(int recipientIndex) {
+    if (recipientIndex < 0 || recipientIndex >= _recipientList.length) return false;
+    final recipient = _recipientList[recipientIndex];
+    final wallet = selectedWalletItem;
+    if (recipient.payjoinUri == null || wallet == null) return false;
+    return _walletProvider.containsAddress(wallet.id, recipient.address);
+  }
+
+  String? get _payjoinUriForSend {
+    final wallet = _selectedWalletItem;
+    return payjoinUriForSend(
+      recipients: _recipientList,
+      canSignPayjoin:
+          wallet != null &&
+          payjoinSignerOf(wallet) != null &&
+          !_recipientList.indexed.any((e) => isPayjoinToSendingWallet(e.$1)),
+    );
+  }
+
   void setAddressText(String text, int recipientIndex) {
     if (!_isValidRecipientIndex(recipientIndex, 'setAddressText')) return;
     if (_recipientList[recipientIndex].address == text) return;
@@ -1126,6 +1180,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
     _sendInfoProvider.setFeeRate(double.parse(_feeRateText));
     _sendInfoProvider.setIsMaxMode(_isMaxMode);
     _sendInfoProvider.setUnsignedDraftId(canUseTransactionDrafts ? _transactionDraftId : null);
+    _sendInfoProvider.setPayjoinUri(_payjoinUriForSend);
   }
 
   void clearSendInfo() {
@@ -1207,11 +1262,27 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   }
 }
 
+/// The URI to attempt a payjoin with, if this send can make one.
+///
+/// Payjoin needs a single recipient whose address is still the one in the
+/// URI, and a wallet that can sign the receiver's proposal; see
+/// [payjoinSignerOf].
+String? payjoinUriForSend({required List<RecipientInfo> recipients, required bool canSignPayjoin}) {
+  if (recipients.length != 1 || !canSignPayjoin) return null;
+  final recipient = recipients.single;
+  final uri = recipient.payjoinUri;
+  if (uri == null || parseBip21Uri(uri).address != recipient.address) return null;
+  return uri;
+}
+
 class RecipientInfo {
   String address;
   String amount;
   AddressError addressError;
   AmountError minimumAmountError; // 전송량이 적은 경우
+
+  /// The BIP 21 URI this recipient came from when it asks for a payjoin.
+  String? payjoinUri;
 
   RecipientInfo({
     this.address = '',

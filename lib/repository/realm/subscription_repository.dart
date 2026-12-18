@@ -52,8 +52,15 @@ class SubscriptionRepository extends BaseRepository {
           }
         }
 
-        // 새로운 상태 일괄 추가
-        realm.addAll<RealmScriptStatus>(toAddStatuses);
+        for (final status in toAddStatuses) {
+          final stored = realm.find<RealmScriptStatus>(status.id);
+          if (stored == null) {
+            realm.add<RealmScriptStatus>(status);
+          } else {
+            stored.status = status.status;
+            stored.timestamp = now;
+          }
+        }
       });
     });
   }

@@ -17,6 +17,7 @@ class SendConfirmViewModel extends ChangeNotifier {
   late final WalletProvider _walletProvider;
   final HotWalletSigningService _hotWalletSigningService;
   late WalletItemBase _walletListItemBase;
+
   Psbt? _unsignedPsbt;
   String? _serializedUnsignedPsbt;
   int? _preparedFee;
@@ -129,14 +130,24 @@ class SendConfirmViewModel extends ChangeNotifier {
 
     final unsignedPsbt = _serializedUnsignedPsbt!;
     _sendInfoProvider.setTxWaitingForSign(unsignedPsbt);
-    final signedPsbt = await _hotWalletSigningService.sign((
+    final HotWalletSigningRequest request = (
       storageKey: metadata.secureStorageKey,
       passphrase: passphrase,
       addressTypeName: watchOnlyWallet.addressType.name,
       accountIndex: metadata.accountIndex,
       expectedExtendedPublicKey: watchOnlyWallet.keyStore.extendedPublicKey.serialize(),
       unsignedPsbt: unsignedPsbt,
-    ));
+    );
+    // A payjoin receiver checks that the Original can be broadcast as is, so
+    // it must be final.
+    final signedPsbt =
+        _sendInfoProvider.payjoinUri == null
+            ? await _hotWalletSigningService.sign(request)
+            : await _hotWalletSigningService.signAndFinalize(
+              request,
+              allowFinalizedForeignInputs: false,
+              keepDerivations: true,
+            );
     _sendInfoProvider.setSignedResult(signedPsbt);
   }
 

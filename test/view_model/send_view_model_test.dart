@@ -120,8 +120,50 @@ class _TestSendViewModel extends SendViewModel {
   Future<RecommendedFee?> loadRecommendedFees() => response.future;
 }
 
+class _OwnWalletSendViewModel extends _TestSendViewModel {
+  _OwnWalletSendViewModel(this.wallet, {required super.walletProvider});
+
+  final WalletItemBase wallet;
+
+  @override
+  WalletItemBase? get selectedWalletItem => wallet;
+}
+
 void main() {
   const createViewModel = _TestSendViewModel.new;
+
+  group('payjoin to the sending wallet', () {
+    const own = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+    const other = 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh';
+    String uriTo(String address) => 'bitcoin:$address?pj=https://payjo.in/ABC';
+
+    _OwnWalletSendViewModel createFor(String address) {
+      final vm = _OwnWalletSendViewModel(
+        FakeWalletListItemBase(1),
+        walletProvider: FakeWalletProvider(
+          addressesByWalletId: {
+            1: {own},
+          },
+        ),
+      );
+      vm.setAddressText(address, 0);
+      vm.setPayjoinUri(uriTo(address), 0);
+      return vm;
+    }
+
+    test('an address of the sending wallet drops the payjoin', () {
+      final vm = createFor(own);
+      addTearDown(vm.dispose);
+      expect(vm.isPayjoinToSendingWallet(0), isTrue);
+      expect(vm.payjoinUsableFor(0), isNull);
+    });
+
+    test('an address of another wallet keeps the payjoin check', () {
+      final vm = createFor(other);
+      addTearDown(vm.dispose);
+      expect(vm.isPayjoinToSendingWallet(0), isFalse);
+    });
+  });
 
   for (final (level, expected) in [
     (TransactionFeeLevel.hour, '0.14'),

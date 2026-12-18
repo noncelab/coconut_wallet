@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:coconut_design_system/coconut_design_system.dart' show CoconutTypography;
+import 'package:coconut_design_system/coconut_design_system.dart' show CoconutChip, CoconutTypography;
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
@@ -69,104 +69,130 @@ class RecentTransactionsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (showAllTransactions) return _buildAll(context);
+    final shown = transactions
+        .take(rows)
+        .map((tx) => tx.txHash ?? '${tx.walletId}@${tx.time.toIso8601String()}')
+        .join(',');
+    return HomeWidgetCard(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      // 이전 목록이 다 사라진 뒤 새 목록이 나타나 겹쳐 보이지 않음
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 300),
+        switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+        switchOutCurve: const Interval(0.5, 1, curve: Curves.easeIn),
+        layoutBuilder:
+            (current, previous) =>
+                Stack(fit: StackFit.passthrough, children: [...previous, if (current != null) current]),
+        child: KeyedSubtree(
+          key: ValueKey('recent-transactions-shown-$shown'),
+          child:
+              transactions.isEmpty
+                  ? Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Center(key: const Key('recent-transactions-empty'), child: _emptyText(context)),
+                  )
+                  : _rows(context),
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyText(BuildContext context) => Text(
+    emptyMessage ?? t.home_widgets.no_recent_transactions,
+    textAlign: TextAlign.center,
+    style: CoconutTypography.body3_12.copyWith(color: context.coconutColors.secondaryText),
+  );
+
+  Widget _buildAll(BuildContext context) {
     final colors = context.coconutColors;
     if (transactions.isEmpty) {
-      return HomeWidgetCard(
-        key: const Key('recent-transactions-empty'),
-        child: Center(
-          child: Text(
-            emptyMessage ?? t.home_widgets.no_recent_transactions,
-            textAlign: TextAlign.center,
-            style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText),
-          ),
-        ),
-      );
+      return HomeWidgetCard(key: const Key('recent-transactions-empty'), child: Center(child: _emptyText(context)));
     }
-    if (showAllTransactions) {
-      return SizedBox(
-        height: 16 + transactions.length * 64 + transactions.length - 1,
-        child: HomeWidgetCard(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (index, tx) in transactions.indexed) ...[
-                if (index > 0)
-                  Container(margin: const EdgeInsets.symmetric(horizontal: 16), height: 1, color: colors.divider),
-                _highlightRow(
-                  context,
-                  tx,
-                  _TransactionRow(
-                    key: ValueKey('recent-transactions-row-$index'),
-                    tx: tx,
-                    amountText: amountText,
-                    now: now,
-                    showWalletName: showWalletName,
-                    height: 64,
-                    onTap:
-                        onTransactionSelected != null
-                            ? () => onTransactionSelected!(tx)
-                            : onTransactionTap == null
-                            ? null
-                            : () => onTransactionTap!(tx.walletId),
-                  ),
+    return SizedBox(
+      height: 16 + transactions.length * 64 + transactions.length - 1,
+      child: HomeWidgetCard(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (index, tx) in transactions.indexed) ...[
+              if (index > 0)
+                Container(margin: const EdgeInsets.symmetric(horizontal: 16), height: 1, color: colors.divider),
+              _highlightRow(
+                context,
+                tx,
+                _TransactionRow(
+                  key: ValueKey('recent-transactions-row-$index'),
+                  tx: tx,
+                  amountText: amountText,
+                  now: now,
+                  showWalletName: showWalletName,
+                  height: 64,
+                  onTap:
+                      onTransactionSelected != null
+                          ? () => onTransactionSelected!(tx)
+                          : onTransactionTap == null
+                          ? null
+                          : () => onTransactionTap!(tx.walletId),
                 ),
-              ],
+              ),
             ],
-          ),
+          ],
         ),
-      );
-    }
+      ),
+    );
+  }
+
+  Widget _rows(BuildContext context) {
+    final colors = context.coconutColors;
     final shown = transactions.take(rows).toList();
     final emptyRows = rows - shown.length;
     Widget divider() => Container(margin: const EdgeInsets.symmetric(horizontal: 16), height: 1, color: colors.divider);
-    return HomeWidgetCard(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final rowHeight = (constraints.maxHeight - (rows - 1)) / rows;
-          return Column(
-            key: const Key('recent-transactions-list'),
-            children: [
-              for (final (index, tx) in shown.indexed) ...[
-                if (index > 0) divider(),
-                _highlightRow(
-                  context,
-                  tx,
-                  _TransactionRow(
-                    key: ValueKey('recent-transactions-row-$index'),
-                    tx: tx,
-                    amountText: amountText,
-                    now: now,
-                    showWalletName: showWalletName,
-                    height: rowHeight,
-                    onTap:
-                        onTransactionSelected != null
-                            ? () => onTransactionSelected!(tx)
-                            : onTransactionTap == null
-                            ? null
-                            : () => onTransactionTap!(tx.walletId),
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rowHeight = (constraints.maxHeight - (rows - 1)) / rows;
+        return Column(
+          key: const Key('recent-transactions-list'),
+          children: [
+            for (final (index, tx) in shown.indexed) ...[
+              if (index > 0) divider(),
+              _highlightRow(
+                context,
+                tx,
+                _TransactionRow(
+                  key: ValueKey('recent-transactions-row-$index'),
+                  tx: tx,
+                  amountText: amountText,
+                  now: now,
+                  showWalletName: showWalletName,
+                  height: rowHeight,
+                  onTap:
+                      onTransactionSelected != null
+                          ? () => onTransactionSelected!(tx)
+                          : onTransactionTap == null
+                          ? null
+                          : () => onTransactionTap!(tx.walletId),
                 ),
-              ],
-              if (emptyRows > 0) ...[
-                divider(),
-                SizedBox(
-                  key: const Key('recent-transactions-waiting'),
-                  height: rowHeight * emptyRows + (emptyRows - 1),
-                  child: Center(
-                    child: Text(
-                      t.home_widgets.waiting_for_transactions,
-                      textAlign: TextAlign.center,
-                      style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ],
-          );
-        },
-      ),
+            if (emptyRows > 0) ...[
+              divider(),
+              SizedBox(
+                key: const Key('recent-transactions-waiting'),
+                height: rowHeight * emptyRows + (emptyRows - 1),
+                child: Center(
+                  child: Text(
+                    t.home_widgets.waiting_for_transactions,
+                    textAlign: TextAlign.center,
+                    style: CoconutTypography.body3_12.copyWith(color: colors.tertiaryText),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -206,12 +232,35 @@ class _TransactionRow extends StatelessWidget {
       TransactionStatus.sent || TransactionStatus.self => t.status_sent,
       TransactionStatus.sending || TransactionStatus.selfsending => t.status_sending,
     };
-    final statusLabel = Text(
-      statusText,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: CoconutTypography.body3_12.copyWith(color: colors.primaryText, height: 1),
+    final statusStyle = CoconutTypography.body3_12.copyWith(color: colors.primaryText, height: 1);
+    final statusText0 = Text(statusText, maxLines: 1, softWrap: false, style: statusStyle);
+    final payjoinChip = Transform.translate(
+      offset: const Offset(0, -1),
+      child: CoconutChip(
+        key: const ValueKey('recent-transactions-payjoin'),
+        color: colors.surfaceInfoChip,
+        borderColor: colors.surfaceInfoChip,
+        label: t.payjoin.tx.badge,
+        labelSize: 10,
+        labelColor: colors.primaryText,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        minWidth: 0,
+      ),
     );
+
+    /// 상태 글자는 자르지 않는다, 자리가 모자라면 페이조인 칩을 뺀다
+    Widget statusRow(Widget Function(Widget label) leading, Widget trailing, double maxWidth) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final textWidth = _textWidth(statusText, statusStyle, scaler);
+      final chipWidth = _textWidth(t.payjoin.tx.badge, CoconutTypography.caption_10, scaler) + 18;
+      final withChip = tx.isPayjoin && textWidth + 4 + chipWidth <= maxWidth * 0.6;
+      final label =
+          withChip
+              ? Row(mainAxisSize: MainAxisSize.min, children: [statusText0, const SizedBox(width: 4), payjoinChip])
+              : statusText0;
+      return Row(children: [leading(label), const SizedBox(width: 8), Expanded(child: trailing)]);
+    }
+
     final amountLabel = FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerRight,
@@ -252,12 +301,10 @@ class _TransactionRow extends StatelessWidget {
                       ? Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(flex: 2, child: statusLabel),
-                              const SizedBox(width: 8),
-                              Expanded(flex: 3, child: amountLabel),
-                            ],
+                          LayoutBuilder(
+                            builder:
+                                (context, constraints) =>
+                                    statusRow((label) => label, amountLabel, constraints.maxWidth),
                           ),
                           const SizedBox(height: 2),
                           Row(
@@ -277,19 +324,17 @@ class _TransactionRow extends StatelessWidget {
                           ),
                         ],
                       )
-                      : Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [statusLabel, const SizedBox(height: 2), timeLabel],
+                      : LayoutBuilder(
+                        builder:
+                            (context, constraints) => statusRow(
+                              (label) => Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [label, const SizedBox(height: 2), timeLabel],
+                              ),
+                              amountLabel,
+                              constraints.maxWidth,
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(flex: 3, child: amountLabel),
-                        ],
                       ),
             ),
           ],
@@ -809,4 +854,16 @@ class UtxoStatusView extends StatelessWidget {
       ),
     );
   }
+}
+
+double _textWidth(String text, TextStyle style, TextScaler scaler) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+    maxLines: 1,
+  )..layout();
+  final width = painter.width.ceilToDouble();
+  painter.dispose();
+  return width;
 }

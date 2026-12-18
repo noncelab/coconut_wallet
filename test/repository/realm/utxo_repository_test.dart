@@ -32,6 +32,18 @@ void main() {
   });
 
   group('UtxoRepository 기능 테스트', () {
+    test('같은 새 UTXO를 두 번 동시에 저장해도 하나만 남는다', () async {
+      final utxos = [UtxoMock.createMockUtxoState(walletId: testWalletId, blockHeight: 100)];
+
+      final results = await Future.wait([
+        utxoRepository.addAllUtxos(testWalletId, utxos),
+        utxoRepository.addAllUtxos(testWalletId, utxos),
+      ]);
+
+      expect(results.every((r) => r.isSuccess), isTrue);
+      expect(realmManager.realm.query<RealmUtxo>(r'walletId == $0', [testWalletId]).length, 1);
+    });
+
     final testAddress = testWalletItem.walletBase.getAddress(0);
     final toAddress = testWalletItem.walletBase.getAddress(9999);
     group('UTXO 태그 제한 테스트', () {
