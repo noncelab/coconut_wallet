@@ -280,7 +280,7 @@ void main() {
     final line = find.byType(FiatSwapLine);
     expect(field(tester).focusNode.hasFocus, isTrue);
     final semantics = tester.getSemantics(find.bySemanticsLabel(t.swap_input_unit)).getSemanticsData();
-    expect(semantics.flagsCollection.isEnabled, isFalse);
+    expect(semantics.flagsCollection.isEnabled.toBoolOrNull(), isFalse);
     expect(semantics.hasAction(SemanticsAction.tap), isFalse);
     for (final target in [button, find.text(t.utility.p2p_calculator.offline_price_unavailable)]) {
       await tester.tap(target);

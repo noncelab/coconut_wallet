@@ -113,7 +113,7 @@ void main() {
     final state = tester.state(chip);
     final semantics = tester.getSemantics(find.bySemanticsLabel(t.swap_input_unit)).getSemanticsData();
     expect(semantics.value, 'BTC');
-    expect(semantics.flagsCollection.isEnabled, isTrue);
+    expect(semantics.flagsCollection.isEnabled.toBoolOrNull(), isTrue);
     expect(semantics.hasAction(SemanticsAction.tap), isTrue);
     await tester.tapAt(tester.getCenter(find.text('≈ ₩ 145,000')));
     await tester.pump();
@@ -799,7 +799,7 @@ void main() {
     expect(tester.widget<FiatSwapLine>(_line).fiatMode, isFalse);
     expect(focused(), isTrue);
     final disabled = tester.getSemantics(find.bySemanticsLabel(t.swap_input_unit)).getSemanticsData();
-    expect(disabled.flagsCollection.isEnabled, isFalse);
+    expect(disabled.flagsCollection.isEnabled.toBoolOrNull(), isFalse);
     expect(disabled.hasAction(SemanticsAction.tap), isFalse);
     await _swap(tester);
     await tester.tapAt(tester.getCenter(find.text(t.utility.p2p_calculator.offline_price_unavailable)));

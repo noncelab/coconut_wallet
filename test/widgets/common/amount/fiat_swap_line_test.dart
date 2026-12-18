@@ -151,7 +151,7 @@ void main() {
     final node = tester.getSemantics(find.bySemanticsLabel(t.swap_input_unit));
     final data = node.getSemanticsData();
     expect(data.flagsCollection.isButton, isTrue);
-    expect(data.flagsCollection.isEnabled, isTrue);
+    expect(data.flagsCollection.isEnabled.toBoolOrNull(), isTrue);
     expect(data.hasAction(SemanticsAction.tap), isTrue);
     expect(data.value, 'BTC');
     expect(node.childrenCount, 0);

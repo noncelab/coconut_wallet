@@ -2,10 +2,13 @@ import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
+import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/price_provider.dart';
 import 'package:coconut_wallet/screens/common/bip21_amount_bottom_sheet.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
+import 'package:coconut_wallet/model/node/wallet_update_info.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +25,16 @@ class AmountPreferences extends Fake with ChangeNotifier implements PreferencePr
   final BitcoinUnit currentUnit;
   @override
   final bool fiatAmountInput;
+}
+
+class ReceiveAmountNodeProvider extends Fake with ChangeNotifier implements NodeProvider {
+  @override
+  Stream<WalletUpdateInfo> getWalletStateStream(int walletId) => const Stream.empty();
+}
+
+class ReceiveAmountPayjoinSessions extends ChangeNotifier implements PayjoinSessionManager {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Widget receiveAmountApp({
@@ -43,6 +56,8 @@ Widget receiveAmountApp({
     ChangeNotifierProvider<PriceProvider>.value(value: prices),
     ChangeNotifierProvider<ConnectivityProvider>.value(value: connectivity ?? QuoteConnectivity()),
     Provider<AnalyticsService>.value(value: analytics ?? AnalyticsService(null, true)),
+    ChangeNotifierProvider<PayjoinSessionManager>(create: (_) => ReceiveAmountPayjoinSessions()),
+    ChangeNotifierProvider<NodeProvider>(create: (_) => ReceiveAmountNodeProvider()),
   ],
   child: MaterialApp(
     debugShowCheckedModeBanner: false,
