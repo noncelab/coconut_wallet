@@ -105,6 +105,27 @@ void main() {
     }
   });
 
+  test('모으기 횟수 1회와 여러 회를 언어별로 구분한다', () {
+    setupPluralResolvers();
+    final original = LocaleSettings.currentLocale;
+    addTearDown(() => LocaleSettings.setLocaleSync(original));
+    final expected = {
+      AppLocale.ko: ('총 1회', '총 2회'),
+      AppLocale.en: ('1 time in total', '2 times in total'),
+      AppLocale.es: ('1 vez en total', '2 veces en total'),
+      AppLocale.de: ('Insgesamt 1-mal', 'Insgesamt 2-mal'),
+      AppLocale.ja: ('合計1回', '合計2回'),
+      AppLocale.th: ('รวม 1 ครั้ง', 'รวม 2 ครั้ง'),
+      AppLocale.id: ('Total 1 kali', 'Total 2 kali'),
+    };
+    for (final locale in AppLocale.values) {
+      LocaleSettings.setLocaleSync(locale);
+      final (one, many) = expected[locale]!;
+      expect(t.hodl_insights.goal_plan_count(n: 1), one);
+      expect(t.hodl_insights.goal_plan_count(n: 2), many);
+    }
+  });
+
   group('hodl_insights goal_* 키', () {
     final ko = _goalKeys('ko');
     for (final locale in _supportedLocales()) {

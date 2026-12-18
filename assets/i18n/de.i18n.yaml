@@ -286,7 +286,9 @@ hodl_insights:
   goal_plan_weekly: "Wöchentlich"
   goal_plan_monthly: "Monatlich"
   goal_plan_until: "${cycle} bis ${date}"
-  goal_plan_count: "Insgesamt ${count}-mal"
+  goal_plan_count(cardinal):
+    one: "Insgesamt 1-mal"
+    other: "Insgesamt ${n}-mal"
   goal_plan_note: "Die Restmenge wird durch die verbleibenden Raten geteilt. Der Plan kauft oder überweist Bitcoin nicht automatisch."
   goal_plan_reached: "Du hast dein Ziel erreicht!"
   utxo_summary: "UTXO-Übersicht"

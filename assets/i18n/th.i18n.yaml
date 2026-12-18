@@ -286,7 +286,9 @@ hodl_insights:
   goal_plan_weekly: "ทุกสัปดาห์"
   goal_plan_monthly: "ทุกเดือน"
   goal_plan_until: "${cycle} ถึง ${date}"
-  goal_plan_count: "รวม ${count} ครั้ง"
+  goal_plan_count(cardinal):
+    one: "รวม 1 ครั้ง"
+    other: "รวม ${n} ครั้ง"
   goal_plan_note: "นำจำนวนที่เหลือหารด้วยจำนวนครั้งที่เหลือ แผนนี้จะไม่ซื้อหรือโอนบิตคอยน์โดยอัตโนมัติ"
   goal_plan_reached: "สะสมได้ครบตามเป้าหมายแล้ว!"
   utxo_summary: "สรุป UTXO"

@@ -286,7 +286,9 @@ hodl_insights:
   goal_plan_weekly: "毎週"
   goal_plan_monthly: "毎月"
   goal_plan_until: "${date}まで${cycle}"
-  goal_plan_count: "合計${count}回"
+  goal_plan_count(cardinal):
+    one: "合計1回"
+    other: "合計${n}回"
   goal_plan_note: "残りの数量を残りの回数で割った値です。自動購入や自動送金は行われません。"
   goal_plan_reached: "目標数量を達成しました！"
   utxo_summary: "UTXOサマリー"

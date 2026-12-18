@@ -195,7 +195,7 @@ class _GoalPlanEditorState extends State<GoalPlanEditor> {
                         ),
                         CoconutLayout.spacing_100h,
                         Text(
-                          [if (fiat != null) '≈ $fiat', copy.goal_plan_count(count: _editor.installments)].join(' · '),
+                          [if (fiat != null) '≈ $fiat', copy.goal_plan_count(n: _editor.installments)].join(' · '),
                           key: const Key('goal-plan-count'),
                           style: CoconutTypography.body3_12.copyWith(color: colors.secondaryTextStrong),
                         ),
@@ -551,7 +551,7 @@ class GoalPlanCard extends StatelessWidget {
           const SizedBox(height: 16),
           detail(copy.goal_plan_needed, model.text(remaining)),
           const SizedBox(height: 8),
-          detail(copy.goal_plan_times_left, copy.goal_plan_count(count: plan.remainingCount(today))),
+          detail(copy.goal_plan_times_left, copy.goal_plan_count(n: plan.remainingCount(today))),
         ] else ...[
           const SizedBox(height: 12),
           Text(

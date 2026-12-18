@@ -279,7 +279,9 @@ hodl_insights:
   goal_plan_weekly: "Setiap minggu"
   goal_plan_monthly: "Setiap bulan"
   goal_plan_until: "${cycle} hingga ${date}"
-  goal_plan_count: "Total ${count} kali"
+  goal_plan_count(cardinal):
+    one: "Total 1 kali"
+    other: "Total ${n} kali"
   goal_plan_note: "Jumlah yang tersisa dibagi dengan jumlah setoran yang tersisa. Tidak ada pembelian atau transfer otomatis."
   goal_plan_reached: "Target tercapai!"
   utxo_summary: "Ringkasan UTXO"

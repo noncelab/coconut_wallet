@@ -286,7 +286,9 @@ hodl_insights:
   goal_plan_weekly: "매주"
   goal_plan_monthly: "매월"
   goal_plan_until: "${date}까지 ${cycle}"
-  goal_plan_count: "총 ${count}회"
+  goal_plan_count(cardinal):
+    one: "총 1회"
+    other: "총 ${n}회"
   goal_plan_note: "남은 수량을 남은 횟수로 나눈 값이에요. 자동 매수나 이체는 실행되지 않아요."
   goal_plan_reached: "목표 수량을 달성했어요!"
   utxo_summary: "UTXO 요약"

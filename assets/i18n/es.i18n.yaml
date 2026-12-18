@@ -287,7 +287,9 @@ hodl_insights:
   goal_plan_weekly: "Cada semana"
   goal_plan_monthly: "Cada mes"
   goal_plan_until: "${cycle} hasta el ${date}"
-  goal_plan_count: "${count} veces en total"
+  goal_plan_count(cardinal):
+    one: "1 vez en total"
+    other: "${n} veces en total"
   goal_plan_note: "La cantidad pendiente se divide entre las aportaciones restantes. El plan no realiza compras ni transferencias automáticas."
   goal_plan_reached: "¡Has alcanzado tu objetivo!"
   utxo_summary: "Resumen de UTXO"
