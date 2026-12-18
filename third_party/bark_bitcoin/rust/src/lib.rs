@@ -4,6 +4,20 @@
 // This wrapper is only used at runtime by Dart's native assets system.
 pub use bark_ffi::*;
 
+/// COCONUT PATCH: bark's dependencies enable both rustls providers (ring and aws-lc-rs), so rustls
+/// can't pick a default and the first https connection to the Ark server panics. Installed when
+/// the library is loaded, on every platform.
+mod crypto_provider {
+    extern "C" fn install() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+
+    #[used]
+    #[cfg_attr(any(target_os = "ios", target_os = "macos"), link_section = "__DATA,__mod_init_func")]
+    #[cfg_attr(not(any(target_os = "ios", target_os = "macos")), link_section = ".init_array")]
+    static INSTALL: extern "C" fn() = install;
+}
+
 /// COCONUT PATCH: send bark's `log` records to Android logcat (tag `bark`).
 ///
 /// bark-ffi's only log sink is `set_logger`, which calls a foreign callback synchronously on

@@ -23,6 +23,8 @@ uniffi-dart = { git = "https://github.com/Uniffi-Dart/uniffi-dart", rev = "872dc
 camino = "1.2"
 # COCONUT PATCH: logcat logger in src/lib.rs
 log = "0.4"
+# COCONUT PATCH: rustls crypto provider in src/lib.rs
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [build-dependencies]
 uniffi = { version = "=0.31.2", features = ["build"] }

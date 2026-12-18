@@ -31,6 +31,15 @@ thread logs, usually a tokio worker. The Dart bindings implement that callback w
 `Wallet.open`, from `bark_ffi::muniffi::db::open_sqlite_db`). Don't call `setLogger` with this
 patch: the `log` crate accepts a single logger per process.
 
+## rustls crypto provider (`rust/src/lib.rs`, `rust/Cargo.toml`)
+
+bark 0.9.2's dependencies turn on both rustls providers: `ureq` (default features, via
+`bark-bitcoin-ext`) enables aws-lc-rs and `reqwest` enables ring. With both on, rustls can't pick a
+process default, so the first https connection to the Ark server panics in
+`server_rpc::client::transport::create_endpoint` and the process aborts (`panic = "abort"`). bark's
+CLI installs ring itself; bark-ffi doesn't. The library now installs ring when it is loaded
+(`.init_array`, `__mod_init_func` on Apple platforms). Plain http servers (local regtest) never hit it.
+
 ## Error messages (`lib/src/generated/bark.dart`)
 
 bark-ffi's errors are a uniffi `flat_error`: the variant index followed by the error's message
