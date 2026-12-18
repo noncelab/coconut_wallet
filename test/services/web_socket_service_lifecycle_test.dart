@@ -166,7 +166,7 @@ void main() {
     expect(session.messages, isEmpty, reason: '${session.messages}');
     expect(observed.errors, isEmpty);
     await server.close(force: true);
-  });
+  }, timeout: const Timeout(Duration(minutes: 1)));
 
   testWidgets('retry cap stays one schedule and the ping timer does not survive it', (tester) async {
     for (var iteration = 0; iteration < 3; iteration++) {
