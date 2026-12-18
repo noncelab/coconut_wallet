@@ -6,7 +6,11 @@ import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/providers/wallet_appearance_provider.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/wallet_widget_views.dart';
+import 'package:coconut_wallet/providers/view_model/home/goal_legend_view_model.dart';
+import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
+import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 /// 목표 수량 막대: 목표가 있는 지갑마다 달성 수량만큼 지갑 색으로 채우고, 조각 사이를 조금 띄운다.
 /// 지갑 색이 같아도 조각을 구분할 수 있다.
@@ -23,6 +27,8 @@ class GoalSegmentsBar extends StatelessWidget {
 
   /// 지정하면 지갑별로 나누지 않고 이 색 하나로 채운다(모든 지갑 합산).
   final Color? singleColor;
+  final int? highlightedWalletId;
+  final ValueChanged<int>? onSegmentTap;
 
   const GoalSegmentsBar({
     super.key,
@@ -31,6 +37,8 @@ class GoalSegmentsBar extends StatelessWidget {
     this.reveal = 1,
     this.height = 10,
     this.singleColor,
+    this.highlightedWalletId,
+    this.onSegmentTap,
   });
 
   @override
@@ -46,43 +54,44 @@ class GoalSegmentsBar extends StatelessWidget {
     // 부모가 폭을 느슨하게 줘도(Column start 정렬) 막대는 항상 가로를 꽉 채운다.
     return SizedBox(
       width: double.infinity,
-      height: height,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(height / 2),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final fillWidth = constraints.maxWidth * fill;
-            // 진행률이 낮아도 간격이 채움 영역을 모두 차지하지 않게 한다.
-            final gapCount = singleColor == null && filled.length > 1 ? filled.length - 1 : 0;
-            final gap = gapCount == 0 ? 0.0 : (fillWidth / (2 * gapCount)).clamp(0.0, segmentGap);
-            final gaps = gap * gapCount;
-            final usable = (fillWidth - gaps).clamp(0.0, double.infinity);
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                ColoredBox(color: colors.surfaceMuted),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: SizedBox(
-                    width: fillWidth,
-                    height: height,
-                    child: ClipRRect(
-                      key: const Key('goal-progress-fill'),
-                      borderRadius: BorderRadius.circular(height / 2),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (singleColor != null)
-                            Expanded(
-                              key: const ValueKey('goal-segment-combined'),
-                              child: ColoredBox(color: singleColor!),
-                            )
-                          else
-                            for (var i = 0; i < filled.length; i++) ...[
-                              if (i > 0) SizedBox(width: gap),
-                              SizedBox(
-                                key: ValueKey('goal-segment-${filled[i].walletId}'),
-                                width: balance <= 0 ? 0 : usable * filled[i].achieved / balance,
+      height: onSegmentTap == null ? height : height + 24,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final fillWidth = constraints.maxWidth * fill;
+          // 진행률이 낮아도 간격이 채움 영역을 모두 차지하지 않게 한다.
+          final gapCount = singleColor == null && filled.length > 1 ? filled.length - 1 : 0;
+          final gap = gapCount == 0 ? 0.0 : (fillWidth / (2 * gapCount)).clamp(0.0, segmentGap);
+          final gaps = gap * gapCount;
+          final usable = (fillWidth - gaps).clamp(0.0, double.infinity);
+          double segmentWidth(HomeGoalShare share) => usable * share.achieved / balance;
+          final bar = Stack(
+            fit: StackFit.expand,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(color: colors.surfaceMuted, borderRadius: BorderRadius.circular(height / 2)),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SizedBox(
+                  width: fillWidth,
+                  height: height,
+                  child: ClipRRect(
+                    key: const Key('goal-progress-fill'),
+                    borderRadius: BorderRadius.circular(height / 2),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (singleColor != null)
+                          Expanded(key: const ValueKey('goal-segment-combined'), child: ColoredBox(color: singleColor!))
+                        else
+                          for (var i = 0; i < filled.length; i++) ...[
+                            if (i > 0) SizedBox(width: gap),
+                            SizedBox(
+                              key: ValueKey('goal-segment-${filled[i].walletId}'),
+                              width: segmentWidth(filled[i]),
+                              child: Opacity(
+                                opacity:
+                                    highlightedWalletId == null || highlightedWalletId == filled[i].walletId ? 1 : 0.25,
                                 child: ColoredBox(
                                   color: BalanceByWalletView.colorOf(
                                     context,
@@ -91,16 +100,44 @@ class GoalSegmentsBar extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                            ],
-                        ],
-                      ),
+                            ),
+                          ],
+                      ],
                     ),
                   ),
                 ),
-              ],
-            );
-          },
-        ),
+              ),
+            ],
+          );
+          if (onSegmentTap == null) return bar;
+          // 막대 위아래 여백까지 터치 영역으로 쓰되 빈 구간은 카드 탭으로 남긴다.
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Padding(padding: const EdgeInsets.only(top: 16, bottom: 8), child: bar),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < filled.length; i++) ...[
+                      if (i > 0) SizedBox(width: gap),
+                      SizedBox(
+                        width: segmentWidth(filled[i]),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onTap: () => onSegmentTap!(filled[i].walletId),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -139,10 +176,25 @@ class GoalAmountSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.coconutColors;
     final targeted = targetedOf(shares);
+    // 지갑 필터나 목표 변경으로 조각 구성이 바뀌면 이전 강조를 해제한다.
+    final ids = targeted.where((share) => share.achieved > 0).map((share) => share.walletId);
+    return ChangeNotifierProvider(
+      key: ValueKey(ids.join(',')),
+      create: (_) => GoalLegendViewModel(),
+      child: Consumer<GoalLegendViewModel>(builder: (context, legend, _) => _summary(context, targeted, legend)),
+    );
+  }
+
+  Widget _summary(BuildContext context, List<HomeGoalShare> targeted, GoalLegendViewModel legend) {
+    final colors = context.coconutColors;
     // 목표가 여러 지갑에 걸쳐 있으면 지갑별 색으로 나누고, 한 지갑뿐이면 예전 목표 막대 색 하나로 채운다.
     final multiple = targeted.length > 1;
+    void toggleHighlight(int id) {
+      legend.toggle(id);
+      if (legend.value != null) vibrateExtraLight();
+    }
+
     final numberStyle = CoconutTypography.body2_14_Number.copyWith(
       color: colors.secondaryTextStrong,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -205,14 +257,16 @@ class GoalAmountSummary extends StatelessWidget {
             style: CoconutTypography.heading3_21_NumberBold.copyWith(color: colors.primaryText),
           ),
         ),
-        CoconutLayout.spacing_400h,
+        if (!multiple) CoconutLayout.spacing_400h,
         GoalSegmentsBar(
+          onSegmentTap: multiple ? toggleHighlight : null,
           shares: targeted,
+          highlightedWalletId: legend.value,
           target: goal.target,
           reveal: reveal,
           singleColor: multiple ? null : colors.success,
         ),
-        CoconutLayout.spacing_200h,
+        if (!multiple) CoconutLayout.spacing_200h,
         Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
@@ -245,30 +299,52 @@ class GoalAmountSummary extends StatelessWidget {
           ],
         ),
         if (multiple) ...[
-          CoconutLayout.spacing_300h,
+          CoconutLayout.spacing_100h,
           Wrap(
             key: const Key('goal-legend'),
-            spacing: 12,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 4,
             children: [
               for (final share in targeted)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: BalanceByWalletView.colorOf(context, share.asBalanceShare, appearances: appearances),
-                        shape: BoxShape.circle,
+                Semantics(
+                  key: ValueKey('goal-legend-${share.walletId}'),
+                  selected: legend.value == share.walletId,
+                  child: ShrinkAnimationButton(
+                    isActive: share.achieved > 0,
+                    onPressed: () => toggleHighlight(share.walletId),
+                    defaultColor: legend.value == share.walletId ? colors.surfaceMuted : Colors.transparent,
+                    disabledColor: Colors.transparent,
+                    borderRadius: 8,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: BalanceByWalletView.colorOf(
+                                context,
+                                share.asBalanceShare,
+                                appearances: appearances,
+                              ),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              '${share.name} ${formatGoalPercent(goal.balance <= 0 ? 0 : share.achieved / goal.balance)}',
+                              style: CoconutTypography.body3_12.copyWith(
+                                color: legend.value == share.walletId ? colors.primaryText : colors.secondaryTextStrong,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${share.name} ${formatGoalPercent(goal.balance <= 0 ? 0 : share.achieved / goal.balance)}',
-                      style: CoconutTypography.caption_10_Number.copyWith(color: colors.secondaryTextStrong),
-                    ),
-                  ],
+                  ),
                 ),
             ],
           ),

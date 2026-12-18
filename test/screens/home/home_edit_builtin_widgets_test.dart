@@ -2710,6 +2710,70 @@ void main() {
       await _close(tester);
     });
 
+    testWidgets('same-color goal legends highlight one segment without filtering or navigating', (tester) async {
+      await _openWidgetsTab(
+        tester,
+        fake: false,
+        disableAnimations: true,
+        walletList: [
+          WalletMock.createSingleSigWalletItem(id: 1, name: 'Keystone')
+            ..walletImportSource = WalletImportSource.keystone,
+          WalletMock.createSingleSigWalletItem(id: 2, name: 'Jade')..walletImportSource = WalletImportSource.jade,
+        ],
+        targetSatsOf: (_) => 30000000,
+        screen: insights,
+      );
+      await tester.pumpAndSettle();
+      Finder legend(int id) => find.byKey(ValueKey('goal-legend-$id'));
+      Finder segment(int id) => find.descendant(
+        of: find.byKey(const Key('goal-progress-fill')).first,
+        matching: find.byKey(ValueKey('goal-segment-$id')),
+      );
+      double opacity(int id) {
+        return tester.widget<Opacity>(find.descendant(of: segment(id), matching: find.byType(Opacity))).opacity;
+      }
+
+      Future<void> tapLegend(int id) async {
+        await tester.ensureVisible(legend(id));
+        await tester.pumpAndSettle();
+        await tester.tap(legend(id));
+        await tester.pumpAndSettle();
+      }
+
+      await tapLegend(1);
+      expect(find.byType(GoalAmountScreen), findsNothing);
+      expect(opacity(1), 1);
+      expect(opacity(2), lessThan(1));
+      await tester.tapAt(tester.getCenter(segment(2)));
+      await tester.pumpAndSettle();
+      expect(find.byType(GoalAmountScreen), findsNothing);
+      expect(tester.widget<Semantics>(legend(2)).properties.selected, isTrue);
+      expect(opacity(1), lessThan(1));
+      expect(opacity(2), 1);
+      await tapLegend(2);
+      expect(opacity(1), 1);
+      expect(opacity(2), 1);
+
+      await tester.tap(find.byKey(const Key('goal-target-amount')));
+      await tester.pumpAndSettle();
+      expect(find.byType(GoalAmountScreen), findsOneWidget);
+      await tester.tapAt(tester.getCenter(segment(1)) - const Offset(0, 12));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Semantics>(legend(1)).properties.selected, isTrue);
+      expect(opacity(2), lessThan(1));
+      await tester.tapAt(tester.getCenter(segment(1)));
+      await tester.pumpAndSettle();
+      expect(opacity(2), 1);
+      await tapLegend(1);
+      expect(find.text('50.0%'), findsWidgets);
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byKey(const ValueKey('goal-amount-chip-1')));
+        await tester.pumpAndSettle();
+      }
+      expect(opacity(2), 1);
+      await _close(tester);
+    });
+
     testWidgets('goals on several wallets show those wallets as chips, colored segments and per-wallet goals', (
       tester,
     ) async {
