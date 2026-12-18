@@ -291,6 +291,8 @@ Map<String, WidgetBuilder> buildAppRoutes() {
             enterPassphraseWhenSigning: args.enterPassphraseWhenSigning,
             walletId: args.walletId,
             continueToAppLockGuide: args.continueToAppLockGuide,
+            notice: args.notice,
+            allowSkip: args.allowSkip,
           ),
         ),
     AppRouteNames.mnemonicBackupConfirm:

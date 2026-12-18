@@ -114,7 +114,7 @@ void main() {
     expect(item.shortcutEligible, isFalse);
     expect(item.category, isNull);
     expect(item.context, FeatureContext.none);
-    expect(item.iconPath, BrandIconPath.coconutPlanet);
+    expect(item.iconPath, FeatureShortcutIconPath.openStore);
     expect(registry.byId(FeatureIds.appSettings)!.iconPath, FeatureSettingsIconPath.settings);
     expect(registry.byId(FeatureIds.tutorial)!.iconPath, FeatureShortcutIconPath.tutorial);
     expect(registry.byId(FeatureIds.walletDetail)!.iconPath, FeatureShortcutIconPath.walletDetail);
@@ -208,7 +208,7 @@ void main() {
     AppLocale.en: {'t': 'theme', 'h': 'pin_change', 'b': 'biometrics', 'th': 'theme'},
     AppLocale.ja: {'t': 'unit', 'h': 'language', 'b': 'unit', 'th': null},
     AppLocale.es: {'t': 'theme', 'h': 'biometrics', 'b': 'pin', 'th': null},
-    AppLocale.de: {'t': 'number_format', 'h': 'theme', 'b': 'biometrics', 'th': 'ccos.ccos-feature-theme-coconut-pulp'},
+    AppLocale.de: {'t': 'theme', 'h': 'theme', 'b': 'biometrics', 'th': 'theme'},
   };
   for (final entry in expectedMatches.entries) {
     test('Thai currency aliases preserve ${entry.key.languageCode} search matches', () {

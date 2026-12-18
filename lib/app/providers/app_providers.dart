@@ -1,3 +1,13 @@
+import 'dart:io';
+
+import 'package:coconut_wallet/ccos/ccos_feature_status.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_feature.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_background_sync.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_expiry_reminder.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_service.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_store.dart';
+import 'package:coconut_wallet/ccos/features/coconut_theme/coconut_theme_feature.dart';
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/analytics/hot_wallet_usage_tracker.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
@@ -23,6 +33,8 @@ import 'package:coconut_wallet/repository/realm/transaction_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/repository/realm/wallet_preferences_repository.dart';
 import 'package:coconut_wallet/repository/realm/wallet_repository.dart';
+import 'package:coconut_wallet/repository/secure_storage/hot_wallet_secret_repository.dart';
+import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/wallet_appearance_repository.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
@@ -74,6 +86,39 @@ List<SingleChildWidget> buildAppProviders({
             featureSettingsProvider: context.read<FeatureSettingsProvider>(),
             iosRegionCode: iosRegionCode,
           ),
+    ),
+    ChangeNotifierProvider<ArkWalletProvider>(
+      create:
+          (_) => ArkWalletProvider(
+            store: ArkWalletStore(
+              SharedPrefsRepository(),
+              HotWalletSecretRepository(namespace: ArkWalletStore.secretNamespace),
+            ),
+            backend: ArkWalletService(),
+            reminder: LocalArkExpiryReminder(),
+            backgroundSync: const PlatformArkBackgroundSync(),
+            remindToOpen: true,
+            releaseInBackground: Platform.isAndroid,
+          ),
+    ),
+    ChangeNotifierProvider<CcosFeatureStatusRegistry>(
+      create: (context) {
+        final preferences = context.read<PreferenceProvider>();
+        final arkWallet = context.read<ArkWalletProvider>();
+        ArkFeature.keepActivatedWhileInUse(preferences, arkWallet);
+        return CcosFeatureStatusRegistry()
+          ..register(
+            CoconutThemeFeature.id,
+            ({required isActivated}) => CoconutThemeFeature.status(preferences, isActivated: isActivated),
+            changes: preferences,
+          )
+          ..register(
+            ArkFeature.id,
+            ({required isActivated}) => ArkFeature.status(arkWallet, isActivated: isActivated),
+            changes: arkWallet,
+          )
+          ..onAppLifecycle(entered: arkWallet.openAfterAppEntrance, reset: arkWallet.wipe);
+      },
     ),
     ChangeNotifierProvider<PriceProvider>(
       create: (context) => PriceProvider(context.read<ConnectivityProvider>(), context.read<PreferenceProvider>()),

@@ -5,6 +5,8 @@ import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/app_routes.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
+import 'package:coconut_wallet/ccos/ccos_feature_runtime.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
@@ -38,6 +40,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import '../repository/realm/test_realm_manager.dart';
+import '../ccos/features/ark/ark_test_fakes.dart';
 import 'fiat_quote_providers.dart';
 
 class _Auth extends Fake with ChangeNotifier implements AuthProvider {
@@ -120,6 +123,14 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
   final bool fiatAmountInput;
   @override
   UtxoOrder get utxoSortOrder => UtxoOrder.byAmountDesc;
+  @override
+  CcosFeatureAvailability getCcosFeatureAvailability(String id) => CcosFeatureAvailability(
+    featureId: id,
+    isVisible: false,
+    isActivated: false,
+    isEntitled: false,
+    isAvailable: false,
+  );
 }
 
 class _Node extends Fake with ChangeNotifier implements NodeProvider {
@@ -268,6 +279,7 @@ Future<void> openSendTestApp(
   TransitionBuilder? builder,
 }) async {
   final repository = UtxoRepository(manager);
+  final ark = await fakeArkWalletProvider();
   await tester.pumpWidget(
     MultiProvider(
       providers: [
@@ -279,6 +291,7 @@ Future<void> openSendTestApp(
         ),
         ChangeNotifierProvider<ConnectivityProvider>.value(value: connectivity ?? QuoteConnectivity()),
         ChangeNotifierProvider<NodeProvider>(create: (_) => _Node()),
+        ChangeNotifierProvider<ArkWalletProvider>.value(value: ark),
         ChangeNotifierProvider<PriceProvider>.value(value: prices),
         ChangeNotifierProvider<UtxoTagProvider>(create: (_) => UtxoTagProvider(repository)),
         Provider<UtxoRepository>.value(value: repository),

@@ -14,12 +14,16 @@ class FiatPrice extends StatefulWidget {
     required this.satoshiAmount,
     this.textStyle,
     this.textColor,
+    this.sign,
     this.roundToMinorUnit = false,
     this.showApproximationSign = false,
     this.topSpacing = 0,
   });
 
   final int satoshiAmount;
+
+  /// 금액 앞에 붙일 부호(+, -), 거래 금액처럼 방향이 있을 때
+  final String? sign;
   final TextStyle? textStyle;
   final Color? textColor;
 
@@ -65,7 +69,9 @@ class _FiatPriceState extends State<FiatPrice> {
             return const SizedBox.shrink();
           }
 
-          final text = widget.showApproximationSign ? '≈ $priceText' : priceText;
+          final sign = widget.sign;
+          final approx = widget.showApproximationSign ? '≈ $priceText' : priceText;
+          final text = sign == null ? approx : '$sign $approx';
           final price = FittedBox(fit: BoxFit.scaleDown, child: Text(text, style: appliedStyle));
           return widget.topSpacing > 0
               ? Padding(padding: EdgeInsets.only(top: widget.topSpacing), child: price)

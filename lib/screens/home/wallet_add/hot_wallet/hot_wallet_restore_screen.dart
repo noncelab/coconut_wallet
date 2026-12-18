@@ -56,16 +56,29 @@ import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 
 enum _RestoreInputMode { mnemonic, seedQr }
 
+/// 지갑을 저장하지 않고 12단어만 받아 넘기는 복원. 패스프레이즈·이름 입력 없음
+class MnemonicOnlyRestore {
+  const MnemonicOnlyRestore({required this.title, required this.submitLabel, required this.onSubmit, this.notice});
+
+  final String title;
+  final String submitLabel;
+
+  /// 12단어 입력 아래 안내
+  final String? notice;
+  final Future<void> Function(Uint8List mnemonic) onSubmit;
+}
+
 class HotWalletRestoreScreen extends StatelessWidget {
-  const HotWalletRestoreScreen({super.key, this.hotWalletIdToReplaceSecret});
+  const HotWalletRestoreScreen({super.key, this.hotWalletIdToReplaceSecret, this.mnemonicOnly});
 
   final int? hotWalletIdToReplaceSecret;
+  final MnemonicOnlyRestore? mnemonicOnly;
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (_) => HotWalletRestoreViewModel(targetHotWalletId: hotWalletIdToReplaceSecret),
-      child: const _HotWalletRestoreView(),
+      child: _HotWalletRestoreView(mnemonicOnly: mnemonicOnly),
     );
   }
 }
@@ -124,7 +137,9 @@ class WordSuggestableController extends TextEditingController {
 }
 
 class _HotWalletRestoreView extends StatefulWidget {
-  const _HotWalletRestoreView();
+  const _HotWalletRestoreView({this.mnemonicOnly});
+
+  final MnemonicOnlyRestore? mnemonicOnly;
 
   @override
   State<_HotWalletRestoreView> createState() => _HotWalletRestoreViewState();
@@ -387,7 +402,7 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
               appBar: CoconutAppBar.build(
                 title:
                     _inputMode == _RestoreInputMode.mnemonic
-                        ? t.wallet_home_screen.hot_wallet_restore.title
+                        ? widget.mnemonicOnly?.title ?? t.wallet_home_screen.hot_wallet_restore.title
                         : t.wallet_home_screen.hot_wallet_restore.seed_qr_title,
                 context: context,
                 onBackPressed: _handleAppBarBackPressed,
@@ -433,10 +448,21 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
                       if (_inputMode == _RestoreInputMode.mnemonic && viewModel.suggestions.isEmpty)
                         FixedBottomButton(
                           buttonKey: _bottomButtonKey,
-                          text: t.wallet_home_screen.hot_wallet_restore.restore_wallet,
+                          text:
+                              widget.mnemonicOnly?.submitLabel ??
+                              t.wallet_home_screen.hot_wallet_restore.restore_wallet,
                           isActive:
-                              viewModel.canRestore && !_isSubmitting && !_isLeavingScreen && !_isWalletNameDuplicated,
-                          subWidget: _buildMnemonicStatus(viewModel),
+                              (widget.mnemonicOnly == null
+                                  ? viewModel.canRestore && !_isWalletNameDuplicated
+                                  : viewModel.isMnemonicValid && viewModel.mnemonicWordCount == 12) &&
+                              !_isSubmitting &&
+                              !_isLeavingScreen,
+                          subWidget:
+                              widget.mnemonicOnly == null
+                                  ? _buildMnemonicStatus(viewModel)
+                                  : viewModel.isMnemonicValid
+                                  ? _buildMnemonicOnlyNotice()
+                                  : _buildMnemonicStatus(viewModel) ?? _buildMnemonicOnlyNotice(),
                           surroundingsColor: context.coconutColors.background,
                           onButtonClicked: _restore,
                         ),
@@ -725,30 +751,45 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
               ],
             ),
           ),
-          CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            onPressed: () => setState(() => _isWordCountDropdownVisible = !_isWordCountDropdownVisible),
-            minimumSize: const Size(0, 0),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.translate(
-                  offset: const Offset(0, -2),
-                  child: Text(
-                    t.wallet_home_screen.hot_wallet_create.word_count(count: viewModel.wordCount),
-                    style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText),
+          if (widget.mnemonicOnly == null)
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              onPressed: () => setState(() => _isWordCountDropdownVisible = !_isWordCountDropdownVisible),
+              minimumSize: const Size(0, 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Transform.translate(
+                    offset: const Offset(0, -2),
+                    child: Text(
+                      t.wallet_home_screen.hot_wallet_create.word_count(count: viewModel.wordCount),
+                      style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText),
+                    ),
                   ),
-                ),
-                CoconutLayout.spacing_200w,
-                SvgPicture.asset(
-                  CommonNavigationIconPath.arrowDown,
-                  width: 12,
-                  colorFilter: ColorFilter.mode(context.coconutColors.iconPrimary, BlendMode.srcIn),
-                ),
-              ],
+                  CoconutLayout.spacing_200w,
+                  SvgPicture.asset(
+                    CommonNavigationIconPath.arrowDown,
+                    width: 12,
+                    colorFilter: ColorFilter.mode(context.coconutColors.iconPrimary, BlendMode.srcIn),
+                  ),
+                ],
+              ),
             ),
-          ),
         ],
+      ),
+    );
+  }
+
+  Widget? _buildMnemonicOnlyNotice() {
+    final notice = widget.mnemonicOnly?.notice;
+    if (notice == null) return null;
+    return Padding(
+      key: const Key('mnemonic-only-notice'),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Text(
+        TextUtils.preventLineBreakInsideWords(notice),
+        textAlign: TextAlign.center,
+        style: CoconutTypography.body2_14.setColor(context.coconutColors.secondaryText),
       ),
     );
   }
@@ -757,8 +798,13 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     return MnemonicInputSection(
       scrollController: _scrollController,
       mnemonicInput: _buildMnemonicGrid(viewModel),
-      passphraseOptions: _buildPassphraseSection(viewModel),
-      walletNameField: viewModel.isReconnecting ? null : _buildWalletNameField(),
+      passphraseOptions: widget.mnemonicOnly == null ? _buildPassphraseSection(viewModel) : const SizedBox.shrink(),
+      walletNameField:
+          widget.mnemonicOnly != null
+              ? const SizedBox.shrink()
+              : viewModel.isReconnecting
+              ? null
+              : _buildWalletNameField(),
       overlay: _isWordCountDropdownVisible ? _buildWordCountDropdown() : null,
     );
   }
@@ -1158,6 +1204,12 @@ class _HotWalletRestoreViewState extends State<_HotWalletRestoreView> with Widge
     if (_isSubmitting || _isLeavingScreen || _isWalletNameDuplicated) return;
     setState(() => _isSubmitting = true);
     try {
+      final mnemonicOnly = widget.mnemonicOnly;
+      if (mnemonicOnly != null) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        await mnemonicOnly.onSubmit(context.read<HotWalletRestoreViewModel>().copyMnemonic());
+        return;
+      }
       await _performRestore();
     } finally {
       if (mounted) {

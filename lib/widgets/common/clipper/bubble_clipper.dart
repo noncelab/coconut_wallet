@@ -57,7 +57,12 @@ class RightTriangleBubbleClipper extends CustomClipper<Path> {
     path.lineTo(size.width - 15, size.height);
     path.quadraticBezierTo(size.width, size.height, size.width, size.height - 15);
     path.lineTo(size.width, 30);
-    path.quadraticBezierTo(size.width, 15, size.width - 10 - offset, 15);
+    if (offset < 5) {
+      path.quadraticBezierTo(size.width, 15, size.width - 10 - offset, 15);
+    } else {
+      path.quadraticBezierTo(size.width, 15, size.width - 15, 15);
+      path.lineTo(size.width - 10 - offset, 15);
+    }
     return path;
   }
 

@@ -12,6 +12,9 @@ class HomeRecentTransaction {
   final String? txHash;
   final bool isPayjoin;
 
+  /// 실패한 거래. 금액에 취소선
+  final bool failed;
+
   const HomeRecentTransaction({
     required this.walletId,
     required this.walletName,
@@ -21,6 +24,7 @@ class HomeRecentTransaction {
     this.status,
     this.txHash,
     this.isPayjoin = false,
+    this.failed = false,
   });
 }
 

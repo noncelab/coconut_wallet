@@ -77,6 +77,9 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
   }
 
   int get wordCount => _wordCount;
+
+  /// SeedQR을 스캔했으면 그 단어 수
+  int get mnemonicWordCount => _wordCount;
   List<String> get words => List.unmodifiable(_words);
   int? get activeWordIndex => _activeWordIndex;
   bool get usePassphrase => _usePassphrase;
@@ -168,6 +171,9 @@ class HotWalletRestoreViewModel extends ChangeNotifier {
     _activeWordIndex = null;
     _notifySafely();
   }
+
+  /// 받는 쪽이 지워야 함
+  Uint8List copyMnemonic() => _copyMnemonic();
 
   Uint8List _copyMnemonic() => Uint8List.fromList(utf8.encode(_words.join(' ')));
 
