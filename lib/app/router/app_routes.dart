@@ -140,8 +140,10 @@ Map<String, WidgetBuilder> buildAppRoutes() {
           ),
         ),
     AppRouteNames.utxoOrganizer:
-        (context) =>
-            _buildLoadingScreenWithArgs<UtxoOrganizerRouteArgs>(context, (args) => UtxoOrganizerScreen(id: args.id)),
+        (context) => _buildLoadingScreenWithArgs<UtxoOrganizerRouteArgs>(
+          context,
+          (args) => UtxoOrganizerScreen(id: args.id, initialMergeUtxoIds: args.initialMergeUtxoIds),
+        ),
     AppRouteNames.utxoTag:
         (context) => _buildScreenWithArgs<UtxoTagCrudRouteArgs>(context, (args) => UtxoTagCrudScreen(id: args.id)),
     AppRouteNames.walletResync:

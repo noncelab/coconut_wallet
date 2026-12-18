@@ -30,6 +30,16 @@ class SharedPrefKeys {
 
   static const String kHodlInsightsWalletIds = 'HODL_INSIGHTS_WALLET_IDS';
 
+  /// 목표 수량 화면의 모으기 계획: 채울 기간과 모으는 주기(enum 이름)
+  static const String kGoalPlanPeriod = 'GOAL_PLAN_PERIOD';
+  static const String kGoalPlanCycle = 'GOAL_PLAN_CYCLE';
+
+  /// 모으기 계획 기간을 직접 고른 날(yyyy-MM-dd)
+  static const String kGoalPlanCustomDate = 'GOAL_PLAN_CUSTOM_DATE';
+
+  static const String kWalletGoalsV1 = 'WALLET_GOALS_V1';
+  static const String kWalletSavingPlans = 'WALLET_SAVING_PLANS';
+
   /// Home Features
   static const String kWalletOrder = "WALLET_ORDER"; // 지갑 순서
   static const String kFavoriteWalletIds = "FAVORITE_WALLET_IDS"; // 즐겨찾기된 지갑 목록
@@ -82,7 +92,8 @@ class SharedPrefKeys {
   static String walletTargetSuggestionHiddenUntil(int walletId) => 'WALLET_TARGET_SUGGESTION_HIDDEN_UNTIL_$walletId';
 
   /// 목표 수량 사용 안 함 여부 (지갑별)
-  static String walletTargetDisabled(int walletId) => 'WALLET_TARGET_DISABLED_$walletId';
+  static const walletTargetDisabledPrefix = 'WALLET_TARGET_DISABLED_';
+  static String walletTargetDisabled(int walletId) => '$walletTargetDisabledPrefix$walletId';
 
   /// 지갑별 마지막 재동기화 완료 시각 - Map<walletId, epochMillis> JSON
   static const String kWalletLastResyncMap = "WALLET_LAST_RESYNC_MAP";
@@ -132,6 +143,11 @@ class SharedPrefKeys {
     kWalletOrder,
     kSelectWalletGridView,
     kHodlInsightsWalletIds,
+    kGoalPlanPeriod,
+    kGoalPlanCycle,
+    kGoalPlanCustomDate,
+    kWalletSavingPlans,
+    kWalletGoalsV1,
     kFavoriteWalletIds,
     kExcludedFromTotalBalanceWalletIds,
     kWalletTargetSatsMap,

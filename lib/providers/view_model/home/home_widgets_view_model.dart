@@ -4,6 +4,7 @@ import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
+import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/wallet/transaction_record.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
@@ -381,6 +382,21 @@ class HomeWidgetsViewModel extends ChangeNotifier {
     return [UtxoTier.huge, UtxoTier.large, UtxoTier.medium, UtxoTier.small].map(theme.bg).toList();
   }
 
+  /// 지갑의 UTXO 원본 목록(모든 상태). 'UTXO 요약' 상세가 비용·보유 기간·태그를 계산할 때 쓴다.
+  /// 가짜 잔액과 무관하게 실제 값이므로, 홈 밖(상세)에서만 쓴다.
+  List<UtxoState> utxosOf(int walletId) => _walletProvider.getUtxoList(walletId);
+
+  /// UTXO id별 태그 이름. 태그가 없는 UTXO는 키가 없다.
+  Map<String, List<String>> utxoTagNamesOf(int walletId) {
+    final result = <String, List<String>>{};
+    for (final tag in _walletProvider.getUtxoTags(walletId)) {
+      for (final utxoId in tag.utxoIdList) {
+        result.putIfAbsent(utxoId, () => []).add(tag.name);
+      }
+    }
+    return result;
+  }
+
   HomeUtxoBuckets utxoBuckets({List<int>? walletIds}) {
     final ids = _idsOf(walletIds);
     return _cached('utxo:$ids:$isFakeBalance', () {
@@ -405,6 +421,22 @@ class HomeWidgetsViewModel extends ChangeNotifier {
       balance: withTarget.fold(0, (sum, entry) => sum + balanceOf(entry.id)),
       target: withTarget.fold(0, (sum, entry) => sum + entry.target),
     );
+  }
+
+  /// 범위 안 지갑마다 잔액과 목표 수량. 지갑 목록 순서이며 목표가 없는 지갑도 포함한다.
+  List<HomeGoalShare> savingsGoalShares({List<int>? walletIds}) {
+    final ids = _idsOf(walletIds).toSet();
+    return [
+      for (final wallet in wallets)
+        if (ids.contains(wallet.id))
+          HomeGoalShare(
+            walletId: wallet.id,
+            name: wallet.name,
+            balance: balanceOf(wallet.id),
+            target: _targetSatsOf(wallet.id),
+            colorIndex: wallet.walletImportSource == WalletImportSource.coconutVault ? wallet.colorIndex : null,
+          ),
+    ];
   }
 
   List<HomeBalanceShare> balanceShares({List<int>? walletIds, required String othersName}) {

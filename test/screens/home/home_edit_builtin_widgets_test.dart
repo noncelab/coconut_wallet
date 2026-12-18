@@ -4,7 +4,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:coconut_design_system/coconut_design_system.dart' show CoconutTypography;
+import 'package:coconut_design_system/coconut_design_system.dart'
+    show CoconutChip, CoconutTypography, CoconutDatePicker, CoconutButton, CoconutPulldown;
+import 'package:coconut_wallet/ui/coconut/coconut_dropdown.dart';
 import 'package:coconut_wallet/app.dart';
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/app/theme/app_cupertino_theme.dart';
@@ -34,9 +36,15 @@ import 'package:coconut_wallet/repository/shared_preference/home_configuration_r
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/screens/home/home_edit_screen.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
+import 'package:coconut_wallet/screens/home/goal_amount_screen.dart';
 import 'package:coconut_wallet/screens/home/hodl_insights_screen.dart';
+import 'package:coconut_wallet/screens/home/balance_by_wallet_screen.dart';
+import 'package:coconut_wallet/screens/home/utxo_summary_screen.dart';
+import 'package:coconut_wallet/screens/home/transaction_activity_screen.dart';
+import 'package:coconut_wallet/screens/home/widget_configure_sheet.dart';
 import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_wallet_breakdown.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/goal_plan_card.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_period_chips.dart';
 import 'package:coconut_wallet/providers/view_model/home/hodl_insights_view_model.dart';
 import 'package:coconut_wallet/screens/home/home_preset_preview_screen.dart';
@@ -60,6 +68,7 @@ import 'package:coconut_wallet/providers/wallet_appearance_provider.dart';
 import 'package:coconut_wallet/repository/shared_preference/wallet_appearance_repository.dart';
 import 'package:coconut_wallet/services/wallet/wallet_background_photo_store.dart';
 import 'package:coconut_wallet/model/wallet/wallet_background.dart';
+import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart' show RealmUtxoTag;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -78,6 +87,9 @@ class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
   WalletLoadState loadState;
 
   _Wallets(this.wallets, this.transactions, {this.loadState = WalletLoadState.loadCompleted});
+
+  @override
+  List<RealmUtxoTag> getUtxoTags(int walletId) => const [];
 
   @override
   WalletLoadState get walletLoadState => loadState;
@@ -199,6 +211,7 @@ Future<void> _openWidgetsTab(
   DateTime? dataNow,
   Map<int, WalletBackground> walletBackgrounds = const {},
   bool gestureGuideDismissed = true,
+  int? Function(int walletId)? targetSatsOf,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -258,7 +271,7 @@ Future<void> _openWidgetsTab(
         walletProvider: _Wallets(wallets, transactions, loadState: loadState),
         preferenceProvider: _Preferences(isFakeBalanceActive: fake, unit: unit),
         priceProvider: _Prices(available: pricesAvailable),
-        targetSatsOf: (id) => id == 1 ? 100000000 : null,
+        targetSatsOf: targetSatsOf ?? (id) => id == 1 ? 100000000 : null,
         historicalPriceService: _History(),
         now: dataNow == null ? null : () => dataNow,
       );
@@ -1191,6 +1204,112 @@ void main() {
       child: const HodlInsightsScreen(),
     );
 
+    testWidgets('왼쪽 가장자리의 세로 스크롤과 취소는 화면을 유지하고 짧은 플릭은 복귀한다', (tester) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights, size: const Size(390, 844));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('hodl-insights-balance-card')));
+      await tester.pumpAndSettle();
+      final screen = find.byType(WalletBalanceHistoryScreen);
+      final route = ModalRoute.of(tester.element(screen))!;
+      final nav = route.navigator!;
+      const edge = Offset(8, 420);
+      await tester.dragFrom(edge, const Offset(6, -110));
+      await tester.pumpAndSettle();
+      expect(route.animation!.value, 1);
+      final drag = await tester.startGesture(edge);
+      await drag.moveBy(const Offset(240, 0));
+      await tester.pump();
+      expect(route.animation!.value, lessThan(0.5));
+      await drag.cancel();
+      await tester.pumpAndSettle();
+      expect(nav.userGestureInProgress, isFalse);
+      expect(route.animation!.value, 1);
+      await tester.flingFrom(edge, const Offset(100, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(screen, findsNothing);
+      expect(nav.userGestureInProgress, isFalse);
+      await _close(tester);
+    });
+
+    testWidgets('상세 화면 왼쪽 가장자리 드래그로 Hero를 되감고 취소하거나 복귀한다', (tester) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights, size: const Size(390, 2600));
+      await tester.pumpAndSettle();
+      for (final (key, screen) in [
+        ('hodl-insights-balance-card', WalletBalanceHistoryScreen),
+        ('hodl-insights-goal-card', GoalAmountScreen),
+        ('hodl-insights-balance-by-wallet', BalanceByWalletScreen),
+        ('hodl-insights-utxo-card', UtxoSummaryScreen),
+        ('hodl-insights-activity', TransactionActivityScreen),
+      ]) {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+        final route = ModalRoute.of(tester.element(find.byType(screen)))!;
+        final nav = route.navigator!;
+        const edge = Offset(5, 370);
+        await tester.dragFrom(const Offset(70, 370), const Offset(240, 0));
+        await tester.pumpAndSettle();
+        expect(route.isCurrent, isTrue);
+        final drag = await tester.startGesture(edge);
+        await drag.moveBy(const Offset(130, 0));
+        await tester.pump();
+        expect(nav.userGestureInProgress, isTrue, reason: key);
+        expect(route.animation!.value, closeTo(2 / 3, 0.02));
+        final flight = find.byKey(const Key('insight-detail-flight'));
+        expect(flight, findsOneWidget, reason: key);
+        final before = tester.getRect(flight);
+        await drag.moveBy(const Offset(110, 0));
+        await tester.pump();
+        expect(tester.getRect(flight), isNot(before));
+        await drag.moveBy(const Offset(-130, 0));
+        await tester.pump();
+        expect(route.animation!.value, greaterThan(0.5));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(nav.userGestureInProgress, isFalse);
+        expect(route.animation!.value, 1);
+        expect(flight, findsNothing);
+        await tester.timedDragFrom(edge, const Offset(260, 0), const Duration(milliseconds: 800));
+        await tester.pumpAndSettle();
+        expect(find.byType(screen), findsNothing, reason: key);
+        expect(nav.userGestureInProgress, isFalse);
+        expect(find.byKey(Key(key)), findsOneWidget);
+      }
+      await _close(tester);
+    });
+
+    testWidgets('인사이트 제목 오른쪽 여백은 상세로 이동하고 기간 칩은 기간만 바꾼다', (tester) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights, size: const Size(390, 2600));
+      await tester.pumpAndSettle();
+      final periods = find.byKey(const Key('hodl-insights-activity-periods'));
+      await tester.tap(find.descendant(of: periods, matching: find.byKey(const Key('hodl-insights-period-month'))));
+      await tester.pumpAndSettle();
+      expect(tester.widget<BalanceHistoryPeriodChips>(periods).selected, HomeWidgetPeriod.month);
+      expect(find.byType(TransactionActivityScreen), findsNothing);
+      for (final (title, screen) in [
+        (t.wallet_balance_history_screen.title, WalletBalanceHistoryScreen),
+        (t.hodl_insights.goal_amount, GoalAmountScreen),
+        (t.home_widgets.balance_by_wallet, BalanceByWalletScreen),
+        (t.hodl_insights.utxo_summary, UtxoSummaryScreen),
+        (t.hodl_insights.transaction_activity, TransactionActivityScreen),
+      ]) {
+        final hit = find.ancestor(of: find.text(title), matching: find.byType(InkWell)).first;
+        final rect = tester.getRect(hit);
+        await tester.tapAt(rect.centerRight - const Offset(2, 0));
+        await tester.pumpAndSettle();
+        expect(find.byType(screen), findsOneWidget);
+        if (screen == BalanceByWalletScreen) {
+          expect(find.byKey(const Key('balance-by-wallet-legend-change-1')), findsOneWidget);
+          expect(
+            tester.getBottomLeft(find.byType(InsightPeriodFilter)).dy,
+            lessThanOrEqualTo(tester.getTopLeft(find.byKey(const Key('balance-by-wallet-summary'))).dy),
+          );
+        }
+        Navigator.of(tester.element(find.byType(screen))).pop();
+        await tester.pumpAndSettle();
+      }
+      await _close(tester);
+    });
+
     for (final fake in [false, true]) {
       testWidgets('every section renders for every period (fake balance: $fake)', (tester) async {
         await _openWidgetsTab(tester, fake: fake, screen: insights);
@@ -2015,6 +2134,13 @@ void main() {
       expect(animation.status, AnimationStatus.completed);
       await tester.pump();
       expect(guide, findsOneWidget);
+      final drag = await tester.startGesture(const Offset(8, 240));
+      await drag.moveBy(const Offset(120, 0));
+      await tester.pump();
+      expect(guide, findsNothing);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(guide, findsOneWidget);
       Navigator.of(tester.element(find.byType(WalletBalanceHistoryScreen))).pop();
       await tester.pump();
       expect(animation.status, AnimationStatus.reverse);
@@ -2262,6 +2388,96 @@ void main() {
       await _close(tester);
     });
 
+    testWidgets('the activity chart fills on first entry but does not replay after returning from the detail', (
+      tester,
+    ) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights);
+      await tester.pump();
+      double reveal() => tester.widget<TransactionActivityView>(find.byType(TransactionActivityView)).reveal;
+      expect(reveal(), 0, reason: 'first entry starts empty');
+      // 시작 지연(타이머)이 있어 한 번에 pump하면 차오르기 전에 끝난다. 프레임을 나눠 흘려보낸다.
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+      expect(reveal(), 1);
+
+      await tester.tap(find.byKey(const Key('hodl-insights-activity')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TransactionActivityScreen), findsOneWidget);
+
+      Navigator.of(tester.element(find.byType(TransactionActivityScreen))).pop();
+      await tester.pump();
+      // 돌아오는 동안 어느 프레임에서도 0으로 되돌아가 다시 차오르면 안 된다.
+      for (var frame = 0; frame < 12; frame++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(reveal(), 1, reason: 'frame $frame of the return transition');
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(TransactionActivityScreen), findsNothing);
+      expect(reveal(), 1);
+      expect(tester.takeException(), isNull);
+      await _close(tester);
+    });
+
+    testWidgets('the wallet donut and UTXO summary do not replay after returning from their details', (tester) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights);
+      await tester.pump();
+      double reveal() =>
+          tester.widget<BalanceByWalletView>(find.byKey(const Key('hodl-insights-balance-by-wallet'))).reveal;
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+      expect(reveal(), 1);
+
+      for (final (cardKey, screenType) in [
+        (const Key('hodl-insights-utxo-card'), UtxoSummaryScreen),
+        (const Key('hodl-insights-balance-by-wallet'), BalanceByWalletScreen),
+      ]) {
+        await tester.tap(find.byKey(cardKey));
+        await tester.pumpAndSettle();
+        expect(find.byType(screenType), findsOneWidget);
+        Navigator.of(tester.element(find.byType(screenType))).pop();
+        await tester.pump();
+        for (var frame = 0; frame < 12; frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(reveal(), 1, reason: '$screenType frame $frame');
+          expect(find.text(t.hodl_insights.total_utxos(count: 0)), findsNothing, reason: '$screenType frame $frame');
+        }
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+      await _close(tester);
+    });
+
+    for (final single in [true, false]) {
+      testWidgets(
+        'the by-wallet change row fits at 2x text and shows only the amount (${single ? 'one wallet' : 'several wallets'})',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await _openWidgetsTab(
+            tester,
+            fake: false,
+            disableAnimations: true,
+            size: const Size(390, 844),
+            walletList: single ? [WalletMock.createSingleSigWalletItem(id: 1)] : null,
+            screen: (_) => BalanceByWalletScreen(viewModel: HodlInsightsViewModel(_widgetsViewModel!)),
+          );
+          await tester.pumpAndSettle();
+          final change = find.byKey(const Key('balance-by-wallet-change'));
+          expect(change, findsOneWidget);
+          expect(tester.widget<Text>(change).data, isNotEmpty);
+          expect(tester.getRect(change).right, lessThanOrEqualTo(390));
+          // 기간 설명 문구("1W change" 등)는 칩이 대신하므로 없다.
+          for (final period in HomeWidgetPeriod.values) {
+            expect(find.textContaining('${homePeriodLabel(period)} change'), findsNothing);
+          }
+          expect(tester.takeException(), isNull);
+          await _close(tester);
+        },
+      );
+    }
+
     testWidgets('insights activity swipes through periods independently of the balance chart', (tester) async {
       await _openWidgetsTab(tester, fake: false, screen: insights);
       await tester.pumpAndSettle();
@@ -2418,6 +2634,344 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       expect(tester.getSize(find.byKey(const Key('goal-progress-fill'))).width, fill);
       expect(tester.takeException(), isNull);
+      await _close(tester);
+    });
+
+    testWidgets('a goal on one wallet shows that wallet name, a single-color bar and no wallet chips', (tester) async {
+      await _openWidgetsTab(tester, fake: false, screen: insights, disableAnimations: true);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(t.hodl_insights.goal_amount), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('goal-scope-label'))).data,
+        _widgetsViewModel!.wallets.firstWhere((wallet) => wallet.id == 1).name,
+      );
+
+      void checkGoalSummary() {
+        final fill = find.byKey(const Key('goal-progress-fill'));
+        final radius = tester.getSize(fill).height / 2;
+        expect(tester.widget<ClipRRect>(fill).borderRadius, BorderRadius.circular(radius));
+        expect(find.text(t.hodl_insights.goal_remaining), findsNothing);
+        expect(find.byKey(const Key('goal-progress-percent')), findsOneWidget);
+      }
+
+      checkGoalSummary();
+      await tester.tap(find.byKey(const Key('hodl-insights-goal-card')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(GoalAmountScreen), findsOneWidget);
+      checkGoalSummary();
+      expect(find.byKey(const Key('goal-amount-wallet-chips')), findsNothing);
+      expect(find.byKey(const Key('goal-amount-by-wallet')), findsNothing);
+      expect(find.byKey(const ValueKey('goal-segment-combined')), findsOneWidget);
+      expect(find.byKey(const ValueKey('goal-segment-1')), findsNothing);
+      expect(find.byKey(const Key('goal-legend')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('goal-amount-edit')));
+      await tester.pumpAndSettle();
+      expect(find.byType(WidgetConfigureSheet), findsOneWidget);
+      expect(find.text(t.hodl_insights.goal_settings_title), findsOneWidget);
+      expect(find.text(t.hodl_insights.settings_title), findsNothing);
+      expect(find.text(t.hodl_insights.settings_heading), findsNothing);
+      expect(find.byKey(const Key('widget-configure-all-wallets')), findsNothing);
+      expect(find.byKey(const ValueKey('widget-configure-wallet-1')), findsNothing);
+      final goalSettings = tester.widget<WidgetConfigureSheet>(find.byType(WidgetConfigureSheet));
+      expect(goalSettings.spec.goals, isTrue);
+      expect(goalSettings.spec.wallets, isFalse);
+      expect(goalSettings.showIntro, isFalse);
+      expect(find.byKey(const ValueKey('widget-configure-goal-1')), findsOneWidget);
+      Navigator.of(tester.element(find.byType(WidgetConfigureSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(WidgetConfigureSheet), findsNothing);
+
+      Navigator.of(tester.element(find.byType(GoalAmountScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(GoalAmountScreen), findsNothing);
+      await _close(tester);
+    });
+
+    testWidgets('goal amount detail without any goal opens the goal settings when tapped', (tester) async {
+      await _openWidgetsTab(
+        tester,
+        fake: false,
+        disableAnimations: true,
+        screen: (_) => GoalAmountScreen(viewModel: HodlInsightsViewModel(_widgetsViewModel!, walletIds: const [2])),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('goal-amount-empty')), findsOneWidget);
+      expect(find.text(t.hodl_insights.no_goal), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('goal-amount-empty')));
+      await tester.pumpAndSettle();
+      expect(find.byType(WidgetConfigureSheet), findsOneWidget);
+      Navigator.of(tester.element(find.byType(WidgetConfigureSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await _close(tester);
+    });
+
+    testWidgets('goals on several wallets show those wallets as chips, colored segments and per-wallet goals', (
+      tester,
+    ) async {
+      await _openWidgetsTab(
+        tester,
+        fake: false,
+        disableAnimations: true,
+        targetSatsOf: (id) => id == 1 ? 100000000 : (id == 2 ? 300000000 : null),
+        screen: insights,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('goal-scope-label')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('hodl-insights-goal-card')));
+      await tester.pumpAndSettle();
+      expect(find.byType(GoalAmountScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('goal-amount-chip-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('goal-amount-chip-2')), findsOneWidget);
+      expect(find.byType(CoconutChip), findsNWidgets(2));
+      for (final id in [1, 2]) {
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('goal-amount-card')),
+            matching: find.byKey(ValueKey('goal-segment-$id')),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(ValueKey('goal-amount-wallet-$id')), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('goal-segment-combined')), findsNothing);
+      expect(find.byKey(const Key('goal-legend')), findsOneWidget);
+      expect(find.byKey(const Key('goal-amount-by-wallet')), findsOneWidget);
+      Navigator.of(tester.element(find.byType(GoalAmountScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await _close(tester);
+    });
+
+    testWidgets('tapping a wallet chip leaves that wallet out of the goal and back in', (tester) async {
+      await _openWidgetsTab(
+        tester,
+        fake: false,
+        disableAnimations: true,
+        targetSatsOf: (id) => id == 1 ? 100000000 : (id == 2 ? 300000000 : null),
+        screen: (_) => GoalAmountScreen(viewModel: HodlInsightsViewModel(_widgetsViewModel!)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      String label() => tester.widget<Text>(find.byKey(const Key('goal-scope-label'))).data!;
+      String target() => tester.widget<Text>(find.byKey(const Key('goal-target-amount'))).data!;
+      final wallet1 = _widgetsViewModel!.wallets.firstWhere((wallet) => wallet.id == 1).name;
+      expect(find.byKey(const Key('goal-scope-label')), findsNothing);
+      final both = target();
+
+      await tester.tap(find.byKey(const ValueKey('goal-amount-chip-2')));
+      await tester.pump();
+      expect(label(), wallet1);
+      expect(target(), isNot(both));
+      expect(find.byKey(const ValueKey('goal-segment-combined')), findsOneWidget);
+
+      // 마지막 남은 지갑은 뺄 수 없다.
+      await tester.tap(find.byKey(const ValueKey('goal-amount-chip-1')));
+      await tester.pump();
+      expect(label(), wallet1);
+
+      await tester.tap(find.byKey(const ValueKey('goal-amount-chip-2')));
+      await tester.pump();
+      expect(find.byKey(const Key('goal-scope-label')), findsNothing);
+      expect(target(), both);
+      await _close(tester);
+    });
+
+    testWidgets('saving plan starts explicitly, survives reopening and deletes without changing the goal', (
+      tester,
+    ) async {
+      await _openWidgetsTab(tester, fake: false, disableAnimations: true, screen: insights);
+      await tester.pumpAndSettle();
+      Future<void> tap(String key) async {
+        final finder = find.byKey(ValueKey(key));
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      final prefs = SharedPrefsRepository();
+      await tap('hodl-insights-goal-card');
+      final target = tester.widget<Text>(find.byKey(const Key('goal-target-amount'))).data;
+      expect(find.byKey(const Key('saving-trend')), findsNothing);
+      await tap('goal-plan-setup');
+      await tap('goal-plan-period-oneMonth');
+      await tap('goal-plan-cycle-daily');
+      expect(prefs.walletSavingPlans(), isEmpty);
+      final per = tester.widget<Text>(find.byKey(const Key('goal-plan-per'))).data;
+      await tap('goal-plan-start');
+      final plan = prefs.walletSavingPlans()[1]!;
+      expect(plan.cycle, GoalPlanCycle.daily);
+      expect(plan.end, GoalPlanMath.deadline(plan.start, GoalPlanPeriod.oneMonth));
+      expect(find.byKey(const Key('saving-trend')), findsOneWidget);
+      Navigator.of(tester.element(find.byType(GoalAmountScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('goal-plan-summary')), findsOneWidget);
+      await tap('hodl-insights-goal-card');
+      expect(tester.widget<Text>(find.byKey(const Key('goal-plan-per-1'))).data, per);
+      expect(find.text(t.hodl_insights.goal_plan_needed), findsOneWidget);
+      expect(find.text(t.hodl_insights.goal_plan_times_left), findsOneWidget);
+      expect(find.text(t.hodl_insights.goal_plan_stop), findsNothing);
+      expect(find.byType(CoconutPulldown), findsOneWidget);
+      await tap('goal-plan-actions-1');
+      expect(find.byType(CoconutDropdown), findsOneWidget);
+      await tester.tap(find.descendant(of: find.byType(CoconutDropdown), matching: find.text(t.edit)));
+      await tester.pumpAndSettle();
+      expect(find.text(t.hodl_insights.goal_plan_restart), findsOneWidget);
+      Navigator.of(tester.element(find.byKey(const Key('goal-plan-start')))).pop();
+      await tester.pumpAndSettle();
+      await tap('goal-plan-actions-1');
+      await tester.tap(find.text(t.hodl_insights.goal_plan_stop));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t.delete));
+      await tester.pumpAndSettle();
+      expect(prefs.walletSavingPlans(), isEmpty);
+      expect(find.byKey(const Key('saving-trend')), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const Key('goal-target-amount'))).data, target);
+      await _close(tester);
+    });
+
+    for (final inset in [24.0, 48.0]) {
+      testWidgets('Android saving plan sheets keep wallet rows and restart above the ${inset}px navigation bar', (
+        tester,
+      ) async {
+        const size = Size(360, 640);
+        tester.view.padding = FakeViewPadding(bottom: inset);
+        tester.view.viewPadding = FakeViewPadding(bottom: inset);
+        await _openWidgetsTab(
+          tester,
+          fake: false,
+          disableAnimations: true,
+          platform: TargetPlatform.android,
+          size: size,
+          targetSatsOf: (id) => id * 100000000,
+          screen: (_) => GoalAmountScreen(viewModel: HodlInsightsViewModel(_widgetsViewModel!)),
+        );
+        await tester.pumpAndSettle();
+        Future<void> tap(String key) async {
+          final finder = find.byKey(Key(key));
+          await tester.ensureVisible(finder);
+          await tester.pumpAndSettle();
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+        }
+
+        void checkBottom(String key) {
+          final bottom = tester.getBottomLeft(find.byKey(Key(key))).dy;
+          expect(size.height - bottom, closeTo(inset + 20, 1), reason: key);
+        }
+
+        await tap('goal-plan-setup');
+        checkBottom('goal-plan-wallet-2');
+        await tap('goal-plan-wallet-2');
+        checkBottom('goal-plan-start');
+        await tap('goal-plan-start');
+        await tap('goal-plan-actions-2');
+        await tester.tap(find.descendant(of: find.byType(CoconutDropdown), matching: find.text(t.edit)));
+        await tester.pumpAndSettle();
+        expect(find.text(t.hodl_insights.goal_plan_restart), findsOneWidget);
+        checkBottom('goal-plan-start');
+        await _close(tester);
+      });
+    }
+
+    testWidgets('saving plan filters compare only included wallets with plans', (tester) async {
+      await _openWidgetsTab(
+        tester,
+        fake: false,
+        disableAnimations: true,
+        screen: insights,
+        targetSatsOf: (id) => id * 100000000,
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(String key) async {
+        final finder = find.byKey(ValueKey(key));
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('hodl-insights-goal-card');
+      expect(find.text(t.hodl_insights.goal_plan_setup), findsOneWidget);
+      expect(tester.widget(find.byKey(const Key('goal-plan-setup'))), isA<CoconutButton>());
+      await tap('goal-plan-setup');
+      expect(find.byKey(const Key('goal-plan-wallet-2')), findsOneWidget);
+      await tap('goal-plan-wallet-1');
+      await tap('goal-plan-start');
+      expect(find.text(t.hodl_insights.goal_plan_setup), findsOneWidget);
+      expect(find.byKey(const Key('saving-trend')), findsOneWidget);
+      await tap('goal-amount-chip-1');
+      expect(find.byKey(const Key('saving-trend')), findsNothing);
+      await tap('goal-plan-setup');
+      await tap('goal-plan-period-oneYear');
+      await tap('goal-plan-cycle-daily');
+      await tap('goal-plan-start');
+      await tap('goal-amount-chip-1');
+      expect(find.byKey(const Key('goal-plan-setup')), findsNothing);
+      expect(find.text(t.hodl_insights.goal_plan_active(count: 2)), findsNothing);
+      final plans = SharedPrefsRepository().walletSavingPlans();
+      expect(plans[1]!.end.isBefore(plans[2]!.end), isTrue);
+      for (final plan in plans.values) {
+        final end = plan.end;
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('saving-trend')),
+            matching: find.text('${end.year}.${end.month}.${end.day}'),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(SharedPrefsRepository().walletSavingPlans()[1]!.cycle, GoalPlanCycle.weekly);
+      expect(SharedPrefsRepository().walletSavingPlans()[2]!.cycle, GoalPlanCycle.daily);
+      expect(find.byKey(const Key('goal-plan-per-1')), findsOneWidget);
+      expect(find.byKey(const Key('goal-plan-per-2')), findsOneWidget);
+      await _close(tester);
+    });
+
+    testWidgets('custom saving plan dates are drafts until explicitly started', (tester) async {
+      await _openWidgetsTab(tester, fake: false, disableAnimations: true, screen: insights);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('hodl-insights-goal-card')));
+      await tester.pumpAndSettle();
+      final setup = find.byKey(const Key('goal-plan-setup'));
+      await tester.tap(setup);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('goal-plan-period-custom')));
+      await tester.pumpAndSettle();
+      final picker = tester.widget<CoconutDatePicker>(find.byKey(const Key('goal-plan-date-picker')));
+      final today = _widgetsViewModel!.now;
+      expect(picker.firstDate, DateTime(today.year, today.month, today.day + 1));
+      await tester.tap(find.byKey(const Key('goal-plan-date-done')));
+      await tester.pumpAndSettle();
+      final editDate = find.byKey(const Key('goal-plan-custom-date'));
+      await tester.tap(editDate);
+      await tester.pumpAndSettle();
+      final reopened = tester.widget<CoconutDatePicker>(find.byKey(const Key('goal-plan-date-picker')));
+      expect(reopened.initialDate, picker.initialDate);
+      Navigator.of(tester.element(find.byKey(const Key('goal-plan-date-done')))).pop();
+      await tester.pumpAndSettle();
+      expect(editDate, findsOneWidget);
+      Navigator.of(tester.element(find.byKey(const Key('goal-plan-start')))).pop();
+      await tester.pumpAndSettle();
+      expect(SharedPrefsRepository().walletSavingPlans(), isEmpty);
+      expect(setup, findsOneWidget);
+      await _close(tester);
+    });
+
+    testWidgets('a goal on one wallet among selected wallets still shows no chips', (tester) async {
+      await _openWidgetsTab(
+        tester,
+        fake: false,
+        disableAnimations: true,
+        screen: (_) => GoalAmountScreen(viewModel: HodlInsightsViewModel(_widgetsViewModel!, walletIds: const [1, 2])),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('goal-amount-wallet-chips')), findsNothing);
+      expect(find.byKey(const Key('goal-amount-by-wallet')), findsNothing);
+      expect(find.byKey(const ValueKey('goal-segment-combined')), findsOneWidget);
       await _close(tester);
     });
 
@@ -3456,7 +4010,8 @@ void main() {
               expect(position.physics, isA<BouncingScrollPhysics>());
               expect(position.maxScrollExtent, shortContent ? 0 : greaterThan(0));
               final viewport = tester.getRect(list);
-              expect(viewport.bottom, lessThanOrEqualTo(size.height - bottomInset));
+              // 하단 SafeArea를 쓰지 않으므로 목록은 홈 인디케이터 영역까지 이어진다. 끝 콘텐츠는 하단 여백 덕에 가려지지 않는다.
+              expect(viewport.bottom, size.height);
               for (final bottom in [false, true]) {
                 final edge = bottom ? position.maxScrollExtent : position.minScrollExtent;
                 for (final cancel in [false, true]) {

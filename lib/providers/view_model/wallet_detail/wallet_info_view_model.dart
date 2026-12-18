@@ -304,34 +304,13 @@ class WalletInfoViewModel extends ChangeNotifier {
   Future<bool> _updateTargetSats(int? targetSats) async {
     if (_isUpdatingTarget) return false;
     if (targetSats != null && targetSats <= 0) throw ArgumentError('Wallet target must be positive');
-    final previousTarget = this.targetSats;
-    final previousDisabled = isTargetDisabled;
     _isUpdatingTarget = true;
     try {
-      // ponytail: errors are rolled back; use one persisted record if target edits need atomic crash recovery.
-      if (targetSats == null) {
-        await _sharedPrefs.removeWalletTargetSats(_walletId);
-      } else {
-        await _sharedPrefs.setWalletTargetSats(_walletId, targetSats);
-      }
-      await _sharedPrefs.setWalletTargetDisabled(_walletId, targetSats == null);
-      _safeNotifyListeners();
+      await _sharedPrefs.updateWalletTarget(_walletId, targetSats);
       return true;
-    } catch (_) {
-      if (this.targetSats != previousTarget) {
-        if (previousTarget == null) {
-          await _sharedPrefs.removeWalletTargetSats(_walletId);
-        } else {
-          await _sharedPrefs.setWalletTargetSats(_walletId, previousTarget);
-        }
-      }
-      if (isTargetDisabled != previousDisabled) {
-        await _sharedPrefs.setWalletTargetDisabled(_walletId, previousDisabled);
-      }
-      _safeNotifyListeners();
-      rethrow;
     } finally {
       _isUpdatingTarget = false;
+      _safeNotifyListeners();
     }
   }
 

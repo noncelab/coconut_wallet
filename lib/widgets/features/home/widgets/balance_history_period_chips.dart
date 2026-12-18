@@ -1,132 +1,77 @@
 import 'package:coconut_design_system/coconut_design_system.dart';
-import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/home_segment_chips.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
+import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 
+/// 기간 선택 칩. 그리는 일은 [HomeSegmentChips]가 하고, 여기서는 기간 목록·키·작은 칸 크기만 정한다.
 class BalanceHistoryPeriodChips extends StatelessWidget {
+  final String keyPrefix;
   final HomeWidgetPeriod selected;
   final ValueChanged<HomeWidgetPeriod> onSelected;
 
   /// 칩 묶음 바탕. 없으면 화면 바탕색.
   final Color? backgroundColor;
   final Color? itemBackgroundColor;
+  final TextStyle? textStyle;
 
   const BalanceHistoryPeriodChips({
     super.key,
+    this.keyPrefix = 'hodl-insights',
     required this.selected,
     required this.onSelected,
     this.backgroundColor,
     this.itemBackgroundColor,
+    this.textStyle,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.coconutColors;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: backgroundColor ?? colors.homeBackground,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: selected.index.toDouble()),
-        duration:
-            MediaQuery.disableAnimationsOf(context) || MediaQuery.accessibleNavigationOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        builder:
-            (context, position, child) => _PeriodChipBackground(
-              position: position,
-              selectedColor: colors.primaryText,
-              itemColor: itemBackgroundColor,
-              child: child!,
-            ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final period in HomeWidgetPeriod.values)
-              GestureDetector(
-                key: ValueKey('hodl-insights-period-${period.name}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onSelected(period),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: Text(
-                    homePeriodLabel(period),
-                    style: CoconutTypography.caption_10.copyWith(
-                      color: period == selected ? colors.background : colors.tertiaryText,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+    return HomeSegmentChips(
+      selected: selected.index,
+      items: [
+        for (final period in HomeWidgetPeriod.values)
+          (key: ValueKey('$keyPrefix-period-${period.name}'), label: homePeriodLabel(period)),
+      ],
+      onSelected: (index) => onSelected(HomeWidgetPeriod.values[index]),
+      backgroundColor: backgroundColor,
+      itemBackgroundColor: itemBackgroundColor,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      textStyle: textStyle ?? CoconutTypography.caption_10,
     );
   }
 }
 
-class _PeriodChipBackground extends SingleChildRenderObjectWidget {
-  final double position;
-  final Color selectedColor;
-  final Color? itemColor;
+/// 상세 화면에서 모든 카드에 적용되는 기간.
+class InsightPeriodFilter extends StatelessWidget {
+  final HomeWidgetPeriod selected;
+  final ValueChanged<HomeWidgetPeriod> onSelected;
+  final String keyPrefix;
 
-  const _PeriodChipBackground({
-    required this.position,
-    required this.selectedColor,
-    required this.itemColor,
-    required super.child,
+  const InsightPeriodFilter({
+    super.key,
+    required this.selected,
+    required this.onSelected,
+    this.keyPrefix = 'hodl-insights',
   });
 
   @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderPeriodChipBackground(position, selectedColor, itemColor);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderPeriodChipBackground renderObject) {
-    renderObject
-      ..position = position
-      ..selectedColor = selectedColor
-      ..itemColor = itemColor
-      ..markNeedsPaint();
-  }
-}
-
-class _RenderPeriodChipBackground extends RenderProxyBox {
-  double position;
-  Color selectedColor;
-  Color? itemColor;
-
-  _RenderPeriodChipBackground(this.position, this.selectedColor, this.itemColor);
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final row = child! as RenderFlex;
-    final rects = <Rect>[];
-    final paint = Paint();
-    // Use laid-out chip bounds so translated labels and font scaling keep their original geometry.
-    for (RenderBox? chip = row.firstChild; chip != null; chip = row.childAfter(chip)) {
-      final rect = (chip.parentData! as FlexParentData).offset & chip.size;
-      rects.add(rect);
-    }
-    final value = position.clamp(0.0, rects.length - 1.0);
-    final selectedRect = Rect.lerp(rects[value.floor()], rects[value.ceil()], value - value.floor())!;
-    if (itemColor != null) {
-      for (final rect in rects) {
-        if (rect == selectedRect) continue;
-        context.canvas.drawRRect(
-          RRect.fromRectAndRadius(rect.shift(offset), const Radius.circular(8)),
-          paint..color = itemColor!,
-        );
-      }
-    }
-    context.canvas.drawRRect(
-      RRect.fromRectAndRadius(selectedRect.shift(offset), const Radius.circular(8)),
-      paint..color = selectedColor,
-    );
-    super.paint(context, offset);
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Align(
+      alignment: Alignment.centerRight,
+      child: SingleChildScrollView(
+        key: ValueKey('$keyPrefix-periods-scroll'),
+        scrollDirection: Axis.horizontal,
+        child: BalanceHistoryPeriodChips(
+          keyPrefix: keyPrefix,
+          selected: selected,
+          onSelected: onSelected,
+          backgroundColor: context.coconutColors.homeSurface,
+          textStyle: CoconutTypography.body3_12,
+        ),
+      ),
+    ),
+  );
 }

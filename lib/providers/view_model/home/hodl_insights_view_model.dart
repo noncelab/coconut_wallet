@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:coconut_wallet/services/home/goal_plan_math.dart';
+import 'package:coconut_wallet/services/home/saving_plan.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
@@ -7,6 +9,11 @@ import 'package:coconut_wallet/providers/view_model/home/home_widgets_view_model
 import 'package:coconut_wallet/services/home/builtin_home_widgets.dart';
 import 'package:coconut_wallet/services/home/home_widget_math.dart';
 import 'package:flutter/foundation.dart';
+
+enum GoalPlanStatus { reached, expired, active }
+
+typedef GoalPlanSummary =
+    ({String? walletName, GoalPlanStatus status, GoalPlanCycle cycle, int daysLeft, int perInstallment});
 
 /// 홈 위젯을 통해 진입했을 때 먼저 보여 줄 구역
 enum HodlInsightsSection { balance, goal, balanceByWallet, utxo, activity }
@@ -175,6 +182,48 @@ class HodlInsightsViewModel extends ChangeNotifier {
   }
 
   HomeSavingsGoal? get goal => _data.savingsGoal(walletIds: _walletIds);
+
+  /// 범위 안 지갑별 잔액과 목표. 목표 수량 막대와 지갑별 목표 목록에 쓴다.
+  List<HomeGoalShare> get goalShares => _data.savingsGoalShares(walletIds: _walletIds);
+  Map<int, SavingPlan> get savingPlans {
+    final saved = SharedPrefsRepository().walletSavingPlans();
+    return {
+      for (final share in goalShares)
+        if (saved[share.walletId] case final plan? when plan.target == share.target) share.walletId: plan,
+    };
+  }
+
+  /// 여러 계획의 주기나 마감일은 하나의 문구로 합치지 않는다.
+  GoalPlanSummary? get goalPlanSummary {
+    final plans = savingPlans;
+    if (plans.length != 1) return null;
+    final plan = plans.values.single;
+    final shares = goalShares.where((s) => s.hasTarget).toList();
+    final share = shares.firstWhere((s) => s.walletId == plans.keys.single);
+    final today = data.now;
+    final left = plan.daysLeft(today);
+    final status =
+        share.balance >= plan.target
+            ? GoalPlanStatus.reached
+            : left < 0
+            ? GoalPlanStatus.expired
+            : GoalPlanStatus.active;
+    return (
+      walletName: shares.length > 1 ? share.name : null,
+      status: status,
+      cycle: plan.cycle,
+      daysLeft: left,
+      perInstallment: status == GoalPlanStatus.active ? plan.per(today, share.balance) : 0,
+    );
+  }
+
+  Future<void> savePlan(int id, SavingPlan? plan) async {
+    if (_disposed || !goalShares.any((s) => s.walletId == id && (plan == null || s.target == plan.target))) {
+      throw StateError('Goal changed');
+    }
+    await SharedPrefsRepository().saveWalletPlan(id, plan);
+    if (!_disposed) notifyListeners();
+  }
 
   List<HomeBalanceShare> balanceShares(String othersName) =>
       _data.balanceShares(walletIds: _walletIds, othersName: othersName);

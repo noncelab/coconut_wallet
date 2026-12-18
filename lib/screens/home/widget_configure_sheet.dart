@@ -1,5 +1,5 @@
 import 'package:coconut_design_system/coconut_design_system.dart'
-    show CoconutLayout, CoconutSwitch, CoconutTypography, Sizes;
+    show CoconutToast, CoconutToastLevel, CoconutLayout, CoconutSwitch, CoconutTypography, Sizes;
 import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
@@ -44,6 +44,7 @@ class WidgetConfigureSheet extends StatefulWidget {
 
   /// 지갑 목록 위 '지갑' 제목. 시트 제목이 이미 지갑 선택이면 숨긴다.
   final bool showWalletsTitle;
+  final bool showIntro;
 
   const WidgetConfigureSheet({
     super.key,
@@ -59,6 +60,7 @@ class WidgetConfigureSheet extends StatefulWidget {
     this.previewBuilder,
     this.compactFakeBalance = false,
     this.showWalletsTitle = true,
+    this.showIntro = true,
   });
 
   static Future<HomeWidgetSettings?> open(
@@ -94,6 +96,7 @@ class WidgetConfigureSheet extends StatefulWidget {
     Widget Function(HomeSpan span)? previewBuilder,
     bool compactFakeBalance = false,
     bool showWalletsTitle = true,
+    bool showIntro = true,
   }) {
     return CommonBottomSheets.showBottomSheet_100<HomeWidgetSettings>(
       context: context,
@@ -113,6 +116,7 @@ class WidgetConfigureSheet extends StatefulWidget {
         previewBuilder: previewBuilder,
         compactFakeBalance: compactFakeBalance,
         showWalletsTitle: showWalletsTitle,
+        showIntro: showIntro,
       ),
     );
   }
@@ -129,7 +133,7 @@ class _WidgetConfigureSheetState extends State<WidgetConfigureSheet> {
     initial: widget.initial,
     initialSpan: widget.initialSpan,
     targetOf: widget.spec.goals ? SharedPrefsRepository().getWalletTargetSats : null,
-    saveTarget: widget.spec.goals ? SharedPrefsRepository().updateWalletTarget : null,
+    saveTargets: widget.spec.goals ? SharedPrefsRepository().updateWalletTargets : null,
   );
   final TextEditingController _fakeBalanceController = TextEditingController();
   final Map<int, TextEditingController> _targetControllers = {};
@@ -231,9 +235,22 @@ class _WidgetConfigureSheetState extends State<WidgetConfigureSheet> {
     super.dispose();
   }
 
+  bool _submitting = false;
+
   Future<void> _submit() async {
-    await _viewModel.commitFakeBalance();
-    await _viewModel.commitTargets();
+    if (_submitting) return;
+    _submitting = true;
+    try {
+      await _viewModel.commitFakeBalance();
+      await _viewModel.commitTargets();
+    } catch (_) {
+      if (mounted) {
+        CoconutToast.showToast(context: context, text: t.errors.storage_write_error, level: CoconutToastLevel.warning);
+      }
+      return;
+    } finally {
+      _submitting = false;
+    }
     if (!mounted) return;
     Navigator.pop(context, _viewModel.settings);
   }
@@ -247,7 +264,7 @@ class _WidgetConfigureSheetState extends State<WidgetConfigureSheet> {
           final spec = viewModel.spec;
           return HomeConfigureSheetLayout(
             scrollController: _scrollController,
-            showIntro: !widget.compactFakeBalance,
+            showIntro: widget.showIntro && !widget.compactFakeBalance,
             title: widget.title ?? t.home_edit.configure_widget,
             heading: widget.heading,
             description:
