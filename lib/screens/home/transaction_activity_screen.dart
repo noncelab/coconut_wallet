@@ -15,14 +15,14 @@ import 'package:coconut_wallet/screens/home/wallet_balance_history_screen.dart' 
 import 'package:coconut_wallet/services/home/activity_detail_math.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/utils/transaction_util.dart';
+import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/widgets/common/icon/transaction_status_gradient_mask.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/balance_history_period_chips.dart';
-import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart'
-    show formatHomeMonth, formatHomeShortDate;
+import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart' show ActivityDateLabels;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 
 /// 상세 화면의 차트 카드와 인사이트 '거래 활동' 카드를 잇는 Hero 태그.
 /// 인사이트를 홈 위젯에서 열었으면 그 카드의 태그를 그대로 쓴다.
@@ -115,10 +115,10 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   }
 
   /// 막대를 누르면 그 칸의 첫 거래 날짜로 목록을 스크롤하고 막대를 강조한다.
-  void _onBarTap(int index, List<HomeDailyActivity> structure, List<ActivityEntry> visible) {
+  void _onBarTap(int index, List<HomeDailyActivity> structure, List<ActivityEntry> visible, {bool dragged = false}) {
     final token = ++_moveToken;
     _suppressAnchor = true;
-    final next = _model.toggleBar(index);
+    final next = _model.toggleBar(index, dragged: dragged);
     _suppressAnchor = false;
     if (next == null) return;
     final day = _model.firstDayOfBar(index, structure, visible);
@@ -279,15 +279,14 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
         final structure = state.structure;
         final wallets = state.wallets;
         final now = state.now;
-        final start = state.start;
         final all = state.all;
         final inPeriod = state.inPeriod;
         final bars = state.bars;
         final totals = state.totals;
         final visible = state.visible;
 
-        final scope =
-            '${_scopeLabel(wallets, state.totalWalletCount)} · ${formatHomeShortDate(start)} ~ ${formatHomeShortDate(now)}';
+        final labels = ActivityDateLabels(bars, monthly: structure.monthly, rangeEnd: now);
+        final scope = '${_scopeLabel(wallets, state.totalWalletCount)} · ${labels.range}';
         // 화면 밖 행은 만들지 않도록 항목을 빌더 목록으로 둔다.
         _headerItemIndex.clear();
         _rowItemIndex.clear();
@@ -323,10 +322,10 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
                 padding: const EdgeInsets.all(20),
                 child: _ChartCard(
                   bars: bars,
-                  monthly: structure.monthly,
-                  rangeEnd: now,
-                  selected: _model.selectedBar,
-                  onBarTap: (index) => _onBarTap(index, structure.bars, visible),
+                  labels: labels,
+                  model: _model,
+                  onBarTap:
+                      (index, {bool dragged = false}) => _onBarTap(index, structure.bars, visible, dragged: dragged),
                 ),
               ),
             ),
@@ -641,20 +640,11 @@ class _ChartCard extends StatelessWidget {
   static const _barWidth = 7.0;
 
   final List<HomeDailyActivity> bars;
-  final bool monthly;
-  final DateTime rangeEnd;
-  final int? selected;
-  final ValueChanged<int> onBarTap;
+  final ActivityDateLabels labels;
+  final TransactionActivityViewModel model;
+  final void Function(int index, {bool dragged}) onBarTap;
 
-  const _ChartCard({
-    required this.bars,
-    required this.monthly,
-    required this.rangeEnd,
-    required this.selected,
-    required this.onBarTap,
-  });
-
-  String _label(DateTime day) => monthly ? formatHomeMonth(day) : formatHomeShortDate(day);
+  const _ChartCard({required this.bars, required this.labels, required this.model, required this.onBarTap});
 
   @override
   Widget build(BuildContext context) {
@@ -674,9 +664,53 @@ class _ChartCard extends StatelessWidget {
       decoration: BoxDecoration(color: color, borderRadius: const BorderRadius.vertical(top: Radius.circular(3))),
     );
 
+    Widget barsRow(int? selected) => Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        for (final (index, day) in bars.indexed)
+          Expanded(
+            child: GestureDetector(
+              key: Key('transaction-activity-detail-bar-$index'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onBarTap(index),
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: selected == index ? colors.surfaceMuted : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                // 칸이 좁으면(막대 12개·좁은 화면) 막대 폭을 줄여 넘치지 않게 한다.
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = ((constraints.maxWidth - 4) / 3).clamp(2.0, _barWidth);
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        bar(day.received, receivedColor, Key('transaction-activity-detail-bar-$index-received'), width),
+                        const SizedBox(width: 2),
+                        bar(day.sent, sentColor, Key('transaction-activity-detail-bar-$index-sent'), width),
+                        const SizedBox(width: 2),
+                        bar(
+                          day.organized,
+                          organizedColor,
+                          Key('transaction-activity-detail-bar-$index-organized'),
+                          width,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+
     // 막대가 많아도 겹치지 않게 날짜 글자는 처음·가운데·끝 세 개만 둔다.
-    final labelDays = bars.isEmpty ? <DateTime>[] : {bars.first.day, bars[bars.length ~/ 2].day}.toList();
-    final lastLabel = bars.isEmpty ? null : (monthly ? bars.last.day : rangeEnd);
+    final ticks = [
+      if (bars.isNotEmpty) ...[labels.at(0), if (bars.length > 1) labels.at(bars.length ~/ 2), labels.lastTick],
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -684,52 +718,39 @@ class _ChartCard extends StatelessWidget {
           label: t.transaction_activity_screen.chart_label,
           child: SizedBox(
             height: chartHeight,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (final (index, day) in bars.indexed)
-                  Expanded(
-                    child: GestureDetector(
-                      key: Key('transaction-activity-detail-bar-$index'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => onBarTap(index),
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        decoration: BoxDecoration(
-                          color: selected == index ? colors.homeBackground : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        // 칸이 좁으면(막대 12개·좁은 화면) 막대 폭을 줄여 넘치지 않게 한다.
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final width = ((constraints.maxWidth - 4) / 3).clamp(2.0, _barWidth);
-                            return Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                bar(
-                                  day.received,
-                                  receivedColor,
-                                  Key('transaction-activity-detail-bar-$index-received'),
-                                  width,
-                                ),
-                                const SizedBox(width: 2),
-                                bar(day.sent, sentColor, Key('transaction-activity-detail-bar-$index-sent'), width),
-                                const SizedBox(width: 2),
-                                bar(
-                                  day.organized,
-                                  organizedColor,
-                                  Key('transaction-activity-detail-bar-$index-organized'),
-                                  width,
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final rtl = Directionality.of(context) == TextDirection.rtl;
+                void preview(Offset position) {
+                  if (bars.isEmpty || constraints.maxWidth <= 0) return;
+                  final x = rtl ? constraints.maxWidth - position.dx : position.dx;
+                  final index = (x * bars.length / constraints.maxWidth).floor().clamp(0, bars.length - 1);
+                  if (model.previewBar(index)) vibrateExtraLight();
+                }
+
+                return GestureDetector(
+                  excludeFromSemantics: true,
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragDown: (details) => preview(details.localPosition),
+                  onHorizontalDragStart: (details) => preview(details.localPosition),
+                  onHorizontalDragUpdate: (details) => preview(details.localPosition),
+                  onHorizontalDragCancel: model.cancelPreview,
+                  onHorizontalDragEnd: (_) {
+                    final index = model.barPreview.value;
+                    if (index != null && index < bars.length) onBarTap(index, dragged: true);
+                  },
+                  child: Listener(
+                    onPointerCancel: (_) => model.cancelPreview(),
+                    child: ValueListenableBuilder<int?>(
+                      valueListenable: model.barPreview,
+                      builder: (context, previewIndex, _) {
+                        final selected = previewIndex ?? model.selectedBar;
+                        return barsRow(selected);
+                      },
                     ),
                   ),
-              ],
+                );
+              },
             ),
           ),
         ),
@@ -738,7 +759,7 @@ class _ChartCard extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            for (final label in [for (final day in labelDays) _label(day), if (lastLabel != null) _label(lastLabel)])
+            for (final label in ticks)
               Flexible(
                 child: Text(
                   label,

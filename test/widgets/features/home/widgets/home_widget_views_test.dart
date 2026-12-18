@@ -672,6 +672,26 @@ void main() {
     expect(find.text('+ ${_btc(123456789)}'), findsOneWidget);
   });
 
+  for (final detailed in [false, true]) {
+    testWidgets('여러 달을 묶은 거래 활동은 연월과 실제 종료 월을 표시한다 (detailed=$detailed)', (tester) async {
+      await _pump(
+        tester,
+        detailed ? const Size(320, 300) : _wide,
+        TransactionActivityView(
+          detailed: detailed,
+          monthly: true,
+          rangeEnd: DateTime(2026, 12, 4),
+          days: [for (var i = 0; i < 7; i++) HomeDailyActivity(day: DateTime(2025, 11 + 2 * i), received: 1)],
+        ),
+      );
+      expect(find.text('25.11'), findsOneWidget);
+      expect(find.text('26.05'), findsOneWidget);
+      expect(find.text('26.12'), findsOneWidget);
+      if (!detailed) expect(find.text('25.11 ~ 26.12'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('a yearly transaction activity labels each bar with its month', (tester) async {
     await _pump(
       tester,

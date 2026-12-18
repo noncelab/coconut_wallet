@@ -432,6 +432,26 @@ void main() {
     expect(find.byKey(const Key('transaction-activity-row-31-old1')), findsOneWidget);
   });
 
+  testWidgets('전체 기간 14개월의 마지막 눈금은 마지막 묶음의 종료 월이다', (tester) async {
+    await _pump(
+      tester,
+      wallets: [walletA],
+      period: HomeWidgetPeriod.all,
+      records: {
+        31: [
+          _tx('first', TransactionType.received, at: DateTime(2025, 11, 15)),
+          _tx('last', TransactionType.received, at: _now),
+        ],
+      },
+    );
+    expect(find.text('25.11'), findsOneWidget);
+    expect(find.text('26.05'), findsOneWidget);
+    expect(find.text('26.12'), findsOneWidget);
+    expect(_text(tester, const Key('transaction-activity-detail-scope')), endsWith('25.11 ~ 26.12'));
+    expect(find.byKey(const Key('transaction-activity-detail-bar-6')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the all period hides the widen button when it is empty', (tester) async {
     await _pump(
       tester,

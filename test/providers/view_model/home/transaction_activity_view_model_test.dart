@@ -212,6 +212,22 @@ void main() {
     expect(notified, 3);
   });
 
+  test('막대 탐색은 구간이 바뀔 때만 진동을 요청하고 목록을 갱신하지 않는다', () {
+    final (model, _) = _make([wallet1, wallet2], records);
+    model.toggleBar(2);
+    var updates = 0;
+    model.addListener(() => updates++);
+    expect(model.previewBar(3), isFalse);
+    expect(model.previewBar(3), isFalse);
+    expect(model.previewBar(4), isTrue);
+    expect(model.previewBar(4), isFalse);
+    expect(model.previewBar(2), isTrue);
+    expect(updates, 0);
+    expect(model.toggleBar(2, dragged: true), 2);
+    expect(model.barPreview.value, isNull);
+    expect(updates, 1);
+  });
+
   test('tapping a bar selects it, tapping it again clears it, and a new period clears it', () {
     final (model, insights) = _make([wallet1, wallet2], records);
     expect(model.selectedBar, isNull);

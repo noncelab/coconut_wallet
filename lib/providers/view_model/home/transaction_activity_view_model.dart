@@ -74,6 +74,17 @@ class TransactionActivityViewModel extends ChangeNotifier {
   ActivityFilter _filter = ActivityFilter.all;
   int? _selectedBar;
 
+  /// 탐색 중에는 차트만 갱신한다. 거래 집계와 목록은 손을 뗄 때까지 유지한다.
+  final barPreview = ValueNotifier<int?>(null);
+
+  bool previewBar(int index) {
+    final previous = barPreview.value;
+    barPreview.value = index;
+    return previous != null && previous != index;
+  }
+
+  void cancelPreview() => barPreview.value = null;
+
   TransactionActivityViewModel({required HodlInsightsViewModel insights}) : _insights = insights {
     _insights.addListener(_onInsightsChanged);
   }
@@ -109,14 +120,16 @@ class TransactionActivityViewModel extends ChangeNotifier {
 
   /// 기간을 바꾸면 막대 선택은 풀린다.
   void selectPeriod(HomeWidgetPeriod period) {
+    cancelPreview();
     _selectedBar = null;
     _insights.selectActivityPeriod(period);
     notifyListeners();
   }
 
   /// 막대를 누른다. 이미 선택한 막대면 선택을 풀고 null, 아니면 그 막대를 고르고 번호를 돌려준다.
-  int? toggleBar(int index) {
-    final next = _selectedBar == index ? null : index;
+  int? toggleBar(int index, {bool dragged = false}) {
+    cancelPreview();
+    final next = !dragged && _selectedBar == index ? null : index;
     _selectedBar = next;
     notifyListeners();
     return next;
@@ -173,6 +186,7 @@ class TransactionActivityViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    barPreview.dispose();
     _insights.removeListener(_onInsightsChanged);
     super.dispose();
   }

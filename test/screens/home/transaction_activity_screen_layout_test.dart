@@ -587,6 +587,46 @@ void main() {
       ),
     );
 
+    testWidgets('막대를 누른 순간부터 좌우로 강조하고 손을 뗀 마지막 날짜로만 이동한다', (tester) async {
+      final vm = await _pump(tester, records: {31: uneven()});
+      bool highlighted(int day) {
+        final cell = tester.widget<GestureDetector>(barOf(vm, day)).child! as Container;
+        return (cell.decoration! as BoxDecoration).color != Colors.transparent;
+      }
+
+      final gesture = await tester.startGesture(tester.getCenter(barOf(vm, 3)));
+      await tester.pump();
+      expect(highlighted(3), isTrue);
+      await gesture.moveTo(tester.getCenter(barOf(vm, 1)));
+      await tester.pump();
+      expect(highlighted(1), isTrue);
+      expect(highlighted(3), isFalse);
+      await gesture.moveTo(tester.getCenter(barOf(vm, 2)));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(highlighted(2), isTrue);
+      expect(list(tester).offset, 0);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byKey(const Key('transaction-activity-row-31-target'))).dy,
+        inInclusiveRange(0, 844),
+      );
+    });
+
+    testWidgets('좌우 탐색 취소 시 이동하지 않고 차트 위에서 세로 스크롤할 수 있다', (tester) async {
+      final vm = await _pump(tester, records: {31: uneven()});
+      final start = tester.getCenter(barOf(vm, 3));
+      final gesture = await tester.startGesture(start);
+      await gesture.moveTo(tester.getCenter(barOf(vm, 2)));
+      await tester.pump();
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(list(tester).offset, 0);
+      await tester.dragFrom(start, const Offset(0, -100));
+      await tester.pumpAndSettle();
+      expect(list(tester).offset, inInclusiveRange(1, 150));
+    });
+
     for (final automatic in [false, true]) {
       testWidgets('손으로 잡아 옮기면 이동이 취소되고 손을 뗀 뒤에도 그 자리에 있다 (자동 이동=$automatic)', (tester) async {
         final vm = await _pump(tester, records: {31: uneven()});

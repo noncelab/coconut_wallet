@@ -4,6 +4,7 @@ import 'package:coconut_design_system/coconut_design_system.dart' show CoconutTy
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/extensions/int_extensions.dart';
@@ -341,6 +342,39 @@ String formatHomeRelativeTime(DateTime time, DateTime now) {
 }
 
 String formatHomeShortDate(DateTime day) => '${day.month}/${day.day}';
+
+/// 월별 막대가 여러 달씩 묶이면 연도를 함께 표시하고 마지막 눈금은 조회 종료 월에 맞춘다.
+class ActivityDateLabels {
+  final List<HomeDailyActivity> bars;
+  final bool monthly;
+  final DateTime? rangeEnd;
+
+  const ActivityDateLabels(this.bars, {required this.monthly, required this.rangeEnd});
+
+  bool get _groupedMonths {
+    if (!monthly || bars.length < 2) return false;
+    final first = bars.first.day;
+    return bars[1].day.isAfter(DateTime(first.year, first.month + 1));
+  }
+
+  String _yearMonth(DateTime date) =>
+      '${(date.year % 100).toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}';
+
+  String get range {
+    if (bars.isEmpty) return '';
+    final format = _groupedMonths ? _yearMonth : formatHomeShortDate;
+    return '${format(bars.first.day)} ~ ${format(rangeEnd ?? bars.last.day)}';
+  }
+
+  String get lastTick => monthly ? at(bars.length - 1) : formatHomeShortDate(rangeEnd ?? bars.last.day);
+
+  String at(int index) {
+    final day = bars[index].day;
+    if (!monthly) return formatHomeShortDate(day);
+    if (!_groupedMonths) return formatHomeMonth(day);
+    return _yearMonth(index == bars.length - 1 ? rangeEnd ?? day : day);
+  }
+}
 
 String formatHomeMonth(DateTime day) => t.home_widgets.months_short[day.month - 1];
 

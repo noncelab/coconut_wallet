@@ -346,10 +346,8 @@ class TransactionActivityView extends StatelessWidget {
           .map((day) => math.max(day.received, math.max(day.sent, day.organized)))
           .fold<int>(0, (a, b) => math.max(a, b)),
     );
-    final range =
-        days.isEmpty
-            ? ''
-            : '${formatHomeShortDate(days.first.day)} ~ ${formatHomeShortDate(rangeEnd ?? days.last.day)}';
+    final labels = ActivityDateLabels(days, monthly: monthly, rangeEnd: rangeEnd);
+    final range = labels.range;
     final receivedColor = colors.receivingColor;
     final sentColor = colors.sendingColor;
     final organizedColor = colors.secondaryText;
@@ -398,7 +396,7 @@ class TransactionActivityView extends StatelessWidget {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    monthly ? formatHomeMonth(day.day) : formatHomeShortDate(day.day),
+                    labels.at(index),
                     maxLines: 1,
                     style: CoconutTypography.caption_10_Number.copyWith(color: colors.tertiaryText),
                   ),
