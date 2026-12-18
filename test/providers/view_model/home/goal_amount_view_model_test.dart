@@ -20,7 +20,9 @@ class _Item extends Fake implements WalletItemBase {
 }
 
 class _Data extends Fake with ChangeNotifier implements HomeWidgetsViewModel {
-  _Data(this._shares);
+  _Data(this._shares, {this.history = const {}});
+
+  final Map<int, List<int>> history;
 
   final List<HomeGoalShare> Function() _shares;
 
@@ -41,8 +43,11 @@ class _Data extends Fake with ChangeNotifier implements HomeWidgetsViewModel {
 
   @override
   List<int> dailyBalances({List<int>? walletIds, int days = 7, DateTime? asOf}) {
-    final total = savingsGoalShares(walletIds: walletIds).fold<int>(0, (sum, share) => sum + share.balance);
-    return List.filled(days, total);
+    final shares = savingsGoalShares(walletIds: walletIds);
+    return List.generate(
+      days,
+      (i) => shares.fold<int>(0, (sum, share) => sum + (history[share.walletId]?[i] ?? share.balance)),
+    );
   }
 
   @override
@@ -108,17 +113,54 @@ void main() {
     SavingPlan saving(int start, int end, int target) =>
         SavingPlan(start: day(start), end: day(end), initial: 0, target: target, cycle: GoalPlanCycle.daily);
 
-    Future<HodlInsightsViewModel> source(List<HomeGoalShare> shares, Map<int, SavingPlan> plans) async {
+    Future<HodlInsightsViewModel> source(
+      List<HomeGoalShare> shares,
+      Map<int, SavingPlan> plans, {
+      Map<int, List<int>> history = const {},
+    }) async {
       await prefs({});
       final repo = SharedPrefsRepository();
       for (final entry in plans.entries) {
         await repo.updateWalletTarget(entry.key, entry.value.target);
         await repo.saveWalletPlan(entry.key, entry.value);
       }
-      final insights = HodlInsightsViewModel(_Data(() => shares));
+      final insights = HodlInsightsViewModel(_Data(() => shares, history: history));
       addTearDown(insights.dispose);
       return insights;
     }
+
+    test('목표일에 한 지갑의 초과분이 다른 지갑의 부족분을 상쇄하지 않는다', () async {
+      final insights = await source(
+        [_share(1, 200, 100), _share(2, 0, 100)],
+        {1: saving(5, 15, 100), 2: saving(5, 15, 100)},
+      );
+      final model = GoalAmountViewModel(insights);
+      addTearDown(model.dispose);
+      final trend = model.savingTrend!;
+      expect(trend.actual.last, 100);
+      expect(trend.expectedToday, 200);
+      expect(trend.difference, -100);
+      expect(trend.status, SavingTrendStatus.behind);
+      model.toggleWallet(2);
+      expect(model.savingTrend!.status, SavingTrendStatus.steady);
+    });
+
+    test('매일 지갑별 목표까지만 합산하고 초과 달성 후 출금도 반영한다', () async {
+      final insights = await source(
+        [_share(1, 80, 100), _share(2, 60, 200)],
+        {1: saving(12, 16, 100), 2: saving(12, 16, 200)},
+        history: {
+          1: [0, 120, 180, 80],
+          2: [0, 20, 40, 60],
+        },
+      );
+      final model = GoalAmountViewModel(insights);
+      addTearDown(model.dispose);
+      expect(model.savingTrend!.actual, [0, 120, 140, 140]);
+      model.toggleWallet(2);
+      expect(model.savingTrend!.actual, [0, 100, 100, 80]);
+      expect(model.savingTrend!.status, SavingTrendStatus.ahead);
+    });
 
     for (final (delta, status) in [
       (10, SavingTrendStatus.ahead),

@@ -69,7 +69,7 @@ class GoalAmountViewModel extends ChangeNotifier {
 
   Future<void> savePlan(int id, SavingPlan? value) => _source.savePlan(id, value);
 
-  /// 가장 늦게 시작한 계획부터 같은 지갑 집합의 실제 잔액과 계획을 비교한다.
+  /// 가장 늦게 시작한 계획부터 같은 지갑 집합의 달성 수량과 계획을 비교한다.
   SavingTrend? get savingTrend {
     final selected = plans;
     if (selected.isEmpty) return null;
@@ -85,7 +85,14 @@ class GoalAmountViewModel extends ChangeNotifier {
     DateTime date(int offset) => DateTime(start.year, start.month, start.day + offset);
     int expected(DateTime day) => selected.values.fold(0, (sum, p) => sum + p.expected(day));
     final points = {0, duration, elapsed, ...deadlines}.toList()..sort();
-    final actual = _source.data.dailyBalances(walletIds: selected.keys.toList(), days: elapsed + 1, asOf: now);
+    // 초과분이 다른 지갑의 부족분을 메우지 않도록 날짜별로 합산 전에 상한을 적용한다.
+    final actual = List<int>.filled(elapsed + 1, 0);
+    for (final entry in selected.entries) {
+      final balances = _source.data.dailyBalances(walletIds: [entry.key], days: actual.length, asOf: now);
+      for (var i = 0; i < actual.length; i++) {
+        actual[i] += balances[i].clamp(0, entry.value.target);
+      }
+    }
     final target = expected(now);
     final diff = actual.last - target;
     return (

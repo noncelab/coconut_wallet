@@ -55,7 +55,7 @@ class SavingTrendCard extends StatelessWidget {
         Text('${copy.goal_plan_today} · ${date(trend.today)}', style: label),
         for (final row in [
           (copy.goal_plan_planned, trend.expectedToday, c.secondaryTextStrong),
-          (copy.goal_plan_actual, trend.actual.last, c.success),
+          (copy.goal_achieved_amount, trend.actual.last, c.success),
         ])
           Padding(
             padding: const EdgeInsets.only(top: 8),

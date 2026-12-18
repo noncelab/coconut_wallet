@@ -2951,6 +2951,8 @@ void main() {
       final plan = prefs.walletSavingPlans()[1]!;
       expect(plan.cycle, GoalPlanCycle.daily);
       expect(plan.end, GoalPlanMath.deadline(plan.start, GoalPlanPeriod.oneMonth));
+      final trend = find.byKey(const Key('saving-trend'));
+      expect(find.descendant(of: trend, matching: find.text(t.hodl_insights.goal_achieved_amount)), findsOneWidget);
       expect(find.byKey(const Key('saving-trend')), findsOneWidget);
       Navigator.of(tester.element(find.byType(GoalAmountScreen))).pop();
       await tester.pumpAndSettle();
