@@ -25,6 +25,12 @@ Set<String> _keyPaths(AppLanguage language) {
 }
 
 void main() {
+  test('Indonesian receive amount describes the amount the user wants to receive', () {
+    LocaleSettings.setLocaleSync(AppLocale.id);
+    addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+    expect(t.address_list_screen.receive_amount, 'Jumlah yang ingin diterima');
+  });
+
   test('German theme introduction uses German spelling', () {
     LocaleSettings.setLocaleSync(AppLocale.de);
     addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));

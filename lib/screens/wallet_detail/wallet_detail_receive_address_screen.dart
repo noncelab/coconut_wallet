@@ -15,6 +15,7 @@ import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/model/wallet/wallet_address.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
+import 'package:coconut_wallet/providers/view_model/common/receive_amount_view_model.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/payjoin/payjoin_receive_sign_flow.dart';
@@ -32,6 +33,7 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:coconut_wallet/widgets/features/qr/qrcode_info.dart';
+import 'package:coconut_wallet/widgets/features/qr/receive_amount_info.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
@@ -49,7 +51,7 @@ class ReceiveAddressScreen extends StatefulWidget {
 class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
   WalletItemBase? _selectedWalletItem;
   WalletAddress? _receiveAddress;
-  int? _enteredReceiveAmountSats;
+  final ReceiveAmountViewModel _receiveAmount = ReceiveAmountViewModel();
   late int _walletCount;
   StreamSubscription<WalletUpdateInfo>? _walletStateSubscription;
   final GlobalKey _qrCaptureKey = GlobalKey();
@@ -73,9 +75,9 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
   String get qrData {
     if (_receiveAddress == null) return '';
     final pjUri = _payjoin?.pjUri;
-    if (pjUri != null) return payjoinUriWithAmount(pjUri, _enteredReceiveAmountSats);
-    if (_enteredReceiveAmountSats == null) return _receiveAddress!.address;
-    return buildBip21UriFromWalletAddress(_receiveAddress!, amount: _enteredReceiveAmountSats);
+    if (pjUri != null) return payjoinUriWithAmount(pjUri, _receiveAmount.sats);
+    if (_receiveAmount.sats == null) return _receiveAddress!.address;
+    return buildBip21UriFromWalletAddress(_receiveAddress!, amount: _receiveAmount.sats);
   }
 
   PayjoinReceiveViewModel? _payjoin;
@@ -123,6 +125,7 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
   @override
   void initState() {
     super.initState();
+    _receiveAmount.addListener(_onReceiveAmountChanged);
     if (widget.id == -1) return;
     AppGuard.disablePrivacyScreen();
 
@@ -162,8 +165,11 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
     _payjoin?.removeListener(_onPayjoinChanged);
     _payjoin?.dispose();
     AppGuard.enablePrivacyScreen();
+    _receiveAmount.dispose();
     super.dispose();
   }
+
+  void _onReceiveAmountChanged() => setState(() {});
 
   @override
   Widget build(BuildContext context) {
@@ -209,13 +215,12 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                   final result = await Bip21AmountBottomSheet.show(
                     context: context,
                     currentUnit: preferenceProvider.currentUnit,
-                    initialAmountSats: _enteredReceiveAmountSats,
+                    initialAmountSats: _receiveAmount.sats,
+                    initialFiatInput: _receiveAmount.fiatInput,
                     screenName: AnalyticsScreenNames.receiveAddressSetAmountSheet,
                   );
-                  if (!mounted || result == null || !result.didEdit) return;
-                  setState(() {
-                    _enteredReceiveAmountSats = result.amountInSats;
-                  });
+                  if (!mounted) return;
+                  _receiveAmount.apply(result);
                 },
                 onShareTap: () async {
                   try {
@@ -308,6 +313,11 @@ class _ReceiveAddressScreenState extends State<ReceiveAddressScreen> {
                               qrData: qrData,
                               // The pj URI is long; show the address and copy the whole URI.
                               displayText: payjoin.pjUri == null ? null : receiveAddress,
+                              // With fiat input off, the amount shows only in the QR and the address box, as before.
+                              amountInfo:
+                                  _receiveAmount.sats == null || !context.read<PreferenceProvider>().fiatAmountInput
+                                      ? null
+                                      : ReceiveAmountInfo(amountSats: _receiveAmount.sats!),
                               embedWidget: const CoconutLogoIcon(size: 16),
                               isAddress: true,
                               qrOverlay:

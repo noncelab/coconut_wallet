@@ -20,6 +20,8 @@ import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dar
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:coconut_wallet/utils/fiat_input_quote.dart';
+import '../fixtures/fiat_quote_providers.dart';
 
 class _Wallet extends Fake implements WalletItemBase {
   @override
@@ -102,6 +104,7 @@ class _SendViewModel extends SendViewModel {
         SendEntryPoint.home,
         null,
         [],
+        FiatInputQuoteNotifier(fiat: FiatCode.KRW, prices: QuotePrices(), connectivity: QuoteConnectivity()),
       );
   @override
   WalletItemBase? get selectedWalletItem => wallet;

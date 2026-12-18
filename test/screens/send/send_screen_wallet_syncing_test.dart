@@ -82,16 +82,22 @@ class _Tags extends Fake with ChangeNotifier implements UtxoTagProvider {
 
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {
   @override
+  int? getBitcoinPriceForFiat(FiatCode fiatCode) => null;
+  @override
   String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => '';
 }
 
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
+  @override
+  FiatCode get selectedFiat => FiatCode.KRW;
   @override
   TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.halfhour;
   @override
   BitcoinUnit get currentUnit => BitcoinUnit.btc;
   @override
   bool get isManualUtxoSelectionMode => _isManualUtxoSelectionMode;
+  @override
+  bool get fiatAmountInput => true;
   @override
   UtxoOrder get utxoSortOrder => UtxoOrder.byAmountDesc;
   @override
@@ -266,6 +272,7 @@ void main() {
 
     expect(find.text(t.status_updating), findsNothing);
     expect(find.text(t.send_screen.utxo_auto_selection), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('다른 지갑이 업데이트 중이어도 보내는 지갑이 끝났으면 막지 않는다', (tester) async {
@@ -276,6 +283,7 @@ void main() {
 
     expect(find.text(t.status_updating), findsNothing);
     expect(find.text(t.send_screen.utxo_auto_selection), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('직접 고른 UTXO가 업데이트 중 사용되면 빼고 알린다', (tester) async {
@@ -292,6 +300,7 @@ void main() {
     for (var i = 0; i < 50; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('다음 화면으로 넘어가 가려진 동안 고른 UTXO가 빠지면, 그 화면 위에 알리지 않고 돌아왔을 때 알린다', (tester) async {
@@ -318,6 +327,7 @@ void main() {
     for (var i = 0; i < 50; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('수동 선택 모드에서 업데이트를 기다리는 동안 다른 화면을 열면, 그 위에 UTXO 선택 시트를 띄우지 않고 돌아왔을 때 띄운다', (tester) async {
@@ -342,6 +352,7 @@ void main() {
     }
     expect(find.byType(UtxoSelectionScreen), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('주소를 입력하다가 금액 영역을 한 번 누르면 바로 금액 입력으로 넘어간다', (tester) async {
@@ -364,17 +375,31 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(focusOf(addressField).hasFocus, isTrue);
 
-    final page = tester.getRect(find.byType(PageView).first);
-    await tester.tapAt(Offset(page.center.dx, page.top + 60));
+    // 짧은 금액은 행 중앙에 단위 버튼이 놓일 수 있어 실제 숫자 위치를 누른다.
+    final number = find.descendant(of: find.byType(PageView).first, matching: find.text('0'));
+    await tester.tapAt(tester.getCenter(number));
     await tester.pump(const Duration(milliseconds: 300));
     expect(focusOf(addressField).hasFocus, isFalse);
     expect(focusOf(amountField).hasFocus, isTrue, reason: '한 번 누르면 바로 금액 키보드가 떠야 한다');
 
     // 금액 키보드가 떠 있을 때 금액 영역을 다시 누르면 지금처럼 키보드를 닫는다.
-    await tester.tapAt(Offset(page.center.dx, page.top + 60));
+    await tester.tapAt(tester.getCenter(number));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(focusOf(amountField).hasFocus, isFalse);
+
+    // 숫자 아랫부분은 환산 줄과 겹친다. 그곳을 눌러도 금액 영역처럼 키보드를 열고 닫는다.
+    final numberBottom = Offset(tester.getCenter(number).dx, tester.getRect(number).bottom - 4);
+    await tester.tap(addressField.first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tapAt(numberBottom);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(focusOf(addressField).hasFocus, isFalse);
+    expect(focusOf(amountField).hasFocus, isTrue, reason: '숫자 아랫부분도 금액 영역이다');
+    await tester.tapAt(numberBottom);
     await tester.pump(const Duration(milliseconds: 300));
     expect(focusOf(amountField).hasFocus, isFalse);
     // 주소 포커스 때 예약된 1초 뒤 확인 타이머를 끝낸다.
     await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pumpWidget(const SizedBox());
   });
 }

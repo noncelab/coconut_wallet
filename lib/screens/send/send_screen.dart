@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
+import 'package:coconut_wallet/analytics/amount_input_analytics.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/constants/address.dart';
 import 'package:coconut_wallet/constants/lottie_path.dart';
@@ -47,6 +48,7 @@ import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/connectivity_provider.dart';
 import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
+import 'package:coconut_wallet/providers/price_provider.dart';
 import 'package:coconut_wallet/providers/send_info_provider.dart';
 import 'package:coconut_wallet/providers/view_model/send/send_view_model.dart';
 import 'package:coconut_wallet/providers/view_model/send/send_confirm_view_model.dart';
@@ -59,15 +61,19 @@ import 'package:coconut_wallet/screens/send/hot_wallet_passphrase_input_sheet.da
 import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
 import 'package:coconut_wallet/screens/send/utxo_selection_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/address_list_screen.dart';
+import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
 import 'package:coconut_wallet/utils/address_scan_util.dart';
 import 'package:coconut_wallet/utils/balance_format_util.dart';
 import 'package:coconut_wallet/utils/dashed_border_painter.dart';
 import 'package:coconut_wallet/utils/fee_rate_mixin.dart';
+import 'package:coconut_wallet/utils/fiat_input_quote.dart';
+import 'package:coconut_wallet/utils/integer_amount_edit_guard.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/utils/numeric_input_formatters.dart';
 import 'package:coconut_wallet/utils/vibration_util.dart';
 import 'package:coconut_wallet/utils/wallet_util.dart';
+import 'package:coconut_wallet/widgets/common/amount/fiat_swap_line.dart';
 import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
@@ -120,7 +126,14 @@ class SendScreen extends StatefulWidget {
 
 class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   /// 수신자 카드의 `모두 보내기` 버튼 중앙과 맞춘 안내 말풍선의 y 좌표.
-  static const double _addRecipientHintCenterY = 95;
+  double get _addRecipientHintCenterY => _fiatInput ? 95 + _recipientLineHeight - _conversionLift : 95;
+
+  /// The conversion line sits this much into the amount row's bottom space.
+  static const double _conversionLift = 8;
+  double get _recipientLineHeight => !_fiatInput || _viewModel.recipientList.isEmpty ? 0 : FiatSwapLine.height;
+
+  /// Read once as the screen opens. Off keeps the earlier bitcoin-only amount input: no unit button, no conversion.
+  late final bool _fiatInput;
 
   final GlobalKey _viewMoreButtonKey = GlobalKey();
   final GlobalKey _addressInputFieldKey = GlobalKey();
@@ -157,8 +170,8 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   // 스크롤 범위 연산에 사용하는 값들
   final double kCoconutAppbarHeight = 60;
   // 삭제 버튼이 없는 금고 보내기에서는 하단 예약 공간을 20px 줄입니다.
-  double get kPageViewHeight => widget.isMoveToVault && !_viewModel.isBatchMode ? 206 : 226;
-  final double kAddressBoardPosition = 186;
+  double get kPageViewHeight => (widget.isMoveToVault && !_viewModel.isBatchMode ? 206 : 226) + _recipientLineHeight;
+  double get kAddressBoardPosition => 186 + _recipientLineHeight;
   final double kTooltipHeight = 43;
   final double kTooltipPadding = 5;
   final double kAmountHeight = 34;
@@ -182,6 +195,8 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   List<WalletAddress> _vaultReceivingAddresses = [];
   String _receivingVaultName = '';
   final List<FocusNode> _addressFocusNodeList = [];
+  // Each recipient's unit button, which moves between the amount's sides with ₿ as the same button.
+  final _unitButtonKeys = <int, GlobalKey>{};
   final List<VoidCallback> _addressTextListenerList = [];
   // 주소 입력란이 focus된 시점의 텍스트 기록, focus out 시점 텍스트와 비교하기 위함
   final List<String> _addressFocusInTextList = [];
@@ -197,8 +212,6 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   late bool hasSeenAddRecipientCard;
   bool _isLeftDragGuideViewVisible = false;
 
-  String _previousAmountText = "";
-
   bool get _hasKeyboard => _amountFocusNode.hasFocus || _feeRateFocusNode.hasFocus || _isAddressFocused;
 
   bool get _isAddressFocused => _addressFocusNodeList.any((e) => e.hasFocus);
@@ -213,6 +226,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    _fiatInput = context.read<PreferenceProvider>().fiatAmountInput;
     _hotWalletSignatureController = AnimationController(vsync: this);
     _addAddressField();
     _viewModel = SendViewModel(
@@ -230,6 +244,11 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
       widget.sendEntryPoint,
       widget.transactionDraftId,
       widget.selectedUtxoList,
+      FiatInputQuoteNotifier(
+        fiat: context.read<PreferenceProvider>().selectedFiat,
+        prices: context.read<PriceProvider>(),
+        connectivity: context.read<ConnectivityProvider>(),
+      ),
     );
     _lastExcludedUtxoNonce = _viewModel.excludedUtxoNonce;
     _viewModel.addListener(_onUtxoExcludedBySync);
@@ -249,11 +268,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
       final sats = widget.initialSatsFromP2P!;
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final amountText =
-            _viewModel.currentUnit.isBasedOnSatoshi
-                ? sats.toString()
-                : UnitUtil.convertSatoshiToBitcoin(sats).toString();
-        _amountController.text = _formatDecimalTextForDisplay(amountText);
+        if (!mounted) return;
         _viewModel.setAmountText(sats, 0);
       });
     }
@@ -276,6 +291,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
     _amountFocusNode.addListener(
       () => setState(() {
         if (!_amountFocusNode.hasFocus) {
+          _viewModel.finishAmountEditing();
           _viewModel.validateAllFieldsOnFocusLost();
         }
         if (_isDropdownMenuVisible) {
@@ -283,12 +299,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
         }
       }),
     );
-    _feeRateFocusNode.addListener(
-      () => setState(() {
-        _amountController.text = _removeTrailingDecimalSeparator(_amountController.text);
-      }),
-    );
-    _amountController.addListener(_amountTextListener);
+    _feeRateFocusNode.addListener(() => setState(() {}));
     _recipientPageController.addListener(_recipientPageListener);
 
     // 수신자 카드를 보기 전까지 Bounce 애니메이션을 처리한다.
@@ -468,7 +479,6 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   void _setDropdownMenuVisiblility(bool isVisible) {
     if (isVisible) {
       _feeRateController.text = _removeTrailingDecimalSeparator(_feeRateController.text);
-      _amountController.text = _removeTrailingDecimalSeparator(_amountController.text);
       FocusManager.instance.primaryFocus?.unfocus();
 
       SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -550,41 +560,26 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                       height: usableHeight,
                       child: Stack(
                         children: [
-                          SingleChildScrollView(
-                            controller: _screenScrollController,
-                            child: Selector<SendViewModel, (bool, bool, bool)>(
-                              selector:
-                                  (_, viewModel) => (
-                                    viewModel.showAddressBoard,
-                                    viewModel.currentUnit.isBasedOnSatoshi,
-                                    viewModel.isBatchMode,
-                                  ),
-                              builder: (context, data, child) {
-                                return SizedBox(height: _getScrollableHeight(usableHeight), child: child);
-                              },
-                              child: Selector<SendViewModel, bool>(
-                                selector: (_, viewModel) => viewModel.isBatchMode,
-                                builder:
-                                    (context, isBatchMode, child) => Stack(
-                                      children: [
-                                        _buildInvisibleAmountField(),
-                                        _buildCounter(context),
-                                        _buildPageView(context),
-                                        _buildBoard(context),
-                                        if (widget.isMoveToVault) _buildVaultInfoLabel(context),
-                                        if (_amountFocusNode.hasFocus || _feeRateFocusNode.hasFocus)
-                                          _buildKeyboardToolbar(context),
-                                      ],
-                                    ),
+                          _buildInvisibleAmountField(),
+                          Column(
+                            children: [
+                              Expanded(
+                                child: LayoutBuilder(
+                                  builder: (context, viewport) => _buildScrollableContent(viewport.maxHeight),
+                                ),
                               ),
-                            ),
+                              if (_amountFocusNode.hasFocus || _feeRateFocusNode.hasFocus) ...[
+                                _buildKeyboardToolbar(context),
+                                SizedBox(height: keyboardHeight),
+                              ],
+                            ],
                           ),
                           Selector<SendViewModel, Tuple5<bool, bool?, bool, bool, bool>>(
                             selector:
                                 (_, vm) => Tuple5(
                                   vm.isSaved,
                                   vm.hasDrafts,
-                                  vm.canGoNext,
+                                  vm.canSaveDraft,
                                   vm.isUtxoSelectionAuto,
                                   vm.canUseTransactionDrafts,
                                 ),
@@ -593,7 +588,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                               return _buildDropdownMenu(
                                 isSaved: data.item1,
                                 hasDrafts: data.item2,
-                                canGoNext: data.item3,
+                                canSaveDraft: data.item3,
                                 isUtxoSelectionAuto: data.item4,
                               );
                             },
@@ -657,7 +652,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   Widget _buildDropdownMenu({
     required bool isSaved,
     required bool? hasDrafts,
-    required bool canGoNext,
+    required bool canSaveDraft,
     required bool isUtxoSelectionAuto,
   }) {
     if (!_isDropdownMenuVisible || !_viewModel.canUseTransactionDrafts) return const SizedBox.shrink();
@@ -672,11 +667,11 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
         textColor: context.coconutColors.pulldownMenuTextColor,
         entries: [
           if (isSaved) ...[
-            CoconutPulldownMenuItem(title: t.transaction_draft.update, isDisabled: !canGoNext), // 변경 사항 저장
+            CoconutPulldownMenuItem(title: t.transaction_draft.update, isDisabled: !canSaveDraft), // 변경 사항 저장
           ] else ...[
             CoconutPulldownMenuItem(
               title: t.transaction_draft.save,
-              isDisabled: hasDrafts == null || !canGoNext,
+              isDisabled: hasDrafts == null || !canSaveDraft,
             ), // 임시 저장
           ],
           CoconutPulldownMenuItem(title: t.transaction_draft.load, isDisabled: hasDrafts != true),
@@ -856,11 +851,11 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   }
 
   Widget _buildInvisibleAmountField() {
-    return Selector<SendViewModel, bool>(
-      selector: (_, vm) => vm.currentUnit.isBasedOnSatoshi,
-      builder: (context, isBasedOnSatoshi, child) {
-        final bool allowDecimal = !isBasedOnSatoshi;
-        Logger.log('--> allowDecimal: $allowDecimal');
+    return Selector<SendViewModel, (BitcoinUnit, bool, bool)>(
+      selector: (_, vm) => (vm.currentUnit, vm.isFiatMode, vm.isAmountDisabled),
+      builder: (context, data, child) {
+        final (unit, fiatMode, readOnly) = data;
+        final digits = _viewModel.fiat.decimalDigits;
         return SizedBox(
           width: 0,
           height: 0,
@@ -869,14 +864,18 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
             focusNode: _amountFocusNode,
             showCursor: false,
             enableInteractiveSelection: false,
-            onEditingComplete: () {
-              _amountController.text = _removeTrailingDecimalSeparator(_amountController.text);
-              FocusScope.of(context).unfocus();
-            },
-            keyboardType: TextInputType.numberWithOptions(signed: false, decimal: allowDecimal),
-            // TODO: balance_format_util의 formatSatoshiToReadableBitcoin을 응용해서 Formatter를 하나 더 추가하기
+            readOnly: readOnly,
+            onChanged: _viewModel.editAmount,
+            onEditingComplete: () => FocusScope.of(context).unfocus(),
+            keyboardType: TextInputType.numberWithOptions(
+              decimal: !unit.isBasedOnSatoshi || (_fiatInput && digits > 0),
+            ),
             inputFormatters:
-                allowDecimal ? [const BtcAmountInputFormatter()] : [FilteringTextInputFormatter.digitsOnly],
+                fiatMode
+                    ? [FiatAmountInputFormatter(decimalPlaces: digits), FiatSupplyCapFormatter(_viewModel.readQuote)]
+                    : unit.isBasedOnSatoshi
+                    ? [IntegerAmountEditGuard(inner: FilteringTextInputFormatter.digitsOnly)]
+                    : [const BtcAmountInputFormatter()],
           ),
         );
       },
@@ -1220,10 +1219,10 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
 
   Widget _buildFinalButton(BuildContext context) {
     return Selector<SendViewModel, (String, bool, bool, int?)>(
-      selector: (_, vm) => (vm.finalErrorMessage, vm.isReadyToSend, vm.isFeeRateLowerThanMin, vm.unintendedDustFee),
+      selector: (_, vm) => (vm.finalErrorMessage, vm.canGoNext, vm.isFeeRateLowerThanMin, vm.unintendedDustFee),
       builder: (context, data, child) {
         debugPrint('vm.unintendedDustFee: ${data.$4}');
-        final (finalErrorMessage, isReadyToSend, isFeeRateLowerThanMin, unintendedDustFee) = data;
+        final (finalErrorMessage, canGoNext, isFeeRateLowerThanMin, unintendedDustFee) = data;
         final isHotWallet =
             _viewModel.selectedWalletItem?.hasLocalKey == true &&
             _viewModel.selectedWalletItem?.hotWalletMetadata != null;
@@ -1231,9 +1230,9 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
 
         /// errorMessage가 있으면 errorMessage만 표기
         /// isFeeRateLowerThanMin, unintendedDustFee중에서는 있는 것을 모두 표시
-        if (_viewModel.finalErrorMessage.isNotEmpty) {
+        if (finalErrorMessage.isNotEmpty) {
           finalButtonMessages.add(
-            FinalButtonMessage(textColor: context.coconutColors.dangerText, message: _viewModel.finalErrorMessage),
+            FinalButtonMessage(textColor: context.coconutColors.dangerText, message: finalErrorMessage),
           );
         } else {
           if (isFeeRateLowerThanMin) {
@@ -1273,11 +1272,10 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                       )
                       : null,
               onButtonClicked: () async {
+                if (_isHotWalletSigning || !_viewModel.canGoNext) return;
                 FocusScope.of(context).unfocus();
-                if (isWalletWithoutMfp(_viewModel.selectedWalletItem)) return;
                 if (_viewModel.payjoinNeedsFallbackConfirm && !await _confirmSendWithoutPayjoin()) return;
-                if (!context.mounted) return;
-                _viewModel.saveSendInfo();
+                if (!context.mounted || !_viewModel.prepareToSend()) return;
                 if (isHotWallet) {
                   _startHotWalletSigning();
                   return;
@@ -1288,11 +1286,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                   arguments: SendConfirmRouteArgs(currentUnit: _viewModel.currentUnit),
                 );
               },
-              isActive:
-                  !_isHotWalletSigning &&
-                  !isWalletWithoutMfp(_viewModel.selectedWalletItem) &&
-                  isReadyToSend &&
-                  finalErrorMessage.isEmpty,
+              isActive: !_isHotWalletSigning && canGoNext,
               text: isHotWallet ? t.sign : t.next,
             ),
           ],
@@ -1351,18 +1345,43 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
     );
   }
 
-  Widget _buildKeyboardToolbar(BuildContext context) {
-    return Positioned(
-      bottom: keyboardHeight,
-      child: GestureDetector(
-        onTap: () {}, // ignore
-        child: Container(
-          width: MediaQuery.of(context).size.width,
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-          color: context.coconutColors.surface,
-          child:
-              _amountFocusNode.hasFocus ? _buildAmountKeyboardToolbar(context) : _buildFeeRateKeyboardToolbar(context),
+  Widget _buildScrollableContent(double usableHeight) {
+    return SingleChildScrollView(
+      controller: _screenScrollController,
+      child: Selector<SendViewModel, (bool, bool, bool, bool)>(
+        selector:
+            (_, vm) => (
+              vm.showAddressBoard,
+              vm.currentUnit.isBasedOnSatoshi,
+              vm.isBatchMode,
+              vm.currentIndex == vm.addRecipientCardIndex,
+            ),
+        builder: (context, data, child) => SizedBox(height: _getScrollableHeight(usableHeight), child: child),
+        child: Selector<SendViewModel, (bool, bool)>(
+          selector: (_, vm) => (vm.isBatchMode, vm.currentIndex == vm.addRecipientCardIndex),
+          builder:
+              (context, _, child) => Stack(
+                children: [
+                  _buildCounter(context),
+                  _buildPageView(context),
+                  _buildBoard(context),
+                  if (widget.isMoveToVault) _buildVaultInfoLabel(context),
+                ],
+              ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildKeyboardToolbar(BuildContext context) {
+    return GestureDetector(
+      key: const ValueKey('send-keyboard-toolbar'),
+      onTap: () {}, // ignore
+      child: Container(
+        width: MediaQuery.of(context).size.width,
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+        color: context.coconutColors.surface,
+        child: _amountFocusNode.hasFocus ? _buildAmountKeyboardToolbar(context) : _buildFeeRateKeyboardToolbar(context),
       ),
     );
   }
@@ -1376,9 +1395,9 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
           child: Container(
             color: Colors.transparent,
             padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
-            child: Selector<SendViewModel, BitcoinUnit>(
-              selector: (_, viewModel) => viewModel.currentUnit,
-              builder: (context, currentUnit, child) {
+            child: Selector<SendViewModel, String>(
+              selector: (_, vm) => vm.currentUnit.symbol,
+              builder: (context, unitLabel, child) {
                 return Row(
                   children: [
                     SvgPicture.asset(
@@ -1388,10 +1407,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                       height: 10,
                     ),
                     CoconutLayout.spacing_200w,
-                    Text(
-                      currentUnit.symbol,
-                      style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText),
-                    ),
+                    Text(unitLabel, style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText)),
                   ],
                 );
               },
@@ -1907,12 +1923,12 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
 
   Widget _buildAddRecipientCard() {
     return Padding(
-      // 줄어든 페이지 높이는 하단 여백에서 빼서 버튼 높이는 동일하게 유지합니다.
+      // 수신자 카드의 환산 줄만큼 하단 여백을 두어 추가 버튼 높이를 유지합니다.
       padding: EdgeInsets.only(
         top: 40,
         left: 16,
         right: 16,
-        bottom: widget.isMoveToVault && !_viewModel.isBatchMode ? 5 : 25,
+        bottom: (widget.isMoveToVault && !_viewModel.isBatchMode ? 5 : 25) + _recipientLineHeight,
       ),
       child: ShrinkAnimationButton(
         defaultColor: context.coconutColors.surface,
@@ -1968,6 +1984,150 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
     );
   }
 
+  void _revealAmountActions(BuildContext actionsContext) {
+    if (!actionsContext.mounted || !_amountFocusNode.hasFocus) return;
+    // Reveal the controls in the vertical viewport without moving the horizontal recipient page.
+    final page = Scrollable.of(actionsContext, axis: Axis.horizontal).context.findRenderObject()!;
+    _screenScrollController.position.ensureVisible(
+      page,
+      targetRenderObject: actionsContext.findRenderObject(),
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    );
+  }
+
+  /// 단위 버튼이 없는 금액(모두 보내기, 법정 화폐 입력을 끈 경우)은 숫자 옆에 비트코인 단위를 그대로 보여 준다.
+  Widget _amountWithUnit(String value, BitcoinUnit unit, Color color) {
+    final number = Text(value, style: CoconutTypography.heading2_28_NumberBold.setColor(color));
+    final symbol = Text(unit.symbol, style: CoconutTypography.heading4_18_Number.setColor(color));
+    final prefix = unit.isPrefixSymbol;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: prefix ? CrossAxisAlignment.center : CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: prefix ? [symbol, CoconutLayout.spacing_100w, number] : [number, CoconutLayout.spacing_100w, symbol],
+    );
+  }
+
+  Widget _buildRecipientAmount({
+    required Key buttonKey,
+    required String amountText,
+    required BitcoinUnit unit,
+    required FiatSwapLine line,
+    required Color color,
+    required bool readOnly,
+    required bool insufficient,
+  }) {
+    final fiat = line.fiatMode;
+    final value =
+        amountText.isEmpty
+            ? '0'
+            : fiat
+            ? amountText
+            : amountText.toBtcDisplayString();
+    final number = SizedBox(
+      height: kAmountHeight,
+      child: FittedBox(
+        child:
+            insufficient
+                ? Text(
+                  t.send_screen.max_mode_insufficient_balance,
+                  style: CoconutTypography.heading3_21_Bold.setColor(context.coconutColors.danger),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                )
+                : readOnly || !_fiatInput
+                ? _amountWithUnit(value, unit, color)
+                : Text(value, style: CoconutTypography.heading2_28_NumberBold.setColor(color)),
+      ),
+    );
+    final idle = _hotWalletSigningStage == _SendHotWalletSigningStage.idle;
+    if (!_fiatInput) return Opacity(opacity: idle ? 1 : 0, child: IgnorePointer(child: number));
+    // ₿ keeps its button before a bitcoin amount and moves it after a fiat one. BTC and sats keep it after.
+    final unitFirst = unit.isPrefixSymbol;
+    Widget button({required bool fiatButton, bool leading = false}) => FiatSwapButton(
+      key: fiatButton == fiat ? buttonKey : null,
+      label: fiatButton ? _viewModel.fiat.code : unit.symbol,
+      fiatMode: fiatButton,
+      enabled: line.canSwap,
+      onSwap: _swapAmountUnit,
+      height: 44,
+      contentHeight: kAmountHeight,
+      spacing: 8,
+      leading: leading,
+      fadesLabel: !unitFirst,
+    );
+    // The tap target extends into the space above the conversion without pushing the text down.
+    final lineTop = kAmountHeight - _conversionLift;
+    return AbsorbPointer(
+      absorbing: !idle,
+      child: SizedBox(
+        height: lineTop + FiatSwapLine.height,
+        child: Stack(
+          children: [
+            // The conversion is drawn from lineTop, under the number's bottom space, but only takes taps below
+            // the number. Taps on the number itself reach the amount panel behind it.
+            Positioned.fill(top: lineTop, child: IgnorePointer(child: line)),
+            Positioned.fill(
+              top: kAmountHeight,
+              child: TextFieldTapRegion(
+                child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: () {}),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 44,
+              child: Opacity(
+                opacity: idle ? 1 : 0,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!readOnly && unitFirst)
+                        FiatSwapSlot(
+                          visible: !fiat,
+                          alignment: Alignment.centerRight,
+                          child: button(fiatButton: false, leading: true),
+                        ),
+                      Flexible(
+                        child: IgnorePointer(
+                          child:
+                              readOnly
+                                  ? number
+                                  : LayoutBuilder(
+                                    builder:
+                                        (_, constraints) => FiatSwapGlide(
+                                          text: value,
+                                          fiatMode: fiat,
+                                          maxWidth: constraints.maxWidth,
+                                          anchor: unitFirst && !fiat ? Alignment.centerLeft : Alignment.centerRight,
+                                          child: number,
+                                        ),
+                                  ),
+                        ),
+                      ),
+                      if (!readOnly)
+                        unitFirst
+                            ? FiatSwapSlot(
+                              visible: fiat,
+                              alignment: Alignment.centerLeft,
+                              child: button(fiatButton: true),
+                            )
+                            : button(fiatButton: fiat),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildRecipientPage(BuildContext context, int index) {
     return Stack(
       children: [
@@ -1989,43 +2149,42 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
           child: Container(
             color: Colors.transparent,
             width: MediaQuery.of(context).size.width,
-            height: kAmountHeight + Sizes.size80,
+            height: kAmountHeight + Sizes.size80 + _recipientLineHeight,
           ),
         ),
         Padding(
           padding: const EdgeInsets.only(top: 40, left: 16, right: 16),
           child: Column(
             children: [
-              Selector<SendViewModel, Tuple7<String, bool, bool, BitcoinUnit, bool, bool, int?>>(
-                selector:
-                    (_, viewModel) => Tuple7(
-                      viewModel.recipientList[index].amount,
-                      viewModel.isLastAmountInsufficient,
-                      viewModel.recipientList[index].minimumAmountError.isError,
-                      // 이하 리빌드를 위한 값들
-                      viewModel.currentUnit,
-                      viewModel.isMaxMode,
-                      viewModel.isTotalSendAmountExceedsBalance,
-                      viewModel.estimatedFeeInSats,
-                    ),
+              Selector<SendViewModel, (String, String?, BitcoinUnit, bool, bool, bool, bool)>(
+                selector: (_, vm) {
+                  final recipient = vm.recipientList[index];
+                  final fiat = vm.usesFiatInput(index);
+                  final error =
+                      vm.isTotalSendAmountExceedsBalance ||
+                      recipient.minimumAmountError.isError ||
+                      (index == vm.lastIndex && vm.isLastAmountInsufficient);
+                  return (
+                    fiat ? vm.amountInputText(index) : recipient.amount,
+                    vm.amountLineText(index),
+                    vm.currentUnit,
+                    fiat,
+                    error,
+                    vm.isMaxModeLastIndex(index),
+                    vm.isAmountInsufficient(index),
+                  );
+                },
                 builder: (context, data, child) {
-                  String amountText = data.item1;
-                  final hasInsufficientBalanceErrorOfLastRecipient = data.item2 && index == _viewModel.lastIndex;
-                  final isMinimumAmount = data.item3;
-
-                  Color amountTextColor;
-                  if (_viewModel.isTotalSendAmountExceedsBalance ||
-                      isMinimumAmount ||
-                      hasInsufficientBalanceErrorOfLastRecipient) {
-                    amountTextColor = context.coconutColors.dangerText;
-                  } else if (_viewModel.isMaxModeLastIndex(index)) {
-                    amountTextColor = context.coconutColors.secondaryText;
-                  } else if (amountText.isEmpty) {
-                    amountTextColor = context.coconutColors.secondaryTextStrong;
-                  } else {
-                    amountTextColor = context.coconutColors.primaryText;
-                  }
-
+                  final (amountText, line, unit, fiat, error, readOnly, insufficient) = data;
+                  final colors = context.coconutColors;
+                  final amountTextColor =
+                      error
+                          ? colors.dangerText
+                          : readOnly
+                          ? colors.secondaryText
+                          : amountText.isEmpty
+                          ? colors.secondaryTextStrong
+                          : colors.primaryText;
                   final hasEnglishWordOrder =
                       AppLanguage.fromCode(context.read<PreferenceProvider>().language).hasEnglishWordOrder;
                   final maxButtonBaseText = t.send_screen.input_maximum_amount;
@@ -2036,53 +2195,14 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
 
                   return Column(
                     children: [
-                      Opacity(
-                        opacity: _hotWalletSigningStage == _SendHotWalletSigningStage.idle ? 1 : 0,
-                        child: IgnorePointer(
-                          child: SizedBox(
-                            height: kAmountHeight,
-                            child: FittedBox(
-                              child:
-                                  _viewModel.isAmountInsufficient(index)
-                                      ? Text(
-                                        t.send_screen.max_mode_insufficient_balance,
-                                        style: CoconutTypography.heading3_21_Bold.setColor(
-                                          context.coconutColors.danger,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                        maxLines: 1,
-                                      )
-                                      : Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            _viewModel.currentUnit.isPrefixSymbol
-                                                ? CrossAxisAlignment.center
-                                                : CrossAxisAlignment.baseline,
-                                        textBaseline: TextBaseline.alphabetic,
-                                        children: [
-                                          if (_viewModel.currentUnit.isPrefixSymbol) ...[
-                                            Text(
-                                              _viewModel.currentUnit.symbol,
-                                              style: CoconutTypography.heading4_18_Number.setColor(amountTextColor),
-                                            ),
-                                            CoconutLayout.spacing_100w,
-                                          ],
-                                          Text(
-                                            '${amountText.isEmpty ? 0 : amountText.toBtcDisplayString()}',
-                                            style: CoconutTypography.heading2_28_NumberBold.setColor(amountTextColor),
-                                          ),
-                                          if (!_viewModel.currentUnit.isPrefixSymbol) ...[
-                                            CoconutLayout.spacing_100w,
-                                            Text(
-                                              _viewModel.currentUnit.symbol,
-                                              style: CoconutTypography.heading4_18_Number.setColor(amountTextColor),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                            ),
-                          ),
-                        ),
+                      _buildRecipientAmount(
+                        buttonKey: _unitButtonKeys.putIfAbsent(index, GlobalKey.new),
+                        amountText: amountText,
+                        unit: unit,
+                        color: amountTextColor,
+                        line: FiatSwapLine(fiatMode: fiat, text: line),
+                        readOnly: readOnly,
+                        insufficient: insufficient,
                       ),
                       CoconutLayout.spacing_200h,
                       Selector<SendViewModel, Tuple3<int, bool, bool>>(
@@ -2093,6 +2213,9 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                           final isLastIndex = index == data.item1;
                           final isMaxMode = data.item2;
                           final isUtxoSelectionAuto = data.item3;
+                          if (index == _viewModel.currentIndex && _amountFocusNode.hasFocus && keyboardHeight > 0) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) => _revealAmountActions(context));
+                          }
 
                           return MediaQuery(
                             data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.0)),
@@ -2700,6 +2823,8 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   }
 
   double _getScrollableHeight(double usableHeight) {
+    if (_amountFocusNode.hasFocus) return math.max(usableHeight, kPageViewHeight);
+    if (_feeRateFocusNode.hasFocus) return math.max(usableHeight, kPageViewHeight + feeBoardHeight);
     double scrollbarHeight = usableHeight;
     if (_viewModel.showAddressBoard) {
       // AddressBoard와 키보드간 간격만큼 스크롤 범위를 조정한다.
@@ -2733,7 +2858,6 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
       }
     }
 
-    // amount, fee는 스크롤 허용하지 않음
     return scrollbarHeight;
   }
 
@@ -2778,11 +2902,6 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
       }
 
       if (bip21Data.amount != null) {
-        final amountText =
-            _viewModel.currentUnit.isBasedOnSatoshi
-                ? bip21Data.amount!.toString()
-                : UnitUtil.convertSatoshiToBitcoin(bip21Data.amount!).toString();
-        _amountController.text = _formatDecimalTextForDisplay(amountText);
         _viewModel.setAmountText(bip21Data.amount!, index, validate: false);
       }
       _viewModel.validateAllFieldsOnFocusLost();
@@ -2825,35 +2944,18 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
   }
 
   void _onAmountTextUpdate(String text) {
-    // 단위변환시 문자열 길이가 달라지므로 viewModel text와 길이를 맞춘다.
-    // viewModel의 amount는 canonical 포맷('.' 소수점)이므로 display 포맷으로 변환한다.
-    final displayText = _formatDecimalTextForDisplay(text);
-    _previousAmountText = displayText;
-    _amountController.text = displayText;
+    // TextField.onChanged only reports user edits, so synchronizing a page never reprices its sats.
+    if (_amountController.text == text) return;
+    _amountController.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
   }
 
-  void _amountTextListener() {
-    // 최대 금액 보내기 모드인 경우에는 무시
-    if (_viewModel.isAmountDisabled) {
-      if (_amountController.text != _previousAmountText) {
-        _amountController.text = _previousAmountText;
-      }
-      return;
+  void _swapAmountUnit() {
+    if (_viewModel.swapAmountUnit()) {
+      context.read<AnalyticsService>().logAmountInputUnitSwapped(
+        screen: AmountInputScreen.send,
+        toFiat: _viewModel.isFiatMode,
+      );
     }
-
-    // 문자가 입력된 경우와 삭제된 경우를 인식한다. (문자열 중간에 입력/삭제 불가)
-    // grouping separator(예: ',')가 포함되어 있으므로 제거 후 비교한다.
-    final keyInput = resolveAmountKeyInput(_previousAmountText, _amountController.text);
-    if (keyInput != null) {
-      _viewModel.onKeyTap(keyInput);
-      // 삭제 버튼을 꾹 누른 경우에 대한 처리
-      if (keyInput == '<' &&
-          _amountController.text.replaceAll(NumberFormatConfig.instance.groupingSeparator, '').isEmpty) {
-        _viewModel.clearAmountText();
-      }
-    }
-
-    _previousAmountText = _amountController.text;
   }
 
   void _addAddressField() {
@@ -2880,7 +2982,6 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
     focusNode.addListener(
       () => setState(() {
         _feeRateController.text = _removeTrailingDecimalSeparator(_feeRateController.text);
-        _amountController.text = _removeTrailingDecimalSeparator(_amountController.text);
 
         final isOwn = controller.text.length >= 26 && _viewModel.isOwnAddress(controller.text);
         final shouldShowBoard = focusNode.hasFocus && _viewModel.selectedWalletItem != null && !isOwn;
@@ -2949,7 +3050,6 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
 
   void _clearFocus() {
     _feeRateController.text = _removeTrailingDecimalSeparator(_feeRateController.text);
-    _amountController.text = _removeTrailingDecimalSeparator(_amountController.text);
     FocusManager.instance.primaryFocus?.unfocus();
 
     // setState 변경은 빌드 완료 후 실행
@@ -3014,19 +3114,8 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
       }
     });
 
-    // REFACTOR: amountController listener 설정도 addPostFrameCallback 내부에서 해야하는건 아닌지 확인
-    // amount 컨트롤러도 업데이트
-    if (recipientListLength > 0) {
-      final currentIndex = _viewModel.currentIndex;
-      if (currentIndex < recipientListLength) {
-        final amount = _formatDecimalTextForDisplay(_viewModel.recipientList[currentIndex].amount);
-        if (_amountController.text != amount) {
-          _amountController.removeListener(_amountTextListener);
-          _amountController.text = amount;
-          _previousAmountText = amount;
-          _amountController.addListener(_amountTextListener);
-        }
-      }
+    if (_viewModel.currentIndex < recipientListLength) {
+      _onAmountTextUpdate(_viewModel.amountInputText(_viewModel.currentIndex));
     }
 
     setState(() {});

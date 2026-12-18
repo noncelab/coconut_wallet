@@ -95,6 +95,10 @@ class PreferenceProvider extends ChangeNotifier {
   late bool _isManualUtxoSelectionMode;
   bool get isManualUtxoSelectionMode => _isManualUtxoSelectionMode;
 
+  /// 보내기와 받기에서 금액을 법정 화폐로도 입력할 수 있게 할지. 끄면 비트코인 단위로만 입력한다.
+  late bool _fiatAmountInput;
+  bool get fiatAmountInput => _fiatAmountInput;
+
   late TransactionFeeLevel _defaultFeeLevel;
   TransactionFeeLevel get defaultFeeLevel => _defaultFeeLevel;
 
@@ -215,6 +219,7 @@ class PreferenceProvider extends ChangeNotifier {
             )
             : UtxoOrder.byAmountDesc;
     _isManualUtxoSelectionMode = _sharedPrefs.getBool(SharedPrefKeys.kIsManualUtxoSelectionMode);
+    _fiatAmountInput = _sharedPrefs.getBool(SharedPrefKeys.kFiatAmountInput);
     final savedFeeLevel = _sharedPrefs.getString(SharedPrefKeys.kDefaultFeeLevel);
     _defaultFeeLevel = TransactionFeeLevel.values.firstWhere(
       (level) => level.name == savedFeeLevel,
@@ -770,6 +775,12 @@ class PreferenceProvider extends ChangeNotifier {
   Future<void> setManualUtxoSelectionMode(bool isManual) async {
     _isManualUtxoSelectionMode = isManual;
     await _sharedPrefs.setBool(SharedPrefKeys.kIsManualUtxoSelectionMode, isManual);
+    notifyListeners();
+  }
+
+  Future<void> setFiatAmountInput(bool isOn) async {
+    _fiatAmountInput = isOn;
+    await _sharedPrefs.setBool(SharedPrefKeys.kFiatAmountInput, isOn);
     notifyListeners();
   }
 

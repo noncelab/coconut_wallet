@@ -37,6 +37,11 @@ class InputAndShareOverlay extends StatefulWidget {
   final bool actionsEnabled;
   final EdgeInsets bottomButtonPadding;
 
+  /// [context]가 이 오버레이의 본문 안에 있으면, 본문 아래쪽을 덮는 하단 버튼 영역(그라데이션 포함)의 높이.
+  /// 오버레이 밖이거나 하단 버튼을 숨겼으면 0이다.
+  static double coveredHeightOf(BuildContext context) =>
+      context.findAncestorStateOfType<_InputAndShareOverlayState>()?._bottomOverlayReservedHeight ?? 0;
+
   @override
   State<InputAndShareOverlay> createState() => _InputAndShareOverlayState();
 }
