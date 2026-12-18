@@ -199,6 +199,36 @@ void main() {
       expect(model.multiple, isFalse);
     });
 
+    test('선택한 유일한 지갑의 목표를 삭제하면 남은 칩과 합산 대상이 모두 선택된다', () async {
+      await prefs({});
+      final source = _Source([_share(1, 10, 100), _share(2, 20, 200), _share(3, 30, 300)]);
+      final model = create(source);
+      model.toggleWallet(2);
+      model.toggleWallet(3);
+      source.change([_share(1, 10, null), _share(2, 20, 200), _share(3, 30, 300)]);
+
+      expect(model.excluded, isEmpty);
+      expect(model.included.map((s) => s.walletId), [2, 3]);
+      expect(model.goal!.target, 500);
+      expect(model.toggleWallet(2), isTrue);
+      expect(model.excluded, {2});
+      expect(model.goal!.target, 300);
+      expect(model.toggleWallet(3), isFalse);
+    });
+
+    test('목표 편집 후 유효한 제외 상태만 유지하고 삭제한 목표의 제외 기록은 지운다', () async {
+      await prefs({});
+      final source = _Source([_share(1, 10, 100), _share(2, 20, 200), _share(3, 30, 300)]);
+      final model = create(source);
+      model.toggleWallet(2);
+      model.toggleWallet(3);
+      source.change([_share(1, 10, 150), _share(2, 20, 200), _share(3, 30, null)]);
+      expect(model.excluded, {2});
+      expect(model.goal!.target, 150);
+      source.change([_share(1, 10, 150), _share(2, 20, 200), _share(3, 30, 300)]);
+      expect(model.included.map((s) => s.walletId), [1, 3]);
+    });
+
     test('칩으로 뺀 지갑은 합산에서 빠지고 마지막 남은 지갑은 뺄 수 없다', () async {
       await prefs({});
       final model = create(_Source([_share(1, 100, 1000), _share(2, 50, 3000)]));

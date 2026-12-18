@@ -51,15 +51,10 @@ class GoalAmountViewModel extends ChangeNotifier {
   /// 목표가 여러 지갑에 걸쳐 있을 때만 그 지갑들을 칩과 지갑별 목표로 나눠 보여 준다.
   bool get multiple => targeted.length > 1;
 
-  /// 합산에 넣는 지갑. 목표를 고치다 남은 지갑이 모두 꺼진 상태가 되면 다시 모두 넣는다.
-  List<HomeGoalShare> get included {
-    final all = targeted;
-    final kept = [
-      for (final share in all)
-        if (all.length <= 1 || !_excluded.contains(share.walletId)) share,
-    ];
-    return kept.isEmpty ? all : kept;
-  }
+  List<HomeGoalShare> get included => [
+    for (final share in targeted)
+      if (!_excluded.contains(share.walletId)) share,
+  ];
 
   /// 합산한 목표. 목표를 정한 지갑이 없으면 null
   HomeSavingsGoal? get goal => HomeSavingsGoal.aggregate(included);
@@ -138,6 +133,12 @@ class GoalAmountViewModel extends ChangeNotifier {
   /// 잔액·목표가 바뀌면 화면을 다시 그린다.
   void _onSourceChanged() {
     if (_disposed) return;
+    if (_excluded.isNotEmpty) {
+      final ids = targeted.map((share) => share.walletId).toSet();
+      _excluded.retainAll(ids);
+      // 선택된 지갑의 목표가 모두 삭제되면 남은 지갑을 다시 선택한다.
+      if (_excluded.length == ids.length) _excluded.clear();
+    }
     notifyListeners();
   }
 
