@@ -242,6 +242,7 @@ hodl_insights:
   total_balance: "Saldo total"
   goal: "Objetivo"
   goal_reached: "Objetivo alcanzado"
+  select_at_least_one_wallet: "Selecciona al menos una billetera."
   goal_amount: "Cantidad objetivo"
   goal_achieved_amount: "Cantidad alcanzada"
   goal_wallet_count: "${count} billeteras en total"

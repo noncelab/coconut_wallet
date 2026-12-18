@@ -241,6 +241,7 @@ hodl_insights:
   goal: "เป้าหมาย"
   goal_reached: "บรรลุเป้าหมายแล้ว"
   goal_settings_title: "ตั้งจำนวนเป้าหมาย"
+  select_at_least_one_wallet: "กรุณาเลือกกระเป๋าเงินอย่างน้อยหนึ่งใบ"
   goal_amount: "จำนวนเป้าหมาย"
   goal_achieved_amount: "จำนวนที่ทำได้"
   goal_wallet_count: "รวม ${count} กระเป๋า"

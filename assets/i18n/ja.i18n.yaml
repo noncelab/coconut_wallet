@@ -241,6 +241,7 @@ hodl_insights:
   total_balance: "総残高"
   goal: "目標"
   goal_reached: "目標達成"
+  select_at_least_one_wallet: "ウォレットを1つ以上選択してください。"
   goal_amount: "目標数量"
   goal_achieved_amount: "達成数量"
   goal_wallet_count: "ウォレット${count}個の合計"

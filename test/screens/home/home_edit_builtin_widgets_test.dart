@@ -2478,6 +2478,29 @@ void main() {
       );
     }
 
+    testWidgets('balance wallet chips explain why the last wallet must stay selected', (tester) async {
+      await _openWidgetsTab(
+        tester,
+        fake: false,
+        disableAnimations: true,
+        screen: (_) => BalanceByWalletScreen(viewModel: HodlInsightsViewModel(_widgetsViewModel!)),
+      );
+      await tester.pumpAndSettle();
+      final notice = find.text(t.hodl_insights.select_at_least_one_wallet);
+      final first = find.byKey(const ValueKey('balance-by-wallet-chip-1'));
+      await tester.tap(find.byKey(const ValueKey('balance-by-wallet-chip-2')));
+      await tester.pumpAndSettle();
+      expect(notice, findsNothing);
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(notice, findsOneWidget);
+      expect(tester.widget<CoconutChip>(first).isSelected, isTrue);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(notice, findsNothing);
+      await _close(tester);
+    });
+
     testWidgets('insights activity swipes through periods independently of the balance chart', (tester) async {
       await _openWidgetsTab(tester, fake: false, screen: insights);
       await tester.pumpAndSettle();
@@ -2836,12 +2859,24 @@ void main() {
       await tester.pump();
       expect(label(), wallet1);
       expect(target(), isNot(both));
-      expect(find.byKey(const ValueKey('goal-segment-combined')), findsOneWidget);
+      Color segmentColor(String id) =>
+          tester
+              .widget<ColoredBox>(
+                find.descendant(of: find.byKey(ValueKey('goal-segment-$id')), matching: find.byType(ColoredBox)),
+              )
+              .color;
+      expect(segmentColor('combined'), segmentColor('1'));
 
+      final notice = find.text(t.hodl_insights.select_at_least_one_wallet);
+      expect(notice, findsNothing);
       // 마지막 남은 지갑은 뺄 수 없다.
       await tester.tap(find.byKey(const ValueKey('goal-amount-chip-1')));
       await tester.pump();
       expect(label(), wallet1);
+      expect(notice, findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(notice, findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('goal-amount-chip-2')));
       await tester.pump();

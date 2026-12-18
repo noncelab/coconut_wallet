@@ -78,11 +78,14 @@ class BalanceByWalletViewModel extends ChangeNotifier {
   }
 
   /// 지갑 칩을 눌러 합산에서 빼거나 다시 넣는다. 마지막 하나는 뺄 수 없다.
-  void toggleWallet(int walletId) {
+  bool toggleWallet(int walletId) {
     final wallets = _inputs(_days);
-    _excluded = WalletBalanceDetailMath.toggleExcluded(_excluded, walletId, [for (final w in wallets) w.walletId]);
+    final next = WalletBalanceDetailMath.toggleExcluded(_excluded, walletId, [for (final w in wallets) w.walletId]);
+    if (next.contains(walletId) == _excluded.contains(walletId)) return false;
+    _excluded = next;
     _focused = null;
     notifyListeners();
+    return true;
   }
 
   int get _days =>

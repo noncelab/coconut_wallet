@@ -241,6 +241,7 @@ hodl_insights:
   total_balance: "Total Balance"
   goal: "Goal"
   goal_reached: "Goal reached"
+  select_at_least_one_wallet: "Please select at least one wallet."
   goal_amount: "Goal Amount"
   goal_achieved_amount: "Amount achieved"
   goal_wallet_count: "${count} wallets combined"

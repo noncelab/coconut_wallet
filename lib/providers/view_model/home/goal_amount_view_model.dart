@@ -117,13 +117,14 @@ class GoalAmountViewModel extends ChangeNotifier {
   DateTime get today => _source.data.now;
 
   /// 칩을 눌러 지갑을 빼거나 다시 넣는다. 마지막 남은 지갑은 뺄 수 없다.
-  void toggleWallet(int walletId) {
+  bool toggleWallet(int walletId) {
     if (!_excluded.remove(walletId)) {
       final included = targeted.where((share) => !_excluded.contains(share.walletId)).length;
-      if (included <= 1) return;
+      if (included <= 1) return false;
       _excluded.add(walletId);
     }
     notifyListeners();
+    return true;
   }
 
   String number(int sats) => _source.data.unit.displayBitcoinAmount(sats);

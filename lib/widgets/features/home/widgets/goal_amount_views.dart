@@ -188,7 +188,6 @@ class GoalAmountSummary extends StatelessWidget {
 
   Widget _summary(BuildContext context, List<HomeGoalShare> targeted, GoalLegendViewModel legend) {
     final colors = context.coconutColors;
-    // 목표가 여러 지갑에 걸쳐 있으면 지갑별 색으로 나누고, 한 지갑뿐이면 예전 목표 막대 색 하나로 채운다.
     final multiple = targeted.length > 1;
     void toggleHighlight(int id) {
       legend.toggle(id);
@@ -264,7 +263,10 @@ class GoalAmountSummary extends StatelessWidget {
           highlightedWalletId: legend.value,
           target: goal.target,
           reveal: reveal,
-          singleColor: multiple ? null : colors.success,
+          singleColor:
+              targeted.length == 1
+                  ? BalanceByWalletView.colorOf(context, targeted.single.asBalanceShare, appearances: appearances)
+                  : null,
         ),
         if (!multiple) CoconutLayout.spacing_200h,
         Row(
