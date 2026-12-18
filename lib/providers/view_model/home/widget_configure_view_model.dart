@@ -7,6 +7,8 @@ import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/services/home/builtin_home_widgets.dart';
 import 'package:flutter/foundation.dart';
 
+enum WidgetSubmitResult { saved, ignored, failed }
+
 /// 위젯 설정 시트. [initial]이 null이면 새로 추가하는 위젯이다.
 class WidgetConfigureViewModel extends ChangeNotifier {
   final HomeWidgetSettingsSpec spec;
@@ -154,7 +156,27 @@ class WidgetConfigureViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _submitting = false;
+
+  Future<WidgetSubmitResult> submit() async {
+    if (!canSubmit) return WidgetSubmitResult.ignored;
+    _submitting = true;
+    notifyListeners();
+    try {
+      await commitFakeBalance();
+      await commitTargets();
+      return WidgetSubmitResult.saved;
+    } catch (_) {
+      return WidgetSubmitResult.failed;
+    } finally {
+      _submitting = false;
+      // 저장 중 시트가 닫혀 뷰모델이 dispose될 수 있다.
+      if (hasListeners) notifyListeners();
+    }
+  }
+
   bool get canSubmit {
+    if (_submitting) return false;
     if (spec.fakeBalance && _fakeBalanceActive && (_fakeBalance == null || fakeBalanceExceedsSupply)) return false;
     if (spec.goals && wallets.any((wallet) => targetExceedsSupply(wallet.id))) return false;
     return true;

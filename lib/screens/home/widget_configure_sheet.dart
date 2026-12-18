@@ -235,24 +235,17 @@ class _WidgetConfigureSheetState extends State<WidgetConfigureSheet> {
     super.dispose();
   }
 
-  bool _submitting = false;
-
   Future<void> _submit() async {
-    if (_submitting) return;
-    _submitting = true;
-    try {
-      await _viewModel.commitFakeBalance();
-      await _viewModel.commitTargets();
-    } catch (_) {
-      if (mounted) {
-        CoconutToast.showToast(context: context, text: t.errors.storage_write_error, level: CoconutToastLevel.warning);
-      }
-      return;
-    } finally {
-      _submitting = false;
-    }
+    final result = await _viewModel.submit();
     if (!mounted) return;
-    Navigator.pop(context, _viewModel.settings);
+    switch (result) {
+      case WidgetSubmitResult.saved:
+        Navigator.pop(context, _viewModel.settings);
+      case WidgetSubmitResult.failed:
+        CoconutToast.showToast(context: context, text: t.errors.storage_write_error, level: CoconutToastLevel.warning);
+      case WidgetSubmitResult.ignored:
+        return;
+    }
   }
 
   @override

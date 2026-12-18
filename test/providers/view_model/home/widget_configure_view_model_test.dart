@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
@@ -229,6 +231,33 @@ void main() {
       create(activity, initial: const HomeWidgetSettings(period: HomeWidgetPeriod.year)).period,
       HomeWidgetPeriod.year,
     );
+  });
+
+  test('submit ignores duplicate taps and allows retry after a failed save', () async {
+    final pending = Completer<void>();
+    var attempts = 0;
+    final viewModel = WidgetConfigureViewModel(
+      spec: const HomeWidgetSettingsSpec(wallets: true, goals: true),
+      wallets: wallets,
+      preferenceProvider: preferences,
+      initial: const HomeWidgetSettings(),
+      saveTargets: (changes) async {
+        if (++attempts == 1) await pending.future;
+      },
+    );
+    viewModel.setTarget(1, 100000);
+    final states = <bool>[];
+    viewModel.addListener(() => states.add(viewModel.canSubmit));
+
+    final first = viewModel.submit();
+    expect(viewModel.canSubmit, isFalse);
+    expect(await viewModel.submit(), WidgetSubmitResult.ignored);
+    expect(attempts, 1);
+    pending.completeError(StateError('write failed'));
+    expect(await first, WidgetSubmitResult.failed);
+    expect(await viewModel.submit(), WidgetSubmitResult.saved);
+    expect(attempts, 2);
+    expect(states, [false, true, false, true]);
   });
 
   test('wallet goals start from the saved targets, block a goal over the supply, and save only what changed', () async {
