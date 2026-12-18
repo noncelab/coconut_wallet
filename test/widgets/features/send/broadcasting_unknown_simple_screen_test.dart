@@ -334,8 +334,7 @@ void main() {
       await tester.tap(find.text(t.OK));
       await tester.pump(const Duration(milliseconds: 200));
       await tester.binding.handlePopRoute();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
       expect(find.byType(BroadcastingScreen), findsNothing);
       expect(find.text('previous-route'), findsOneWidget);
       final notificationsAfterBack = notifications;
