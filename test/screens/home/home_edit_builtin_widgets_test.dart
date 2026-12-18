@@ -2764,10 +2764,12 @@ void main() {
       }
 
       final label = tester.widget<Text>(find.descendant(of: legend(1), matching: find.byType(Text)));
-      final span = label.textSpan! as TextSpan;
-      expect(span.toPlainText(), '비상금1 33.3%');
+      expect(label.data, '비상금1');
       expect(label.style?.fontFamily, CoconutTypography.body3_12.fontFamily);
-      expect(span.children!.single.style?.fontFamily, CoconutTypography.body3_12_Number.fontFamily);
+      expect(
+        find.descendant(of: find.byKey(const Key('goal-legend')), matching: find.textContaining('%')),
+        findsNothing,
+      );
 
       await tapLegend(1);
       expect(find.byType(GoalAmountScreen), findsNothing);

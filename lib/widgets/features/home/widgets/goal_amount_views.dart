@@ -333,16 +333,8 @@ class GoalAmountSummary extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                           Flexible(
-                            child: Text.rich(
-                              TextSpan(
-                                text: '${share.name} ',
-                                children: [
-                                  TextSpan(
-                                    text: formatGoalPercent(goal.balance <= 0 ? 0 : share.achieved / goal.balance),
-                                    style: CoconutTypography.body3_12_Number,
-                                  ),
-                                ],
-                              ),
+                            child: Text(
+                              share.name,
                               style: CoconutTypography.body3_12.copyWith(
                                 color: legend.value == share.walletId ? colors.primaryText : colors.secondaryTextStrong,
                               ),
