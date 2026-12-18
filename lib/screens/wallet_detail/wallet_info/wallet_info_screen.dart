@@ -731,7 +731,9 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
     }
     if (!mounted) return;
     final Widget screen;
+    final String screenName;
     if (!trezor) {
+      screenName = AnalyticsScreenNames.bitbox02Reconnect;
       screen = BitBox02ConnectScreen(
         importSource: WalletImportSource.bitbox02,
         walletId: widget.id,
@@ -740,6 +742,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
         walletFingerprint: viewModel.walletFingerprint,
       );
     } else if (usb) {
+      screenName = AnalyticsScreenNames.trezorUsbReconnect;
       screen = TrezorUsbConnectScreen(
         walletId: widget.id,
         mode: HardwareWalletConnectMode.reconnect,
@@ -747,6 +750,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
         walletFingerprint: viewModel.walletFingerprint,
       );
     } else {
+      screenName = AnalyticsScreenNames.trezorBleReconnect;
       screen = TrezorBleConnectScreen(
         walletId: widget.id,
         mode: HardwareWalletConnectMode.reconnect,
@@ -754,7 +758,10 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
         walletFingerprint: viewModel.walletFingerprint,
       );
     }
-    await Navigator.push(context, MaterialPageRoute<bool>(builder: (_) => screen));
+    await Navigator.push(
+      context,
+      MaterialPageRoute<bool>(settings: RouteSettings(name: screenName), builder: (_) => screen),
+    );
   }
 
   List<Widget> _buildHardwareWalletRows(WalletInfoViewModel viewModel) {

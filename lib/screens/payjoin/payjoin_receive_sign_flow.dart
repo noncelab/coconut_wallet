@@ -28,6 +28,7 @@ Future<void> signPayjoinReceive(BuildContext context, PayjoinReceiveSigning payj
   final signed = await Navigator.push<String>(
     context,
     MaterialPageRoute(
+      settings: const RouteSettings(name: AnalyticsScreenNames.payjoinVaultSign),
       builder:
           (_) => PayjoinVaultSignScreen(
             psbtBase64: psbtToSign,

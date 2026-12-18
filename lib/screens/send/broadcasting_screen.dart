@@ -741,6 +741,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     final result = await Navigator.push<Object?>(
       context,
       MaterialPageRoute<Object?>(
+        settings: const RouteSettings(name: AnalyticsScreenNames.payjoinVaultSign),
         builder:
             (_) => PayjoinVaultSignScreen(
               psbtBase64: psbtToSign,
