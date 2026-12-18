@@ -5,6 +5,7 @@ import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/model/wallet/transaction_record.dart';
+import 'package:coconut_wallet/services/home/activity_detail_math.dart';
 
 class HomeWidgetMath {
   /// 마지막 거래의 전날 잔액까지 포함하는 가장 짧은 기간. 거래가 없으면 전체.
@@ -83,22 +84,8 @@ class HomeWidgetMath {
 
   static double? changeRate(num from, num to) => from == 0 ? null : (to - from) / from;
 
-  static List<HomeDailyActivity> dailyActivity(List<TransactionRecord> transactions, DateTime now, int days) {
-    return [
-      for (final day in lastDays(now, days))
-        () {
-          final next = DateTime(day.year, day.month, day.day + 1);
-          final ofDay = transactions.where((tx) => !tx.timestamp.isBefore(day) && tx.timestamp.isBefore(next));
-          int count(TransactionType type) => ofDay.where((tx) => tx.transactionType == type).length;
-          return HomeDailyActivity(
-            day: day,
-            received: count(TransactionType.received),
-            sent: count(TransactionType.sent),
-            organized: count(TransactionType.self),
-          );
-        }(),
-    ];
-  }
+  static List<HomeDailyActivity> dailyActivity(List<ActivityEntry> entries, DateTime now, int days) =>
+      ActivityDetailMath.bars([for (final day in lastDays(now, days)) HomeDailyActivity(day: day)], entries);
 
   /// 일별 활동을 막대 [maxBars]개 이하가 되도록 앞에서부터 같은 일수씩 묶는다. [groupDays]가 있으면 그 일수씩. 묶음의 날짜는 첫날.
   static List<HomeDailyActivity> groupActivity(List<HomeDailyActivity> days, {int maxBars = 7, int? groupDays}) {
@@ -151,30 +138,17 @@ class HomeWidgetMath {
     return HomeUtxoBuckets(counts, sums);
   }
 
-  static HomeActivityTotals activityTotals(Iterable<TransactionRecord> transactions) {
-    var received = 0, sent = 0, organized = 0, receivedSats = 0, sentSats = 0, feeSats = 0;
-    for (final tx in transactions) {
-      switch (tx.transactionType) {
-        case TransactionType.received:
-          received++;
-          receivedSats += tx.amount.abs();
-        case TransactionType.sent:
-          sent++;
-          sentSats += tx.amount.abs();
-        case TransactionType.self:
-          organized++;
-          feeSats += tx.fee;
-        case TransactionType.unknown:
-          break;
-      }
-    }
+  static HomeActivityTotals activityTotals(Iterable<ActivityEntry> entries) {
+    final totals = ActivityDetailMath.totals(entries);
     return HomeActivityTotals(
-      receivedCount: received,
-      sentCount: sent,
-      organizedCount: organized,
-      receivedSats: receivedSats,
-      sentSats: sentSats,
-      organizedFeeSats: feeSats,
+      receivedCount: totals.receivedCount,
+      sentCount: totals.sentCount,
+      organizedCount: totals.organizedCount,
+      receivedSats: totals.receivedSats,
+      sentSats: totals.sentSats,
+      organizedFeeSats: entries
+          .where((entry) => entry.kind == ActivityKind.organized && !entry.isPending)
+          .fold<int>(0, (sum, entry) => sum + entry.tx.fee),
     );
   }
 

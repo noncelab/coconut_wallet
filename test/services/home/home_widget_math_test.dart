@@ -2,11 +2,19 @@ import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/model/home/home_widget_data.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
 import 'package:coconut_wallet/model/wallet/transaction_record.dart';
+import 'package:coconut_wallet/services/home/activity_detail_math.dart';
 import 'package:coconut_wallet/services/home/home_widget_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 TransactionRecord _tx(DateTime time, int amount, [TransactionType type = TransactionType.received]) =>
     TransactionRecord('tx-$time-$amount', time, 1, type, null, amount, 0, const [], const [], 0, time);
+
+List<ActivityEntry> _entries(List<TransactionRecord> records) => ActivityDetailMath.entries(
+  wallets: const [(id: 1, name: 'A')],
+  records: {1: records},
+  start: DateTime(2026),
+  end: DateTime(2027),
+);
 
 void main() {
   final now = DateTime(2026, 9, 1, 15, 30);
@@ -89,13 +97,13 @@ void main() {
 
   test('daily activity counts received, sent and organized per day', () {
     final activity = HomeWidgetMath.dailyActivity(
-      [
+      _entries([
         _tx(DateTime(2026, 8, 31, 1), 10),
         _tx(DateTime(2026, 8, 31, 23), 10),
         _tx(DateTime(2026, 9, 1, 2), -5, TransactionType.sent),
         _tx(DateTime(2026, 9, 1, 3), -1, TransactionType.self),
         _tx(DateTime(2026, 8, 20), 10),
-      ],
+      ]),
       now,
       2,
     );
@@ -229,12 +237,14 @@ void main() {
     final now = DateTime(2026, 10, 8);
     TransactionRecord tx(TransactionType type, int amount, int fee) =>
         TransactionRecord('h$type$amount', now, 1, type, null, amount, fee, const [], const [], 0, now);
-    final totals = HomeWidgetMath.activityTotals([
-      tx(TransactionType.received, 5000, 0),
-      tx(TransactionType.received, 3000, 0),
-      tx(TransactionType.sent, -2000, 150),
-      tx(TransactionType.self, -300, 300),
-    ]);
+    final totals = HomeWidgetMath.activityTotals(
+      _entries([
+        tx(TransactionType.received, 5000, 0),
+        tx(TransactionType.received, 3000, 0),
+        tx(TransactionType.sent, -2000, 150),
+        tx(TransactionType.self, -300, 300),
+      ]),
+    );
     expect(totals.receivedCount, 2);
     expect(totals.receivedSats, 8000);
     expect(totals.sentCount, 1);

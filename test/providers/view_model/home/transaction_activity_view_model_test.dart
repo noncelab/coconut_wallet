@@ -131,6 +131,39 @@ void main() {
     42: [_tx('dd44', TransactionType.received, at: DateTime(2026, 12, 2, 8), amount: 70000)],
   };
 
+  for (final (scope, amount, sent, received) in [
+    (null, -50200, 0, 0),
+    (null, -80200, 30200, 0),
+    ([41], -50200, 50200, 0),
+    ([42], -50200, 0, 50000),
+  ]) {
+    test('홈·인사이트·상세의 내부 이동 집계 일치: scope=$scope, amount=$amount', () {
+      final (model, insights) = _make(
+        [wallet1, wallet2],
+        {
+          41: [
+            _tx('transfer', TransactionType.sent, at: _now, amount: amount),
+            _tx('pending', TransactionType.sent, at: _now, blockHeight: 0),
+            _tx('self', TransactionType.self, at: _now, amount: -300, fee: 300),
+          ],
+          42: [_tx('transfer', TransactionType.received, at: _now, amount: 50000)],
+        },
+        scope: scope,
+      );
+      final state = model.compute();
+      final totals = insights.activityTotals;
+      expect(totals.sentSats, sent);
+      expect(totals.receivedSats, received);
+      expect(totals.organizedFeeSats, scope == null || scope.contains(41) ? 300 : 0);
+      expect(totals.sentCount, state.totals.sentCount);
+      expect(totals.receivedCount, state.totals.receivedCount);
+      expect(totals.sentSats, state.totals.sentSats);
+      expect(totals.receivedSats, state.totals.receivedSats);
+      expect(insights.activityBars.bars, state.bars);
+      expect(insights.data.dailyActivity(walletIds: scope), state.bars);
+    });
+  }
+
   test('splits all transactions in scope into the period and the filtered list', () {
     final (model, _) = _make([wallet1, wallet2], records);
     final state = model.compute();

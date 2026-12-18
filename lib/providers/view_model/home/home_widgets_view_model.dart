@@ -11,6 +11,7 @@ import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/price_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/services/historical_bitcoin_price_service.dart';
+import 'package:coconut_wallet/services/home/activity_detail_math.dart';
 import 'package:coconut_wallet/services/home/home_widget_math.dart';
 import 'package:coconut_wallet/utils/fiat_util.dart';
 import 'package:coconut_wallet/utils/transaction_util.dart';
@@ -315,6 +316,27 @@ class HomeWidgetsViewModel extends ChangeNotifier {
     });
   }
 
+  /// 지갑별 사본을 구분한 채 상세 화면과 같은 정책으로 분류하고 막대와 합계에서 공유한다.
+  List<ActivityEntry> _activityEntries(List<int> ids, DateTime today, int days) {
+    return _cached('activityEntries:$ids:$days:${today.year}-${today.month}-${today.day}', () {
+      final start = DateTime(today.year, today.month, today.day - days + 1);
+      final range = Tuple2(start, today);
+      final selected = [
+        for (final wallet in wallets)
+          if (ids.contains(wallet.id)) (id: wallet.id, name: wallet.name),
+      ];
+      return ActivityDetailMath.entries(
+        wallets: selected,
+        records: {
+          for (final wallet in selected)
+            wallet.id: _walletProvider.getConfirmedTransactionRecordListWithinDateRange([wallet.id], range),
+        },
+        start: start,
+        end: today,
+      );
+    });
+  }
+
   List<HomeDailyActivity> dailyActivity({List<int>? walletIds, int days = defaultDays}) {
     final ids = _idsOf(walletIds);
     final today = now;
@@ -327,9 +349,7 @@ class HomeWidgetsViewModel extends ChangeNotifier {
           days: days,
         );
       }
-      final start = HomeWidgetMath.lastDays(now, days).first;
-      final transactions = _walletProvider.getConfirmedTransactionRecordListWithinDateRange(ids, Tuple2(start, now));
-      return HomeWidgetMath.dailyActivity(transactions, now, days);
+      return HomeWidgetMath.dailyActivity(_activityEntries(ids, today, days), today, days);
     });
   }
 
@@ -346,10 +366,7 @@ class HomeWidgetsViewModel extends ChangeNotifier {
           balance: totalBalance(ids),
         );
       }
-      final start = HomeWidgetMath.lastDays(now, days).first;
-      return HomeWidgetMath.activityTotals(
-        _walletProvider.getConfirmedTransactionRecordListWithinDateRange(ids, Tuple2(start, now)),
-      );
+      return HomeWidgetMath.activityTotals(_activityEntries(ids, today, days));
     });
   }
 
