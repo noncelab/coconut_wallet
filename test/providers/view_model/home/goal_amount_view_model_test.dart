@@ -170,6 +170,15 @@ void main() {
   });
 
   group('집계', () {
+    test('목표 미달 시에만 표시를 99.9%로 제한한다', () {
+      String percent(int sats) => HomeSavingsGoal(balance: sats, target: 100000000).percentText;
+      expect(percent(66666667), '66.7%');
+      expect(percent(99990000), '99.9%');
+      expect(percent(99999999), '99.9%');
+      expect(percent(100000000), '100.0%');
+      expect(percent(150000000), '150.0%');
+    });
+
     test('목표가 있는 지갑만 모아 합산 목표를 만든다', () async {
       await prefs({});
       final model = create(_Source([_share(1, 100, 1000), _share(2, 50, 3000), _share(3, 10, null)]));

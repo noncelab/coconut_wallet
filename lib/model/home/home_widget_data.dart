@@ -147,4 +147,9 @@ class HomeGoalShare {
   HomeSavingsGoal? get goal => hasTarget ? HomeSavingsGoal(balance: balance, target: target!) : null;
 }
 
-String formatGoalPercent(double ratio) => '${(ratio * 100).toStringAsFixed(1)}%';
+String formatGoalPercent(double ratio) {
+  final percent = ratio * 100;
+  // 반올림으로 목표 달성 전에 100.0%가 표시되지 않도록 한다.
+  if (ratio < 1 && percent > 99.9) return '99.9%';
+  return '${percent.toStringAsFixed(1)}%';
+}
