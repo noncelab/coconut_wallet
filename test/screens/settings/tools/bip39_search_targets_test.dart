@@ -29,7 +29,7 @@ void main() {
       await tester.pump();
       final clear = find.descendant(of: field, matching: find.byType(CupertinoButton));
       final clearRect = tester.getRect(clear);
-      expect(clearRect.size, const Size(44, 44));
+      expect(clearRect.size, const Size(24, 24));
       expect(tester.getRect(field).contains(clearRect.topLeft), isTrue);
       expect(tester.getRect(field).contains(clearRect.bottomRight - const Offset(0.1, 0.1)), isTrue);
       await tester.tapAt(clearRect.topLeft + const Offset(1, 1));

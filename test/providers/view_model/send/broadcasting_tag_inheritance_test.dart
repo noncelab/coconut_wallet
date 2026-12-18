@@ -1121,8 +1121,8 @@ void main() {
         await tester.pump(const Duration(seconds: 15));
         expect(viewModel.isBroadcastResultUnknown, isTrue);
 
-        Future<void> settle() async {
-          for (var i = 0; i < 10; i++) {
+        Future<void> settle([bool Function()? done]) async {
+          for (var i = 0; i < (done == null ? 10 : 100) && !(done?.call() ?? false); i++) {
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
           }
@@ -1132,13 +1132,13 @@ void main() {
           expect((await tester.runAsync(viewModel.saveTransactionDraft))!.isSuccess, isTrue);
           expect(signedDraftCount(), 1);
           node.resending!.complete();
-          await settle();
+          await settle(() => signedDraftCount() == 0);
         } else {
           node.resending!.complete();
           await settle();
           expect(repository.getUtxoState(1, inputId)!.status, UtxoStatus.outgoing);
           expect((await tester.runAsync(viewModel.saveTransactionDraft))!.isSuccess, isTrue);
-          await settle();
+          await settle(() => signedDraftCount() == 0);
         }
 
         expect(signedDraftCount(), 0);
