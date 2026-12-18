@@ -68,7 +68,7 @@ class SignedPsbtScannerViewModel {
     /// 시드사이너로 서명한 경우 partial_signatures에 pubkey와 DER signature만 있어 defaultCheckResult 항상 false
     /// 패스포트 프라임은 Input/Output의 BIP32 derivation metadata가 제거되어 있어 defaultCheckResult 항상 false (Global XPUB의 derivation 정보는 유지되어 있음)
     /// 아래 코드는 defaultCheckResult가 false인 경우, 서명 전후 트랜잭션이 동일함을 추가 검사함
-    final tx = signedPsbt.getSignedTransaction(AddressType.p2wpkh);
+    final tx = signedPsbt.getSignedTransaction(AddressType.p2wpkh, allowFinalizedInputs: true);
     for (var inputIndex = 0; inputIndex < tx.inputs.length; inputIndex++) {
       // 1. 서명 검증
       if (!tx.validateEcdsa(inputIndex, TransactionOutput.parse(unsignedPsbt.psbtMap["inputs"][inputIndex]["01"]))) {

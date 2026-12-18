@@ -14,8 +14,9 @@ import 'package:coconut_wallet/screens/wallet_detail/utxo_overview/utxo_total_ba
 import 'package:flutter/material.dart';
 
 String _truncateTagName(String name, int maxLen) {
-  if (name.length <= maxLen) return name;
-  return '${name.substring(0, maxLen)}...';
+  final characters = name.characters;
+  if (characters.length <= maxLen) return name;
+  return '${characters.take(maxLen)}...';
 }
 
 Color _pastelForTag(UtxoTag tag, Color blendColor, [double blend = 0.20]) {

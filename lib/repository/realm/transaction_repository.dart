@@ -255,7 +255,7 @@ class TransactionRepository extends BaseRepository {
     await realm.writeAsync(() {
       // 새 트랜잭션 추가
       if (newTxsToAdd.isNotEmpty) {
-        realm.addAll<RealmTransaction>(newTxsToAdd);
+        realm.addAll<RealmTransaction>(newTxsToAdd.where((tx) => realm.find<RealmTransaction>(tx.id) == null));
       }
       for (final tx in txList) {
         UtxoRepository.clearTxSendStateInWrite(realm, walletId, tx.transactionHash, finalSpend: tx.blockHeight > 0);

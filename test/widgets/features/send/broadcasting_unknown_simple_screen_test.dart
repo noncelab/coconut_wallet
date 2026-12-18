@@ -54,6 +54,8 @@ class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
 
 class _Preferences extends Fake with ChangeNotifier implements PreferenceProvider {
   @override
+  FiatCode get selectedFiat => FiatCode.KRW;
+  @override
   BitcoinUnit get currentUnit => BitcoinUnit.sats;
   @override
   String get language => 'ko';
@@ -65,6 +67,8 @@ class _Connectivity extends Fake with ChangeNotifier implements ConnectivityProv
 }
 
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {
+  @override
+  int? getBitcoinPriceForFiat(FiatCode fiatCode) => null;
   @override
   String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => '';
 }
@@ -334,8 +338,7 @@ void main() {
       await tester.tap(find.text(t.OK));
       await tester.pump(const Duration(milliseconds: 200));
       await tester.binding.handlePopRoute();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
       expect(find.byType(BroadcastingScreen), findsNothing);
       expect(find.text('previous-route'), findsOneWidget);
       final notificationsAfterBack = notifications;

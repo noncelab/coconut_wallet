@@ -168,8 +168,13 @@ void main() {
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);
           await tester.pumpAndSettle();
           expect(
-            tester.getSemantics(find.bySemanticsLabel(label)).getSemanticsData().flagsCollection.isFocused,
-            ui.Tristate.isTrue,
+            tester
+                .getSemantics(find.bySemanticsLabel(label))
+                .getSemanticsData()
+                .flagsCollection
+                .isFocused
+                .toBoolOrNull(),
+            isTrue,
           );
           await tester.sendKeyEvent(LogicalKeyboardKey.delete);
         } else {
@@ -203,13 +208,13 @@ void main() {
       final data = node.getSemanticsData();
       expect(data.label, label);
       expect(data.flagsCollection.isButton, isTrue);
-      expect(data.flagsCollection.isEnabled, isNot(ui.Tristate.none));
-      expect(data.flagsCollection.isEnabled, ui.Tristate.isTrue);
-      expect(data.flagsCollection.isSelected, ui.Tristate.isTrue);
+      expect(data.flagsCollection.isEnabled.toBoolOrNull(), isNotNull);
+      expect(data.flagsCollection.isEnabled.toBoolOrNull(), isTrue);
+      expect(data.flagsCollection.isSelected.toBoolOrNull(), isTrue);
       expect(data.hasAction(SemanticsAction.tap), isTrue);
       var selectedNodes = 0;
       void visit(SemanticsNode node) {
-        if (node.getSemanticsData().flagsCollection.isSelected == ui.Tristate.isTrue) selectedNodes++;
+        if (node.getSemanticsData().flagsCollection.isSelected.toBoolOrNull() == true) selectedNodes++;
         node.visitChildren((child) {
           visit(child);
           return true;
@@ -232,8 +237,8 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       expect(
-        tester.getSemantics(find.bySemanticsLabel(label)).getSemanticsData().flagsCollection.isFocused,
-        ui.Tristate.isTrue,
+        tester.getSemantics(find.bySemanticsLabel(label)).getSemanticsData().flagsCollection.isFocused.toBoolOrNull(),
+        isTrue,
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
@@ -241,8 +246,8 @@ void main() {
       await tester.pumpWidget(host(row(false), theme: theme.value));
       await tester.pumpAndSettle();
       expect(
-        tester.getSemantics(find.bySemanticsLabel(label)).getSemanticsData().flagsCollection.isSelected,
-        ui.Tristate.isFalse,
+        tester.getSemantics(find.bySemanticsLabel(label)).getSemanticsData().flagsCollection.isSelected.toBoolOrNull(),
+        isFalse,
       );
       semantics.dispose();
     });
@@ -295,8 +300,13 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       expect(
-        tester.getSemantics(find.bySemanticsLabel(t.delete)).getSemanticsData().flagsCollection.isFocused,
-        ui.Tristate.isTrue,
+        tester
+            .getSemantics(find.bySemanticsLabel(t.delete))
+            .getSemanticsData()
+            .flagsCollection
+            .isFocused
+            .toBoolOrNull(),
+        isTrue,
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();

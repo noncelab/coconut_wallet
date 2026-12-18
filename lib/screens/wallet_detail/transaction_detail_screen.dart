@@ -48,6 +48,7 @@ import 'package:coconut_wallet/widgets/features/transaction/card/underline_butto
 import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:coconut_wallet/widgets/common/info/highlighted_info_area.dart';
 import 'package:coconut_wallet/screens/common/single_text_field_bottom_sheet.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_sheets.dart';
 import 'package:coconut_wallet/widgets/features/transaction/transaction_note_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
@@ -148,6 +149,10 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
                         CoconutLayout.spacing_500h,
                         _buildAmount(tx),
                         CoconutLayout.spacing_400h,
+                        if (_viewModel.hasCounterpartyInputs(tx)) ...[
+                          _buildPayjoinNote(tx, _getPrefix(tx) != '-'),
+                          CoconutLayout.spacing_300h,
+                        ],
                         if (viewModel.arkTxNote(tx) case final note?) ...[
                           _buildArkTxNote(tx, note),
                           CoconutLayout.spacing_300h,
@@ -462,7 +467,7 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
                 child: Visibility(
                   visible:
                       _viewModel.isSendType!
-                          ? !_viewModel.isArkFill(tx)
+                          ? !_viewModel.hasCounterpartyInputs(tx) && !_viewModel.isArkFill(tx)
                           : (_viewModel.feeBumpingHistoryList?.length ?? 0) < 2,
                   maintainSize: true,
                   maintainAnimation: true,
@@ -654,7 +659,7 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
     final bool isPositive = _getPrefix(tx) != '-';
     final Color amountColor = isPositive ? context.coconutColors.receivingColor : context.coconutColors.sendingColor;
 
-    return GestureDetector(
+    final amount = GestureDetector(
       onTap: _toggleUnit,
       child: Column(
         children: [
@@ -671,6 +676,45 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
           FiatPrice(
             satoshiAmount: tx.amount.abs(),
             textStyle: CoconutTypography.body2_14_Number.setColor(amountColor.withValues(alpha: 0.7)),
+          ),
+        ],
+      ),
+    );
+    return amount;
+  }
+
+  Widget _buildPayjoinNote(TransactionRecord tx, bool isReceive) {
+    final colors = context.coconutColors;
+    final lines = [
+      isReceive ? t.payjoin.tx.receive_explain : t.payjoin.tx.send_explain,
+      if (!isReceive && tx.blockHeight == 0) t.payjoin.tx.fee_bump_unavailable,
+    ];
+    return Container(
+      key: const ValueKey('tx-detail-payjoin'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(t.payjoin.tx.badge, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),
+              GestureDetector(
+                key: const ValueKey('tx-detail-payjoin-info'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => showPayjoinInfoSheet(context, isReceive: isReceive),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Icon(Icons.info_outline_rounded, color: colors.iconSecondary, size: 16),
+                ),
+              ),
+            ],
+          ),
+          CoconutLayout.spacing_100h,
+          Text(
+            lines.join(LocaleSettings.currentLocale == AppLocale.ja ? '' : ' '),
+            style: CoconutTypography.body3_12.setColor(colors.secondaryTextStrong),
           ),
         ],
       ),
@@ -882,6 +926,11 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
     final walletProvider = context.read<WalletProvider>();
     final isOutputMine = walletProvider.containsAddressInAnyWallet;
     final isOutputToMyWallet = walletProvider.containsAddress;
+    final myInputIndexes = <int>{
+      for (var i = 0; i < tx.inputAddressList.length; i++)
+        if (walletProvider.containsAddress(widget.id, tx.inputAddressList[i].address)) i,
+    };
+    final hasMixedInputs = myInputIndexes.isNotEmpty && myInputIndexes.length < tx.inputAddressList.length;
     FlowOutputTapTarget? changeTapTarget;
 
     for (var i = 0; i < tx.outputAddressList.length; i++) {
@@ -936,6 +985,7 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> with 
       changeOutputAmounts: changeOutputAmounts,
       fee: tx.fee,
       currentUnit: _currentUnit,
+      myInputIndexes: hasMixedInputs ? myInputIndexes : const {},
       mode: SendTransactionFlowCardMode.navigable,
       externalOutputTapTargets: externalOutputTapTargets,
       navigableOutputTapTargets: navigableOutputTapTargets,

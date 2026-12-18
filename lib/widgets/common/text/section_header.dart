@@ -39,13 +39,18 @@ class SectionHeader extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: Text(title, style: CoconutTypography.heading4_18_Bold.setColor(colors.primaryText))),
-          if (onMore != null)
-            Semantics(
+          // 더보기가 없어도 제목 줄 높이는 같게
+          Visibility(
+            visible: onMore != null,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: Semantics(
               button: true,
               enabled: moreEnabled,
               child: Transform.translate(
                 offset: const Offset(8, 0),
-                child: switch (moreEnabled) {
+                child: switch (moreEnabled && onMore != null) {
                   true => HomePressableRow(
                     key: headerKey == null ? null : ValueKey(('more', headerKey)),
                     onTap: onMore!,
@@ -55,6 +60,7 @@ class SectionHeader extends StatelessWidget {
                 },
               ),
             ),
+          ),
         ],
       ),
     );

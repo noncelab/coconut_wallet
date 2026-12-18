@@ -84,6 +84,9 @@ class SharedPrefKeys {
   /// 목표 수량 사용 안 함 여부 (지갑별)
   static String walletTargetDisabled(int walletId) => 'WALLET_TARGET_DISABLED_$walletId';
 
+  /// 지갑별 페이조인으로 받기
+  static String payjoinReceiveEnabled(int walletId) => 'PAYJOIN_RECEIVE_ENABLED_$walletId';
+
   /// 지갑별 마지막 재동기화 완료 시각 - Map<walletId, epochMillis> JSON
   static const String kWalletLastResyncMap = "WALLET_LAST_RESYNC_MAP";
 
@@ -109,6 +112,9 @@ class SharedPrefKeys {
 
   /// UTXO 수동선택 모드 여부
   static const String kIsManualUtxoSelectionMode = 'IS_MANUAL_UTXO_SELECTION_MODE';
+
+  /// 보내기와 받기에서 금액을 법정 화폐로도 입력할 수 있게 할지
+  static const String kFiatAmountInput = 'FIAT_AMOUNT_INPUT';
   static const String kDefaultFeeLevel = 'DEFAULT_FEE_LEVEL';
 
   /// 테마 variant

@@ -137,8 +137,8 @@ void main() {
           });
           final data = node.getSemanticsData();
           expect(data.hasAction(SemanticsAction.tap), isTrue);
-          expect(data.flagsCollection.isSelected, isNot(Tristate.none));
-          expect(data.flagsCollection.isSelected == Tristate.isTrue, option.value == selected);
+          expect(data.flagsCollection.isSelected.toBoolOrNull(), isNotNull);
+          expect(data.flagsCollection.isSelected.toBoolOrNull(), option.value == selected);
         }
         final store = nodes.singleWhere(
           (node) => node.getSemanticsData().label == CcosOpenStoreContentSource.intro.ctaLabel,

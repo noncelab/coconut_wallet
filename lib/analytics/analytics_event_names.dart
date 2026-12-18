@@ -25,6 +25,9 @@ class AnalyticsEventNames {
   static const String walletDetailAction = 'wallet_detail_action';
   static const String targetAmountSaved = 'target_amount_saved';
 
+  // 금액 입력: 비트코인 ↔ 법정화폐 입력 단위 바꾸기(⇅)
+  static const String amountInputUnitSwapped = 'amount_input_unit_swapped'; // event
+
   // 지갑 필터
   static const String walletFilterChanged = 'wallet_filter_changed';
 
