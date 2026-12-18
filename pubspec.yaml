@@ -134,6 +134,12 @@ dependency_overrides:
   # Keep the URL launcher compatible with the app's AGP 8.6.0.
   url_launcher_android: 6.3.20
 
+# payjoin 0.26.0 iOS prebuilt has no LC_ENCRYPTION_INFO_64, so App Store Connect rejects it (409). Build from source with Rust instead.
+hooks:
+  user_defines:
+    payjoin:
+      build: source
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
