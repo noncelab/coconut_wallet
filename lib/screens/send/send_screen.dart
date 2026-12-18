@@ -25,6 +25,7 @@ import 'package:coconut_design_system/coconut_design_system.dart'
         CoconutToastLevel,
         CoconutPopup,
         CoconutUnderlinedButton;
+import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart' show isPayjoinUri;
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_pulldown_menu.dart';
@@ -1270,20 +1271,20 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                             }).toList(),
                       )
                       : null,
-              onButtonClicked: () {
-                if (_isHotWalletSigning || !_viewModel.prepareToSend()) return;
+              onButtonClicked: () async {
+                if (_isHotWalletSigning || !_viewModel.canGoNext) return;
                 FocusScope.of(context).unfocus();
-                if (mounted) {
-                  if (isHotWallet) {
-                    _startHotWalletSigning();
-                    return;
-                  }
-                  Navigator.pushNamed(
-                    context,
-                    AppRouteNames.sendConfirm,
-                    arguments: SendConfirmRouteArgs(currentUnit: _viewModel.currentUnit),
-                  );
+                if (_viewModel.payjoinNeedsFallbackConfirm && !await _confirmSendWithoutPayjoin()) return;
+                if (!context.mounted || !_viewModel.prepareToSend()) return;
+                if (isHotWallet) {
+                  _startHotWalletSigning();
+                  return;
                 }
+                Navigator.pushNamed(
+                  context,
+                  AppRouteNames.sendConfirm,
+                  arguments: SendConfirmRouteArgs(currentUnit: _viewModel.currentUnit),
+                );
               },
               isActive: !_isHotWalletSigning && canGoNext,
               text: isHotWallet ? t.sign : t.next,
@@ -2335,7 +2336,22 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
                             : t.send_screen.address_placeholder,
                     isError: isAddressError,
                   );
-                  return field;
+                  if (_viewModel.payjoinUsableFor(index) != true) return field;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      field,
+                      CoconutLayout.spacing_200h,
+                      Padding(
+                        key: const ValueKey('send-payjoin-label'),
+                        padding: const EdgeInsets.only(left: 4),
+                        child: Text(
+                          t.payjoin.label,
+                          style: CoconutTypography.body3_12.setColor(context.coconutColors.secondaryTextStrong),
+                        ),
+                      ),
+                    ],
+                  );
                 },
               ),
               // CoconutLayout.spacing_100h,
@@ -2858,11 +2874,32 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
     );
   }
 
+  Future<bool> _confirmSendWithoutPayjoin() async {
+    var confirmed = false;
+    await showConfirmDialog(
+      context,
+      context.read<PreferenceProvider>().language,
+      t.payjoin.send.cannot_join,
+      t.payjoin.send.low_balance_description,
+      rightButtonText: t.payjoin.send.send_as_normal,
+      onTapRight: () {
+        confirmed = true;
+        Navigator.pop(context);
+      },
+    );
+    if (confirmed) _viewModel.sendWithoutPayjoin();
+    return confirmed;
+  }
+
   void _applyIncomingBitcoinUri(String scannedData, int index) {
+    _viewModel.setPayjoinUri(isPayjoinUri(scannedData) ? scannedData : null, index);
     if (scannedData.toLowerCase().startsWith('bitcoin:')) {
       final bip21Data = parseBip21Uri(scannedData);
       _addressControllerList[index].text = bip21Data.address;
       _viewModel.setAddressText(bip21Data.address, index);
+      if (_viewModel.isPayjoinToSendingWallet(index)) {
+        CoconutToast.showToast(context: context, isVisibleIcon: true, text: t.payjoin.send.same_wallet);
+      }
 
       if (bip21Data.amount != null) {
         _viewModel.setAmountText(bip21Data.amount!, index, validate: false);

@@ -547,6 +547,7 @@ class UtxoRepository extends BaseRepository {
             if (reserved && releaseMatches) _clearCoinAttempts(existingUtxo.id);
           }
         }
+        realm.addAll<RealmUtxo>(newUtxos.where((utxo) => realm.find<RealmUtxo>(utxo.id) == null));
         clearUnusedBroadcasts(realm, walletId, released);
       });
 

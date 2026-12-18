@@ -786,38 +786,47 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen>
       return;
     }
 
-    final int result = _viewModel.resultAmount ?? _viewModel.calculate(input);
-    final billCreatedAtString = _formatBillDateTime(DateTime.now());
+    // 시세가 갱신되거나 팝업이 다시 그려져도 생성 시점의 거래 내역을 유지한다.
+    final isFiat = _viewModel.inputAssetType == InputAssetType.fiat;
+    final result = _viewModel.resultAmount ?? _viewModel.calculate(input);
+    final satsAmount = isFiat ? result : input;
+    final fiat = _viewModel.fiatCode;
+    final btcUnit = _viewModel.currentUnit.symbol;
+    final fiatAmount = _formatFiatResultForDisplay(isFiat ? input : result);
+    final btcAmount = _viewModel.formatSatsResult(satsAmount);
+    final createdAt = _formatBillDateTime(DateTime.now());
     final priceAt = _viewModel.btcPriceAt;
-    final priceSourceStr =
+    final source =
         priceAt == null
             ? _viewModel.priceSourceName
             : '${_viewModel.priceSourceName} · ${_formatBillDateTime(priceAt)}';
-
-    final btcPriceStr = _viewModel.btcPrice?.toThousandsSeparatedString() ?? '-';
-    final fiatAmountStr =
-        _viewModel.inputAssetType == InputAssetType.fiat
-            ? _formatFiatResultForDisplay(input)
-            : _formatFiatResultForDisplay(result);
-    final btcAmountStr =
-        _viewModel.inputAssetType == InputAssetType.fiat
-            ? _viewModel.formatSatsResult(result)
-            : _viewModel.formatSatsResult(input);
-    final premiumRateValueStr = _formatLocaleDecimalText(_premiumController.text);
-    final premiumRateStr = '$premiumRateValueStr%';
-
-    final premiumRate = _parsePremiumRate();
-    // input/result는 통화 최소단위(minor unit) 정수이므로, whole unit(달러/원 등)으로 환산한 뒤 프리미엄을 계산한다.
-    final fiatMinorUnitsAmount = _viewModel.inputAssetType == InputAssetType.fiat ? input : result;
-    final fiatWholeUnitsAmount = fiatMinorUnitsAmount / _viewModel.fiatCode.minorUnitsPerWhole;
-    final double premiumAmount = fiatWholeUnitsAmount * premiumRate / 100;
-
-    // premiumAmount를 BTC 가격으로 변환하여 sats로 표시
-    final btcPrice = _viewModel.btcPrice ?? 0;
-    final premiumSats = btcPrice > 0 ? ((premiumAmount / btcPrice) * 100000000).round() : 0;
-
-    final premiumAmountStr = _formatPremiumAmount(premiumAmount);
-    final premiumSatsStr = premiumSats.toThousandsSeparatedString();
+    final price = _viewModel.btcPrice?.toThousandsSeparatedString() ?? '-';
+    final rate = _formatLocaleDecimalText(_premiumController.text);
+    final (premiumAmount, premiumSats) = _viewModel.calculateBillPremium(input);
+    final premium = _formatPremiumAmount(premiumAmount);
+    final sats = premiumSats.toThousandsSeparatedString();
+    final bill = (
+      inputUnit: isFiat ? fiat.code : btcUnit,
+      inputAmount: isFiat ? fiatAmount : btcAmount,
+      resultUnit: isFiat ? btcUnit : fiat.code,
+      resultAmount: isFiat ? btcAmount : fiatAmount,
+      createdAt: createdAt,
+      referencePrice: '${fiat.symbol} $price / BTC',
+      source: source,
+      rate: '$rate %',
+      premium: '${fiat.symbol} $premium ($sats sats)',
+      satsAmount: satsAmount,
+      copyText: _viewModel.generateTransactionBill(
+        price,
+        source,
+        fiatAmount,
+        btcAmount,
+        createdAt,
+        '$rate%',
+        premium,
+        sats,
+      ),
+    );
 
     vibrateLight();
 
@@ -863,26 +872,10 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen>
                                   ),
                                   CoconutLayout.spacing_900h,
                                   // 입력값
-                                  _buildBillRow(
-                                    _viewModel.inputAssetType == InputAssetType.fiat
-                                        ? _viewModel.fiatCode.code
-                                        : _viewModel.currentUnit.symbol,
-                                    _viewModel.inputAssetType == InputAssetType.fiat
-                                        ? _formatFiatResultForDisplay(input)
-                                        : _viewModel.formatSatsResult(input),
-                                    canCopy: true,
-                                  ),
+                                  _buildBillRow(bill.inputUnit, bill.inputAmount, canCopy: true),
                                   const SizedBox(height: 8),
                                   // 결과값
-                                  _buildBillRow(
-                                    _viewModel.inputAssetType == InputAssetType.fiat
-                                        ? _viewModel.currentUnit.symbol
-                                        : _viewModel.fiatCode.code,
-                                    _viewModel.inputAssetType == InputAssetType.fiat
-                                        ? _viewModel.formatSatsResult(result)
-                                        : _formatFiatResultForDisplay(result),
-                                    canCopy: true,
-                                  ),
+                                  _buildBillRow(bill.resultUnit, bill.resultAmount, canCopy: true),
                                   const SizedBox(height: 24),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(horizontal: 15),
@@ -891,42 +884,27 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen>
                                   const SizedBox(height: 24),
                                   _buildBillRow(
                                     t.utility.p2p_calculator.bill_created_at,
-                                    billCreatedAtString,
+                                    bill.createdAt,
                                     valueLineHeight: 1.0,
                                   ),
                                   const SizedBox(height: 20),
-                                  _buildBillRow(
-                                    t.utility.p2p_calculator.reference_price,
-                                    '${_viewModel.fiatCode.symbol} ${_viewModel.btcPrice?.toThousandsSeparatedString() ?? '-'} / BTC',
-                                  ),
+                                  _buildBillRow(t.utility.p2p_calculator.reference_price, bill.referencePrice),
                                   const SizedBox(height: 2),
-                                  _buildBillSubLine(priceSourceStr),
+                                  _buildBillSubLine(bill.source),
                                   const SizedBox(height: 20),
                                   _buildBillRow(
                                     t.utility.p2p_calculator.transaction_premium,
-                                    '$premiumRateValueStr %',
+                                    bill.rate,
                                     valueLineHeight: 1.0,
                                   ),
                                   const SizedBox(height: 2),
-                                  _buildBillSubLine(
-                                    '${_viewModel.fiatCode.symbol} $premiumAmountStr ($premiumSatsStr sats)',
-                                  ),
+                                  _buildBillSubLine(bill.premium),
                                   CoconutLayout.spacing_800h,
                                 ],
                               ),
                             ),
                           ),
-                          _buildBillActions(
-                            btcPriceStr,
-                            priceSourceStr,
-                            fiatAmountStr,
-                            btcAmountStr,
-                            billCreatedAtString,
-                            premiumRateStr,
-                            premiumAmountStr,
-                            premiumSatsStr,
-                            _viewModel.inputAssetType == InputAssetType.fiat ? result : input,
-                          ),
+                          _buildBillActions(copyText: bill.copyText, satsAmount: bill.satsAmount),
                           CoconutLayout.spacing_500h,
                         ],
                       ),
@@ -1030,17 +1008,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen>
     );
   }
 
-  Widget _buildBillActions(
-    String btcPriceStr,
-    String priceSourceStr,
-    String fiatAmountStr,
-    String btcAmountStr,
-    String billCreatedAt,
-    String premiumRateStr,
-    String premiumAmountStr,
-    String premiumSatsStr,
-    int satsAmount,
-  ) {
+  Widget _buildBillActions({required String copyText, required int satsAmount}) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
       child: Column(
@@ -1049,17 +1017,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen>
             text: t.utility.p2p_calculator.copy_all,
             textStyle: CoconutTypography.body3_12.setColor(context.coconutColors.primaryText),
             onTap: () async {
-              final textToCopy = _viewModel.generateTransactionBill(
-                btcPriceStr,
-                priceSourceStr,
-                fiatAmountStr,
-                btcAmountStr,
-                billCreatedAt,
-                premiumRateStr,
-                premiumAmountStr,
-                premiumSatsStr,
-              );
-              await ClipboardCopyUtil.copyWithToast(context, text: textToCopy);
+              await ClipboardCopyUtil.copyWithToast(context, text: copyText);
             },
           ),
           CoconutLayout.spacing_200h,

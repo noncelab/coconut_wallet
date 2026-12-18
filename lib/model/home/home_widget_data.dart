@@ -10,6 +10,7 @@ class HomeRecentTransaction {
   final TransactionType type;
   final TransactionStatus? status;
   final String? txHash;
+  final bool isPayjoin;
 
   const HomeRecentTransaction({
     required this.walletId,
@@ -19,6 +20,7 @@ class HomeRecentTransaction {
     required this.type,
     this.status,
     this.txHash,
+    this.isPayjoin = false,
   });
 }
 

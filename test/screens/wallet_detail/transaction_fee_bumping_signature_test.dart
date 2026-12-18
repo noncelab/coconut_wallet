@@ -547,8 +547,7 @@ void main() {
     Finder inDialog(Finder finder) => find.descendant(of: find.byType(Dialog), matching: finder);
 
     Future<void> settle(WidgetTester tester) async {
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
     }
 
     void expectServerGuide() {

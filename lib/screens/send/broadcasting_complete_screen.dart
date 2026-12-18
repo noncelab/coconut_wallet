@@ -29,7 +29,18 @@ class BroadcastingCompleteScreen extends StatefulWidget {
   final String txHash;
   final bool animateEntry;
 
-  const BroadcastingCompleteScreen({super.key, required this.id, required this.txHash, this.animateEntry = false});
+  /// Replaces the default title, e.g. to say whether a payjoin happened.
+  final String? title;
+  final String? description;
+
+  const BroadcastingCompleteScreen({
+    super.key,
+    required this.id,
+    required this.txHash,
+    this.animateEntry = false,
+    this.title,
+    this.description,
+  });
 
   @override
   State<BroadcastingCompleteScreen> createState() => _BroadcastingCompleteScreenState();
@@ -92,9 +103,22 @@ class _BroadcastingCompleteScreenState extends State<BroadcastingCompleteScreen>
                   SvgPicture.asset(CommonStateIconPath.completionCheck),
                 CoconutLayout.spacing_400h,
                 Text(
-                  t.broadcasting_complete_screen.complete,
+                  widget.title ?? t.broadcasting_complete_screen.complete,
                   style: CoconutTypography.heading4_18_Bold.setColor(context.coconutColors.primaryText),
                 ),
+                if (widget.description != null) ...[
+                  CoconutLayout.spacing_200h,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      LocaleSettings.currentLocale == AppLocale.ko
+                          ? TextUtils.preventLineBreakInsideWords(widget.description!)
+                          : widget.description!,
+                      textAlign: TextAlign.center,
+                      style: CoconutTypography.body2_14.setColor(context.coconutColors.secondaryText),
+                    ),
+                  ),
+                ],
                 CoconutLayout.spacing_400h,
                 _CompletionEntryTransition(visible: _showEntryActions, child: _buildMemoInputField()),
                 if (!_memoFocusNode.hasFocus && _memoController.text.isNotEmpty)
@@ -225,10 +249,10 @@ class _BroadcastingCompleteScreenState extends State<BroadcastingCompleteScreen>
       },
       child: IntrinsicWidth(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: Sizes.size12, vertical: Sizes.size4),
+          padding: const EdgeInsets.symmetric(horizontal: Sizes.size16, vertical: Sizes.size4),
           decoration: BoxDecoration(
             color: context.coconutColors.inputSurface,
-            borderRadius: BorderRadius.circular(Sizes.size24),
+            borderRadius: BorderRadius.circular(100),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -264,10 +288,10 @@ class _BroadcastingCompleteScreenState extends State<BroadcastingCompleteScreen>
       maintainState: true,
       child: IntrinsicWidth(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: Sizes.size12, vertical: Sizes.size4),
+          padding: const EdgeInsets.symmetric(horizontal: Sizes.size16, vertical: Sizes.size4),
           decoration: BoxDecoration(
             color: context.coconutColors.inputSurface,
-            borderRadius: BorderRadius.circular(Sizes.size24),
+            borderRadius: BorderRadius.circular(100),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -313,14 +337,14 @@ class _BroadcastingCompleteScreenState extends State<BroadcastingCompleteScreen>
     return Padding(
       padding: const EdgeInsets.all(Sizes.size4),
       child: RippleEffect(
-        borderRadius: Sizes.size14,
+        borderRadius: 100,
         onTap: () {
           _memoController.text = text;
         },
         child: Container(
-          padding: const EdgeInsets.all(Sizes.size8),
+          padding: const EdgeInsets.symmetric(horizontal: Sizes.size16, vertical: Sizes.size8),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Sizes.size14),
+            borderRadius: BorderRadius.circular(100),
             border: Border.all(width: 1, color: context.coconutColors.border),
           ),
           child: Text(text, style: CoconutTypography.body2_14.setColor(context.coconutColors.secondaryTextStrong)),

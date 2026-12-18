@@ -65,7 +65,9 @@ import 'package:coconut_wallet/screens/wallet_detail/wallet_info/multisig_setup_
 import 'package:coconut_wallet/screens/wallet_detail/wallet_info/taproot_setup_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/wallet_info/taproot_spend_type_bottom_sheet.dart';
 import 'package:coconut_wallet/utils/mfp_format.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:flutter/material.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_sheets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
@@ -303,6 +305,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
             Provider.of<WalletProvider>(context, listen: false),
             Provider.of<NodeProvider>(context, listen: false),
             widget.walletType,
+            payjoinSessions: Provider.of<PayjoinSessionManager>(context, listen: false),
           ),
       child: Consumer<WalletInfoViewModel>(
         builder: (innerContext, viewModel, child) {
@@ -374,6 +377,7 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
                     ),
                   ),
               ]),
+            _section(t.payjoin.info.section, _buildPayjoinRows(viewModel)),
             _section(t.wallet_info_screen.section_details, _buildDetailRows(context, viewModel)),
             if (viewModel.isBitBox02Wallet || viewModel.isTrezorWallet)
               _section(t.wallet_info_screen.connected_hardware_wallet.title, _buildHardwareWalletRows(viewModel)),
@@ -440,6 +444,82 @@ class _WalletInfoScreenState extends State<WalletInfoScreen> {
         ),
       ),
     );
+  }
+
+  List<Widget> _buildPayjoinRows(WalletInfoViewModel viewModel) {
+    final colors = context.coconutColors;
+    final blocker = viewModel.payjoinBlocker;
+    final isOn = viewModel.isPayjoinReceiveOn;
+    final infoButton = GestureDetector(
+      key: const ValueKey('payjoin-info-about'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showPayjoinInfoSheet(context, isReceive: true),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Icon(Icons.info_outline_rounded, color: colors.iconSecondary, size: 18),
+      ),
+    );
+    final toggle = CoconutSwitch(
+      key: const ValueKey('payjoin-receive-setting'),
+      scale: 0.7,
+      isOn: isOn,
+      activeTrackColor: colors.switchActiveTrack,
+      activeThumbColor: colors.switchActiveThumb,
+      inactiveTrackColor: colors.switchInactiveTrack,
+      inactiveThumbColor: colors.switchInactiveThumb,
+      onChanged: (on) => _setPayjoinReceive(viewModel, on),
+    );
+    return [
+      if (blocker == null)
+        _walletInfoMenu(
+          title: t.payjoin.info.receive_with,
+          titleTrailing: infoButton,
+          trailing: toggle,
+          showArrowRight: false,
+        )
+      else
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          t.payjoin.info.receive_with,
+                          style: CoconutTypography.body2_14.setColor(colors.tertiaryText),
+                        ),
+                        const SizedBox(width: 2),
+                        infoButton,
+                      ],
+                    ),
+                    CoconutLayout.spacing_100h,
+                    Text(
+                      payjoinUnavailableText(blocker),
+                      style: CoconutTypography.body3_12.setColor(colors.tertiaryText),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: _trailingGap),
+              IgnorePointer(child: Opacity(opacity: 0.3, child: toggle)),
+            ],
+          ),
+        ),
+      if (isOn) _walletInfoMenu(title: t.payjoin.info.servers, onPressed: () => showPayjoinServersSheet(context)),
+    ];
+  }
+
+  Future<void> _setPayjoinReceive(WalletInfoViewModel viewModel, bool on) async {
+    if (viewModel.payjoinBlocker != null) return;
+    if (on) {
+      final agreed = await showPayjoinConsentSheet(context, needsSignature: viewModel.payjoinReceiveNeedsSignature);
+      if (!agreed || !mounted) return;
+    }
+    await viewModel.setPayjoinReceiveOn(on);
   }
 
   List<Widget> _buildDetailRows(BuildContext context, WalletInfoViewModel viewModel) {
