@@ -1,6 +1,6 @@
 # Coconut patch to bark_bitcoin
 
-This is `bark_bitcoin 0.30.0+bark-0.9.2` from pub.dev (without its `example/`), with these changes.
+This is `bark_bitcoin 0.30.1+bark-0.9.3` from pub.dev (without its `example/`), with these changes.
 
 ## Logcat logger (`rust/src/lib.rs`, `rust/Cargo.toml`)
 
@@ -30,15 +30,6 @@ thread logs, usually a tokio worker. The Dart bindings implement that callback w
 `barkAttachPrintLogger()` aborts the process with SIGABRT on the first log record (in
 `Wallet.open`, from `bark_ffi::muniffi::db::open_sqlite_db`). Don't call `setLogger` with this
 patch: the `log` crate accepts a single logger per process.
-
-## rustls crypto provider (`rust/src/lib.rs`, `rust/Cargo.toml`)
-
-bark 0.9.2's dependencies turn on both rustls providers: `ureq` (default features, via
-`bark-bitcoin-ext`) enables aws-lc-rs and `reqwest` enables ring. With both on, rustls can't pick a
-process default, so the first https connection to the Ark server panics in
-`server_rpc::client::transport::create_endpoint` and the process aborts (`panic = "abort"`). bark's
-CLI installs ring itself; bark-ffi doesn't. The library now installs ring when it is loaded
-(`.init_array`, `__mod_init_func` on Apple platforms). Plain http servers (local regtest) never hit it.
 
 ## Error messages (`lib/src/generated/bark.dart`)
 

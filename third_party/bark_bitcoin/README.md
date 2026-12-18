@@ -30,7 +30,7 @@ Or add it to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  bark_bitcoin: ^0.30.0+bark-0.9.2
+  bark_bitcoin: ^0.30.1+bark-0.9.3
 ```
 
 The first build compiles the whole Rust dependency tree and takes a few minutes. Later builds are cached.
