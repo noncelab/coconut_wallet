@@ -176,6 +176,47 @@ void main() {
       });
     }
 
+    test('한 지갑의 무한대 값이 다른 지갑의 저장을 막지 않고 정상 필드는 유지된다', () async {
+      final raw =
+          '{"1":{"target":100},"2":{"target":1e999,"disabled":true},'
+          '"3":{"target":10,"plan":${jsonEncode(savedPlan)},"extra":[-1e999,5]}}';
+      await preferences.sharedPrefs.setString(key, raw);
+      expect(preferences.getWalletTargetSats(2), isNull);
+      expect(preferences.sharedPrefs.containsKey(backup), isFalse);
+      await preferences.updateWalletTarget(1, 200);
+      await preferences.sharedPrefs.reload();
+      expect(preferences.sharedPrefs.get(backup), raw);
+      expect(preferences.getWalletTargetSats(1), 200);
+      expect(preferences.isWalletTargetDisabled(2), isTrue);
+      expect(preferences.getWalletTargetSats(3), 10);
+      expect(preferences.walletSavingPlans()[3]?.toJson(), savedPlan);
+      expect(jsonDecode(preferences.sharedPrefs.getString(key)!)['3']['extra'], [null, 5]);
+    });
+
+    test('손상된 지갑 자체를 고칠 때도 백업에 실패하면 원본을 유지한다', () async {
+      const raw = '{"2":{"target":1e999}}';
+      await preferences.sharedPrefs.setString(key, raw);
+      store.rejectedKey = 'flutter.$backup';
+      await expectLater(preferences.updateWalletTarget(2, 20), throwsStateError);
+      expect(preferences.sharedPrefs.get(key), raw);
+      store.rejectedKey = null;
+      await preferences.updateWalletTarget(2, 20);
+      expect(preferences.sharedPrefs.get(backup), raw);
+      expect(preferences.getWalletTargetSats(2), 20);
+    });
+
+    test('이전 형식의 계획에 무한대가 있어도 정상 목표와 계획은 이관된다', () async {
+      await initialize(target: 10);
+      final raw = '{"1":${jsonEncode(savedPlan)},"2":{"target":1e999}}';
+      await preferences.sharedPrefs.setString(SharedPrefKeys.kWalletSavingPlans, raw);
+      await preferences.updateWalletTarget(3, 30);
+      await preferences.sharedPrefs.reload();
+      expect(preferences.sharedPrefs.get(backup), raw);
+      expect(preferences.walletSavingPlans()[1]?.toJson(), savedPlan);
+      expect(preferences.getWalletTargetSats(2), 7);
+      expect(preferences.getWalletTargetSats(3), 30);
+    });
+
     test('계획 저장과 지갑 삭제도 각각 첫 복구 작업이 될 수 있다', () async {
       await preferences.sharedPrefs.setString(key, 'broken');
       await preferences.saveWalletPlan(1, SavingPlan.fromJson(savedPlan));

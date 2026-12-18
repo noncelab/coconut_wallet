@@ -198,14 +198,14 @@ class SharedPrefsRepository {
         key.startsWith(SharedPrefKeys.walletTargetDisabledPrefix),
   );
 
-  Map<String, dynamic> _legacyGoals() {
+  Map<String, dynamic> _legacyGoals({Object? Function(Object?, Object?)? planReviver}) {
     final goals = <String, dynamic>{};
     Map<String, dynamic> row(String id) => goals.putIfAbsent(id, () => <String, dynamic>{});
     Map<String, dynamic> readMap(String key) {
       final raw = _sharedPrefs.get(key);
       if (raw is! String || raw.isEmpty) return {};
       try {
-        final decoded = jsonDecode(raw);
+        final decoded = jsonDecode(raw, reviver: key == SharedPrefKeys.kWalletSavingPlans ? planReviver : null);
         if (decoded is Map<String, dynamic>) return decoded;
       } on FormatException {
         // 손상된 계획이 다른 목표의 조회·수정을 막지 않게 한다.
@@ -236,11 +236,11 @@ class SharedPrefsRepository {
   }
 
   /// 키가 없으면 이전 형식을 읽고, 통합 레코드가 손상된 경우에만 null을 반환한다.
-  Map<String, dynamic>? _decodeGoals(Object? raw) {
-    if (raw == null) return _legacyGoals();
+  Map<String, dynamic>? _decodeGoals(Object? raw, {Object? Function(Object?, Object?)? reviver}) {
+    if (raw == null) return _legacyGoals(planReviver: reviver);
     if (raw is! String) return null;
     try {
-      final decoded = jsonDecode(raw);
+      final decoded = jsonDecode(raw, reviver: reviver);
       return decoded is Map<String, dynamic> ? decoded : null;
     } on FormatException {
       return null;
@@ -282,7 +282,20 @@ class SharedPrefsRepository {
   Future<void> _writeGoals(void Function(Map<String, dynamic> goals) edit) async {
     const key = SharedPrefKeys.kWalletGoalsV1;
     final previous = _sharedPrefs.get(key);
-    final decoded = _decodeGoals(previous);
+    // 1e999 등은 디코딩 시 무한대가 되어 다시 인코딩할 수 없다.
+    // 편집 전에 중첩된 값까지 검사해 해당 숫자만 비우고 원본은 백업한다.
+    Object? backup;
+    final decoded = _decodeGoals(
+      previous,
+      reviver: (_, value) {
+        if (value is double && !value.isFinite) {
+          backup ??= previous ?? _sharedPrefs.get(SharedPrefKeys.kWalletSavingPlans);
+          return null;
+        }
+        return value;
+      },
+    );
+    if (decoded == null) backup = previous;
     final before = decoded ?? <String, dynamic>{};
     final next = Map<String, dynamic>.of(before);
     edit(next);
@@ -291,7 +304,7 @@ class SharedPrefsRepository {
     _beforeGoalWrite = before;
     try {
       // 읽기만 할 때는 복구하지 않는다. 최근 손상 원본의 백업이 성공해야 새 레코드를 쓴다.
-      if (decoded == null && !await _writeGoalRecord(SharedPrefKeys.kWalletGoalsCorruptBackup, previous!)) {
+      if (backup != null && !await _writeGoalRecord(SharedPrefKeys.kWalletGoalsCorruptBackup, backup!)) {
         throw StateError('Failed to back up wallet goals');
       }
       if (!await _sharedPrefs.setString(key, encoded)) throw StateError('Failed to save wallet goals');
