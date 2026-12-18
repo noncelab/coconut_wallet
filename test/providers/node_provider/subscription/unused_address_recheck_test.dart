@@ -45,6 +45,12 @@ const _descriptor =
 
 /// 작은 일렉트럼 서버. 구독 콜백은 SocketManager처럼 스크립트 해시 → 지갑 id 맵으로 두고, 조회 횟수를 센다.
 class _FakeElectrum extends Fake implements ElectrumService {
+  @override
+  int observationEpoch = 0;
+  @override
+  int broadcastsInFlight = 0;
+  @override
+  final broadcastsByTxid = <String, int>{};
   final txs = <String, Transaction>{};
   final heights = <String, int>{};
   final callbacks = <String, Map<int, Function(String, String?)>>{};

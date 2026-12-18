@@ -1,6 +1,6 @@
 # Store locale mapping
 
-Use these five localizations for both `mainnet` and `regtest`.
+Use these six localizations for both `mainnet` and `regtest`.
 
 | Language | Source key | App Store locale | Play Store locale |
 |---|---|---|---|
@@ -9,6 +9,7 @@ Use these five localizations for both `mainnet` and `regtest`.
 | Japanese | `ja` | `ja` | `ja-JP` |
 | Spanish (Spain) | `es` | `es-ES` | `es-ES` |
 | German | `de` | `de-DE` | `de-DE` |
+| Thai | `th` | `th` | `th` |
 
 ## Output patterns
 

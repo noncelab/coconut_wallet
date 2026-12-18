@@ -1,3 +1,10 @@
+import 'package:coconut_wallet/screens/payjoin/payjoin_receive_sign_flow.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_status_mark.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_receive_status.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_original_broadcaster.dart';
+import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
+import 'package:coconut_wallet/providers/view_model/wallet_detail/payjoin_wallet_status_view_model.dart';
 import 'package:coconut_wallet/widgets/features/wallet/card/wallet_security_banner.dart';
 import 'dart:math' as math;
 
@@ -40,6 +47,7 @@ import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/activity_widget_views.dart';
+import 'package:coconut_wallet/widgets/features/home/widgets/home_widget_parts.dart';
 import 'package:coconut_wallet/widgets/features/home/widgets/utxo_summary_view.dart';
 import 'package:coconut_wallet/widgets/features/wallet/card/wallet_card.dart';
 import 'package:coconut_wallet/widgets/features/wallet/card/wallet_card_background.dart';
@@ -56,6 +64,7 @@ import 'package:coconut_wallet/services/home/home_widget_math.dart';
 import 'package:coconut_wallet/widgets/wallet_balance_history_chart.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
+import 'package:coconut_wallet/widgets/common/text/section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
@@ -93,6 +102,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
 
   late final WalletCardDetailViewModel _viewModel;
   late final AnalyticsService _analyticsService;
+  late final PayjoinWalletStatusViewModel _payjoinStatus;
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _recentTransactionsKey = GlobalKey();
   late final AnimationController _recentHighlightController;
@@ -116,6 +126,16 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
       preferenceProvider: context.read<PreferenceProvider>(),
       priceProvider: context.read<PriceProvider>(),
       appearanceProvider: context.readWalletAppearance(),
+    );
+    _payjoinStatus = PayjoinWalletStatusViewModel(
+      walletId: _viewModel.focusedWallet.id,
+      sessions: context.read<PayjoinSessionManager>(),
+      wallets: context.read<WalletProvider>(),
+      walletUpdates: Listenable.merge([
+        context.read<NodeProvider>(),
+        context.read<NodeProvider>().currentBlockNotifier,
+      ]),
+      originalBroadcaster: _originalBroadcaster(),
     );
     _pagePosition.value = _viewModel.focusedIndex.toDouble();
     _scrollController.addListener(_updateCollapseProgress);
@@ -192,6 +212,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
     _pagePosition.dispose();
     _carouselMoving.dispose();
     _viewModel.dispose();
+    _payjoinStatus.dispose();
     super.dispose();
   }
 
@@ -342,6 +363,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
                   onFocusChanged: (wallet) {
                     vibrateExtraLight();
                     viewModel.focusWallet(wallet.id);
+                    _payjoinStatus.focus(wallet.id);
                     widget.onFocusChanged?.call(wallet.id);
                   },
                   onScrollActivityChanged: (moving) => _carouselMoving.value = moving,
@@ -388,6 +410,16 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
                                     )
                                     : const SizedBox.shrink(key: Key('wallet-detail-vault-hidden')),
                           ),
+                        ),
+                      ),
+                      AnimatedSize(
+                        clipBehavior: Clip.none,
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeInOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: ListenableBuilder(
+                          listenable: _payjoinStatus,
+                          builder: (context, _) => _buildPayjoinStatus(),
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -696,59 +728,8 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
     VoidCallback? onMore,
     bool moreEnabled = true,
   }) => _onBackground(
-    Builder(
-      builder:
-          (context) => _buildSectionHeader(context, key: key, title: title, onMore: onMore, moreEnabled: moreEnabled),
-    ),
+    Builder(builder: (context) => SectionHeader(key: key, title: title, onMore: onMore, moreEnabled: moreEnabled)),
   );
-
-  Widget _buildSectionHeader(
-    BuildContext context, {
-    Key? key,
-    required String title,
-    VoidCallback? onMore,
-    required bool moreEnabled,
-  }) {
-    final colors = context.coconutColors;
-    final moreColor = moreEnabled ? colors.primaryText : colors.mutedText;
-    return Padding(
-      key: key,
-      padding: const EdgeInsets.fromLTRB(4, 0, 0, 6),
-      child: Row(
-        children: [
-          Expanded(child: Text(title, style: CoconutTypography.heading4_18_Bold.setColor(colors.primaryText))),
-          if (onMore != null)
-            Semantics(
-              button: true,
-              enabled: moreEnabled,
-              child: Transform.translate(
-                offset: const Offset(8, 0),
-                child: InkWell(
-                  key: key == null ? null : ValueKey(('more', key)),
-                  onTap: moreEnabled ? onMore : null,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Row(
-                      children: [
-                        Text(t.view_more, style: CoconutTypography.body2_14.setColor(moreColor)),
-                        const SizedBox(width: 6),
-                        SvgPicture.asset(
-                          CommonNavigationIconPath.arrowRight,
-                          width: 7,
-                          height: 12,
-                          colorFilter: ColorFilter.mode(moreColor, BlendMode.srcIn),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 
   Widget _buildMoveToVault(BuildContext context) {
     final colors = context.coconutColors;
@@ -795,6 +776,154 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
       ),
     );
   }
+
+  /// 최근 거래 아이콘 폭과 같게
+  static const double _payjoinLeadingWidth = 30;
+
+  Widget _buildPayjoinStatus() {
+    final status = _payjoinStatus;
+    final colors = context.coconutColors;
+    final panels = <Widget>[
+      for (final receive in status.receives)
+        if (receive.phase case final phase?)
+          KeyedSubtree(
+            key: ValueKey(('payjoin-receive', receive.sessionId)),
+            child: PayjoinReceiveStatusPanel(
+              phase: phase,
+              signRemaining: receive.signRemaining,
+              signing: receive.isSigning,
+              onSign: () => signPayjoinReceive(context, receive),
+              onRetry: _openReceive,
+              onStop: receive.stop,
+              framed: false,
+              leadingWidth: _payjoinLeadingWidth,
+            ),
+          ),
+      for (final sendId in status.interruptedSends)
+        KeyedSubtree(
+          key: ValueKey(('payjoin-send', sendId)),
+          child: PayjoinStatusPanel(
+            key: const ValueKey('payjoin-send-interrupted'),
+            leading:
+                status.isSendingOriginal(sendId)
+                    ? PayjoinStatusMark.loading(color: colors.warning)
+                    : PayjoinStatusMark.icon(Icons.info_outline_rounded, color: colors.warning),
+            title: t.payjoin.send.interrupted,
+            hint: t.payjoin.send.interrupted_hint,
+            action:
+                status.isSendingOriginal(sendId)
+                    ? null
+                    : PayjoinStatusPanelAction(
+                      key: const ValueKey('payjoin-send-now'),
+                      text: t.payjoin.send.send_now,
+                      onPressed: () => _confirmSendInterruptedOriginal(sendId),
+                    ),
+            framed: false,
+            leadingWidth: _payjoinLeadingWidth,
+          ),
+        ),
+    ];
+    return _fadePayjoinPanel(
+      panels.isEmpty
+          ? null
+          : Column(
+            key: const Key('wallet-detail-payjoin-section'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _sectionHeader(
+                context,
+                key: const Key('wallet-detail-payjoin-header'),
+                title: t.wallet_detail_screen.payjoin_in_progress,
+              ),
+              _lifted(
+                DecoratedBox(
+                  key: const Key('wallet-detail-payjoin-card'),
+                  decoration: BoxDecoration(
+                    color: HomeCardSurface.of(context),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      children: [
+                        for (final (index, panel) in panels.indexed) ...[
+                          if (index > 0)
+                            Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 16),
+                              height: 1,
+                              color: colors.divider,
+                            ),
+                          panel,
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                radius: 20,
+              ),
+              const SizedBox(height: 4),
+            ],
+          ),
+    );
+  }
+
+  PayjoinOriginalBroadcaster _originalBroadcaster() {
+    final node = context.read<NodeProvider>();
+    final utxos = context.read<UtxoRepository>();
+    return PayjoinOriginalBroadcaster(
+      broadcast: node.broadcast,
+      isOnNode: (txHash) async => (await node.getTransaction(txHash)).isSuccess,
+      markInputsOutgoing: utxos.markUnspentInputsAsOutgoing,
+    );
+  }
+
+  Future<void> _confirmSendInterruptedOriginal(String sessionId) async {
+    final send = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => CoconutPopup(
+            languageCode: dialogContext.read<PreferenceProvider>().language,
+            title: t.payjoin.send.send_now_title,
+            description: t.payjoin.send.send_now_description,
+            leftButtonText: t.cancel,
+            onTapLeft: () => Navigator.pop(dialogContext, false),
+            rightButtonText: t.send,
+            onTapRight: () => Navigator.pop(dialogContext, true),
+          ),
+    );
+    if (send != true || !mounted) return;
+    final sent = await _payjoinStatus.sendInterruptedOriginal(sessionId);
+    if (!sent && mounted) {
+      CoconutToast.showToast(
+        context: context,
+        text: t.payjoin.send.send_now_failed,
+        isVisibleIcon: true,
+        level: CoconutToastLevel.warning,
+      );
+    }
+  }
+
+  /// 나타날 때는 자리를 편 뒤 보이고, 사라질 때는 흐려진 뒤 자리를 접는다
+  Widget _fadePayjoinPanel(Widget? panel) => AnimatedSwitcher(
+    duration: const Duration(milliseconds: 500),
+    reverseDuration: const Duration(milliseconds: 250),
+    switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+    switchOutCurve: Curves.easeInOut,
+    layoutBuilder:
+        (current, previous) => Stack(
+          alignment: Alignment.topCenter,
+          clipBehavior: Clip.none,
+          children: [...previous, if (current != null) current],
+        ),
+    child:
+        panel == null
+            ? const SizedBox.shrink(key: ValueKey('payjoin-panel-hidden'))
+            : Padding(
+              key: const ValueKey('payjoin-panel-shown'),
+              padding: const EdgeInsets.only(top: 20),
+              child: panel,
+            ),
+  );
 
   Widget _buildSecurityWarning(WalletDetailViewModel detail, {ValueChanged<double>? onHeightChanged}) {
     final isAppLockEnabled = context.watch<AuthProvider>().isAuthEnabled;

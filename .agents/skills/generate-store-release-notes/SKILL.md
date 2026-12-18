@@ -16,7 +16,7 @@ Generate store-ready release-note files from the Korean source without inferring
 5. Read [references/locales.md](references/locales.md) for the exact locale and output mapping.
 6. Preserve facts, feature scope, bullet structure, product names, and technical terms. Do not add features, benefits, fixes, dates, versions, headings, emoji, or marketing claims that are absent from the Korean source.
 7. Lightly polish the Korean text only when needed for natural store copy. Keep the user's meaning and level of certainty.
-8. Translate into US English, Japanese, Spain Spanish, and German. Prefer natural app-update language over literal word order. Keep established names such as `Coconut Wallet`, `Bitcoin`, `PSBT`, `Trezor`, `BitBox02`, `Mainnet`, and `Regtest` unchanged unless the source explicitly localizes them.
+8. Translate into US English, Japanese, Spain Spanish, German, and Thai. Prefer natural app-update language over literal word order. Keep established names such as `Coconut Wallet`, `Bitcoin`, `PSBT`, `Trezor`, `BitBox02`, `Mainnet`, and `Regtest` unchanged unless the source explicitly localizes them.
 9. Keep every locale at 500 Unicode characters or fewer so the same content is accepted by Google Play. If faithful content cannot fit, stop and propose a shorter Korean source instead of silently omitting information.
 10. For every selected flavor, read the next Android version code and expected paths by running the following command once per flavor. Complete this preflight for all selected flavors before modifying any output:
 

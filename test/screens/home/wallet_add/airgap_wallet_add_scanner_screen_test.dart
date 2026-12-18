@@ -624,7 +624,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // 안내 글은 조각을 이어 붙인다. 영어 어순 언어(en·es·de·th)는 "선택" 뒤에 메뉴 이름, 한국어 어순 언어(ko·ja)는 메뉴 이름
+  // 안내 글은 조각을 이어 붙인다. 영어 어순 언어(en·es·de·th·id)는 "선택" 뒤에 메뉴 이름, 한국어 어순 언어(ko·ja)는 메뉴 이름
   // 뒤에 "선택"이 온다. 조각의 문구가 아니라 붙이는 순서만 본다
   for (final language in AppLanguage.values) {
     testWidgets('SeedSigner guide in ${language.code} puts the menu name '
@@ -652,32 +652,34 @@ void main() {
     });
   }
 
-  // 태국어 조각이 코드가 붙이는 자리에 맞는지 화면에 나온 안내 글로 본다: 공백이 겹치지 않고 "เลือก"가 거듭 나오지 않는다
-  for (final (source, marker) in <(WalletImportSource, String Function())>[
-    (WalletImportSource.seedSigner, () => t.wallet_add_scanner_screen.guide_seedsigner.step6),
-    (WalletImportSource.keystone, () => t.wallet_add_scanner_screen.guide_keystone.step0),
-    (WalletImportSource.jade, () => t.wallet_add_scanner_screen.guide_jade.step0_preposition),
-    (WalletImportSource.coldCard, () => t.wallet_add_scanner_screen.guide_coldcard.step4_preposition),
-    (WalletImportSource.krux, () => t.wallet_add_scanner_screen.guide_krux.step0),
-    (WalletImportSource.passport, () => t.wallet_add_scanner_screen.guide_passport.note),
-  ]) {
-    testWidgets('Thai ${source.name} guide joins its parts with single spaces', (tester) async {
-      final harness = _Harness();
-      await harness.mount(tester, source: source, language: AppLanguage.th);
-      final select = RegExp.escape(t.wallet_add_scanner_screen.select);
+  // 태국어·인도네시아어 조각이 코드가 붙이는 자리에 맞는지 화면에 나온 안내 글로 본다: 공백이 겹치지 않고 "선택"이 거듭 나오지 않는다
+  for (final language in [AppLanguage.th, AppLanguage.id]) {
+    for (final (source, marker) in <(WalletImportSource, String Function())>[
+      (WalletImportSource.seedSigner, () => t.wallet_add_scanner_screen.guide_seedsigner.step6),
+      (WalletImportSource.keystone, () => t.wallet_add_scanner_screen.guide_keystone.step0),
+      (WalletImportSource.jade, () => t.wallet_add_scanner_screen.guide_jade.step0_preposition),
+      (WalletImportSource.coldCard, () => t.wallet_add_scanner_screen.guide_coldcard.step4_preposition),
+      (WalletImportSource.krux, () => t.wallet_add_scanner_screen.guide_krux.step0),
+      (WalletImportSource.passport, () => t.wallet_add_scanner_screen.guide_passport.note),
+    ]) {
+      testWidgets('${language.code} ${source.name} guide joins its parts with single spaces', (tester) async {
+        final harness = _Harness();
+        await harness.mount(tester, source: source, language: language);
+        final select = RegExp.escape(t.wallet_add_scanner_screen.select);
 
-      final guides =
-          tester
-              .widgetList<RichText>(find.byType(RichText))
-              .map((richText) => richText.text.toPlainText())
-              .where((text) => text.contains(marker()))
-              .toList();
-      expect(guides, hasLength(1));
-      expect(guides.single, contains(t.wallet_add_scanner_screen.select));
-      for (final line in guides.single.split('\n')) {
-        expect(line.trim(), isNot(matches(RegExp(' {2,}|$select\\s*$select'))), reason: '"$line"');
-      }
-      expect(tester.takeException(), isNull);
-    });
+        final guides =
+            tester
+                .widgetList<RichText>(find.byType(RichText))
+                .map((richText) => richText.text.toPlainText())
+                .where((text) => text.contains(marker()))
+                .toList();
+        expect(guides, hasLength(1));
+        expect(guides.single, contains(t.wallet_add_scanner_screen.select));
+        for (final line in guides.single.split('\n')) {
+          expect(line.trim(), isNot(matches(RegExp(' {2,}|$select\\s*$select'))), reason: '"$line"');
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
   }
 }

@@ -14,8 +14,8 @@ void main() {
     }
   });
 
-  test('Thai, like Korean and Japanese, uses one wording for every count', () {
-    for (final locale in [AppLocale.th, AppLocale.ko, AppLocale.ja]) {
+  test('Thai and Indonesian, like Korean and Japanese, use one wording for every count', () {
+    for (final locale in [AppLocale.th, AppLocale.id, AppLocale.ko, AppLocale.ja]) {
       final resolve = locale.translations.$meta.cardinalResolver!;
       for (final n in [0, 1, 2, 5]) {
         expect(resolve(n, zero: 'ZERO', one: 'ONE', other: 'OTHER'), 'OTHER', reason: '${locale.languageCode} $n');
@@ -23,12 +23,14 @@ void main() {
     }
   });
 
-  test('Thai texts with a count show the number', () {
-    LocaleSettings.setLocaleSync(AppLocale.th);
-    for (final n in [1, 5]) {
-      expect(t.relative_time.minutes_ago(n: n), contains('$n'));
-      expect(t.relative_time.hours_ago(n: n), contains('$n'));
-      expect(t.relative_time.days_ago(n: n), contains('$n'));
-    }
-  });
+  for (final locale in [AppLocale.th, AppLocale.id]) {
+    test('${locale.languageCode} texts with a count show the number', () {
+      LocaleSettings.setLocaleSync(locale);
+      for (final n in [1, 5]) {
+        expect(t.relative_time.minutes_ago(n: n), contains('$n'));
+        expect(t.relative_time.hours_ago(n: n), contains('$n'));
+        expect(t.relative_time.days_ago(n: n), contains('$n'));
+      }
+    });
+  }
 }

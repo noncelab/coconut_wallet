@@ -29,6 +29,7 @@ class SettingsRowPressStyle {
 class SelectableSettingsRow extends StatelessWidget {
   const SelectableSettingsRow({
     super.key,
+    this.leading,
     required this.title,
     this.titleStyle,
     this.subtitle,
@@ -37,6 +38,7 @@ class SelectableSettingsRow extends StatelessWidget {
     required this.onTap,
   });
 
+  final Widget? leading;
   final String title;
   final TextStyle? titleStyle;
   final String? subtitle;
@@ -60,6 +62,7 @@ class SelectableSettingsRow extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: Sizes.size20),
         child: SelectableSettingsRowContent(
+          leading: leading,
           title: title,
           titleStyle: titleStyle,
           subtitle: subtitle,
@@ -78,6 +81,7 @@ class SelectableSettingsRow extends StatelessWidget {
 class SelectableSettingsRowContent extends StatelessWidget {
   const SelectableSettingsRowContent({
     super.key,
+    this.leading,
     required this.title,
     this.titleStyle,
     this.subtitle,
@@ -85,6 +89,7 @@ class SelectableSettingsRowContent extends StatelessWidget {
     required this.isSelected,
   });
 
+  final Widget? leading;
   final String title;
   final TextStyle? titleStyle;
   final String? subtitle;
@@ -101,6 +106,7 @@ class SelectableSettingsRowContent extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          if (leading != null) Padding(padding: const EdgeInsets.only(right: 8), child: leading),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(left: 4),

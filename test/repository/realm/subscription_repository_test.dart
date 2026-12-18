@@ -75,6 +75,20 @@ void main() {
       expect(secondStatus.status, newScriptStatuses[1].status);
     });
 
+    test('같은 새 스크립트 상태를 두 번 동시에 저장해도 실패하지 않는다', () async {
+      final statuses = [ScriptStatusMock.createMockScriptStatus(testWalletItem, 0)];
+
+      final results = await Future.wait([
+        subscriptionRepository.updateScriptStatusList(testWalletItem.id, statuses),
+        subscriptionRepository.updateScriptStatusList(testWalletItem.id, statuses),
+      ]);
+
+      expect(results.every((r) => r.isSuccess), isTrue);
+      final saved = realmManager.realm.query<RealmScriptStatus>(r'walletId == $0', [testWalletItem.id]).toList();
+      expect(saved.length, 1);
+      expect(saved.single.status, statuses.single.status);
+    });
+
     test('기존 스크립트 상태 업데이트 테스트', () async {
       // Given
       final mockScriptStatus = ScriptStatusMock.createMockScriptStatus(testWalletItem, 0);

@@ -4,6 +4,7 @@ import 'package:coconut_wallet/model/utxo/utxo_tag.dart';
 import 'package:coconut_wallet/providers/utxo_tag_provider.dart';
 import 'package:coconut_wallet/screens/common/tag_edit_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/wallet_detail/utxo_tag_crud_screen.dart';
+import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,7 +76,7 @@ Future<_TagProvider> _openTagSheet(
     await tester.pump();
     await tester.tap(find.text(t.edit));
   } else {
-    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.tap(find.byType(CoconutAppBarActionButton).last);
   }
   await tester.pumpAndSettle();
   await tester.pump(const Duration(milliseconds: 300));
@@ -87,6 +88,53 @@ Future<_TagProvider> _openTagSheet(
 }
 
 void main() {
+  for (final edit in [false, true]) {
+    testWidgets('Android 태그 ${edit ? '수정' : '생성'} 시 직접 입력과 붙여넣기 모두 공백을 제거한다', (tester) async {
+      final provider = await _openTagSheet(tester, platform: TargetPlatform.android, safeArea: 0, edit: edit);
+      final field = find.byType(EditableText);
+      await tester.enterText(field, '여행 ');
+      await tester.pump();
+      expect(tester.widget<EditableText>(field).controller.text, '여행');
+
+      await tester.enterText(field, '  여행  저축 ');
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(field).controller.text, '여행저축');
+
+      await tester.tap(find.byType(InlineActionButton));
+      await tester.pumpAndSettle();
+      expect(provider.savedTag?.name, '여행저축');
+    });
+  }
+
+  testWidgets('공백과 #을 먼저 제거한 뒤 유효한 글자만 30자로 제한한다', (tester) async {
+    final provider = await _openTagSheet(tester, platform: TargetPlatform.android, safeArea: 0, edit: false);
+    final field = find.byType(EditableText);
+    const letters = 'abcdefghijklmnopqrst';
+    await tester.enterText(field, letters.split('').join(' '));
+    await tester.pump();
+    expect(tester.widget<EditableText>(field).controller.text, letters);
+    await tester.enterText(field, '#\u00a0\u3000\t${letters.split('').join(' ')}1234567890끝');
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(field).controller.text, '${letters}1234567890');
+    await tester.tap(find.byType(InlineActionButton));
+    await tester.pumpAndSettle();
+    expect(provider.savedTag?.name, '${letters}1234567890');
+  });
+
+  testWidgets('중간에 공백을 입력해도 커서가 입력 위치에 남는다', (tester) async {
+    await _openTagSheet(tester, platform: TargetPlatform.android, safeArea: 0, edit: true);
+    final field = find.byType(EditableText);
+    await tester.enterText(field, '여행저축');
+    final controller = tester.widget<EditableText>(field).controller;
+    controller.selection = const TextSelection.collapsed(offset: 2);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(text: '여행 저축', selection: TextSelection.collapsed(offset: 3)),
+    );
+    await tester.pump();
+    expect(controller.text, '여행저축');
+    expect(controller.selection, const TextSelection.collapsed(offset: 2));
+  });
+
   final configurations = [
     (name: 'Android three-button navigation', platform: TargetPlatform.android, safeArea: 48.0),
     (name: 'Android gesture navigation', platform: TargetPlatform.android, safeArea: 24.0),
@@ -107,7 +155,7 @@ void main() {
         );
         final button = find.byType(InlineActionButton);
         final editable = find.byType(EditableText);
-        final enteredName = edit ? 'Updated tag' : 'New tag';
+        final enteredName = edit ? 'UpdatedTag' : 'NewTag';
         await tester.enterText(editable, enteredName);
         _setBottomInsets(tester, configuration.safeArea, keyboardOpen: true);
         await tester.pumpAndSettle();

@@ -41,6 +41,8 @@ import 'package:coconut_wallet/widgets/features/transaction/card/transaction_inp
 import 'package:coconut_wallet/widgets/features/transaction/card/underline_button_item_card.dart';
 import 'package:coconut_wallet/widgets/common/amount/fiat_price.dart';
 import 'package:coconut_wallet/widgets/common/info/highlighted_info_area.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
+import 'package:coconut_wallet/widgets/features/payjoin/payjoin_sheets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:shimmer/shimmer.dart';
@@ -151,74 +153,80 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
     return Scaffold(
       backgroundColor: context.coconutColors.background,
       appBar: _buildAppBar(context),
-      body: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
-          child: Selector<
-            UtxoDetailViewModel,
-            Tuple7<TransactionRecord?, List<String>, List<UtxoTag>, List<UtxoTag>, UtxoStatus, bool, bool>
-          >(
-            selector:
-                (_, viewModel) => Tuple7(
-                  viewModel.transaction,
-                  viewModel.dateString,
-                  viewModel.utxoTagList,
-                  viewModel.selectedUtxoTagList,
-                  viewModel.utxoStatus,
-                  viewModel.isFetchingFromMempool,
-                  viewModel.isSuspiciousDustUtxo,
-                ),
-            builder: (_, data, __) {
-              final tx = data.item1;
-              final dateString = data.item2;
-              final tags = data.item3;
-              final selectedTags = data.item4;
-              final utxoStatus = data.item5;
-              final isFetchingFromMempool = data.item6;
-              final isSuspiciousDustUtxo = data.item7;
-
-              return Column(
-                children: [
-                  _buildSuspiciousDustUtxoWarning(isSuspiciousDustUtxo, utxoStatus == UtxoStatus.locked),
-                  if (tx == null)
-                    const Center(child: InlineLoadingIndicator(padding: EdgeInsets.zero))
-                  else ...{
-                    _buildDateTime(dateString),
-                    _buildAmount(),
-                    if (utxoStatus == UtxoStatus.unspent || utxoStatus == UtxoStatus.locked)
-                      _buildPrice()
-                    else ...{
-                      _buildPendingStatus(utxoStatus),
-                    },
-                    CoconutLayout.spacing_800h,
-                    _buildAddress(),
-                    _buildLockStatus(utxoStatus == UtxoStatus.locked, isSuspiciousDustUtxo),
-                    _buildTagSection(context, tags, selectedTags),
-                    _buildTxId(
-                      context,
-                      child:
-                          isFetchingFromMempool && tx.inputAddressList.isEmpty
-                              ? _buildTransactionInputOutputSkeleton()
-                              : TransactionInputOutputCard(
-                                transaction: tx,
-                                isSameAddress: (address, index) {
-                                  return address == widget.utxo.to && index == widget.utxo.index;
-                                },
-                                isForTransaction: false,
-                                currentUnit: _currentUnit,
-                              ),
+      // 상자 스크롤(SingleChildScrollView)은 내용을 다시 배치할 때 당겨진 위치를 끝으로 붙인다.
+      // 법정화폐 금액이 시세마다 바뀌므로 슬리버 스크롤로 당김을 유지한다.
+      body: CustomScrollView(
+        // 키보드 등으로 스크롤 범위가 줄면 상자 스크롤처럼 끝에 붙인다(앱 기본 physics에는 없다).
+        physics: const AlwaysScrollableScrollPhysics(parent: RangeMaintainingScrollPhysics()),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+              child: Selector<
+                UtxoDetailViewModel,
+                Tuple7<TransactionRecord?, List<String>, List<UtxoTag>, List<UtxoTag>, UtxoStatus, bool, bool>
+              >(
+                selector:
+                    (_, viewModel) => Tuple7(
+                      viewModel.transaction,
+                      viewModel.dateString,
+                      viewModel.utxoTagList,
+                      viewModel.selectedUtxoTagList,
+                      viewModel.utxoStatus,
+                      viewModel.isFetchingFromMempool,
+                      viewModel.isSuspiciousDustUtxo,
                     ),
-                    _buildTxMemo(tx.memo),
-                    _buildBlockHeight(),
-                    CoconutLayout.spacing_1000h,
-                    _buildBalanceWidthCheck(),
-                  },
-                ],
-              );
-            },
+                builder: (_, data, __) {
+                  final tx = data.item1;
+                  final dateString = data.item2;
+                  final tags = data.item3;
+                  final selectedTags = data.item4;
+                  final utxoStatus = data.item5;
+                  final isFetchingFromMempool = data.item6;
+                  final isSuspiciousDustUtxo = data.item7;
+
+                  return Column(
+                    children: [
+                      _buildSuspiciousDustUtxoWarning(isSuspiciousDustUtxo, utxoStatus == UtxoStatus.locked),
+                      if (tx == null)
+                        const Center(child: InlineLoadingIndicator(padding: EdgeInsets.zero))
+                      else ...{
+                        _buildDateTime(dateString),
+                        _buildAmount(),
+                        if (utxoStatus == UtxoStatus.unspent || utxoStatus == UtxoStatus.locked)
+                          _buildPrice()
+                        else ...{
+                          _buildPendingStatus(utxoStatus),
+                        },
+                        _buildAddress(),
+                        _buildLockStatus(utxoStatus == UtxoStatus.locked, isSuspiciousDustUtxo),
+                        _buildTagSection(context, tags, selectedTags),
+                        _buildTxId(
+                          context,
+                          child:
+                              isFetchingFromMempool && tx.inputAddressList.isEmpty
+                                  ? _buildTransactionInputOutputSkeleton()
+                                  : TransactionInputOutputCard(
+                                    transaction: tx,
+                                    isSameAddress: (address, index) {
+                                      return address == widget.utxo.to && index == widget.utxo.index;
+                                    },
+                                    isForTransaction: false,
+                                    currentUnit: _currentUnit,
+                                  ),
+                        ),
+                        _buildTxMemo(tx.memo),
+                        _buildBlockHeight(),
+                        CoconutLayout.spacing_1000h,
+                        _buildBalanceWidthCheck(),
+                      },
+                    ],
+                  );
+                },
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -362,6 +370,7 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
     return Column(
       children: [
         UnderlineButtonItemCard(
+          isFirst: true,
           label: t.utxo_detail_screen.address,
           underlineButtonLabel: t.view_mempool,
           onTapUnderlineButton: () {
@@ -547,6 +556,26 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
   }
 
   Future<void> _toggleUtxoLock({required bool lock, bool showToast = true}) async {
+    if (!lock && context.read<PayjoinSessionManager>().reservedUtxoIds(widget.id).contains(widget.utxo.utxoId)) {
+      if (!await confirmStopPayjoin(context)) return;
+      if (!mounted) return;
+      await context.read<PayjoinSessionManager>().stopReceiveReserving(widget.id, widget.utxo.utxoId);
+      if (!mounted) return;
+      _viewModel.syncLockStatus();
+      if (_viewModel.utxoStatus == UtxoStatus.locked) {
+        await _toggleUtxoLock(lock: false, showToast: showToast);
+        return;
+      }
+      if (showToast) {
+        CoconutToast.showToast(
+          context: context,
+          isVisibleIcon: true,
+          iconPath: CommonStateIconPath.circleInfo,
+          text: t.utxo_detail_screen.utxo_unlocked_toast_msg,
+        );
+      }
+      return;
+    }
     final result = await _viewModel.toggleUtxoLockStatus();
     if (mounted && !result && showToast) {
       CoconutToast.showToast(
@@ -619,7 +648,15 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
       underlineButtonLabel:
           isLocked ? t.utxo_detail_screen.utxo_unlocked_button : t.utxo_detail_screen.utxo_locked_button,
       onTapUnderlineButton: () => _toggleUtxoLock(lock: !isLocked, showToast: !isSuspiciousDustUtxo),
-      child: UtxoLockStatusChip(isLocked: isLocked, isSuspiciousDustUtxo: isSuspiciousDustUtxo),
+      child: Selector<PayjoinSessionManager, bool>(
+        selector: (_, m) => m.reservedUtxoIds(widget.id).contains(widget.utxo.utxoId),
+        builder:
+            (context, reserved, _) => UtxoLockStatusChip(
+              isLocked: isLocked,
+              isSuspiciousDustUtxo: isSuspiciousDustUtxo,
+              isPayjoinReserved: reserved,
+            ),
+      ),
     );
   }
 }
@@ -627,7 +664,13 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
 class UtxoLockStatusChip extends StatefulWidget {
   final bool isLocked;
   final bool isSuspiciousDustUtxo;
-  const UtxoLockStatusChip({super.key, required this.isLocked, required this.isSuspiciousDustUtxo});
+  final bool isPayjoinReserved;
+  const UtxoLockStatusChip({
+    super.key,
+    required this.isLocked,
+    required this.isSuspiciousDustUtxo,
+    this.isPayjoinReserved = false,
+  });
 
   @override
   State<UtxoLockStatusChip> createState() => _UtxoLockStatusChip();
@@ -660,7 +703,12 @@ class _UtxoLockStatusChip extends State<UtxoLockStatusChip> {
                 ),
                 CoconutLayout.spacing_100w,
                 Text(
-                  widget.isLocked ? t.utxo_detail_screen.utxo_locked : t.utxo_detail_screen.utxo_unlocked,
+                  key: widget.isPayjoinReserved ? const ValueKey('utxo-detail-payjoin-reserved') : null,
+                  widget.isPayjoinReserved
+                      ? t.payjoin.utxo.reserved_lock_status
+                      : widget.isLocked
+                      ? t.utxo_detail_screen.utxo_locked
+                      : t.utxo_detail_screen.utxo_unlocked,
                   style: CoconutTypography.body3_12.copyWith(color: color, height: 1.2),
                 ),
               ],

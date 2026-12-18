@@ -1,3 +1,5 @@
+import 'package:coconut_wallet/widgets/common/buttons/custom_underlined_button.dart';
+import 'package:coconut_wallet/widgets/features/transaction/card/transaction_input_output_card.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/model/node/node_provider_state.dart';
 import 'package:flutter/services.dart';
@@ -40,6 +42,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:coconut_wallet/ccos/features/ark/ark_board.dart';
+import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../fixtures/cjk_test_font.dart';
+import '../../fixtures/detail_action_layout.dart';
+import '../../fixtures/thai_test_font.dart';
 import '../../repository/realm/test_realm_manager.dart';
 
 /// mainnet 블록 974348의 segwit coinbase (witness commitment·OP_RETURN 출력 포함)
@@ -190,7 +199,9 @@ void main() {
     }
   });
   tearDownAll(() => NetworkType.setNetworkType(NetworkType.regtest));
-  setUp(() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    SharedPrefsRepository().setSharedPreferencesForTest(await SharedPreferences.getInstance());
     manager = TestRealmManager();
     node = _Node();
     pushedRoutes = [];
@@ -216,6 +227,8 @@ void main() {
     String hex, {
     int blockHeight = 974348,
     List<TransactionAddress>? inputAddressList,
+    List<TransactionAddress>? outputAddressList,
+    Size size = const Size(393, 852),
   }) async {
     _txHex = hex;
     final tx = Transaction.parse(hex);
@@ -239,13 +252,13 @@ void main() {
       amount: details.amount,
       fee: details.fee,
       inputAddressList: inputAddressList ?? details.inputAddressList,
-      outputAddressList: details.outputAddressList,
+      outputAddressList: outputAddressList ?? details.outputAddressList,
       vSize: tx.getVirtualByte(),
     );
     final tags = UtxoTagProvider(UtxoRepository(manager));
     addTearDown(tags.dispose);
     tester.view.devicePixelRatio = 3;
-    tester.view.physicalSize = const Size(1179, 2556);
+    tester.view.physicalSize = size * tester.view.devicePixelRatio;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
@@ -265,7 +278,10 @@ void main() {
           key: boundaryKey,
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
-            theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+            theme: withThaiFontFallback(
+              buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+              before: const [cjkTestFontFamily],
+            ),
             home: TransactionDetailScreen(id: 1, txHash: tx.transactionHash),
             onGenerateRoute: (settings) {
               pushedRoutes.add(settings.name);
@@ -384,5 +400,163 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect((pushedArguments.single as TransactionFeeBumpingRouteArgs).feeBumpingType, FeeBumpingType.rbf);
     });
+
+    testWidgets('서버 없이 출금 수수료를 옮긴 거래에는 안내 카드를 보여 주고 빨리 보내기는 그대로 둔다', (tester) async {
+      node.setSyncing(1, false);
+      await ArkExitFeeTxids().add(_tx.transactionHash);
+      await openDetail(tester, _normalTransaction, blockHeight: 0);
+      final transactions =
+          tester.element(find.byType(TransactionDetailScreen)).read<TransactionProvider>() as _Transactions;
+      transactions.replaceRecord(correctedSentRecord());
+      await tester.pump(const Duration(milliseconds: 300));
+      await capture(tester, 'exit_fee_tx_card');
+
+      expect(find.byKey(const ValueKey('tx-detail-ark-exit-fee')), findsOneWidget);
+      expect(find.text(t.ark_wallet.exit_fee_tx_explain), findsOneWidget);
+      expect(
+        tester
+            .widget<Visibility>(find.ancestor(of: find.text(t.quick_send), matching: find.byType(Visibility)))
+            .visible,
+        isTrue,
+      );
+    });
+
+    testWidgets('남은 수수료를 돌려받은 거래에는 반환 안내 카드를 보여 준다', (tester) async {
+      await ArkExitFeeReturnTxids().add(_tx.transactionHash);
+      await openDetail(tester, _normalTransaction);
+      await tester.pump(const Duration(milliseconds: 300));
+      await capture(tester, 'exit_fee_return_tx_card');
+
+      expect(find.byKey(const ValueKey('tx-detail-ark-exit-fee-return')), findsOneWidget);
+      expect(find.text(t.ark_wallet.exit_fee_return_tx_explain), findsOneWidget);
+    });
+
+    testWidgets('서버 없이 출금으로 받은 거래에는 출금 안내 카드를 보여 준다', (tester) async {
+      await ArkExitClaimTxids().add(_tx.transactionHash);
+      await openDetail(tester, _normalTransaction);
+      await tester.pump(const Duration(milliseconds: 300));
+      await capture(tester, 'exit_claim_tx_card');
+
+      expect(find.byKey(const ValueKey('tx-detail-ark-exit-claim')), findsOneWidget);
+      expect(find.text(t.ark_wallet.exit_claim_tx_explain), findsOneWidget);
+    });
+
+    testWidgets('아크 지갑 채우기 거래는 빨리 보내기를 막는다', (tester) async {
+      node.setSyncing(1, false);
+      await openDetail(tester, _normalTransaction, blockHeight: 0);
+      final transactions =
+          tester.element(find.byType(TransactionDetailScreen)).read<TransactionProvider>() as _Transactions;
+      transactions.replaceRecord(correctedSentRecord());
+      await tester.pump(const Duration(milliseconds: 300));
+      await capture(tester, 'quick_send_open');
+
+      await ArkBoardFundingTxids().add(_tx.transactionHash);
+      transactions.replaceRecord(correctedSentRecord());
+      await tester.pump(const Duration(milliseconds: 300));
+      await capture(tester, 'quick_send_ark_fill_blocked');
+
+      expect(find.byKey(const ValueKey('tx-detail-ark-fill')), findsOneWidget);
+      expect(find.text(t.ark_wallet.fill_tx_fee_bump_unavailable), findsOneWidget);
+      expect(
+        tester
+            .widget<Visibility>(find.ancestor(of: find.text(t.quick_send), matching: find.byType(Visibility)))
+            .visible,
+        isFalse,
+      );
+      await tester.tap(find.text(t.quick_send), warnIfMissed: false);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(pushedRoutes, isEmpty);
+    });
+  });
+
+  group('transaction actions with the app fonts', () {
+    setUpAll(() async {
+      for (final family in ['Pretendard', 'SpaceGrotesk']) {
+        final loader = FontLoader(family);
+        for (final weight in ['Regular', 'Bold']) {
+          loader.addFont(
+            Future.value(ByteData.sublistView(File('assets/fonts/$family-$weight.ttf').readAsBytesSync())),
+          );
+        }
+        await loader.load();
+      }
+      await loadThaiTestFont();
+      await loadCjkTestFont();
+    });
+
+    for (final locale in AppLocale.values) {
+      for (final (size, scale) in [(const Size(320, 568), 2.0), (const Size(390, 844), 1.0)]) {
+        testWidgets(
+          '${locale.languageCode} ${size.width.toInt()}-$scale: input and output pagination keeps its compact actions',
+          (tester) async {
+            LocaleSettings.setLocaleSync(locale);
+            addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+            final address = Transaction.parse(_normalTransaction).outputs.single.scriptPubKey.getAddress();
+            await openDetail(
+              tester,
+              _normalTransaction,
+              size: size,
+              inputAddressList: List.generate(6, (i) => TransactionAddress(_knownInputs.first.address, 15000 + i)),
+              outputAddressList: List.generate(5, (i) => TransactionAddress(address, 10000 + i)),
+            );
+            final title = find.text(t.transaction_detail_screen.input_output_detail_title);
+            await tester.ensureVisible(title);
+            await tester.pump();
+            await expandInputOutput(tester);
+            for (final label in [t.view_more, t.view_less]) {
+              final actions = find.text(label);
+              expect(actions, findsNWidgets(2));
+              if (locale == AppLocale.th) expectThaiGlyphs(tester, actions.first);
+              if (scale == 1) {
+                final card = find.ancestor(of: actions.first, matching: find.byType(TransactionInputOutputCard)).first;
+                expect(tester.getSize(card).height, label == t.view_more ? 337 : 433);
+              }
+              for (var i = 0; i < 2; i++) {
+                expectCompactActionHeight(tester, actions.first);
+                await tester.ensureVisible(actions.first);
+                await tester.pump();
+                await tester.tap(actions.first);
+                await tester.pump();
+              }
+            }
+            expect(find.text(t.view_more), findsNWidgets(2));
+          },
+          skip: (locale == AppLocale.ja && !hasCjkTestFont) || (locale == AppLocale.th && !hasThaiTestFont),
+        );
+
+        testWidgets(
+          '${locale.languageCode} ${size.width.toInt()}-$scale: transaction actions stay on one line',
+          (tester) async {
+            LocaleSettings.setLocaleSync(locale);
+            addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+            await openDetail(tester, _normalTransaction);
+            tester.view
+              ..physicalSize = size * 3
+              ..devicePixelRatio = 3;
+            for (var i = 0; i < 10; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+
+            for (final text in [t.edit, t.view_mempool]) {
+              final buttons = find.descendant(of: find.byType(CustomUnderlinedButton), matching: find.text(text));
+              expect(buttons, findsWidgets);
+              for (final element in buttons.evaluate().toList()) {
+                final button = find.byElementPredicate((e) => e == element);
+                await Scrollable.ensureVisible(element, alignment: .35);
+                await tester.pump();
+                expectDetailActionLayout(tester, button);
+              }
+            }
+            if (locale == AppLocale.th) expectThaiGlyphs(tester, find.text(t.tx_memo));
+            expect(tester.takeException(), isNull);
+          },
+          skip: (locale == AppLocale.ja && !hasCjkTestFont) || (locale == AppLocale.th && !hasThaiTestFont),
+        );
+      }
+    }
   });
 }

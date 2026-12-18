@@ -547,6 +547,7 @@ class UtxoSplitViewModel extends ChangeNotifier with FeeRateMixin {
   Future<bool> refreshRecommendedFees() async {
     return await fetchRecommendedFees(
       currentFeeRateText: normalizeNumTextForNumParsing(feeRateController.text),
+      defaultLevel: _preferenceProvider.defaultFeeLevel,
       onDefaultFeeRateSet: (text) {
         feeRateController.text = text.replaceAll('.', NumberFormatConfig.instance.decimalSeparator);
         _splitBuilder.feeRate = double.parse(text);

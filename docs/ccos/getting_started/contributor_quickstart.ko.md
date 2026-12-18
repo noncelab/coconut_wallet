@@ -180,6 +180,7 @@ class CoconutThemeFeatureCopySource {
 - `es`
 - `de`
 - `th`
+- `id`
 
 번역 품질은 아래 기준으로 확인해 주세요.
 

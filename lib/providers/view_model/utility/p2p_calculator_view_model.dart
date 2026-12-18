@@ -238,6 +238,16 @@ class P2PCalculatorViewModel extends ChangeNotifier {
     return (btcAmount * minorUnitsPrice * premiumMultiplier).round();
   }
 
+  /// 계산서의 프리미엄은 적용 전 입력액을 기준으로 계산한다.
+  (double, int) calculateBillPremium(int input) {
+    final price = _getBtcPrice();
+    final isFiat = _inputAssetType == InputAssetType.fiat;
+    final baseFiat = isFiat ? input / _fiatCode.minorUnitsPerWhole : input / 100000000 * price;
+    final premiumFiat = baseFiat * _feeRate / 100;
+    final premiumSats = price > 0 ? (premiumFiat / price * 100000000).round() : 0;
+    return (premiumFiat, premiumSats);
+  }
+
   int _getBtcPrice() {
     if (_isNetworkOn && _btcPrice != null && _btcPrice! > 0) {
       return _btcPrice!;

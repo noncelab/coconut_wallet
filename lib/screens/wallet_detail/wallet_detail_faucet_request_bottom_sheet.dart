@@ -1,7 +1,9 @@
 import 'dart:async';
 
-import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutTextField, CoconutTextFieldStyle;
+import 'package:coconut_design_system/coconut_design_system.dart'
+    hide CoconutTextField, CoconutTextFieldStyle, CoconutAppBar;
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/extensions/double_extensions.dart';
@@ -118,144 +120,98 @@ class _FaucetRequestBottomSheetState extends State<FaucetRequestBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: GestureDetector(
-        onTap: () => FocusScope.of(context).unfocus(),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SizedBox(
-              width: double.infinity,
-              height: constraints.maxHeight,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  SingleChildScrollView(
-                    padding: const EdgeInsets.only(bottom: 140),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                      child: Column(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                IconButton(
-                                  icon: Icon(Icons.close, color: context.coconutColors.iconPrimary),
-                                  onPressed: () {
-                                    Navigator.pop(context);
-                                  },
-                                ),
-                                Text(
-                                  t.faucet_request_bottom_sheet.title,
-                                  style: CoconutTypography.body1_16.setColor(context.coconutColors.primaryText),
-                                ),
-                                Visibility(
-                                  visible: false,
-                                  maintainSize: true,
-                                  maintainAnimation: true,
-                                  maintainState: true,
-                                  maintainSemantics: false,
-                                  maintainInteractivity: false,
-                                  child: IconButton(
-                                    icon: Icon(Icons.close, color: context.coconutColors.iconPrimary),
-                                    onPressed: () {
-                                      Navigator.pop(context);
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const SizedBox(height: 30),
-                                MediaQuery(
-                                  data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.0)),
-                                  child: Text(
-                                    t.faucet_request_bottom_sheet.recipient,
-                                    style: CoconutTypography.body1_16_Bold.setColor(context.coconutColors.primaryText),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                MediaQuery(
-                                  data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.0)),
-                                  child: CoconutTextField(
-                                    controller: textController,
-                                    focusNode: _addressFocusNode,
-                                    placeholderText: t.faucet_request_bottom_sheet.placeholder,
-                                    onChanged: (text) {
-                                      _validateAddress(text.toLowerCase());
-                                    },
-                                    maxLines: 1,
-                                    fontFamily: 'SpaceGrotesk',
-                                    clearButtonVisibility: CoconutTextFieldClearButtonVisibility.whenNotEmpty,
-                                    onClear: () {
-                                      _validateAddress('');
-                                    },
-                                    isError: _isErrorInAddress,
-                                    errorText: _isErrorInAddress ? t.alert.faucet.check_address : null,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                MediaQuery(
-                                  data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.0)),
-                                  child: Visibility(
-                                    visible: !_isErrorInAddress,
-                                    maintainSize: true,
-                                    maintainAnimation: true,
-                                    maintainState: true,
-                                    maintainSemantics: false,
-                                    maintainInteractivity: false,
-                                    child: Align(
-                                      alignment: Alignment.centerRight,
-                                      child: Text(
-                                        t.faucet_request_bottom_sheet.my_address(
-                                          name: _walletName,
-                                          index: _walletIndex,
-                                        ),
-                                        style: CoconutTypography.body2_14_Number.setColor(
-                                          context.coconutColors.primaryText,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 24),
-                                if (_state == _AvailabilityState.bad) ...{
-                                  _buildWarningMessage(t.alert.faucet.no_test_bitcoin),
-                                } else if (_state == _AvailabilityState.dailyLimitReached) ...{
-                                  _buildWarningMessage(t.alert.faucet.try_again(count: _remainingTimeString)),
-                                },
-                              ],
-                            ),
-                          ),
-                        ],
+    // 제목을 눌러도 키보드가 내려가도록 앱바까지 감싼다.
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        backgroundColor: context.coconutColors.surfaceBottomSheet,
+        resizeToAvoidBottomInset: false,
+        appBar: CoconutAppBar.build(context: context, title: t.faucet_request_bottom_sheet.title, isBottom: true),
+        body: SafeArea(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 140),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 30),
+                      MediaQuery(
+                        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.0)),
+                        child: Text(
+                          t.faucet_request_bottom_sheet.recipient,
+                          style: CoconutTypography.body1_16_Bold.setColor(context.coconutColors.primaryText),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      MediaQuery(
+                        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.0)),
+                        child: CoconutTextField(
+                          controller: textController,
+                          focusNode: _addressFocusNode,
+                          placeholderText: t.faucet_request_bottom_sheet.placeholder,
+                          onChanged: (text) {
+                            _validateAddress(text.toLowerCase());
+                          },
+                          maxLines: 1,
+                          fontFamily: 'SpaceGrotesk',
+                          clearButtonVisibility: CoconutTextFieldClearButtonVisibility.whenNotEmpty,
+                          onClear: () {
+                            _validateAddress('');
+                          },
+                          isError: _isErrorInAddress,
+                          errorText: _isErrorInAddress ? t.alert.faucet.check_address : null,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      MediaQuery(
+                        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.0)),
+                        child: Visibility(
+                          visible: !_isErrorInAddress,
+                          maintainSize: true,
+                          maintainAnimation: true,
+                          maintainState: true,
+                          maintainSemantics: false,
+                          maintainInteractivity: false,
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              t.faucet_request_bottom_sheet.my_address(name: _walletName, index: _walletIndex),
+                              style: CoconutTypography.body2_14_Number.setColor(context.coconutColors.primaryText),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      if (_state == _AvailabilityState.bad) ...{
+                        _buildWarningMessage(t.alert.faucet.no_test_bitcoin),
+                      } else if (_state == _AvailabilityState.dailyLimitReached) ...{
+                        _buildWarningMessage(t.alert.faucet.try_again(count: _remainingTimeString)),
+                      },
+                    ],
                   ),
-                  FixedBottomButton(
-                    onButtonClicked: () {
-                      widget.onRequest.call(_walletAddress, _requestAmount);
-                      FocusScope.of(context).unfocus();
-                    },
-                    isVisibleAboveKeyboard: false,
-                    isActive: canRequestFaucet(),
-                    text:
-                        _state == _AvailabilityState.checking
-                            ? t.faucet_request_bottom_sheet.requesting
-                            : _isRequesting
-                            ? t.faucet_request_bottom_sheet.requesting
-                            : t.faucet_request_bottom_sheet.request_amount(bitcoin: _requestAmount.toTrimmedString()),
-                    surroundingsColor: context.coconutColors.surfaceBottomSheet,
-                  ),
-                ],
+                ),
               ),
-            );
-          },
+              FixedBottomButton(
+                onButtonClicked: () {
+                  widget.onRequest.call(_walletAddress, _requestAmount);
+                  FocusScope.of(context).unfocus();
+                },
+                isVisibleAboveKeyboard: false,
+                isActive: canRequestFaucet(),
+                text:
+                    _state == _AvailabilityState.checking
+                        ? t.faucet_request_bottom_sheet.requesting
+                        : _isRequesting
+                        ? t.faucet_request_bottom_sheet.requesting
+                        : t.faucet_request_bottom_sheet.request_amount(bitcoin: _requestAmount.toTrimmedString()),
+                surroundingsColor: context.coconutColors.surfaceBottomSheet,
+              ),
+            ],
+          ),
         ),
       ),
     );

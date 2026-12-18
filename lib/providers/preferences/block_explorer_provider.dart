@@ -47,11 +47,12 @@ class BlockExplorerProvider extends ChangeNotifier {
   String _getDefaultMempoolUrl() {
     // 언어 설정은 SharedPrefs에서 직접 가져옴
     // mempool.space는 en 전용 경로(/en) 없음. en은 bare 도메인을 사용하고, 나머지 언어만 경로 적용
+    // 인도네시아어(id)는 mempool.space에 없어 en처럼 bare 도메인(영어)을 쓴다
     final language = _sharedPrefs.getString(SharedPrefKeys.kLanguage);
     final effectiveLanguage = language.isNotEmpty ? language : getSystemLanguageCode();
     final appLanguage = AppLanguage.fromCode(effectiveLanguage);
 
-    if (appLanguage == AppLanguage.en) {
+    if (appLanguage == AppLanguage.en || appLanguage == AppLanguage.id) {
       return DEFAULT_EXPLORER_URL_MAINNET;
     }
 

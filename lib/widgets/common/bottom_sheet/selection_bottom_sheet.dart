@@ -5,6 +5,7 @@ import 'package:coconut_wallet/widgets/common/bottom_sheet/selectable_settings_r
 import 'package:flutter/material.dart';
 
 class SelectionItem<T> {
+  final Widget? leading;
   final String title;
   final TextStyle? titleStyle;
   final String? subtitle;
@@ -14,6 +15,7 @@ class SelectionItem<T> {
   final String? sectionTitle;
 
   SelectionItem({
+    this.leading,
     required this.title,
     this.titleStyle,
     this.subtitle,
@@ -31,6 +33,7 @@ class SelectionBottomSheet<T> extends StatelessWidget {
   final String? headerText;
   final ScrollController? scrollController;
   final bool showAppBar;
+  final bool fitContent;
 
   const SelectionBottomSheet({
     super.key,
@@ -40,31 +43,44 @@ class SelectionBottomSheet<T> extends StatelessWidget {
     this.headerText,
     this.scrollController,
     this.showAppBar = true,
+    this.fitContent = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
-    // 목록을 끝까지 내려도 마지막 줄이 아래 시스템 영역(탐색 막대·홈 표시줄)에 가리지 않게 그만큼 띄운다.
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar:
-          showAppBar ? CoconutAppBar.build(title: title, context: context, onBackPressed: null, isBottom: true) : null,
-      body: ListView(
-        controller: scrollController,
-        padding: EdgeInsets.fromLTRB(Sizes.size16, 0, Sizes.size16, bottomInset),
-        children: [
-          if (headerText != null)
-            Align(
-              alignment: Alignment.topRight,
-              child: Padding(
-                padding: const EdgeInsets.only(right: Sizes.size8),
-                child: Text(headerText!, style: CoconutTypography.body3_12_Number.setColor(colors.primaryText)),
-              ),
+    final appBar =
+        showAppBar ? CoconutAppBar.build(title: title, context: context, onBackPressed: null, isBottom: true) : null;
+    // 콘텐츠 높이 시트는 SafeArea가 하단 여백을 처리한다.
+    final bottomInset = fitContent ? 0.0 : MediaQuery.paddingOf(context).bottom;
+    final list = ListView(
+      controller: scrollController,
+      shrinkWrap: fitContent,
+      padding: EdgeInsets.fromLTRB(Sizes.size16, 0, Sizes.size16, bottomInset),
+      children: [
+        if (headerText != null)
+          Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: Sizes.size8),
+              child: Text(headerText!, style: CoconutTypography.body3_12_Number.setColor(colors.primaryText)),
             ),
-          ..._buildItemsWithDividers(context),
-        ],
+          ),
+        ..._buildItemsWithDividers(context),
+      ],
+    );
+    if (!fitContent) return Scaffold(backgroundColor: colors.background, appBar: appBar, body: list);
+    return Material(
+      color: colors.background,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (appBar != null) SizedBox(height: appBar.preferredSize.height, child: appBar),
+            Flexible(child: list),
+          ],
+        ),
       ),
     );
   }
@@ -90,6 +106,7 @@ class SelectionBottomSheet<T> extends StatelessWidget {
 
       widgets.add(
         SelectableSettingsRow(
+          leading: item.leading,
           title: item.title,
           titleStyle: item.titleStyle,
           subtitle: item.subtitle,

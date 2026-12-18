@@ -1,3 +1,5 @@
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
+import 'package:coconut_wallet/ccos/ccos_feature_status.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
@@ -167,9 +169,14 @@ class _PinCheckScreenState extends State<PinCheckScreen> with WidgetsBindingObse
         return CoconutPopup(
           languageCode: context.read<PreferenceProvider>().language,
           title: t.alert.forgot_password.title,
-          description: t.alert.forgot_password.description,
+          description:
+              context.read<ArkWalletProvider>().hasStoredWallet
+                  ? t.alert.forgot_password.description_with_bark_wallet.replaceAll('Bark Wallet', 'Bark\u00A0Wallet')
+                  : t.alert.forgot_password.description,
           onTapRight: () async {
+            final ccosFeatures = context.read<CcosFeatureStatusRegistry>();
             await _authProvider.resetPassword();
+            await ccosFeatures.appReset();
             if (!context.mounted) return;
             // FIXME: 여기 await 안 넣어줘도 되는지??
             Provider.of<RealmManager>(context, listen: false).reset();

@@ -101,4 +101,23 @@ void main() {
     expect(groups['B'], ['BIP', 'BSMS']);
     expect(tester.takeException(), isNull);
   });
+
+  // 인도네시아어는 라틴 문자라 영어·스페인어·독일어처럼 첫 글자 알파벳으로 묶고 알파벳 순서로 둔다
+  testWidgets('인도네시아어 용어집: 용어 파일을 읽어 첫 글자 알파벳으로 묶는다', (tester) async {
+    final groups = await _openGlossary(tester, AppLanguage.id);
+    final terms = _terms(AppLanguage.id);
+
+    expect(terms, isNotEmpty);
+    expect(groups.values.expand((group) => group).toList()..sort(), [...terms]..sort());
+    expect(groups.keys, everyElement(matches(RegExp(r'^([A-Z]|0-9)$'))));
+    expect(groups.keys.toList(), [...groups.keys]..sort());
+    for (final MapEntry(key: header, value: group) in groups.entries) {
+      for (final term in group) {
+        final first = term[0].toUpperCase();
+        expect(header, RegExp(r'[0-9]').hasMatch(first) ? '0-9' : first, reason: term);
+      }
+      expect(group, [...group]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase())), reason: header);
+    }
+    expect(tester.takeException(), isNull);
+  });
 }

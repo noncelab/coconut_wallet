@@ -19,8 +19,9 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/send_info_provider.dart';
 import 'package:coconut_wallet/providers/view_model/send/air-gapped/unsigned_transaction_qr_view_model.dart';
-import 'package:coconut_wallet/utils/vibration_util.dart';
+import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/widgets/features/qr/adaptive_qr_image.dart';
+import 'package:coconut_wallet/widgets/features/qr/qr_density_slider.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/view_data_handler/bc_ur_qr_view_handler.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/material.dart';
@@ -43,6 +44,7 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
   late final String _psbtBase64;
   late final bool _isMultisig;
   late final WalletImportSource _walletImportSource;
+  late final bool _isPayjoin;
 
   @override
   void initState() {
@@ -51,6 +53,7 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
     _psbtBase64 = _sendInfoProvider.txWaitingForSign!;
     _isMultisig = _sendInfoProvider.isMultisig!;
     _walletImportSource = _sendInfoProvider.walletImportSource!;
+    _isPayjoin = _sendInfoProvider.payjoinUri != null && _sendInfoProvider.feeBumpingType == null;
     _viewModel = UnsignedTransactionQrViewModel()..initializeBbqr(_psbtBase64, _walletImportSource);
   }
 
@@ -85,9 +88,20 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Padding(
-                                  padding: const EdgeInsets.only(top: 8, bottom: 40, left: 16, right: 16),
+                                  padding: EdgeInsets.only(top: 8, bottom: _isPayjoin ? 24 : 40, left: 16, right: 16),
                                   child: _buildToolTip(),
                                 ),
+                                if (_isPayjoin)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 16, left: 24, right: 24),
+                                    child: Text(
+                                      LocaleSettings.currentLocale == AppLocale.ko
+                                          ? TextUtils.preventLineBreakInsideWords(_firstSignNote)
+                                          : _firstSignNote,
+                                      textAlign: TextAlign.center,
+                                      style: CoconutTypography.body3_12.setColor(context.coconutColors.secondaryTextStrong),
+                                    ),
+                                  ),
                                 AdaptiveQrImage(
                                   key:
                                       viewModel.isBbqrType && viewModel.hasBbqrParts
@@ -107,7 +121,7 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
                                 ),
                                 if (!viewModel.isBbqrType) ...[
                                   CoconutLayout.spacing_800h,
-                                  _buildDensitySliderWidget(context),
+                                  QrDensitySlider(viewModel: viewModel),
                                 ],
                                 Container(height: 150),
                               ],
@@ -142,63 +156,10 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
     );
   }
 
-  Widget _buildDensitySliderWidget(BuildContext context) {
-    return Consumer<UnsignedTransactionQrViewModel>(
-      builder: (context, viewModel, child) {
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.0)),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Container(
-                  constraints: const BoxConstraints(maxWidth: 100),
-                  child: Text(
-                    t.unsigned_tx_qr_screen.low_density_qr,
-                    style: CoconutTypography.body3_12.setColor(context.coconutColors.primaryText),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      activeTrackColor: context.coconutColors.switchTrackDisabled,
-                      inactiveTrackColor: context.coconutColors.switchTrackDisabled,
-                      trackHeight: 8,
-                      thumbColor: context.coconutColors.secondaryText,
-                      overlayColor: context.coconutColors.switchTrackDisabled.withValues(alpha: 0.2),
-                      trackShape: const RoundedRectSliderTrackShape(),
-                    ),
-                    child: Slider(
-                      value: viewModel.sliderValue,
-                      min: 0,
-                      max: 10.0,
-                      divisions: 100,
-                      onChanged: (double value) {
-                        viewModel.updateSliderValue(value);
-                      },
-                      onChangeEnd: (double value) {
-                        vibrateExtraLight();
-                        viewModel.onSliderChangeEnd(value);
-                      },
-                    ),
-                  ),
-                ),
-                Container(
-                  constraints: const BoxConstraints(maxWidth: 100),
-                  child: Text(
-                    t.unsigned_tx_qr_screen.high_density_qr,
-                    style: CoconutTypography.body3_12.setColor(context.coconutColors.primaryText),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
+  String get _firstSignNote =>
+      _walletImportSource == WalletImportSource.coconutVault
+          ? t.payjoin.first_sign_note
+          : t.payjoin.device_first_sign_note;
 
   Widget _buildToolTip() {
     return CoconutToolTip(
@@ -226,68 +187,22 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
     switch (_walletImportSource) {
       case WalletImportSource.coconutVault:
         {
-          if (!hasEnglishWordOrder) {
-            return [
-              TextSpan(
-                text: t.tooltip.unsigned_tx_qr.open_vault,
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ' ${t.tooltip.unsigned_tx_qr.select_wallet(name: widget.walletName)}',
-                style: CoconutTypography.body2_14_Bold
-                    .setColor(context.coconutColors.primaryText)
-                    .copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ' ${t.tooltip.unsigned_tx_qr.select_menu(menu: '\'${_isMultisig ? t.sign_multisig : t.sign}\'')}',
-                style: CoconutTypography.body2_14_Bold
-                    .setColor(context.coconutColors.primaryText)
-                    .copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: t.tooltip.unsigned_tx_qr.scan_qr_below,
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-            ];
-          } else {
-            return [
-              TextSpan(
-                text: t.tooltip.unsigned_tx_qr.open_vault,
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ', ',
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-              TextSpan(
-                // 앞 쉼표의 공백에 이 공백이 겹쳐 en·es·de는 두 칸으로 나온다(지금 모양 그대로 둔다). 태국어는 한 칸만 둔다
-                text:
-                    '${language == AppLanguage.th ? '' : ' '}'
-                    '${t.tooltip.unsigned_tx_qr.select_wallet(name: widget.walletName)}',
-                style: CoconutTypography.body2_14_Bold
-                    .setColor(context.coconutColors.primaryText)
-                    .copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ', ',
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: t.tooltip.unsigned_tx_qr.select_menu(menu: '\'${_isMultisig ? t.sign_multisig : t.sign}\''),
-                style: CoconutTypography.body2_14_Bold
-                    .setColor(context.coconutColors.primaryText)
-                    .copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: ', ',
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-              TextSpan(
-                text: t.tooltip.unsigned_tx_qr.scan_qr_below,
-                style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2),
-              ),
-            ];
-          }
+          final tip = t.tooltip.unsigned_tx_qr;
+          final style = CoconutTypography.body2_14.setColor(context.coconutColors.primaryText).copyWith(height: 1.2);
+          final bold = CoconutTypography.body2_14_Bold
+              .setColor(context.coconutColors.primaryText)
+              .copyWith(height: 1.2);
+          final separator = hasEnglishWordOrder ? ', ' : ' ';
+          final menu = _isMultisig ? t.sign_multisig : t.sign;
+          return [
+            TextSpan(text: tip.open_vault, style: style),
+            TextSpan(text: separator, style: style),
+            TextSpan(text: tip.select_wallet(name: widget.walletName).trimRight(), style: bold),
+            TextSpan(text: separator, style: style),
+            TextSpan(text: tip.select_menu(menu: "'$menu'").trimRight(), style: bold),
+            TextSpan(text: separator, style: style),
+            TextSpan(text: tip.scan_qr_below, style: style),
+          ];
         }
       case WalletImportSource.seedSigner:
         {
@@ -344,7 +259,7 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
             return [
               TextSpan(text: '${t.third_party.jade} ${t.unsigned_tx_qr_screen.hardware_wallet_screen_guide}\n'),
               TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_jade.step0}\n'),
-              TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_jade.step1}'),
+              TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_jade.step1.trimRight()}'),
               TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_jade.step1_end} '),
               _em('${t.unsigned_tx_qr_screen.guide_jade.step1_em}\n'),
               TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_jade.step2}'),
@@ -365,7 +280,7 @@ class _UnsignedTransactionQrScreenState extends State<UnsignedTransactionQrScree
           if (!hasEnglishWordOrder) {
             return [
               TextSpan(text: '${t.third_party.krux} ${t.unsigned_tx_qr_screen.hardware_wallet_screen_guide}\n'),
-              TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_krux.step1} '),
+              TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_krux.step1.trimRight()} '),
               _em(t.unsigned_tx_qr_screen.guide_krux.step1_em),
               TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_krux.select}\n'),
               TextSpan(text: ' ${t.unsigned_tx_qr_screen.guide_krux.step2}'),

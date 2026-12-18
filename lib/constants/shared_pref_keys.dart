@@ -84,6 +84,9 @@ class SharedPrefKeys {
   /// 목표 수량 사용 안 함 여부 (지갑별)
   static String walletTargetDisabled(int walletId) => 'WALLET_TARGET_DISABLED_$walletId';
 
+  /// 지갑별 페이조인으로 받기
+  static String payjoinReceiveEnabled(int walletId) => 'PAYJOIN_RECEIVE_ENABLED_$walletId';
+
   /// 지갑별 마지막 재동기화 완료 시각 - Map<walletId, epochMillis> JSON
   static const String kWalletLastResyncMap = "WALLET_LAST_RESYNC_MAP";
 
@@ -109,6 +112,10 @@ class SharedPrefKeys {
 
   /// UTXO 수동선택 모드 여부
   static const String kIsManualUtxoSelectionMode = 'IS_MANUAL_UTXO_SELECTION_MODE';
+
+  /// 보내기와 받기에서 금액을 법정 화폐로도 입력할 수 있게 할지
+  static const String kFiatAmountInput = 'FIAT_AMOUNT_INPUT';
+  static const String kDefaultFeeLevel = 'DEFAULT_FEE_LEVEL';
 
   /// 테마 variant
   static const String kThemeVariant = 'THEME_VARIANT';
@@ -140,10 +147,49 @@ class SharedPrefKeys {
     kBalanceHistoryGestureGuideDismissed,
     kAllFeaturesHintDismissed,
     kWalletIdsWithUnacknowledgedOlderToAfterBackupUpdate,
+    kArkWallet,
+    kArkWalletMemos,
+    kArkWalletRejectedSends,
+    kArkWalletUnit,
+    kArkWalletExit,
+    kArkWalletExitHistory,
+    kArkBoardFundingTxids,
+    kArkExitFeeTxids,
+    kArkExitFeeReturnTxids,
+    kPendingReceiveAddresses,
+    kArkExitClaimTxids,
   ];
 
   /// 코코넛 오픈 스토어 소개 카드 숨김 만료일
   static const String kOpenStoreIntroCardHiddenUntil = 'OPEN_STORE_INTRO_CARD_HIDDEN_UNTIL';
+
+  /// 아크 지갑 정보(시드는 보안 저장소)
+  static const String kArkWallet = 'ark_wallet_v1';
+
+  /// 아크 거래 메모, 거래 id → 메모
+  static const String kArkWalletMemos = 'ark_wallet_memos_v1';
+  static const String kArkWalletRejectedSends = 'ark_wallet_rejected_sends_v1';
+
+  /// 아크 지갑 금액 단위(sats 또는 ₿), 코코넛 단위 설정과 따로
+  static const String kArkWalletUnit = 'ark_wallet_unit_v1';
+
+  /// 진행 중이거나 끝난 서버 없이 출금 하나
+  static const String kArkWalletExit = 'ark_wallet_exit_v1';
+
+  /// 아크 출금 알림 권한을 시스템 창으로 물은 적 있음
+  static const String kArkNotificationAsked = 'ark_notification_asked';
+
+  /// 화면에서 치운 지난 서버 없이 출금들, 거래 상세에서 찾아 씀
+  static const String kArkWalletExitHistory = 'ark_wallet_exit_history_v1';
+
+  /// 아크 채우기 거래 ID들. 핫월렛 거래 상세에서 RBF를 막는 데 씀
+  static const String kArkBoardFundingTxids = 'ark_board_funding_txids_v1';
+
+  /// 서버 없이 출금 수수료를 옮긴 거래와 남은 수수료를 돌려준 거래 ID들. 핫월렛 거래 상세 안내 카드에 씀
+  static const String kArkExitFeeTxids = 'ark_exit_fee_txids_v1';
+  static const String kArkExitFeeReturnTxids = 'ark_exit_fee_return_txids_v1';
+  static const String kPendingReceiveAddresses = 'pending_receive_addresses_v1';
+  static const String kArkExitClaimTxids = 'ark_exit_claim_txids_v1';
 
   /// CCOS feature runtime
   static const String kCcosActivatedFeatureIds = 'CCOS_ACTIVATED_FEATURE_IDS';

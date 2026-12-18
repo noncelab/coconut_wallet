@@ -10,6 +10,12 @@ class AppError {
   String toString() => 'Error Code: $code, Error Message: $message';
 }
 
+class UnansweredBroadcast extends AppError {
+  /// 격리된 노드가 직접 돌려준 불명 응답만 이전 송금 경고의 동의를 소비할 수 있다.
+  final bool fromRpc;
+  UnansweredBroadcast(AppError error, {required this.fromRpc}) : super(error.code, error.message);
+}
+
 class ErrorCodes {
   static AppError withMessage(AppError error, String addedMessage) {
     return AppError(error.code, '${error.message}: $addedMessage');
@@ -34,6 +40,7 @@ class ErrorCodes {
   static AppError broadcastError = AppError('1302', t.errors.broadcast_error);
   static AppError chainMismatchError = AppError('1303', t.errors.chain_mismatch_error);
   static AppError untrustedCertificateError = AppError('1304', t.errors.untrusted_certificate_error);
+  static AppError get broadcastNotSent => AppError('1305', t.broadcasting_screen.dialog.not_sent_no_connection);
   static AppError broadcastErrorWithMessage(String message) => ErrorCodes.withMessage(broadcastError, message);
   static AppError invalidTransactionDraftId = AppError('1400', t.errors.transaction_draft.invalid_id);
   static AppError transactionDraftAlreadyExists = AppError(

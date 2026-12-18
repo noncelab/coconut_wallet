@@ -11,6 +11,7 @@ class CustomUnderlinedButton extends StatefulWidget {
   final Color? defaultColor;
   final Color? pressingColor;
   final bool isEnable;
+  final bool ensureMinTouchHeight;
 
   const CustomUnderlinedButton({
     super.key,
@@ -22,6 +23,7 @@ class CustomUnderlinedButton extends StatefulWidget {
     this.defaultColor,
     this.pressingColor,
     this.isEnable = true,
+    this.ensureMinTouchHeight = false,
   });
 
   @override
@@ -60,34 +62,45 @@ class _CustomUnderlinedButtonState extends State<CustomUnderlinedButton> {
           _isPressing = false;
         });
       },
-      child: Padding(
-        padding: widget.padding ?? const EdgeInsets.all(8),
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color:
-                    widget.isEnable
-                        ? _isPressing
-                            ? widget.pressingColor ?? context.coconutColors.secondaryText
-                            : widget.defaultColor ?? context.coconutColors.primaryText
-                        : context.coconutColors.primaryText.withValues(alpha: 0.2),
-                width: 0.5,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: widget.ensureMinTouchHeight ? kMinInteractiveDimension : 0),
+        child: Align(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Padding(
+            padding: widget.padding ?? const EdgeInsets.all(8),
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color:
+                        widget.isEnable
+                            ? _isPressing
+                                ? widget.pressingColor ?? context.coconutColors.secondaryText
+                                : widget.defaultColor ?? context.coconutColors.primaryText
+                            : context.coconutColors.primaryText.withValues(alpha: 0.2),
+                    width: 0.5,
+                  ),
+                ),
               ),
-            ),
-          ),
-          child: Text(
-            widget.text,
-            style: CoconutTypography.body3_12.copyWith(
-              // decoration: TextDecoration.underline, // 밑줄 설정
-              fontSize: widget.fontSize,
-              height: (widget.lineHeight ?? widget.fontSize) / widget.fontSize,
-              color:
-                  widget.isEnable
-                      ? _isPressing
-                          ? widget.pressingColor ?? context.coconutColors.secondaryText
-                          : widget.defaultColor ?? context.coconutColors.primaryText
-                      : context.coconutColors.primaryText.withValues(alpha: 0.2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  widget.text,
+                  softWrap: false,
+                  maxLines: 1,
+                  style: CoconutTypography.body3_12.copyWith(
+                    fontSize: widget.fontSize,
+                    height: (widget.lineHeight ?? widget.fontSize) / widget.fontSize,
+                    color:
+                        widget.isEnable
+                            ? _isPressing
+                                ? widget.pressingColor ?? context.coconutColors.secondaryText
+                                : widget.defaultColor ?? context.coconutColors.primaryText
+                            : context.coconutColors.primaryText.withValues(alpha: 0.2),
+                  ),
+                ),
+              ),
             ),
           ),
         ),

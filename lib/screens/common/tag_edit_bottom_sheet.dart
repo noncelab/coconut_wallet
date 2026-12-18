@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar, CoconutTextField;
 import 'package:coconut_wallet/ui/coconut/coconut_app_bar.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_text_field.dart';
@@ -9,6 +7,7 @@ import 'package:coconut_wallet/model/utxo/utxo_tag.dart';
 import 'package:coconut_wallet/widgets/features/utxo/tag/custom_tag_chip_color_button.dart';
 import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 class TagEditBottomSheet extends StatefulWidget {
@@ -108,6 +107,8 @@ class _TagEditBottomSheetState extends State<TagEditBottomSheet> {
                   child: CoconutTextField(
                     controller: _controller,
                     focusNode: _focusNode,
+                    // 길이 제한 전에 공백과 #을 제거하고 커서 위치를 보정한다.
+                    textInputFormatter: [FilteringTextInputFormatter.deny(RegExp(r'[#\s]'))],
                     maxLength: 30,
                     prefix: Padding(
                       padding: const EdgeInsets.only(left: 16),
@@ -139,44 +140,7 @@ class _TagEditBottomSheetState extends State<TagEditBottomSheet> {
   }
 
   void _onTextChanged(String text) {
-    String updatedText = text;
-
-    if (Platform.isIOS) {
-      if (text.startsWith(' ')) {
-        updatedText = text.trimLeft();
-      }
-      if (text.contains('#')) {
-        updatedText = updatedText.replaceAll('#', '');
-      }
-    } else {
-      if (text.startsWith(' ')) {
-        updatedText = '';
-      } else if (text.contains('#')) {
-        updatedText = updatedText.replaceAll('#', '');
-      }
-    }
-
-    // 글자 수 제한
-    if (updatedText.runes.length > 30) {
-      updatedText = String.fromCharCodes(updatedText.runes.take(30));
-    }
-
-    if (updatedText.endsWith(' ')) {
-      updatedText = updatedText.trimRight();
-    }
-
-    // TextEditingController의 값을 안전하게 업데이트
-    if (_controller.text != updatedText) {
-      _controller.value = TextEditingValue(
-        text: updatedText,
-        selection: TextSelection.collapsed(offset: updatedText.length),
-      );
-    }
-
-    setState(() {
-      _tagName = updatedText;
-    });
-
+    _tagName = text;
     _checkButtonEnabled();
   }
 
@@ -194,10 +158,7 @@ class _TagEditBottomSheetState extends State<TagEditBottomSheet> {
           !widget.existingTags.any((tag) => tag.name == _tagName && tag.id != originalTag.id);
     } else {
       // 생성 모드: 유효한 이름이고 중복되지 않으면 활성화
-      isActive =
-          _tagName.isNotEmpty &&
-          !_controller.text.endsWith(' ') &&
-          !widget.existingTags.any((tag) => tag.name == _tagName);
+      isActive = _tagName.isNotEmpty && !widget.existingTags.any((tag) => tag.name == _tagName);
     }
 
     setState(() {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/constants/dust_constants.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/enums/utxo_merge_enums.dart';
 import 'package:coconut_wallet/core/transaction/transaction_builder.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
@@ -55,6 +56,7 @@ class UtxoMergeViewModel extends ChangeNotifier with FeeRateMixin {
   final UtxoTagProvider _utxoTagProvider;
   final SendInfoProvider _sendInfoProvider;
   final WalletProvider _walletProvider;
+  final TransactionFeeLevel _defaultFeeLevel;
   final VoidCallback _onWalletSynced;
   late final WalletSyncWatcher _walletSyncWatcher;
   late final WalletItemBase _wallet;
@@ -69,6 +71,7 @@ class UtxoMergeViewModel extends ChangeNotifier with FeeRateMixin {
     this._sendInfoProvider,
     this._walletProvider,
     NodeProvider nodeProvider,
+    this._defaultFeeLevel,
     this._onWalletSynced,
   ) {
     _walletSyncWatcher = WalletSyncWatcher(nodeProvider, _onWalletSyncChanged)..watch(walletId);
@@ -490,6 +493,7 @@ class UtxoMergeViewModel extends ChangeNotifier with FeeRateMixin {
   Future<bool> refreshRecommendedFees() async {
     return fetchRecommendedFees(
       currentFeeRateText: feeRateInput,
+      defaultLevel: _defaultFeeLevel,
       onDefaultFeeRateSet:
           (text) => feeRateController.text = text.replaceAll('.', NumberFormatConfig.instance.decimalSeparator),
     );

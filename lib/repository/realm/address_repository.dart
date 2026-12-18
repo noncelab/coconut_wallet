@@ -8,6 +8,7 @@ import 'package:coconut_wallet/model/node/update_address_balance_dto.dart';
 import 'package:coconut_wallet/model/wallet/balance.dart';
 import 'package:coconut_wallet/model/wallet/wallet_address.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
+import 'package:coconut_wallet/repository/shared_preference/pending_receive_addresses.dart';
 import 'package:coconut_wallet/repository/realm/base_repository.dart';
 import 'package:coconut_wallet/repository/realm/converter/address.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
@@ -17,7 +18,10 @@ import 'package:coconut_wallet/base/async/cancelable_task.dart';
 import 'package:realm/realm.dart';
 
 class AddressRepository extends BaseRepository {
-  AddressRepository(super._realmManager);
+  AddressRepository(super._realmManager, {PendingReceiveAddresses? pendingReceiveAddresses})
+    : _pending = pendingReceiveAddresses ?? PendingReceiveAddresses();
+
+  final PendingReceiveAddresses _pending;
 
   /// 주소 목록 검색하기(입금, 잔돈 주소)
   List<WalletAddress> searchWalletAddressList(WalletItemBase walletItemBase, String keyword) {
@@ -347,22 +351,19 @@ class AddressRepository extends BaseRepository {
     throw StateError('[getChangeAddress] No address at index $changeIndex for wallet $walletId');
   }
 
-  /// 수신 주소 가져오기
+  /// 수신 주소 가져오기. 받을 예정인 주소는 건너뜀
   WalletAddress getReceiveAddress(int walletId, {WalletBase? wallet}) {
     final realmWalletBase = getWalletBase(walletId);
-    final receiveIndex = realmWalletBase.usedReceiveIndex + 1;
-    final realmWalletAddress =
-        realm.query<RealmWalletAddress>(r'walletId == $0 AND isChange == false AND index == $1', [
-          walletId,
-          receiveIndex,
-        ]).firstOrNull;
+    final receiveIndex = _nextReceiveIndex(realmWalletBase);
+    final realmWalletAddress = _receiveAddressAt(walletId, receiveIndex);
 
     if (realmWalletAddress != null) {
       return mapRealmToWalletAddress(realmWalletAddress);
     }
 
-    if (wallet != null && receiveIndex == 0 && realmWalletBase.generatedReceiveIndex < 0) {
-      return generateAddress(wallet, 0, false);
+    if (wallet != null &&
+        (receiveIndex > realmWalletBase.usedReceiveIndex + 1 || realmWalletBase.generatedReceiveIndex < 0)) {
+      return generateAddress(wallet, receiveIndex, false);
     }
 
     throw StateError('[getReceiveAddress] No address at index $receiveIndex for wallet $walletId');
@@ -372,11 +373,7 @@ class AddressRepository extends BaseRepository {
   Map<int, WalletAddress> getReceiveAddressMap() {
     Map<int, WalletAddress> walletAddressMap = {};
     for (final walletBase in realm.all<RealmWalletBase>().query('TRUEPREDICATE SORT(id DESC)')) {
-      final realmWalletAddress =
-          realm.query<RealmWalletAddress>(r'walletId == $0 AND isChange == false AND index == $1', [
-            walletBase.id,
-            walletBase.usedReceiveIndex + 1,
-          ]).firstOrNull;
+      final realmWalletAddress = _receiveAddressAt(walletBase.id, _nextReceiveIndex(walletBase));
 
       if (realmWalletAddress != null) {
         walletAddressMap[walletBase.id] = mapRealmToWalletAddress(realmWalletAddress);
@@ -384,6 +381,21 @@ class AddressRepository extends BaseRepository {
     }
 
     return walletAddressMap;
+  }
+
+  RealmWalletAddress? _receiveAddressAt(int walletId, int index) =>
+      realm.query<RealmWalletAddress>(r'walletId == $0 AND isChange == false AND index == $1', [
+        walletId,
+        index,
+      ]).firstOrNull;
+
+  int _nextReceiveIndex(RealmWalletBase walletBase) {
+    final pending = _pending.indexesOf(walletBase.id);
+    var index = walletBase.usedReceiveIndex + 1;
+    while (pending.containsKey(index) && !(_receiveAddressAt(walletBase.id, index)?.isUsed ?? false)) {
+      index++;
+    }
+    return index;
   }
 
   /// 지갑 Base 정보 조회

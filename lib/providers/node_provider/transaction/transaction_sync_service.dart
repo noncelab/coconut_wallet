@@ -41,6 +41,10 @@ typedef RbfCpfpDetectionResult =
 /// 주소들은 자신의 구독 이벤트 없이 UTXO만 사라졌을 수 있으므로, 잔액 재조회가 필요한지는 호출자가 판단해야 한다.
 typedef FetchScriptTransactionResult = ({List<String> txHashes, Set<String> coSpentAddresses});
 
+class _RbfSyncConflict extends StateError {
+  _RbfSyncConflict() : super('UTXO reservation changed while reading a replacement transaction');
+}
+
 /// 트랜잭션 조회를 담당하는 클래스
 class TransactionSyncService {
   final ElectrumService _electrumService;
@@ -69,7 +73,20 @@ class TransactionSyncService {
     DateTime? now,
     bool inBatchProcess = false,
   }) async {
+    // 로컬 예약과 경합한 이력만 한 번 새로 읽는다. 두 번째 실패는 호출자가 재시도한다.
+    return _fetchScriptTransactionOnce(walletItem, scriptStatus, now, inBatchProcess).onError<_RbfSyncConflict>(
+      (error, stack) => _fetchScriptTransactionOnce(walletItem, scriptStatus, now, inBatchProcess),
+    );
+  }
+
+  Future<FetchScriptTransactionResult> _fetchScriptTransactionOnce(
+    WalletItemBase walletItem,
+    ScriptStatus scriptStatus,
+    DateTime? now,
+    bool inBatchProcess,
+  ) async {
     final int walletId = walletItem.id;
+    final reservationNumber = _utxoRepository.getReservationNumber(walletId);
 
     // 1. 초기화 및 준비 단계
     _prepareTransactionFetch(walletId, inBatchProcess);
@@ -131,6 +148,7 @@ class TransactionSyncService {
         fetchedTransactionDetails.fetchedTransactions,
         unconfirmedFetchedTxHashes,
         confirmedFetchedTxHashes,
+        reservationNumber: reservationNumber,
         triggeringAddress: scriptStatus.address,
         inBatchProcess: inBatchProcess,
       );
@@ -229,6 +247,7 @@ class TransactionSyncService {
     List<Transaction> fetchedTransactions,
     Set<String> unconfirmedFetchedTxHashes,
     Set<String> confirmedFetchedTxHashes, {
+    required int reservationNumber,
     required String triggeringAddress,
     bool inBatchProcess = false,
   }) async {
@@ -265,7 +284,15 @@ class TransactionSyncService {
         );
         if (cpfpInfo != null) cpfpInfoMap[fetchedTx.transactionHash] = cpfpInfo;
 
-        await _utxoRepository.markUtxoAsOutgoing(walletId, fetchedTx);
+        final matched = await _utxoRepository.markUtxoAsOutgoing(
+          walletId,
+          fetchedTx,
+          reservationNumber: reservationNumber,
+        );
+        if (!matched &&
+            (outgoingRbfInfo != null || _utxoRepository.hasLocalAttempt(walletId, fetchedTx.transactionHash))) {
+          throw _RbfSyncConflict();
+        }
       }
 
       if (confirmedFetchedTxHashes.contains(fetchedTx.transactionHash)) {

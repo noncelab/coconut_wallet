@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 
 enum TransactionStatus { received, receiving, sent, sending, self, selfsending }
@@ -9,6 +10,12 @@ enum TransactionDirection { incoming, outgoing, unknown }
 enum AnalysisTransactionType { onlySent, onlyReceived, all }
 
 extension TransactionFeeLevelExtension on TransactionFeeLevel {
+  String get iconPath => switch (this) {
+    TransactionFeeLevel.hour => FeatureTransactionIconPath.feeRateLow,
+    TransactionFeeLevel.halfhour => FeatureTransactionIconPath.feeRateMedium,
+    TransactionFeeLevel.fastest => FeatureTransactionIconPath.feeRateHigh,
+  };
+
   String get text {
     switch (this) {
       case TransactionFeeLevel.fastest:

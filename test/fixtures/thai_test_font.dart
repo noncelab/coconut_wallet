@@ -15,7 +15,10 @@ const thaiTestFontFamily = 'ThaiTestFont';
 
 const _thonburi = '/System/Library/Fonts/Supplemental/Thonburi.ttc';
 
-bool get hasThaiTestFont => File(_thonburi).existsSync();
+/// 글꼴이 없는 CI를 흉내 낼 때 `--dart-define=NO_SYSTEM_TEST_FONTS=true`로 시스템 글꼴을 없는 것으로 친다.
+const _noSystemTestFonts = bool.fromEnvironment('NO_SYSTEM_TEST_FONTS');
+
+bool get hasThaiTestFont => !_noSystemTestFonts && File(_thonburi).existsSync();
 
 /// `setUpAll`에서 부른다. 글꼴 파일이 없으면 아무것도 하지 않는다.
 Future<void> loadThaiTestFont() async {
@@ -74,4 +77,37 @@ InlineSpan _textOnly(InlineSpan span, {required bool keepThaiMarks}) {
     children: span.children?.map((child) => _textOnly(child, keepThaiMarks: keepThaiMarks)).toList(),
     style: span.style,
   );
+}
+
+/// [paragraph]의 글을 그 스타일 그대로 태국 글꼴을 대체 글꼴로 달아 같은 폭에서 다시 잰 줄 수.
+///
+/// 자기 글꼴 스타일을 통째로 쓰는 글(탭 라벨 등)에는 테마의 대체 글꼴이 닿지 않아 화면 그림으로는 태국 글자 폭을 잴 수 없다.
+/// 성조 부호를 하나 더해도 폭이 그대로인지 보아 태국 글꼴로 잰 것인지 먼저 확인한다.
+int thaiLineCount(RenderParagraph paragraph) {
+  final style = (paragraph.text as TextSpan).style!.copyWith(fontFamilyFallback: const [thaiTestFontFamily]);
+  expectThaiFont(style, paragraph.textScaler);
+  final measured = TextPainter(
+    text: TextSpan(text: paragraph.text.toPlainText(), style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: paragraph.textScaler,
+  )..layout(maxWidth: paragraph.constraints.maxWidth);
+  final lines = measured.computeLineMetrics().length;
+  measured.dispose();
+  return lines;
+}
+
+/// [style]이 태국 글자를 태국 글꼴로 그리는지 본다. 태국 글꼴에서 성조 부호는 폭이 0이고, 빈 칸으로 그려지면 한 칸 늘어난다.
+void expectThaiFont(TextStyle style, [TextScaler textScaler = TextScaler.noScaling]) {
+  double widthOf(String text) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: textScaler,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  expect(widthOf('ก่า'), closeTo(widthOf('กา'), 0.5), reason: '태국 글꼴이 아니라 빈 칸으로 그린다');
 }

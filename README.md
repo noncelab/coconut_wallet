@@ -47,7 +47,7 @@ Watch-only first, with optional hot wallet support.
 - **UTXO management** — Coin control with UTXO locking and tagging
 - **PSBT** — BIP-174 Partially Signed Bitcoin Transactions
 - **Draft transactions** — Save transactions as drafts for later signing or sending
-- **Multilingual** — 한국어, English, 日本語, Español, Deutsch, ไทย
+- **Multilingual** — 한국어, English, 日本語, Español, Deutsch, ไทย, Bahasa Indonesia
 
 ## Architecture
 
@@ -188,6 +188,26 @@ make trezor-bind   # both iOS and Android
 > The build scripts are at `rust/trezor-bridge/scripts/build_android.sh` and `rust/trezor-bridge/scripts/build_ios.sh`.
 > 16KB page-size alignment is configured via `rust/trezor-bridge/.cargo/config.toml` (Android) and linker flags (iOS).
 
+### Payjoin (built from source)
+
+The [`payjoin`](https://pub.dev/packages/payjoin) package ships prebuilt native libraries, but its iOS prebuilt has no `LC_ENCRYPTION_INFO_64` load command, so App Store Connect rejects the upload with a 409 validation error. The app therefore builds the library from source with Rust during `flutter build`, set in `pubspec.yaml`:
+
+```yaml
+hooks:
+  user_defines:
+    payjoin:
+      build: source
+```
+
+Building from source needs Rust and the same targets as the Trezor bridge above:
+
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+```
+
+The first build takes a few extra minutes while Cargo compiles the library.
+
 ### Code Generation
 
 ```bash
@@ -218,6 +238,10 @@ NETWORK_TYPE=regtest
 
 ```env
 NETWORK_TYPE=mainnet
+
+# ------- Bark Wallet (Second's public Ark server) --------
+ARK_SERVER_URL=https://ark.second.tech
+ARK_ESPLORA_URL=https://mempool.second.tech
 
 # ------- Firebase (leave blank unless you have your own Firebase project) --------
 FIREBASE_MESSAGING_SENDER_ID=

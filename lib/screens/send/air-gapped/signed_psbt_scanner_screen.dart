@@ -115,6 +115,7 @@ class _SignedPsbtScannerScreenState extends State<SignedPsbtScannerScreen> {
       case SignedPsbtScanDataType.ur:
         await _onCompletedScanningForBcUr(signedPsbt);
       case SignedPsbtScanDataType.bbqr:
+      case SignedPsbtScanDataType.psbtHex:
         await _onCompletedScanningForBbQr(signedPsbt);
       case SignedPsbtScanDataType.raw:
         await _onCompleteScanningRawSignedTx(signedPsbt as String);

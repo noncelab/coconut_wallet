@@ -180,6 +180,7 @@ Contributors should provide at least these locales:
 - `es`
 - `de`
 - `th`
+- `id`
 
 Translation quality rules:
 
