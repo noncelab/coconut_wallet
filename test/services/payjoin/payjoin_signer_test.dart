@@ -2,6 +2,7 @@ import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/model/wallet/hot_wallet_metadata.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_config.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -91,6 +92,17 @@ void main() {
     payjoinNetworkAllowedOverride = false;
     expect(payjoinSignerOf(singleSig(passphraseAtSigning: false)), isNull);
     expect(payjoinUnavailableReason(singleSig()), PayjoinUnavailableReason.notMainnet);
+  });
+
+  test('payjoin is open on mainnet and regtest, and closed on testnet', () {
+    payjoinNetworkAllowedOverride = null;
+    NetworkType.setNetworkType(NetworkType.mainnet);
+    expect(isPayjoinNetworkAllowed, isTrue);
+    NetworkType.setNetworkType(NetworkType.regtest);
+    expect(isPayjoinNetworkAllowed, isTrue);
+    expect(payjoinUnavailableReason(singleSig()), isNull);
+    NetworkType.setNetworkType(NetworkType.testnet);
+    expect(isPayjoinNetworkAllowed, PayjoinConfig.enabledOffMainnet);
   });
 
   test('each excluded wallet carries its reason', () {

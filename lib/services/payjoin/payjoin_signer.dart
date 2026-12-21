@@ -26,9 +26,13 @@ enum PayjoinUnavailableReason { notMainnet, multisig, inheritance, unsupportedSi
 @visibleForTesting
 bool? payjoinNetworkAllowedOverride;
 
+/// Mainnet for real payments and regtest for trying payjoin out; other
+/// networks only in development builds.
 bool get isPayjoinNetworkAllowed =>
     payjoinNetworkAllowedOverride ??
-    (NetworkType.currentNetworkType == NetworkType.mainnet || PayjoinConfig.enabledOffMainnet);
+    (NetworkType.currentNetworkType == NetworkType.mainnet ||
+        NetworkType.currentNetworkType == NetworkType.regtest ||
+        PayjoinConfig.enabledOffMainnet);
 
 /// Null when [wallet] can take part in a payjoin.
 PayjoinUnavailableReason? payjoinUnavailableReason(WalletItemBase wallet) {
