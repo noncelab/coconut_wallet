@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/model/node/script_status.dart';
@@ -44,6 +46,8 @@ typedef FetchScriptTransactionResult = ({List<String> txHashes, Set<String> coSp
 class _RbfSyncConflict extends StateError {
   _RbfSyncConflict() : super('UTXO reservation changed while reading a replacement transaction');
 }
+
+const _pendingLookupRetryTimeout = Duration(seconds: 30);
 
 /// 트랜잭션 조회를 담당하는 클래스
 class TransactionSyncService {
@@ -393,15 +397,20 @@ class TransactionSyncService {
 
     for (final localUnconfirmedTxRecord in unconfirmedTxs) {
       if (confirmedTxHashes.contains(localUnconfirmedTxRecord.transactionHash)) continue;
-      Transaction? unconfirmedTx;
+      final txHash = localUnconfirmedTxRecord.transactionHash;
+      final Transaction unconfirmedTx;
       try {
-        unconfirmedTx = Transaction.parse(
-          await _electrumService.getTransaction(localUnconfirmedTxRecord.transactionHash),
-        );
+        unconfirmedTx = Transaction.parse(await _lookUpPendingTransaction(txHash));
+      } on TimeoutException catch (e) {
+        Logger.error('Pending transaction lookups stalled at $txHash, checking the rest next sync: $e');
+        break;
       } catch (e) {
-        // 언컨펌 트랜잭션을 다시 조회해서 실패한 경우 대체된 것으로 간주
-        Logger.log('Transaction ${localUnconfirmedTxRecord.transactionHash} not found, marking for deletion.');
-        toDeleteTxs.add(localUnconfirmedTxRecord.transactionHash);
+        if (!_isMissingTransaction(e)) {
+          Logger.error('Transaction $txHash lookup failed, keeping it: $e');
+          continue;
+        }
+        Logger.log('Transaction $txHash not found, marking for deletion.');
+        toDeleteTxs.add(txHash);
         continue;
       }
 
@@ -439,6 +448,17 @@ class TransactionSyncService {
       }
     }
   }
+
+  Future<String> _lookUpPendingTransaction(String txHash) async {
+    try {
+      return await _electrumService.getTransactionFromServer(txHash);
+    } on TimeoutException {
+      return _electrumService.getTransactionFromServer(txHash, timeout: _pendingLookupRetryTimeout);
+    }
+  }
+
+  bool _isMissingTransaction(Object error) =>
+      error.toString().toLowerCase().contains('no such mempool or blockchain transaction');
 
   /// 8. 마무리 단계: 상태 업데이트 및 완료 등록
   Future<void> _finalizeTransactionFetch(
