@@ -545,10 +545,20 @@ void main() {
     expect(find.text('0.7500 BTC'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('balance-by-wallet-total'))).data, '1.0000');
     expect(find.text('BTC'), findsNothing);
-    final dots = tester.widgetList<Container>(
-      find.byWidgetPredicate((w) => w is Container && w.constraints?.maxWidth == 10),
+    final dot = find.descendant(
+      of: find.byKey(const ValueKey('balance-by-wallet-entry-1')),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is Container &&
+            w.decoration is BoxDecoration &&
+            (w.decoration! as BoxDecoration).shape == BoxShape.circle,
+      ),
     );
-    expect((dots.first.decoration! as BoxDecoration).color, WalletVisualStyleUtil.getColorByIndex(2));
+    expect(tester.getSize(dot), const Size.square(8));
+    expect(
+      (tester.widget<Container>(dot).decoration! as BoxDecoration).color,
+      WalletVisualStyleUtil.getColorByIndex(2),
+    );
   });
 
   testWidgets('recent transactions show three full rows and open the tapped wallet', (tester) async {

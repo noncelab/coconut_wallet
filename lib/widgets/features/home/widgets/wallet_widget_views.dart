@@ -544,9 +544,13 @@ class BalanceByWalletView extends StatelessWidget {
                   color: colors.primaryText,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 );
+                const dotSize = 8.0;
+                const dotGap = 8.0;
+                const textInset = dotSize + dotGap;
+                const percentGap = 4.0;
                 final entryHeight =
                     [
-                      10.0,
+                      dotSize,
                       measureHomeTextSize(context, '0', nameStyle).height,
                       measureHomeTextSize(context, '0', percentStyle).height,
                     ].reduce(math.max) +
@@ -567,8 +571,8 @@ class BalanceByWalletView extends StatelessWidget {
                                 (context, rowConstraints) => Row(
                                   children: [
                                     Container(
-                                      width: 10,
-                                      height: 10,
+                                      width: dotSize,
+                                      height: dotSize,
                                       decoration: BoxDecoration(
                                         color: shareColors[shares.indexOf(share)],
                                         border: switch (shareBorders[shares.indexOf(share)]) {
@@ -578,7 +582,7 @@ class BalanceByWalletView extends StatelessWidget {
                                         shape: BoxShape.circle,
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: dotGap),
                                     Expanded(
                                       child: Text(
                                         share.name,
@@ -587,9 +591,11 @@ class BalanceByWalletView extends StatelessWidget {
                                         style: nameStyle,
                                       ),
                                     ),
-                                    const SizedBox(width: 4),
+                                    const SizedBox(width: percentGap),
                                     ConstrainedBox(
-                                      constraints: BoxConstraints(maxWidth: math.max(0, rowConstraints.maxWidth - 22)),
+                                      constraints: BoxConstraints(
+                                        maxWidth: math.max(0, rowConstraints.maxWidth - textInset - percentGap),
+                                      ),
                                       child: FittedBox(
                                         fit: BoxFit.scaleDown,
                                         alignment: Alignment.centerRight,
@@ -603,7 +609,7 @@ class BalanceByWalletView extends StatelessWidget {
                                 ),
                           ),
                           Padding(
-                            padding: const EdgeInsets.only(left: 18),
+                            padding: const EdgeInsets.only(left: textInset),
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               alignment: Alignment.centerLeft,
@@ -620,7 +626,7 @@ class BalanceByWalletView extends StatelessWidget {
                           ),
                           if (changes[share.walletId] case final change?)
                             Padding(
-                              padding: const EdgeInsets.only(left: 18),
+                              padding: const EdgeInsets.only(left: textInset),
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(

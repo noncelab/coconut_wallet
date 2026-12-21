@@ -230,6 +230,15 @@ void main() {
       expect(model.goal!.target, 4000);
     });
 
+    test('목표 지갑이 하나면 실제 잔액과 초과 달성률을 표시하고 막대만 100%로 제한한다', () async {
+      await prefs({});
+      final model = create(_Source([_share(1, 150000000, 100000000), _share(2, 100, null)]));
+      expect(model.multiple, isFalse);
+      expect(model.goal!.balance, 150000000);
+      expect(model.goal!.percentText, '150.0%');
+      expect(model.goal!.progress, 1);
+    });
+
     test('초과 달성분은 다른 지갑의 부족분을 줄이지 않는다', () async {
       await prefs({});
       final model = create(_Source([_share(1, 10000000, 5000000), _share(2, 20000000, 100000000)]));
@@ -239,8 +248,10 @@ void main() {
       expect(goal.percentText, '23.8%');
       expect(model.included.first.goal!.ratio, 2);
       model.toggleWallet(2);
-      expect(model.goal!.ratio, 1);
-      expect(model.goal!.balance, 5000000);
+      expect(model.goal!.percentText, '200.0%');
+      expect(model.goal!.balance, 10000000);
+      model.toggleWallet(2);
+      expect(model.goal!.balance, 25000000);
     });
 
     test('목표가 없으면 합산 목표도 알림 수량도 없다', () async {

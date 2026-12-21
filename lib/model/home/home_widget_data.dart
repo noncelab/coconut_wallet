@@ -99,16 +99,19 @@ class HomeSavingsGoal {
 
   const HomeSavingsGoal({required this.balance, required this.target});
 
-  /// 한 지갑의 초과분으로 다른 지갑의 부족분을 채우지 않는다.
+  /// 목표 지갑이 하나면 초과 달성도 표시하고, 합산할 때만 지갑별 목표를 상한으로 둔다.
   static HomeSavingsGoal? aggregate(Iterable<HomeGoalShare> shares) {
+    HomeGoalShare? single;
     var achieved = 0;
     var target = 0;
     for (final share in shares) {
       if (!share.hasTarget) continue;
+      single = target == 0 ? share : null;
       achieved += share.achieved;
       target += share.target!;
     }
-    return target == 0 ? null : HomeSavingsGoal(balance: achieved, target: target);
+    if (target == 0) return null;
+    return single?.goal ?? HomeSavingsGoal(balance: achieved, target: target);
   }
 
   /// 막대를 채울 비율(최대 1)

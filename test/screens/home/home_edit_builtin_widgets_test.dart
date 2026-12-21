@@ -1299,7 +1299,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(screen), findsOneWidget);
         if (screen == BalanceByWalletScreen) {
-          expect(find.byKey(const Key('balance-by-wallet-legend-change-1')), findsOneWidget);
+          final entry = find.byKey(const Key('balance-by-wallet-entry-1'));
+          final texts = find.descendant(of: entry, matching: find.byType(Text));
+          final change = find.byKey(const Key('balance-by-wallet-legend-change-1'));
+          expect(change, findsOneWidget);
+          final start = tester.getTopLeft(entry).dx + 16;
+          expect(tester.getTopLeft(texts.first).dx, closeTo(start, 0.01));
+          expect(tester.getTopLeft(texts.at(2)).dx, closeTo(start, 0.01));
+          expect(tester.getTopLeft(change).dx, closeTo(start, 0.01));
           expect(
             tester.getBottomLeft(find.byType(InsightPeriodFilter)).dy,
             lessThanOrEqualTo(tester.getTopLeft(find.byKey(const Key('balance-by-wallet-summary'))).dy),
