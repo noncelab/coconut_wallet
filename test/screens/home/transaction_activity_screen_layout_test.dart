@@ -587,7 +587,7 @@ void main() {
       ),
     );
 
-    testWidgets('8px 이동해 경계를 넘으면 마지막 날짜로 이동하고 해당 거래만 두 번 강조한다', (tester) async {
+    testWidgets('8px 이동해 경계를 넘으면 마지막 날짜로 이동하고 해당 거래만 한 번 강조한다', (tester) async {
       final vm = await _pump(
         tester,
         records: {
@@ -607,20 +607,27 @@ void main() {
       expect((cell.decoration! as BoxDecoration).color, isNot(Colors.transparent));
       await gesture.up();
       final target = find.byKey(const ValueKey('activity-highlight-31-target-0'));
-      double alpha() => tester.widget<ColoredBox>(target).color.a;
+      BoxDecoration decoration(Finder finder) => tester.widget<DecoratedBox>(finder).decoration as BoxDecoration;
+      double alpha() => decoration(target).color!.a;
       for (var i = 0; i < 80; i++) {
         await tester.pump(const Duration(milliseconds: 20));
         if (target.evaluate().isNotEmpty && alpha() > 0) break;
       }
       expect(alpha(), greaterThan(0));
-      expect(find.byKey(const ValueKey('activity-highlight-31-second-0')), findsOneWidget);
-      expect(find.byKey(const ValueKey('activity-highlight-31-older-0')), findsNothing);
-      for (final peak in [true, false, true, false]) {
-        await tester.pump(const Duration(milliseconds: 200));
-        expect(alpha(), peak ? greaterThan(0.12) : lessThan(0.01));
-      }
-      expect(alpha(), 0);
+      final second = find.byKey(const ValueKey('activity-highlight-31-second-0'));
       final row = find.byKey(const Key('transaction-activity-row-31-target'));
+      final bounds = tester.getRect(row);
+      expect(tester.getRect(target), Rect.fromLTRB(bounds.left - 12, bounds.top - 4, bounds.right + 12, bounds.bottom));
+      expect(tester.getRect(second).top, bounds.bottom);
+      expect(decoration(target).borderRadius, const BorderRadius.vertical(top: Radius.circular(12)));
+      expect(decoration(second).borderRadius, const BorderRadius.vertical(bottom: Radius.circular(12)));
+      expect(find.byKey(const ValueKey('activity-highlight-31-older-0')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(alpha(), greaterThan(0.12));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(alpha(), 0);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(alpha(), 0);
       final scale = find.descendant(of: row, matching: find.byType(ScaleTransition));
       final press = await tester.startGesture(tester.getCenter(row));
       await tester.pump(const Duration(milliseconds: 150));

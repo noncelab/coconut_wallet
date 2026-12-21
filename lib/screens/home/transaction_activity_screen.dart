@@ -81,7 +81,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> w
   @override
   void initState() {
     super.initState();
-    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 800));
+    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 400));
     _model.addListener(_rememberAnchor);
   }
 
@@ -525,17 +525,38 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> w
             onTap: () => _openTransaction(entry),
           );
           if (!highlight) return row;
-          return AnimatedBuilder(
-            animation: _pulse,
-            child: row,
-            builder: (_, child) {
-              final opacity = 0.07 * (1 - math.cos(4 * math.pi * _pulse.value));
-              return ColoredBox(
-                key: ValueKey('activity-highlight-$id'),
-                color: colors.primaryText.withValues(alpha: opacity),
-                child: child!,
-              );
-            },
+          // 연속된 거래는 날짜별로 배경을 이어서 행 사이에 색이 겹치지 않게 한다.
+          final first = identical(entry, group.entries.first);
+          final last = identical(entry, group.entries.last);
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: -12,
+                right: -12,
+                top: first ? -4 : 0,
+                bottom: last ? -4 : 0,
+                child: IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: _pulse,
+                    builder: (_, _) {
+                      final opacity = 0.07 * (1 - math.cos(2 * math.pi * _pulse.value));
+                      return DecoratedBox(
+                        key: ValueKey('activity-highlight-$id'),
+                        decoration: BoxDecoration(
+                          color: colors.primaryText.withValues(alpha: opacity),
+                          borderRadius: BorderRadius.vertical(
+                            top: first ? const Radius.circular(12) : Radius.zero,
+                            bottom: last ? const Radius.circular(12) : Radius.zero,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              row,
+            ],
           );
         });
       }
