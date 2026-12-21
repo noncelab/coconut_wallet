@@ -343,6 +343,19 @@ class _Electrum extends Fake implements ElectrumService {
   }
 
   @override
+  Future<String> getTransactionFromServer(
+    String hash, {
+    bool? verbose,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    try {
+      return await getTransaction(hash, verbose: verbose, timeout: timeout);
+    } on StateError {
+      throw {'code': 2, 'message': 'No such mempool or blockchain transaction.'};
+    }
+  }
+
+  @override
   Future<String> getTransaction(String hash, {bool? verbose, Duration timeout = const Duration(seconds: 5)}) async {
     transactionCalls++;
     if (hash == replacement?.transactionHash) {
