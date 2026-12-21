@@ -148,7 +148,7 @@ class HotWalletFillSource implements ArkFillSource {
 
   @override
   Future<bool> broadcast(ArkSignedFunding funding) async {
-    final result = await _nodeProvider.broadcast(funding.transaction!);
+    final result = await _nodeProvider.broadcast(funding.transaction!, walletId: walletId);
     if (result.isFailure) Logger.error('HotWalletFillSource: node broadcast failed: ${result.error}');
     return result.isSuccess;
   }

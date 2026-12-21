@@ -871,7 +871,7 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
     final node = context.read<NodeProvider>();
     final utxos = context.read<UtxoRepository>();
     return PayjoinOriginalBroadcaster(
-      broadcast: node.broadcast,
+      broadcast: (tx, walletId) => node.broadcast(tx, walletId: walletId),
       isOnNode: (txHash) async => (await node.getTransaction(txHash)).isSuccess,
       markInputsOutgoing: utxos.markUnspentInputsAsOutgoing,
     );

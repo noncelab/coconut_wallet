@@ -545,7 +545,7 @@ class IsolateManager {
     return _send(IsolateControllerCommand.syncViewedAddresses, [walletItem, addresses]);
   }
 
-  Future<Result<String>> broadcast(Transaction signedTx, {int? walletId}) async {
+  Future<Result<String>> broadcast(Transaction signedTx, {required int walletId}) async {
     return _sendWithSocketCheck(IsolateControllerCommand.broadcast, [signedTx, walletId]);
   }
 

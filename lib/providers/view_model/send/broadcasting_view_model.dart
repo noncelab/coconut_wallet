@@ -523,7 +523,7 @@ class BroadcastingViewModel extends ChangeNotifier {
     var awaitingReply = false;
     Future<Result<String>> submit() async {
       awaitingReply = true;
-      final reply = await _nodeProvider.broadcast(_signedTx!, walletId: _walletId);
+      final reply = await _nodeProvider.broadcast(_signedTx!, walletId: _walletId!);
       awaitingReply = false;
       if (reply.isSuccess && reply.value.toLowerCase() != txid) {
         mayHaveSent = true;
