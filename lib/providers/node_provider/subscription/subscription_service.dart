@@ -492,11 +492,29 @@ class SubscriptionService {
     WalletItemBase walletItem,
     StreamController<SubscribeScriptStreamDto> scriptStatusController,
   ) {
-    // 상태 변경 시 사용된 인덱스 업데이트 및 스캔 범위 확장
+    // 이력이 모두 사라진 주소(멤풀에서 밀려난 미확정 거래뿐이던 주소)는 null로 알려진다.
+    // 인덱스와 구독 범위는 건드리지 않고, 남은 미확정 잔액·거래·UTXO만 서버 기준으로 다시 맞춘다.
     if (scriptStatus.status == null) {
+      final previous = walletItem.subscribedScriptMap[scriptStatus.scriptPubKey];
+      if (previous == null || previous.status == null) return;
+      walletItem.subscribedScriptMap[scriptStatus.scriptPubKey] = UnaddressedScriptStatus(
+        scriptPubKey: scriptStatus.scriptPubKey,
+        status: null,
+        timestamp: scriptStatus.timestamp,
+      );
+      scriptStatusController.add(
+        SubscribeScriptStreamDto(
+          scriptStatus: scriptStatus.copy(),
+          walletItem: walletItem,
+          updateUsedIndex: false,
+          retrySubscription: false,
+          keepSubscribed: true,
+        ),
+      );
       return;
     }
 
+    // 상태 변경 시 사용된 인덱스 업데이트 및 스캔 범위 확장
     final currentIndex = scriptStatus.isChange ? walletItem.changeUsedIndex : walletItem.receiveUsedIndex;
     final statusChanged = walletItem.subscribedScriptMap[scriptStatus.scriptPubKey]?.status != scriptStatus.status;
 

@@ -486,7 +486,9 @@ class ScriptSyncService {
         dto.scriptStatus,
         fetchResult.txHashes,
       );
-      await _unsubscribeIfDormant(dto.walletItem, dto.scriptStatus.address);
+      if (!dto.keepSubscribed) {
+        await _unsubscribeIfDormant(dto.walletItem, dto.scriptStatus.address);
+      }
 
       // 이번 이벤트가 트리거한 주소 외에 같은 트랜잭션으로 UTXO가 함께 소비된 주소가 있다면,
       // 그 주소들 자신의 구독 이벤트가 실패/누락되어도 잔액이 stale 상태로 남지 않도록 동기화한다.
