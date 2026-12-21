@@ -1278,6 +1278,30 @@ void main() {
       await _close(tester);
     });
 
+    testWidgets('상세 목록이 안드로이드 하단 내비게이션 영역 위에 40px 여백을 유지한다', (tester) async {
+      const size = Size(390, 2600);
+      const inset = 48.0;
+      tester.view.padding = const FakeViewPadding(bottom: inset);
+      tester.view.viewPadding = const FakeViewPadding(bottom: inset);
+      await _openWidgetsTab(tester, fake: false, platform: TargetPlatform.android, screen: insights, size: size);
+      await tester.pumpAndSettle();
+      for (final (title, key) in [
+        (t.hodl_insights.goal_amount, 'goal-amount-list'),
+        (t.home_widgets.balance_by_wallet, 'balance-by-wallet-list'),
+        (t.hodl_insights.utxo_summary, 'utxo-summary-list'),
+        (t.hodl_insights.transaction_activity, 'transaction-activity-detail-list'),
+      ]) {
+        await tester.tap(find.text(title).first);
+        await tester.pumpAndSettle();
+        final list = find.byKey(Key(key));
+        expect(tester.getBottomLeft(list).dy, size.height - inset, reason: key);
+        expect(tester.widget<ListView>(list).padding?.resolve(TextDirection.ltr).bottom, 40, reason: key);
+        Navigator.of(tester.element(list)).pop();
+        await tester.pumpAndSettle();
+      }
+      await _close(tester);
+    });
+
     testWidgets('인사이트 제목 오른쪽 여백은 상세로 이동하고 기간 칩은 기간만 바꾼다', (tester) async {
       await _openWidgetsTab(tester, fake: false, screen: insights, size: const Size(390, 2600));
       await tester.pumpAndSettle();

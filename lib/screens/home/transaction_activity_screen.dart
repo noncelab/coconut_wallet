@@ -359,7 +359,6 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> w
           appBar: appBar,
           body: SafeArea(
             top: false,
-            bottom: false,
             child: NotificationListener<ScrollNotification>(
               onNotification: (notification) {
                 if (notification.depth != 0) return false;

@@ -116,7 +116,6 @@ class _BalanceByWalletScreenState extends State<BalanceByWalletScreen> {
           ),
           body: SafeArea(
             top: false,
-            bottom: false,
             child: ListView(
               key: const Key('balance-by-wallet-list'),
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),

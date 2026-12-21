@@ -117,7 +117,6 @@ class _UtxoSummaryScreenState extends State<UtxoSummaryScreen> {
           appBar: appBar,
           body: SafeArea(
             top: false,
-            bottom: false,
             child: ListView(
               key: const Key('utxo-summary-list'),
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
