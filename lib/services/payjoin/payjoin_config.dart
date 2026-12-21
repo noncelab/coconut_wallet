@@ -54,6 +54,6 @@ class PayjoinConfig {
   /// payjoin or the Original to show up, before it sends the Original itself.
   static const Duration proposalTimeout = Duration(minutes: 15);
 
-  /// Payjoin off the main network only in development builds
+  /// Payjoin on networks other than mainnet and regtest, only in development builds
   static const bool enabledOffMainnet = bool.fromEnvironment('PAYJOIN_DEV');
 }
