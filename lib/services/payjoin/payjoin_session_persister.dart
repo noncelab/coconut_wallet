@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:payjoin/payjoin.dart' as pj;
 
 /// Durable storage for payjoin session event logs.
@@ -50,8 +52,23 @@ class StoredSenderSessionPersister implements pj.JsonSenderSessionPersister {
   @override
   List<String> load() => _store.loadEvents(sessionId);
 
+  /// payjoin은 받는 사람의 제안이 오면 세션을 성공으로 끝낸다. 앱은 그 제안에 서명해 보내거나
+  /// 그만둘 때까지 세션을 열어 둔다. 화면을 닫고 기다리던 보내기가 지갑 상세에서 이어지려면 필요하다
   @override
-  void close() => _store.markClosed(sessionId);
+  void close() {
+    final events = _store.loadEvents(sessionId);
+    if (events.isNotEmpty && _isSuccess(events.last)) return;
+    _store.markClosed(sessionId);
+  }
+
+  static bool _isSuccess(String event) {
+    try {
+      final decoded = jsonDecode(event);
+      return decoded is Map && decoded['Closed'] is Map && (decoded['Closed'] as Map).containsKey('Success');
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 /// Keeps event logs in memory, for tests and for building a session before it

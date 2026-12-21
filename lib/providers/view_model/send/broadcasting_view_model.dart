@@ -46,9 +46,21 @@ class InvalidTransactionException implements Exception {
 
 enum PayjoinFallbackReason { skipped, receiverSentOriginal }
 
-enum PayjoinAttemptResult { joined, sendOriginal, closed }
+/// [detached]는 화면을 닫아 앱이 뒤에서 받는 사람을 계속 기다리는 경우
+enum PayjoinAttemptResult { joined, sendOriginal, closed, detached }
 
 /// The sender left the second signature without sending anything.
+/// 화면을 닫아 받는 사람을 기다리던 페이조인 보내기 세션을 이어서 서명하고 보낼 때
+class PayjoinSendResume {
+  const PayjoinSendResume({required this.sessions, required this.sessionId, required this.attach});
+
+  final PayjoinSessionRepository sessions;
+  final String sessionId;
+
+  /// 이 화면이 세션을 진행하기 시작한다. 기다리는 동안 잠근 코인을 푼다
+  final Future<void> Function() attach;
+}
+
 class PayjoinSenderLeft implements Exception {
   const PayjoinSenderLeft();
 }
@@ -124,8 +136,19 @@ class BroadcastingViewModel extends ChangeNotifier {
     this._txProvider,
     this._txDraftRepository,
     this._utxoRepository,
-    this._signedDraftId,
-  ) : _isOverlayLoading = _signedDraftId != null;
+    this._signedDraftId, {
+    PayjoinSendResume? payjoinResume,
+  }) : _payjoinResume = payjoinResume,
+       _isOverlayLoading = _signedDraftId != null || payjoinResume != null;
+
+  final PayjoinSendResume? _payjoinResume;
+
+  /// 지갑 상세에서 기다리던 페이조인 보내기를 이어서 하는지
+  bool get isResumingPayjoin => _payjoinResume != null;
+
+  /// 처음 보낼 때 고른 태그와 동의한 경고, 페이조인 보내기를 이어 갈 때 다시 묻지 않으려고 세션에 남긴다
+  List<String>? _pendingInheritedTagIds;
+  Map<String, int> _pendingApprovedWarnings = const {};
 
   List<String> get recipientAddresses => UnmodifiableListView(_recipientAddresses);
 
@@ -233,6 +256,15 @@ class BroadcastingViewModel extends ChangeNotifier {
         await onUnavailable(BroadcastUnavailableReason.transactionConfirmed);
         return;
       }
+      if (_payjoinResume case final resume?) {
+        // 처음 보낼 때 고른 태그와 동의를 쓴다. 경고가 그 뒤로 바뀌었으면 화면에서 다시 동의받는다
+        final approved = _storedApprovedWarnings(resume);
+        if (approved != null && _matchesCurrentWarnings(approved)) {
+          final inherited = _storedInheritedTagIds(resume);
+          await onReady(() => _broadcastWithTags(inherited, approved));
+          return;
+        }
+      }
       if (!_matchesCurrentWarnings(_approvedWarnings)) return;
       final candidates = prepareTagInheritance();
       final inherited = candidates.isEmpty ? <String>[] : await selectTags(candidates);
@@ -240,6 +272,8 @@ class BroadcastingViewModel extends ChangeNotifier {
       // 애니메이션이나 재연결 중 화면의 동의가 바뀌어도 이 시도는 확인한 세대만 사용한다.
       final approved = _approvedWarnings;
       if (!_matchesCurrentWarnings(approved)) return;
+      _pendingInheritedTagIds = inherited;
+      _pendingApprovedWarnings = approved;
       await onReady(() => _broadcastWithTags(inherited, approved));
     } finally {
       _resetWarningConsent();
@@ -685,6 +719,7 @@ class BroadcastingViewModel extends ChangeNotifier {
         originalTxHex: _signedTx!.serialize(),
         feeRateSatPerVb: feeRate ?? 1,
         isOriginalOnNode: _isSignedTxOnNode,
+        resumeValues: _payjoinResumeValues(),
       );
       switch (outcome) {
         case PayjoinSendProposal(:final proposal):
@@ -707,16 +742,14 @@ class BroadcastingViewModel extends ChangeNotifier {
         case PayjoinSendClosed():
           Logger.log('Payjoin attempt closed without sending');
           return PayjoinAttemptResult.closed;
+        case PayjoinSendDetached():
+          Logger.log('Payjoin send left to wait in the background');
+          return PayjoinAttemptResult.detached;
       }
     } on PayjoinSenderLeft {
-      Logger.log('Payjoin second signature left without sending');
-      final sessionId = outcome?.sessionId;
-      if (sessionId != null) {
-        sessions
-          ..writeValue(sessionId, PayjoinSendValues.interruptedAt, DateTime.now().toIso8601String())
-          ..markClosed(sessionId);
-      }
-      return PayjoinAttemptResult.closed;
+      // 세션은 닫지 않는다. 지갑 상세에서 이어서 서명할 수 있다
+      Logger.log('Payjoin second signature left; the send keeps waiting in the background');
+      return PayjoinAttemptResult.detached;
     } catch (e) {
       Logger.error('Payjoin attempt failed, sending the Original: $e');
       _payjoinFallbackReason = PayjoinFallbackReason.skipped;
@@ -724,6 +757,57 @@ class BroadcastingViewModel extends ChangeNotifier {
     } finally {
       final sessionId = outcome?.sessionId ?? attempt.sessionId;
       if (sessionId != null) settlePayjoinSessionOnAccept(sessions, sessionId);
+    }
+  }
+
+  /// 화면을 닫은 뒤 이 보내기를 다시 열 때 쓰는 값
+  Map<String, String> _payjoinResumeValues() => {
+    PayjoinSendValues.unsignedPsbt: _sendInfoProvider.txWaitingForSign!,
+    PayjoinSendValues.signedResult: _sendInfoProvider.signedResult!,
+    if (feeRate case final rate?) PayjoinSendValues.feeRate: rate.toString(),
+    PayjoinSendValues.payjoinUri: payjoinUri!,
+    if (_sendInfoProvider.isMaxMode case final maxMode?) PayjoinSendValues.isMaxMode: maxMode.toString(),
+    PayjoinSendValues.inheritedTagIds: (_pendingInheritedTagIds ?? const []).join(','),
+    PayjoinSendValues.approvedWarnings: jsonEncode(_pendingApprovedWarnings),
+  };
+
+  static List<String> _storedInheritedTagIds(PayjoinSendResume resume) => [
+    for (final id in (resume.sessions.readValue(resume.sessionId, PayjoinSendValues.inheritedTagIds) ?? '').split(','))
+      if (id.isNotEmpty) id,
+  ];
+
+  static Map<String, int>? _storedApprovedWarnings(PayjoinSendResume resume) {
+    final json = resume.sessions.readValue(resume.sessionId, PayjoinSendValues.approvedWarnings);
+    if (json == null) return null;
+    try {
+      return Map<String, int>.from(jsonDecode(json) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 기다리던 페이조인 보내기에 온 받는 사람의 제안에 서명해 이 화면이 보낼 거래로 삼는다
+  ///
+  /// [signProposal]이 null을 돌려주면 처음 서명한 거래를 보낸다. 사용자가 서명하지 않고 떠나면
+  /// 세션은 그대로 두고 [PayjoinAttemptResult.detached]를 돌려준다
+  Future<PayjoinAttemptResult> resumePayjoin(
+    PayjoinCheckedProposal proposal, {
+    required Future<String?> Function(PayjoinCheckedProposal proposal) signProposal,
+  }) async {
+    final resume = _payjoinResume!;
+    try {
+      final signed = await signProposal(proposal);
+      settlePayjoinSessionOnAccept(resume.sessions, resume.sessionId);
+      if (signed == null) {
+        Logger.log('Payjoin proposal not signed, sending the Original');
+        _payjoinFallbackReason = PayjoinFallbackReason.skipped;
+        return PayjoinAttemptResult.sendOriginal;
+      }
+      applyPayjoinProposal(signed, proposal);
+      return PayjoinAttemptResult.joined;
+    } on PayjoinSenderLeft {
+      Logger.log('Payjoin second signature left; the send keeps waiting in the background');
+      return PayjoinAttemptResult.detached;
     }
   }
 
@@ -824,6 +908,11 @@ class BroadcastingViewModel extends ChangeNotifier {
     if (isFromSignedDraft) {
       await _setSendProviderFromSignedDraft(_signedDraftId!);
       if (_isDisposed) return null;
+    }
+    if (_payjoinResume case final resume?) {
+      await resume.attach();
+      if (_isDisposed) return null;
+      _setSendProviderFromPayjoinSession(resume);
     }
 
     _walletBase = _walletProvider.getWalletById(_sendInfoProvider.walletId!).walletBase;
@@ -1051,6 +1140,31 @@ class BroadcastingViewModel extends ChangeNotifier {
       }
     } catch (e) {
       throw InvalidTransactionException('Failed to decode transaction: $e');
+    }
+  }
+
+  void _setSendProviderFromPayjoinSession(PayjoinSendResume resume) {
+    final sessions = resume.sessions;
+    final id = resume.sessionId;
+    final session = sessions.find(id);
+    final unsigned = sessions.readValue(id, PayjoinSendValues.unsignedPsbt);
+    final signed = sessions.readValue(id, PayjoinSendValues.signedResult);
+    final uri = sessions.readValue(id, PayjoinSendValues.payjoinUri);
+    if (session == null || session.isClosed || unsigned == null || signed == null || uri == null) {
+      throw StateError('payjoin send session $id cannot be resumed');
+    }
+    clearSendInfo();
+    _sendInfoProvider
+      ..setWalletId(session.walletId)
+      ..setTxWaitingForSign(unsigned)
+      ..setSignedResult(signed)
+      ..setPayjoinUri(uri)
+      ..setSendEntryPoint(SendEntryPoint.walletDetail);
+    if (double.tryParse(sessions.readValue(id, PayjoinSendValues.feeRate) ?? '') case final rate?) {
+      _sendInfoProvider.setFeeRate(rate);
+    }
+    if (sessions.readValue(id, PayjoinSendValues.isMaxMode) case final maxMode?) {
+      _sendInfoProvider.setIsMaxMode(maxMode == 'true');
     }
   }
 

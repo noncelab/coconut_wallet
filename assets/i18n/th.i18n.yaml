@@ -2719,6 +2719,11 @@ payjoin:
     send_now_title: "ต้องการส่งตอนนี้ไหม?"
     send_now_description: "จะส่งโดยไม่ใช้ Payjoin"
     send_now_failed: "ส่งไม่สำเร็จ กรุณาลองอีกครั้ง"
+    waiting: "กำลังรอผู้รับลงนาม"
+    waiting_hint: "เมื่อผู้รับลงนามแล้ว คุณส่งต่อจากตรงนี้ได้"
+    needs_signature: "ต้องใช้ลายเซ็นของคุณ"
+    needs_signature_hint(time): "ลงนามภายใน $time ไม่เช่นนั้นผู้รับจะได้รับแบบไม่ใช้เพย์จอยน์"
+    signature_expired: "เลยเวลาลงนามแล้ว"
   tx:
     badge: "Payjoin"
     receive_explain: "เหรียญของคุณถูกใช้เป็นอินพุต มูลค่าเอาต์พุตจึงดูสูงขึ้น"

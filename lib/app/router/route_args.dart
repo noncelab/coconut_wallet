@@ -10,7 +10,10 @@ import 'package:coconut_wallet/screens/wallet_detail/transaction_fee_bumping_scr
 
 class BroadcastingRouteArgs {
   final int? signedTransactionDraftId;
-  const BroadcastingRouteArgs({this.signedTransactionDraftId});
+
+  /// 화면을 닫아 받는 사람을 기다리던 페이조인 보내기 세션, 이어서 서명하고 보낼 때
+  final String? payjoinSendSessionId;
+  const BroadcastingRouteArgs({this.signedTransactionDraftId, this.payjoinSendSessionId});
 }
 
 class ReceiveAddressRouteArgs {

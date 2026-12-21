@@ -2719,6 +2719,11 @@ payjoin:
     send_now_title: "지금 보낼까요?"
     send_now_description: "페이조인 없이 보내요"
     send_now_failed: "보내지 못했어요. 다시 시도해 주세요."
+    waiting: "받는 사람의 서명을 기다려요"
+    waiting_hint: "받는 사람이 서명하면 여기서 이어서 보낼 수 있어요"
+    needs_signature: "내 서명이 필요해요"
+    needs_signature_hint(time): "$time 안에 서명하지 않으면 받는 사람이 페이조인 없이 받아요"
+    signature_expired: "서명 기한이 지났어요"
   tx:
     badge: "페이조인"
     receive_explain: "내 코인이 입력으로 들어가서 출력이 더 커 보여요."

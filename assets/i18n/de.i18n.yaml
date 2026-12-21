@@ -2719,6 +2719,11 @@ payjoin:
     send_now_title: "Jetzt senden?"
     send_now_description: "Sendet Ihre Zahlung ohne Payjoin"
     send_now_failed: "Senden fehlgeschlagen. Bitte erneut versuchen."
+    waiting: "Warten auf die Signatur des Empfängers"
+    waiting_hint: "Sobald er signiert, kannst du hier fertig senden"
+    needs_signature: "Deine Signatur wird benötigt"
+    needs_signature_hint(time): "Signiere innerhalb von $time, sonst erhält der Empfänger es ohne Payjoin"
+    signature_expired: "Die Zeit zum Signieren ist abgelaufen"
   tx:
     badge: "Payjoin"
     receive_explain: "Deine Münze wurde als Eingabe hinzugefügt, daher wirkt die Ausgabe größer."

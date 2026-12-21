@@ -958,5 +958,8 @@ class _PayjoinSessions extends ChangeNotifier implements PayjoinSessionManager {
   List<String> interruptedSends(int walletId) => sends;
 
   @override
+  List<String> pendingSends(int walletId) => const [];
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

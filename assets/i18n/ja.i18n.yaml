@@ -2718,6 +2718,11 @@ payjoin:
     send_now_title: "今すぐ送りますか？"
     send_now_description: "Payjoinなしで送金します"
     send_now_failed: "送れませんでした。もう一度お試しください。"
+    waiting: "受取人の署名を待っています"
+    waiting_hint: "受取人が署名すると、ここから続けて送れます"
+    needs_signature: "あなたの署名が必要です"
+    needs_signature_hint(time): "$time以内に署名しないと、受取人はペイジョインなしで受け取ります"
+    signature_expired: "署名の期限が過ぎました"
   tx:
     badge: "Payjoin"
     receive_explain: "自分のコインが入力に加わったため、出力が大きく見えます。"

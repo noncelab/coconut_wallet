@@ -60,6 +60,26 @@ void main() {
   });
 
   group('stored sender persister', () {
+    test('keeps the session open when payjoin closes it with the receiver\'s proposal', () {
+      final store = InMemoryPayjoinEventStore();
+      final persister = StoredSenderSessionPersister(store, 's');
+      persister.save('{"Closed":{"Success":{"unsigned_tx":{}}}}');
+
+      persister.close();
+
+      expect(store.closed, isNot(contains('s')));
+    });
+
+    test('closes the session when payjoin ends it without a proposal', () {
+      final store = InMemoryPayjoinEventStore();
+      final persister = StoredSenderSessionPersister(store, 's');
+      persister.save('{"Closed":"Failure"}');
+
+      persister.close();
+
+      expect(store.closed, contains('s'));
+    });
+
     test('replays to WithReplyKey and keeps the fallback after cancel', () {
       final store = InMemoryPayjoinEventStore();
       final receiver = pj.ReceiverBuilder(

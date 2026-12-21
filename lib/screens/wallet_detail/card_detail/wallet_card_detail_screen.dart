@@ -799,6 +799,39 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
               leadingWidth: _payjoinLeadingWidth,
             ),
           ),
+      for (final send in status.sends)
+        KeyedSubtree(
+          key: ValueKey(('payjoin-send-pending', send.sessionId)),
+          child: PayjoinStatusPanel(
+            key: ValueKey(send.needsSignature ? 'payjoin-send-needs-signature' : 'payjoin-send-waiting'),
+            leading: PayjoinStatusMark.live(color: send.needsSignature ? colors.warning : colors.receivingColor),
+            title: send.needsSignature ? t.payjoin.send.needs_signature : t.payjoin.send.waiting,
+            hint:
+                !send.needsSignature
+                    ? t.payjoin.send.waiting_hint
+                    : send.canSign
+                    ? t.payjoin.send.needs_signature_hint(time: payjoinTimeSlot)
+                    : t.payjoin.send.signature_expired,
+            hintTime: send.canSign ? formatPayjoinWait(send.signRemaining) : null,
+            action:
+                !send.needsSignature
+                    ? PayjoinStatusPanelAction(
+                      key: const ValueKey('payjoin-send-stop'),
+                      text: t.payjoin.receive.stop,
+                      onPressed: send.stop,
+                    )
+                    : send.canSign
+                    ? PayjoinStatusPanelAction(
+                      key: const ValueKey('payjoin-send-sign'),
+                      text: send.sendsWithoutAsking ? t.send : t.payjoin.receive.sign,
+                      onPressed: () => _resumePayjoinSend(send.sessionId),
+                      primary: true,
+                    )
+                    : null,
+            framed: false,
+            leadingWidth: _payjoinLeadingWidth,
+          ),
+        ),
       for (final sendId in status.interruptedSends)
         KeyedSubtree(
           key: ValueKey(('payjoin-send', sendId)),
@@ -874,6 +907,14 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
       broadcast: (tx, walletId) => node.broadcast(tx, walletId: walletId),
       isOnNode: (txHash) async => (await node.getTransaction(txHash)).isSuccess,
       markInputsOutgoing: utxos.markUnspentInputsAsOutgoing,
+    );
+  }
+
+  void _resumePayjoinSend(String sessionId) {
+    Navigator.pushNamed(
+      context,
+      AppRouteNames.broadcasting,
+      arguments: BroadcastingRouteArgs(payjoinSendSessionId: sessionId),
     );
   }
 

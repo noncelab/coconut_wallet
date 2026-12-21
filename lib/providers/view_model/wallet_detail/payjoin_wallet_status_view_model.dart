@@ -8,6 +8,7 @@ import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_config.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_original_broadcaster.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
 import 'package:coconut_wallet/services/security/hot_wallet_signing_service.dart';
 import 'package:flutter/foundation.dart';
 
@@ -44,6 +45,8 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier {
   final Map<String, PayjoinReceiveEntry> _receives = {};
   List<String> _receiveIds = const [];
   List<String> _interruptedSendIds = const [];
+  final Map<String, PayjoinSendEntry> _sends = {};
+  List<String> _sendIds = const [];
   final Set<String> _sendingOriginals = {};
   Timer? _ticker;
   bool _disposed = false;
@@ -54,7 +57,10 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier {
   /// 받는 사람이 아직 보낼 수 있는 중단된 보내기
   List<String> get interruptedSends => _interruptedSendIds;
 
-  bool get hasAny => _receiveIds.isNotEmpty || _interruptedSendIds.isNotEmpty;
+  /// 화면을 닫아 받는 사람을 기다리는 보내기, 서명이 필요한 것부터
+  List<PayjoinSendEntry> get sends => [for (final id in _sendIds) _sends[id]!];
+
+  bool get hasAny => _receiveIds.isNotEmpty || _interruptedSendIds.isNotEmpty || _sendIds.isNotEmpty;
 
   WalletItemBase? get _wallet {
     for (final wallet in _wallets.walletItemList) {
@@ -68,6 +74,7 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier {
     if (_walletId == walletId) return;
     _walletId = walletId;
     _receives.clear();
+    _sends.clear();
     _refresh();
   }
 
@@ -98,7 +105,13 @@ class PayjoinWalletStatusViewModel extends ChangeNotifier {
       _receives.putIfAbsent(id, () => PayjoinReceiveEntry._(id, this));
     }
     _interruptedSendIds = _sessions.interruptedSends(_walletId);
-    if (_receives.values.any((entry) => entry.phase == PayjoinReceivePhase.needsSignature)) {
+    _sendIds = _sessions.pendingSends(_walletId);
+    _sends.removeWhere((id, _) => !_sendIds.contains(id));
+    for (final id in _sendIds) {
+      _sends.putIfAbsent(id, () => PayjoinSendEntry._(id, this));
+    }
+    if (_receives.values.any((entry) => entry.phase == PayjoinReceivePhase.needsSignature) ||
+        _sends.values.any((entry) => entry.needsSignature)) {
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _notify());
     } else {
       _ticker?.cancel();
@@ -161,4 +174,33 @@ class PayjoinReceiveEntry with PayjoinReceiveSigning {
   void notifySigningChanged() => _owner._notify();
 
   Future<void> stop() => _owner._sessions.stopReceive(sessionId);
+}
+
+/// 지갑 상세에 보이는, 화면을 닫아 받는 사람을 기다리는 보내기 한 건
+class PayjoinSendEntry {
+  PayjoinSendEntry._(this.sessionId, this._owner);
+
+  final String sessionId;
+  final PayjoinWalletStatusViewModel _owner;
+
+  /// 받는 사람이 코인을 더해 내 서명을 기다린다
+  bool get needsSignature => _owner._sessions.sendNeedsSignature(sessionId);
+
+  /// 받는 사람이 처음 서명한 거래를 보내기까지 남은 시간
+  Duration get signRemaining {
+    final proposalAt = _owner._sessions.sendProposalAt(sessionId);
+    return proposalAt == null
+        ? PayjoinConfig.proposalTimeout
+        : payjoinWaitRemaining(since: proposalAt, now: DateTime.now());
+  }
+
+  bool get canSign => needsSignature && signRemaining > Duration.zero;
+
+  /// 비밀번호를 저장한 핫월렛이라 서명을 묻지 않고 보내기만 누른다
+  bool get sendsWithoutAsking {
+    final wallet = _owner._wallet;
+    return wallet != null && payjoinSignerOf(wallet) == PayjoinSigner.hotWallet;
+  }
+
+  Future<void> stop() => _owner._sessions.stopSend(sessionId);
 }
