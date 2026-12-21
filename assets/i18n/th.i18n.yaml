@@ -2331,6 +2331,7 @@ ark_wallet:
   problem_expired: "อินวอยซ์นี้หมดอายุแล้ว"
   invoice_expires_in(n): "หมดอายุในอีก $n นาที"
   problem_unsupported: "ไม่รองรับรูปแบบนี้"
+  problem_lightning_address: "ไม่รองรับ Lightning address กรุณาใส่ที่อยู่ Ark หรืออินวอยซ์ Lightning"
   problem_unknown: "ไม่ใช่ที่อยู่ Ark หรืออินวอยซ์ Lightning"
   problem_balance: "ยอดคงเหลือไม่เพียงพอ"
   problem_fee: "คำนวณค่าธรรมเนียมไม่ได้"

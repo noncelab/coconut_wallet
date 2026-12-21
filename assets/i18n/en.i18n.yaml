@@ -2331,6 +2331,7 @@ ark_wallet:
   problem_expired: "This invoice has expired"
   invoice_expires_in(n): "Expires in $n min"
   problem_unsupported: "This format is not supported"
+  problem_lightning_address: "Lightning addresses are not supported. Enter an Ark address or a Lightning invoice"
   problem_unknown: "Not an Ark address or Lightning invoice"
   problem_balance: "Not enough balance"
   problem_fee: "Couldn't estimate the fee"

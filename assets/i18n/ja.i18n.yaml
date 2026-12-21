@@ -2329,6 +2329,7 @@ ark_wallet:
   problem_expired: "期限切れのインボイスです"
   invoice_expires_in(n): "あと$n分で期限切れ"
   problem_unsupported: "対応していない形式です"
+  problem_lightning_address: "Lightningアドレスには対応していません。ArkアドレスかLightningインボイスを入力してください"
   problem_unknown: "ArkアドレスでもLightningインボイスでもありません"
   problem_balance: "残高が足りません"
   problem_fee: "手数料を計算できませんでした"

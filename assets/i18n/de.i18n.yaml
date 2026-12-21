@@ -2330,6 +2330,7 @@ ark_wallet:
   problem_expired: "Rechnung abgelaufen"
   invoice_expires_in(n): "Läuft in $n Min. ab"
   problem_unsupported: "Format wird nicht unterstützt"
+  problem_lightning_address: "Lightning-Adressen werden nicht unterstützt. Gib eine Ark-Adresse oder eine Lightning-Rechnung ein"
   problem_unknown: "Keine Ark-Adresse oder Lightning-Rechnung"
   problem_balance: "Guthaben reicht nicht"
   problem_fee: "Gebühr konnte nicht berechnet werden"

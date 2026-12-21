@@ -2346,6 +2346,7 @@ ark_wallet:
   problem_expired: "Invoice sudah kedaluwarsa"
   invoice_expires_in(n): "Kedaluwarsa dalam $n menit"
   problem_unsupported: "Format ini tidak didukung"
+  problem_lightning_address: "Alamat Lightning tidak didukung. Masukkan alamat Ark atau invoice Lightning"
   problem_unknown: "Bukan alamat Ark atau invoice Lightning"
   problem_balance: "Saldo tidak cukup"
   problem_fee: "Gagal menghitung biaya"
