@@ -1833,6 +1833,7 @@ errors:
     not_for_regtest: "Periksa format alamat. (Native Segwit didukung)"
     duplicated: "Alamat sudah dimasukkan"
     offchain_payment: "Tidak dapat mengirim dari dompet on-chain"
+    unsupported: "Format ini tidak didukung"
   pin_check_error:
     trial_count: "Anda dapat mencoba lagi sebanyak $count kali"
     failed: "Tidak ada percobaan tersisa.\nTutup aplikasi"

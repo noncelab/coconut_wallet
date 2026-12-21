@@ -1818,6 +1818,7 @@ errors:
     not_for_regtest: "アドレス形式を確認してください。\n（Native SegWit 対応）"
     duplicated: "アドレスは既に追加されています"
     offchain_payment: "オンチェーンウォレットでは送れません"
+    unsupported: "対応していない形式です"
   pin_check_error:
     trial_count: "あと$count回試行できます"
     failed: "これ以上試行できません\nアプリを閉じてください"
