@@ -1753,6 +1753,7 @@ errors:
     not_for_regtest: "Bitte überprüfen Sie das Adressformat.\n(Native SegWit unterstützt)"
     duplicated: "Adresse wurde bereits hinzugefügt"
     offchain_payment: "Nicht per On-Chain-Wallet sendbar"
+    unsupported: "Format wird nicht unterstützt"
   pin_check_error:
     trial_count: "Sie können es noch $count Mal versuchen"
     failed: "Keine weiteren Versuche erlaubt\nBitte schließen Sie die App"

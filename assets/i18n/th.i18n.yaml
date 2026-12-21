@@ -1820,6 +1820,7 @@ errors:
     not_for_regtest: "กรุณาตรวจสอบรูปแบบที่อยู่ (รองรับ Native Segwit)"
     duplicated: "ป้อนที่อยู่นี้แล้ว"
     offchain_payment: "ส่งจากกระเป๋าออนเชนไม่ได้"
+    unsupported: "ไม่รองรับรูปแบบนี้"
   pin_check_error:
     trial_count: "ลองได้อีก $count ครั้ง"
     failed: "ลองอีกไม่ได้แล้ว\nกรุณาปิดแอป"

@@ -1820,6 +1820,7 @@ errors:
     not_for_regtest: "Please check the address format.\n(Native SegWit supported)"
     duplicated: "Address has already been added"
     offchain_payment: "Can't send from an on-chain wallet"
+    unsupported: "This format is not supported"
   pin_check_error:
     trial_count: "You can try $count more times"
     failed: "No more attempts allowed\nPlease close the app"

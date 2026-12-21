@@ -1820,6 +1820,7 @@ errors:
     not_for_regtest: "주소 형식을 확인해 주세요.(Native Segwit 지원)"
     duplicated: "이미 입력한 주소예요"
     offchain_payment: "온체인 지갑에서 보낼 수 없어요"
+    unsupported: "지원하지 않는 형식이에요"
   pin_check_error:
     trial_count: "$count번 다시 시도할 수 있어요"
     failed: "더 이상 시도할 수 없어요\n앱을 종료해 주세요"

@@ -34,9 +34,12 @@ void main() {
       expect(handoff.arkAmountSats, 30000);
     });
 
-    test('a lightning address and an Ark address go to the Ark wallet', () {
-      expect(_handoff('alice@example.com')!.offersBitcoin, isFalse);
+    test('an Ark address goes to the Ark wallet', () {
       expect(_handoff(_ark)!.offersBitcoin, isFalse);
+    });
+
+    test('a Lightning address does not go to the Ark wallet, which cannot pay it', () {
+      expect(_handoff('alice@example.com'), isNull);
     });
 
     test('a bitcoin URI with only lightning goes to the Ark wallet', () {
@@ -77,8 +80,7 @@ void main() {
     });
 
     test('without an amount the balance is left to the Ark send screen', () {
-      final handoff =
-          _handoff('alice@example.com', ark: (isUsable: true, isAdded: true, hasWallet: true, spendableSats: 0))!;
+      final handoff = _handoff(_ark, ark: (isUsable: true, isAdded: true, hasWallet: true, spendableSats: 0))!;
 
       expect(handoff.kind, SendArkHandoffKind.send);
     });
@@ -116,9 +118,12 @@ void main() {
     test('lightning and Ark payments cannot be sent on-chain', () {
       expect(error(_invoice), AddressError.offchainPayment);
       expect(error('lightning:$_invoice'), AddressError.offchainPayment);
-      expect(error('alice@example.com'), AddressError.offchainPayment);
       expect(error(_ark), AddressError.offchainPayment);
       expect(error('bitcoin:?lightning=$_invoice'), AddressError.offchainPayment);
+    });
+
+    test('a Lightning address is an unsupported format', () {
+      expect(error('alice@example.com'), AddressError.unsupported);
     });
 
     test('expired, other-network and unsupported lightning get the same error', () {
