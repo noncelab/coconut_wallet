@@ -118,6 +118,8 @@ class _Attempt extends Fake implements PayjoinSendAttempt {
   @override
   String? get sessionId => outcome?.sessionId;
 
+  Map<String, String>? resumeValues;
+
   @override
   Future<PayjoinSendOutcome> run({
     required int walletId,
@@ -126,7 +128,11 @@ class _Attempt extends Fake implements PayjoinSendAttempt {
     required String originalTxHex,
     required double feeRateSatPerVb,
     Future<bool> Function()? isOriginalOnNode,
-  }) async => outcome ?? (throw StateError('the directory is unreachable'));
+    Map<String, String> resumeValues = const {},
+  }) async {
+    this.resumeValues = resumeValues;
+    return outcome ?? (throw StateError('the directory is unreachable'));
+  }
 }
 
 class _TransactionProvider extends Fake implements TransactionProvider {
@@ -692,7 +698,7 @@ void main() {
       expect(viewModel.isBroadcastDispatched, isFalse);
     });
 
-    test('leaving the second signature sends nothing and closes the session', () async {
+    test('leaving the second signature sends nothing and keeps the session waiting', () async {
       await initialize();
       sendInfo.setPayjoinUri('bitcoin:tb1qreceiver?pj=https://example.com/pj');
 
@@ -702,9 +708,132 @@ void main() {
         signProposal: (_) => throw const PayjoinSenderLeft(),
       );
 
-      expect(result, PayjoinAttemptResult.closed);
-      expect(isOpen(), isFalse);
+      expect(result, PayjoinAttemptResult.detached);
+      expect(isOpen(), isTrue);
+      expect(sessions.readValue(sessionId, PayjoinSendValues.interruptedAt), isNull);
       expect(viewModel.isBroadcastDispatched, isFalse);
+    });
+
+    test('closing the screen leaves the session to wait in the background', () async {
+      await initialize();
+      sendInfo.setPayjoinUri('bitcoin:tb1qreceiver?pj=https://example.com/pj');
+
+      final result = await viewModel.attemptPayjoin(
+        sessions,
+        _Attempt(const PayjoinSendDetached(sessionId)),
+        signProposal: (_) => throw StateError('there is no proposal to sign'),
+      );
+
+      expect(result, PayjoinAttemptResult.detached);
+      expect(viewModel.isBroadcastDispatched, isFalse);
+    });
+
+    test('the attempt keeps what the screen needs to open the send again', () async {
+      await initialize();
+      sendInfo
+        ..setPayjoinUri('bitcoin:tb1qreceiver?pj=https://example.com/pj')
+        ..setFeeRate(3)
+        ..setIsMaxMode(false);
+      final attempt = _Attempt(const PayjoinSendDetached(sessionId));
+
+      await viewModel.attemptPayjoin(sessions, attempt, signProposal: (_) => throw StateError('no proposal'));
+
+      final values = attempt.resumeValues!;
+      expect(values[PayjoinSendValues.unsignedPsbt], sendInfo.txWaitingForSign);
+      expect(values[PayjoinSendValues.signedResult], sendInfo.signedResult);
+      expect(values[PayjoinSendValues.feeRate], '3.0');
+      expect(values[PayjoinSendValues.payjoinUri], 'bitcoin:tb1qreceiver?pj=https://example.com/pj');
+      expect(values[PayjoinSendValues.isMaxMode], 'false');
+      expect(values[PayjoinSendValues.approvedWarnings], '{}');
+    });
+
+    group('resumed from the wallet', () {
+      late BroadcastingViewModel resumed;
+      late SendInfoProvider resumedInfo;
+      var attached = 0;
+
+      Future<void> resume() async {
+        await initialize();
+        sessions
+          ..writeValue(sessionId, PayjoinSendValues.unsignedPsbt, sendInfo.txWaitingForSign!)
+          ..writeValue(sessionId, PayjoinSendValues.signedResult, sendInfo.signedResult!)
+          ..writeValue(sessionId, PayjoinSendValues.feeRate, '3.0')
+          ..writeValue(sessionId, PayjoinSendValues.payjoinUri, 'bitcoin:tb1qreceiver?pj=https://example.com/pj')
+          ..writeValue(sessionId, PayjoinSendValues.approvedWarnings, '{}');
+        attached = 0;
+        resumedInfo = SendInfoProvider();
+        resumed = BroadcastingViewModel(
+          resumedInfo,
+          wallets,
+          tags,
+          true,
+          node,
+          transactions,
+          TransactionDraftRepository(manager),
+          repository,
+          null,
+          payjoinResume: PayjoinSendResume(sessions: sessions, sessionId: sessionId, attach: () async => attached++),
+        );
+        addTearDown(resumed.dispose);
+        expect(await resumed.setTxInfo(), isNull);
+      }
+
+      test('restores the send from its payjoin session', () async {
+        await resume();
+
+        expect(attached, 1);
+        expect(resumed.isResumingPayjoin, isTrue);
+        expect(resumed.signedTx!.transactionHash, viewModel.signedTx!.transactionHash);
+        expect(resumedInfo.walletId, 1);
+        expect(resumedInfo.feeRate, 3.0);
+        expect(resumed.sendEntryPoint, SendEntryPoint.walletDetail);
+      });
+
+      test('leaving the second signature keeps the session waiting', () async {
+        await resume();
+
+        final result = await resumed.resumePayjoin(
+          const PayjoinCheckedProposal.forTesting('psbt'),
+          signProposal: (_) => throw const PayjoinSenderLeft(),
+        );
+
+        expect(result, PayjoinAttemptResult.detached);
+        expect(isOpen(), isTrue);
+      });
+
+      test('sending without payjoin sends the Original and closes the session', () async {
+        await resume();
+        final original = resumed.signedTx!.transactionHash;
+
+        final result = await resumed.resumePayjoin(
+          const PayjoinCheckedProposal.forTesting('psbt'),
+          signProposal: (_) async => null,
+        );
+
+        expect(result, PayjoinAttemptResult.sendOriginal);
+        expect((await resumed.broadcast(inheritedTagIds: const []))!.isSuccess, isTrue);
+        expect(isOpen(), isFalse);
+        expect(sessions.readValue(sessionId, PayjoinSendValues.broadcastTxid), original);
+      });
+
+      test('the send uses what was agreed before without asking again', () async {
+        await resume();
+        resumed.setOverlayLoading(false);
+        var asked = false;
+        Future<Result<String>?> Function()? ready;
+
+        await resumed.onSendPressed(
+          onUnavailable: (_) async {},
+          selectTags: (_) async {
+            asked = true;
+            return const [];
+          },
+          onReady: (send) async => ready = send,
+        );
+
+        expect(asked, isFalse);
+        expect(ready, isNotNull);
+      });
     });
 
     test('the Original the receiver already sent is reported as sent without payjoin', () async {

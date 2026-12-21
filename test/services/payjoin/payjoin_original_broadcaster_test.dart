@@ -10,15 +10,29 @@ const _originalHex =
 void main() {
   final original = Transaction.parse(_originalHex);
   late List<(int, Transaction)> marked;
+  late List<int> broadcastWalletIds;
 
   PayjoinOriginalBroadcaster broadcaster({required Result<String> broadcast, bool onNode = false}) =>
       PayjoinOriginalBroadcaster(
-        broadcast: (_) async => broadcast,
+        broadcast: (_, walletId) async {
+          broadcastWalletIds.add(walletId);
+          return broadcast;
+        },
         isOnNode: (_) async => onNode,
         markInputsOutgoing: (walletId, tx) async => marked.add((walletId, tx)),
       );
 
-  setUp(() => marked = []);
+  setUp(() {
+    marked = [];
+    broadcastWalletIds = [];
+  });
+
+  // 전송 기록은 지갑별로 남아서, 지갑을 모르면 노드가 거래를 보내지 않는다(PR #797)
+  test('broadcasts with the wallet it belongs to', () async {
+    await broadcaster(broadcast: Result.success(original.transactionHash)).send(original, walletId: 7);
+
+    expect(broadcastWalletIds, [7]);
+  });
 
   test('sends the Original and marks its inputs', () async {
     final sent = await broadcaster(broadcast: Result.success(original.transactionHash)).send(original, walletId: 7);

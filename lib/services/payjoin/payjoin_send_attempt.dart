@@ -45,6 +45,12 @@ class PayjoinSendOriginalSent extends PayjoinSendOutcome {
   const PayjoinSendOriginalSent(super.sessionId);
 }
 
+/// The sender left the screen; the session stays open for the app to keep
+/// waiting on in the background.
+class PayjoinSendDetached extends PayjoinSendOutcome {
+  const PayjoinSendDetached(String super.sessionId);
+}
+
 /// No payjoin this time; the wallet broadcasts the Original.
 class PayjoinSendFallsBack extends PayjoinSendOutcome {
   const PayjoinSendFallsBack(super.sessionId, this.reason);
@@ -62,6 +68,31 @@ abstract final class PayjoinSendValues {
 
   /// 받는 사람에게 처음 서명한 거래를 넘긴 뒤 보내지 않고 닫은 때
   static const interruptedAt = 'interruptedAt';
+
+  /// 화면을 닫아 앱이 뒤에서 이어 가기 시작한 때
+  static const detachedAt = 'detachedAt';
+
+  /// 받는 사람이 처음 서명한 거래를 받은 때
+  static const delivered = 'delivered';
+
+  /// 받는 사람의 제안이 온 때
+  static const proposalAt = 'proposalAt';
+
+  /// 화면을 닫아 이 세션이 잠근 코인, 쉼표로 구분
+  static const lockedUtxoIds = 'lockedUtxoIds';
+
+  // 보내기 화면을 다시 열 때 쓰는 값
+  static const unsignedPsbt = 'unsignedPsbt';
+  static const signedResult = 'signedResult';
+  static const feeRate = 'feeRate';
+  static const payjoinUri = 'payjoinUri';
+  static const isMaxMode = 'isMaxMode';
+
+  /// 처음 보낼 때 고른 태그, 쉼표로 구분
+  static const inheritedTagIds = 'inheritedTagIds';
+
+  /// 처음 보낼 때 동의한 경고, JSON
+  static const approvedWarnings = 'approvedWarnings';
 }
 
 /// One foreground payjoin attempt by a sender that is watching the screen.
@@ -90,6 +121,7 @@ class PayjoinSendAttempt {
   final ValueNotifier<DateTime?> deadline = ValueNotifier(null);
   final Completer<void> _abandoned = Completer<void>();
   final Completer<void> _closed = Completer<void>();
+  final Completer<void> _detached = Completer<void>();
   Completer<_Choice>? _choice;
   bool _originalDelivered = false;
 
@@ -110,6 +142,12 @@ class PayjoinSendAttempt {
   /// Tries the payjoin server again after [run] stopped on it.
   void retry() => _choose(_Choice.retry);
 
+  /// Leaves the screen and lets the app keep waiting for the receiver.
+  void detach() {
+    if (!_detached.isCompleted) _detached.complete();
+    _choose(_Choice.detach);
+  }
+
   /// Leaves without sending.
   void close() {
     if (_choice == null) {
@@ -125,6 +163,7 @@ class PayjoinSendAttempt {
   }
 
   Future<_Choice> _ask(PayjoinSendStage reason) {
+    if (_detached.isCompleted) return Future.value(_Choice.detach);
     if (_abandoned.isCompleted) return Future.value(_Choice.send);
     deadline.value = null;
     stage.value = reason;
@@ -140,6 +179,17 @@ class PayjoinSendAttempt {
     _repository.markClosed(sessionId);
   }
 
+  PayjoinSendDetached _leave(String sessionId) {
+    _repository.writeValue(sessionId, PayjoinSendValues.detachedAt, DateTime.now().toIso8601String());
+    return PayjoinSendDetached(sessionId);
+  }
+
+  void _markDelivered(String sessionId) {
+    if (_originalDelivered) return;
+    _originalDelivered = true;
+    _repository.writeValue(sessionId, PayjoinSendValues.delivered, DateTime.now().toIso8601String());
+  }
+
   Future<PayjoinSendOutcome> run({
     required int walletId,
     required String bip21,
@@ -147,10 +197,14 @@ class PayjoinSendAttempt {
     required String originalTxHex,
     required double feeRateSatPerVb,
     Future<bool> Function()? isOriginalOnNode,
+    Map<String, String> resumeValues = const {},
   }) async {
     final sessionId = _sessionId = const Uuid().v4();
     _repository.create(id: sessionId, walletId: walletId, role: PayjoinRole.send);
     _repository.writeValue(sessionId, PayjoinSendValues.originalTx, originalTxHex);
+    for (final MapEntry(:key, :value) in resumeValues.entries) {
+      _repository.writeValue(sessionId, key, value);
+    }
     while (true) {
       try {
         _sender.begin(
@@ -164,6 +218,9 @@ class PayjoinSendAttempt {
         switch (await _ask(PayjoinSendStage.serverUnreachable)) {
           case _Choice.retry:
             stage.value = PayjoinSendStage.contactingReceiver;
+          case _Choice.detach:
+            _repository.markClosed(sessionId);
+            return PayjoinSendClosed(sessionId);
           case _Choice.close:
             _repository.markClosed(sessionId);
             return PayjoinSendClosed(sessionId);
@@ -178,7 +235,7 @@ class PayjoinSendAttempt {
     while (true) {
       final deadline = DateTime.now().add(patience);
       this.deadline.value = deadline;
-      while (!_abandoned.isCompleted && !_closed.isCompleted) {
+      while (!_abandoned.isCompleted && !_closed.isCompleted && !_detached.isCompleted) {
         if (!DateTime.now().isBefore(deadline)) {
           if (!_originalDelivered) break;
           if (stage.value != PayjoinSendStage.receiverSilent) {
@@ -191,17 +248,19 @@ class PayjoinSendAttempt {
             _sender.step(sessionId),
             _closed.future.then((_) => null),
             _abandoned.future.then((_) => null),
+            _detached.future.then((_) => null),
           ]);
-          if (_closed.isCompleted || _abandoned.isCompleted || step == null) break;
+          if (_closed.isCompleted || _abandoned.isCompleted || _detached.isCompleted || step == null) break;
           switch (step) {
             case PayjoinCheckedProposal proposal:
-              _originalDelivered = true;
+              _markDelivered(sessionId);
+              _repository.writeValue(sessionId, PayjoinSendValues.proposalAt, DateTime.now().toIso8601String());
               stage.value = PayjoinSendStage.receiverAddedInput;
               return PayjoinSendProposal(sessionId, proposal);
             case PayjoinSendFallback(:final reason):
               return _afterRefusal(sessionId, reason, isOriginalOnNode);
             case PayjoinSendWaiting():
-              _originalDelivered = true;
+              _markDelivered(sessionId);
               if (stage.value != PayjoinSendStage.receiverSilent) stage.value = PayjoinSendStage.waitingForReceiver;
           }
         } on NoOhttpRelayAvailableException catch (e) {
@@ -212,8 +271,9 @@ class PayjoinSendAttempt {
           lastError = e;
           break;
         }
-        await Future.any([Future<void>.delayed(pollInterval), _abandoned.future, _closed.future]);
+        await Future.any([Future<void>.delayed(pollInterval), _abandoned.future, _closed.future, _detached.future]);
       }
+      if (_detached.isCompleted) return _leave(sessionId);
       if (_closed.isCompleted) {
         _closeSession(sessionId, originalShared: _originalDelivered);
         return PayjoinSendClosed(sessionId);
@@ -223,6 +283,8 @@ class PayjoinSendAttempt {
         case _Choice.retry:
           stage.value = PayjoinSendStage.contactingReceiver;
           continue;
+        case _Choice.detach:
+          return _leave(sessionId);
         case _Choice.close:
           _closeSession(sessionId, originalShared: false);
           return PayjoinSendClosed(sessionId);
@@ -245,7 +307,7 @@ class PayjoinSendAttempt {
     Object reason,
     Future<bool> Function()? isOriginalOnNode,
   ) async {
-    _originalDelivered = true;
+    _markDelivered(sessionId);
     final choice = _ask(PayjoinSendStage.cannotJoin);
     var chosen = false;
     unawaited(choice.then((_) => chosen = true));
@@ -257,9 +319,13 @@ class PayjoinSendAttempt {
       }
       await Future.any([Future<void>.delayed(pollInterval), choice]);
     }
-    if (await choice == _Choice.close) {
-      _closeSession(sessionId);
-      return PayjoinSendClosed(sessionId);
+    switch (await choice) {
+      case _Choice.close:
+        _closeSession(sessionId);
+        return PayjoinSendClosed(sessionId);
+      case _Choice.detach:
+        return _leave(sessionId);
+      case _Choice.send || _Choice.retry:
     }
     return PayjoinSendFallsBack(sessionId, reason);
   }
@@ -278,4 +344,4 @@ class PayjoinSendAttempt {
   }
 }
 
-enum _Choice { send, retry, close }
+enum _Choice { send, retry, close, detach }

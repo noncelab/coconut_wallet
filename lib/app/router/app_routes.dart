@@ -66,7 +66,10 @@ Map<String, WidgetBuilder> buildAppRoutes() {
     AppRouteNames.broadcasting:
         (context) => _buildLoadingScreenWithArgs<BroadcastingRouteArgs>(
           context,
-          (args) => BroadcastingScreen(signedTransactionDraftId: args.signedTransactionDraftId),
+          (args) => BroadcastingScreen(
+            signedTransactionDraftId: args.signedTransactionDraftId,
+            payjoinSendSessionId: args.payjoinSendSessionId,
+          ),
         ),
     AppRouteNames.receiveAddress:
         (context) =>

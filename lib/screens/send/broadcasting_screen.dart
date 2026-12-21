@@ -69,12 +69,16 @@ import 'package:coconut_wallet/constants/icon_path.dart';
 
 class BroadcastingScreen extends StatefulWidget {
   final int? signedTransactionDraftId;
+
+  /// 지갑 상세에서 이어서 서명하고 보낼 페이조인 보내기 세션
+  final String? payjoinSendSessionId;
   final bool animateHotWalletEntry;
   final int? initialAmount;
   final int? initialTotalAmount;
   const BroadcastingScreen({
     super.key,
     this.signedTransactionDraftId,
+    this.payjoinSendSessionId,
     this.animateHotWalletEntry = false,
     this.initialAmount,
     this.initialTotalAmount,
@@ -116,6 +120,10 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
 
   /// 받는 사람을 기다리는 중인 페이조인 시도, 화면 전체에 진행 상황을 보여 준다
   PayjoinSendAttempt? _payjoinAttempt;
+
+  /// 지갑 상세에서 이어 가는 페이조인 보내기일 때만
+  PayjoinSessionRepository? _payjoinSessions;
+  PayjoinSessionManager? _payjoinManager;
 
   int? get _displayAmount => _viewModel.amount ?? widget.initialAmount;
 
@@ -335,7 +343,9 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
               if (!didPop) return;
               _phase = _BroadcastingPhase.left;
               _viewModel.cancelPendingBroadcast();
-              if (_viewModel.isFromSignedDraft) {
+              // 받는 사람을 기다리던 중이면 닫지 않고 뒤에서 계속 기다린다
+              _payjoinAttempt?.detach();
+              if (_viewModel.isFromSignedDraft || _viewModel.isResumingPayjoin) {
                 _viewModel.clearSendInfo();
               }
             },
@@ -521,7 +531,7 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
                       signsAgain: viewModel.payjoinSignsTwice,
                       onSendWithoutPayjoin: attempt.abandon,
                       onRetry: attempt.retry,
-                      onClose: () => _confirmClosePayjoinAttempt(attempt),
+                      onClose: attempt.detach,
                     ),
                   ),
               ],
@@ -612,10 +622,18 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
                   (_) => TagInheritanceDialog(tags: tags, languageCode: context.read<PreferenceProvider>().language),
             ),
         onReady: (send) async {
-          if (viewModel.payjoinUri != null && _sentAsPayjoin == null) {
+          if (viewModel.isResumingPayjoin && _sentAsPayjoin == null) {
+            final resumed = await _resumePayjoin(viewModel);
+            if (!mounted) return;
+            if (resumed == PayjoinAttemptResult.detached) {
+              Navigator.pop(context);
+              return;
+            }
+            _sentAsPayjoin = resumed == PayjoinAttemptResult.joined;
+          } else if (viewModel.payjoinUri != null && _sentAsPayjoin == null) {
             final attempted = await _attemptPayjoin(viewModel);
             if (!mounted) return;
-            if (attempted == PayjoinAttemptResult.closed) {
+            if (attempted == PayjoinAttemptResult.closed || attempted == PayjoinAttemptResult.detached) {
               final sendStart = _sendStartRoute;
               _viewModel.clearSendInfo();
               Navigator.popUntil(context, sendStart);
@@ -659,19 +677,15 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     }
 
     Future<String?> signProposal(PayjoinCheckedProposal proposal) async {
-      if (viewModel.payjoinSigner == PayjoinSigner.airGapped) {
-        await closeDialog();
-        return _signProposalWithVault(viewModel, proposal);
-      }
-      if (viewModel.payjoinSigner == PayjoinSigner.hotWalletWithPassphrase) {
-        await closeDialog();
-        return _signProposalWithPassphrase(viewModel, proposal);
-      }
-      return AppGuard.runWithoutPrivacyScreen(() => viewModel.signPayjoinProposal(proposal));
+      if (viewModel.payjoinSigner != PayjoinSigner.hotWallet) await closeDialog();
+      return _signProposal(viewModel, proposal);
     }
 
     try {
       final result = await viewModel.attemptPayjoin(sessions, attempt, signProposal: signProposal);
+      if (result == PayjoinAttemptResult.detached && attempt.sessionId != null) {
+        await sessionManager.detachSend(attempt.sessionId!);
+      }
       // Let the sender see that the receiver joined before the send starts.
       if (result == PayjoinAttemptResult.joined && dialogOpen) {
         await Future.delayed(const Duration(milliseconds: 900));
@@ -684,23 +698,33 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     }
   }
 
-  Future<void> _confirmClosePayjoinAttempt(PayjoinSendAttempt attempt) async {
-    final receiverHasOriginal = attempt.originalDelivered;
-    final close = await showDialog<bool>(
-      context: context,
-      builder:
-          (dialogContext) => CoconutPopup(
-            languageCode: dialogContext.read<PreferenceProvider>().language,
-            title: t.payjoin.close_unsent.title,
-            description:
-                receiverHasOriginal ? t.payjoin.close_unsent.receiver_may_send : t.payjoin.close_unsent.not_delivered,
-            leftButtonText: t.cancel,
-            onTapLeft: () => Navigator.pop(dialogContext, false),
-            rightButtonText: t.payjoin.close_unsent.close,
-            onTapRight: () => Navigator.pop(dialogContext, true),
-          ),
-    );
-    if (close == true) attempt.close();
+  /// 받는 사람의 제안에 이 지갑으로 서명한다. 볼트나 비밀번호 입력이 필요하면 그 화면을 연다
+  Future<String?> _signProposal(BroadcastingViewModel viewModel, PayjoinCheckedProposal proposal) {
+    return switch (viewModel.payjoinSigner) {
+      PayjoinSigner.airGapped => _signProposalWithVault(viewModel, proposal),
+      PayjoinSigner.hotWalletWithPassphrase => _signProposalWithPassphrase(viewModel, proposal),
+      _ => AppGuard.runWithoutPrivacyScreen(() => viewModel.signPayjoinProposal(proposal)),
+    };
+  }
+
+  /// 지갑 상세에서 이어 가는 페이조인 보내기: 저장된 받는 사람의 제안에 서명한다
+  Future<PayjoinAttemptResult> _resumePayjoin(BroadcastingViewModel viewModel) async {
+    final sessionId = widget.payjoinSendSessionId!;
+    final proposal = await _payjoinManager!.sendProposal(sessionId);
+    if (proposal == null) {
+      Logger.error('Payjoin send $sessionId: no proposal to sign');
+      if (mounted) {
+        CoconutToast.showToast(
+          context: context,
+          isVisibleIcon: true,
+          iconPath: CommonStateIconPath.triangleWarning,
+          text: t.payjoin.send.send_now_failed,
+          level: CoconutToastLevel.warning,
+        );
+      }
+      return PayjoinAttemptResult.detached;
+    }
+    return viewModel.resumePayjoin(proposal, signProposal: (proposal) => _signProposal(viewModel, proposal));
   }
 
   /// The second signature of a wallet that keeps no passphrase. Null when the
@@ -773,6 +797,10 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
     _broadcastLottieController = AnimationController(vsync: this);
     _scrollController = ScrollController();
     _currentUnit = context.read<PreferenceProvider>().currentUnit;
+    if (widget.payjoinSendSessionId != null) {
+      _payjoinSessions = context.read<PayjoinSessionRepository>();
+      _payjoinManager = context.read<PayjoinSessionManager>();
+    }
     _viewModel = BroadcastingViewModel(
       Provider.of<SendInfoProvider>(context, listen: false),
       Provider.of<WalletProvider>(context, listen: false),
@@ -783,6 +811,14 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
       Provider.of<TransactionDraftRepository>(context, listen: false),
       Provider.of<UtxoRepository>(context, listen: false),
       widget.signedTransactionDraftId,
+      payjoinResume: switch (widget.payjoinSendSessionId) {
+        final sessionId? => PayjoinSendResume(
+          sessions: _payjoinSessions!,
+          sessionId: sessionId,
+          attach: () => _payjoinManager!.attachSend(sessionId),
+        ),
+        null => null,
+      },
     )..addListener(() {
       if (_viewModel.isBroadcastFinalized) _goToBroadcastingCompleteIfAccepted();
     });
@@ -879,6 +915,14 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
       }
 
       _viewModel.setOverlayLoading(false);
+      // 볼트·비밀번호로 서명해야 하는 지갑은 카드의 [서명하기]가 곧 보내기다. 비밀번호를 저장한 핫월렛은
+      // 페이조인이 반영된 내용을 보고 [보내기]를 눌러야 보낸다
+      if (mounted &&
+          _viewModel.isResumingPayjoin &&
+          _viewModel.isInitDone &&
+          _viewModel.payjoinSigner != PayjoinSigner.hotWallet) {
+        await _onBroadcastButtonClicked(_viewModel);
+      }
     });
   }
 
@@ -898,6 +942,11 @@ class _BroadcastingScreenState extends State<BroadcastingScreen>
 
   @override
   void dispose() {
+    // 보내지 않고 떠나면 다시 뒤에서 기다린다
+    final sessionId = widget.payjoinSendSessionId;
+    if (sessionId != null && _payjoinSessions?.find(sessionId)?.isClosed == false) {
+      unawaited(_payjoinManager!.detachSend(sessionId));
+    }
     WidgetsBinding.instance.removeObserver(this);
     _broadcastLottieController.dispose();
     _scrollController.dispose();

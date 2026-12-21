@@ -8,7 +8,16 @@ import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
 import 'package:flutter/foundation.dart';
 
-enum ArkSendProblem { unknown, onchainNotYet, wrongNetwork, expiredInvoice, unsupported, notEnoughBalance, feeFailed }
+enum ArkSendProblem {
+  unknown,
+  onchainNotYet,
+  wrongNetwork,
+  expiredInvoice,
+  unsupported,
+  lightningAddress,
+  notEnoughBalance,
+  feeFailed,
+}
 
 /// 아크 지갑 보내기. 받는 곳 → (필요하면) 금액 → 최종 확인
 enum ArkSendFailure { alreadyPaid, expired, insufficientFunds, noRoute, serverDown }
@@ -120,6 +129,8 @@ class ArkSendViewModel extends ChangeNotifier {
         return ArkSendProblem.wrongNetwork;
       case ArkPaymentRequestProblem.invoiceExpired:
         return ArkSendProblem.expiredInvoice;
+      case ArkPaymentRequestProblem.lightningAddress:
+        return ArkSendProblem.lightningAddress;
       case ArkPaymentRequestProblem.bolt12 ||
           ArkPaymentRequestProblem.lnurl ||
           ArkPaymentRequestProblem.requiredParameter:

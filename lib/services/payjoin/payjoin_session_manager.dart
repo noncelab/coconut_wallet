@@ -7,6 +7,7 @@ import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
 import 'package:coconut_wallet/repository/realm/payjoin_session_repository.dart';
+import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
 import 'package:coconut_wallet/services/payjoin/ohttp_relay_pool.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_config.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_receiver.dart';
@@ -20,20 +21,24 @@ import 'package:uuid/uuid.dart';
 /// Keeps the app's payjoin sessions moving.
 ///
 /// The app has no background execution, so sessions advance only while it is
-/// in the foreground: receive sessions poll the directory every few seconds
-/// and pick up where their event log left off after a restart. A send session
-/// still open when the app starts lost the screen that was driving it; it is
-/// closed without sending, and the receiver may still send its Original.
+/// in the foreground: receive sessions, and send sessions whose screen was
+/// closed, poll the directory every few seconds and pick up where their event
+/// log left off after a restart. A send session still open when the app
+/// starts lost the screen that was driving it; it keeps waiting here.
 class PayjoinSessionManager extends ChangeNotifier {
   PayjoinSessionManager({
     required PayjoinSessionRepository sessions,
     required WalletProvider wallets,
     required NodeProvider node,
     DateTime Function()? now,
+    PayjoinSender? sender,
+    Future<bool> Function(String txHash)? isOnNode,
   }) : _sessions = sessions,
        _wallets = wallets,
        _node = node,
        _now = now ?? DateTime.now,
+       _senderOverride = sender,
+       _isOnNodeOverride = isOnNode,
        _orphanedSendIds = {for (final session in sessions.openSessions(role: PayjoinRole.send)) session.id} {
     _syncSubscription = node.syncStateStream.listen((state) {
       if (state == NodeSyncState.completed) _onSynced();
@@ -51,6 +56,12 @@ class PayjoinSessionManager extends ChangeNotifier {
   late final StreamSubscription<NodeSyncState> _syncSubscription;
   late final AppLifecycleListener _lifecycle;
   late final OhttpRelayPool _relays = OhttpRelayPool(PayjoinConfig.current.ohttpRelayUrls);
+  final PayjoinSender? _senderOverride;
+  late final PayjoinSender _sender = _senderOverride ?? PayjoinSender(store: _sessions, relays: _relays);
+  final Future<bool> Function(String txHash)? _isOnNodeOverride;
+
+  /// 보내기 화면이 진행하고 있는 보내기 세션, 여기서는 진행하지 않는다
+  final Set<String> _attachedSends = {};
 
   final Map<String, PayjoinReceiveProgress> _progress = {};
   final Map<String, Object> _errors = {};
@@ -126,11 +137,90 @@ class PayjoinSessionManager extends ChangeNotifier {
 
   String pjUri(String sessionId) => _receiver.pjUri(sessionId);
 
-  /// 열린 받기 세션이 예약해 둔 내 코인
+  /// 열린 받기 세션이 예약해 둔 내 코인과, 화면을 닫은 보내기 세션이 잠근 내 코인
   Set<String> reservedUtxoIds(int walletId) => {
     for (final session in _sessions.openSessions(role: PayjoinRole.receive, walletId: walletId))
       if (_sessions.readValue(session.id, PayjoinReceiveValues.reservedUtxoId) case final utxoId?) utxoId,
+    for (final session in _sessions.openSessions(role: PayjoinRole.send, walletId: walletId)) ..._lockedBy(session.id),
   };
+
+  /// 화면을 닫아 앱이 받는 사람을 기다리는 [walletId]의 보내기 세션, 서명이 필요한 것부터
+  List<String> pendingSends(int walletId) {
+    final signing = <(String, DateTime)>[];
+    final waiting = <String>[];
+    for (final session in _sessions.openSessions(role: PayjoinRole.send, walletId: walletId)) {
+      if (!_isDetached(session.id) || _attachedSends.contains(session.id)) continue;
+      if (sendProposalAt(session.id) case final at?) {
+        signing.add((session.id, at));
+      } else {
+        waiting.add(session.id);
+      }
+    }
+    signing.sort((a, b) => a.$2.compareTo(b.$2));
+    return [for (final (id, _) in signing) id, ...waiting];
+  }
+
+  /// 받는 사람의 제안이 온 때
+  DateTime? sendProposalAt(String sessionId) =>
+      DateTime.tryParse(_sessions.readValue(sessionId, PayjoinSendValues.proposalAt) ?? '');
+
+  bool sendNeedsSignature(String sessionId) => sendProposalAt(sessionId) != null;
+
+  /// 보내기 세션 [sessionId]에 온 받는 사람의 제안, payjoin이 검사한 것
+  ///
+  /// 세션 기록을 다시 읽어 얻으므로 서버에 묻지 않는다
+  Future<PayjoinCheckedProposal?> sendProposal(String sessionId) async {
+    try {
+      final progress = await _sender.step(sessionId);
+      return progress is PayjoinCheckedProposal ? progress : null;
+    } catch (e) {
+      Logger.error('Payjoin send $sessionId: reading the proposal failed: $e');
+      return null;
+    }
+  }
+
+  /// 보내기 화면이 세션 [sessionId]를 진행하기 시작한다. 화면을 닫아 잠근 코인을 푼다
+  Future<void> attachSend(String sessionId) async {
+    _attachedSends.add(sessionId);
+    while (!_stepping.add(sessionId)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    try {
+      await _releaseSendLocks(sessionId);
+    } finally {
+      _stepping.remove(sessionId);
+    }
+    notifyListeners();
+  }
+
+  /// 보내기 화면이 세션 [sessionId]를 닫지 않고 떠났다. 받는 사람을 계속 기다리고, 그동안 입력 코인을 잠근다
+  Future<void> detachSend(String sessionId) async {
+    _attachedSends.remove(sessionId);
+    final session = _sessions.find(sessionId);
+    if (session != null && !session.isClosed) {
+      _sessions.writeValue(sessionId, PayjoinSendValues.detachedAt, _now().toIso8601String());
+      await _lockSendInputs(session);
+    }
+    notifyListeners();
+    _startPolling();
+  }
+
+  /// 기다리던 보내기 세션 [sessionId]를 그만둔다. 받는 사람이 처음 서명한 거래를 받았으면 중단으로 남긴다
+  Future<void> stopSend(String sessionId) async {
+    while (!_stepping.add(sessionId)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    try {
+      final session = _sessions.find(sessionId);
+      if (session == null || session.isClosed) return;
+      _sender.cancel(sessionId);
+      await _closeSend(sessionId, interrupted: _sessions.readValue(sessionId, PayjoinSendValues.delivered) != null);
+      Logger.log('Payjoin send $sessionId stopped by the sender');
+    } finally {
+      _stepping.remove(sessionId);
+      notifyListeners();
+    }
+  }
 
   /// Opens a receive session paying [address] and returns its id.
   Future<String> startReceive({required int walletId, required String address, int? amountSats}) async {
@@ -205,12 +295,16 @@ class PayjoinSessionManager extends ChangeNotifier {
     }
   }
 
-  /// Stops the receive session that reserved [utxoId] of [walletId].
+  /// Stops the receive session that reserved [utxoId] of [walletId], and the
+  /// send session left waiting that locked it.
   Future<void> stopReceiveReserving(int walletId, String utxoId) async {
     for (final session in _sessions.openSessions(role: PayjoinRole.receive, walletId: walletId)) {
       if (_sessions.readValue(session.id, PayjoinReceiveValues.reservedUtxoId) == utxoId) {
         await stopReceive(session.id);
       }
+    }
+    for (final session in _sessions.openSessions(role: PayjoinRole.send, walletId: walletId)) {
+      if (_lockedBy(session.id).contains(utxoId)) await stopSend(session.id);
     }
   }
 
@@ -231,15 +325,12 @@ class PayjoinSessionManager extends ChangeNotifier {
     }
   }
 
-  void _onSynced() {
+  Future<void> _onSynced() async {
     if (!_synced) {
       _synced = true;
-      closeOrphanedPayjoinSends(
-        _sessions,
-        PayjoinSender(store: _sessions, relays: _relays),
-        now: _now(),
-        only: _orphanedSendIds,
-      );
+      for (final id in _orphanedSendIds) {
+        if (_sessions.find(id)?.isClosed == false && !_isDetached(id)) await detachSend(id);
+      }
     }
     _startPolling();
   }
@@ -257,11 +348,23 @@ class PayjoinSessionManager extends ChangeNotifier {
 
   void _tick() {
     final open = _sessions.openSessions(role: PayjoinRole.receive);
-    if (open.isEmpty) {
+    final sends = [
+      for (final session in _sessions.openSessions(role: PayjoinRole.send))
+        if (_isDetached(session.id) && !_attachedSends.contains(session.id)) session,
+    ];
+    if (open.isEmpty && sends.isEmpty) {
       _stopPolling();
       return;
     }
     final walletIds = {for (final wallet in _wallets.walletItemList) wallet.id};
+    for (final session in sends) {
+      if (!walletIds.contains(session.walletId)) {
+        _sessions.markClosed(session.id);
+        continue;
+      }
+      if (!_stepping.add(session.id)) continue;
+      unawaited(_stepSend(session.id).whenComplete(() => _stepping.remove(session.id)));
+    }
     for (final session in open) {
       if (!walletIds.contains(session.walletId)) {
         _sessions.markClosed(session.id);
@@ -311,6 +414,116 @@ class PayjoinSessionManager extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  bool _isDetached(String sessionId) => _sessions.readValue(sessionId, PayjoinSendValues.detachedAt) != null;
+
+  Set<String> _lockedBy(String sessionId) => {
+    for (final id in (_sessions.readValue(sessionId, PayjoinSendValues.lockedUtxoIds) ?? '').split(','))
+      if (id.isNotEmpty) id,
+  };
+
+  Transaction? _originalOf(String sessionId) {
+    final hex = _sessions.readValue(sessionId, PayjoinSendValues.originalTx);
+    if (hex == null) return null;
+    try {
+      return Transaction.parse(hex);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _inputId(TransactionInput input) => getUtxoId(input.transactionHash, input.index);
+
+  /// 처음 서명한 거래의 입력 중 쓸 수 있는 것을 잠그고, 잠근 것을 세션에 남긴다
+  Future<void> _lockSendInputs(RealmPayjoinSession session) async {
+    final original = _originalOf(session.id);
+    if (original == null) return;
+    final locked = _lockedBy(session.id);
+    for (final input in original.inputs) {
+      final utxoId = _inputId(input);
+      if (_wallets.getUtxoState(session.walletId, utxoId)?.status != UtxoStatus.unspent) continue;
+      await _wallets.lockUtxo(session.walletId, utxoId);
+      locked.add(utxoId);
+    }
+    _sessions.writeValue(session.id, PayjoinSendValues.lockedUtxoIds, locked.join(','));
+  }
+
+  /// 이 세션이 잠근 코인 중 아직 잠긴 것만 푼다
+  Future<void> _releaseSendLocks(String sessionId) async {
+    final session = _sessions.find(sessionId);
+    if (session == null) return;
+    for (final utxoId in _lockedBy(sessionId)) {
+      if (_wallets.getUtxoState(session.walletId, utxoId)?.status == UtxoStatus.locked) {
+        await _wallets.toggleUtxoLockStatus(session.walletId, utxoId);
+      }
+    }
+    _sessions.writeValue(sessionId, PayjoinSendValues.lockedUtxoIds, '');
+  }
+
+  Future<void> _closeSend(String sessionId, {required bool interrupted}) async {
+    if (interrupted) _sessions.writeValue(sessionId, PayjoinSendValues.interruptedAt, _now().toIso8601String());
+    _sessions.markClosed(sessionId);
+    await _releaseSendLocks(sessionId);
+  }
+
+  Future<bool> _isOnNode(String txHash) async {
+    try {
+      final check = _isOnNodeOverride;
+      if (check != null) return await check(txHash);
+      return (await _node.getTransaction(txHash)).isSuccess;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 화면을 닫은 보내기 세션을 한 번 진행한다
+  Future<void> _stepSend(String sessionId) async {
+    final session = _sessions.find(sessionId);
+    if (session == null || session.isClosed || _attachedSends.contains(sessionId)) return;
+    try {
+      final original = _originalOf(sessionId);
+      final spendable = {
+        for (final status in [UtxoStatus.unspent, UtxoStatus.locked])
+          for (final utxo in _wallets.getUtxoListByStatus(session.walletId, status)) utxo.utxoId,
+      };
+      if (original == null || !original.inputs.every((input) => spendable.contains(_inputId(input)))) {
+        // 받는 사람이 처음 서명한 거래를 보냈거나 코인이 다른 거래에 쓰였다
+        Logger.log('Payjoin send $sessionId: its coins were spent, closing');
+        _sender.cancel(sessionId);
+        await _closeSend(sessionId, interrupted: false);
+        return;
+      }
+      if (sendProposalAt(sessionId) case final proposalAt?) {
+        if (!hasPayjoinWaitTimedOut(since: proposalAt, now: _now())) return;
+        final sent = await _isOnNode(original.transactionHash);
+        Logger.log('Payjoin send $sessionId: not signed in time${sent ? ', the receiver sent the Original' : ''}');
+        await _closeSend(sessionId, interrupted: !sent);
+        return;
+      }
+      switch (await _sender.step(sessionId)) {
+        case PayjoinCheckedProposal():
+          _markSendDelivered(sessionId);
+          _sessions.writeValue(sessionId, PayjoinSendValues.proposalAt, _now().toIso8601String());
+        case PayjoinSendWaiting():
+          _markSendDelivered(sessionId);
+        case PayjoinSendFallback(:final reason):
+          Logger.log('Payjoin send $sessionId: no payjoin ($reason)');
+          _sender.cancel(sessionId);
+          await _closeSend(sessionId, interrupted: _sessions.readValue(sessionId, PayjoinSendValues.delivered) != null);
+      }
+    } on NoOhttpRelayAvailableException {
+      // Relays come back; the next tick tries again.
+    } catch (e) {
+      Logger.error('Payjoin send $sessionId step failed: $e');
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  void _markSendDelivered(String sessionId) {
+    if (_sessions.readValue(sessionId, PayjoinSendValues.delivered) != null) return;
+    _sessions.writeValue(sessionId, PayjoinSendValues.delivered, _now().toIso8601String());
   }
 
   WalletPayjoinReceiver _adapter(RealmPayjoinSession session) => WalletPayjoinReceiver(

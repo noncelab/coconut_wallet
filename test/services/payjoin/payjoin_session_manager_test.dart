@@ -14,7 +14,7 @@ import '../../repository/realm/test_realm_manager.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('the first sync closes only the sends left open before the app started', () async {
+  test('the first sync leaves only the sends open before the app started to wait in the background', () async {
     final realmManager = TestRealmManager();
     addTearDown(realmManager.dispose);
     final repository = PayjoinSessionRepository(realmManager);
@@ -29,9 +29,10 @@ void main() {
     node.emit(NodeSyncState.completed);
     await Future<void>.delayed(Duration.zero);
 
-    expect(repository.find('before')!.isClosed, isTrue);
-    expect(repository.readValue('before', PayjoinSendValues.interruptedAt), isNotNull);
+    expect(repository.readValue('before', PayjoinSendValues.detachedAt), isNotNull);
+    expect(repository.readValue('before', PayjoinSendValues.interruptedAt), isNull);
     expect(repository.find('live')!.isClosed, isFalse);
+    expect(repository.readValue('live', PayjoinSendValues.detachedAt), isNull);
     expect(repository.readValue('live', PayjoinSendValues.interruptedAt), isNull);
   });
 

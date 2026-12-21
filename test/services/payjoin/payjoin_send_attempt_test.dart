@@ -259,6 +259,95 @@ void main() {
     expect(await running, isA<PayjoinSendClosed>());
     expect(repository.readValue(attempt.sessionId!, PayjoinSendValues.interruptedAt), isNull);
   });
+
+  group('detaching from the screen', () {
+    late _SilentSender sender;
+    late PayjoinSendAttempt attempt;
+
+    setUp(() {
+      sender = _SilentSender();
+      attempt = PayjoinSendAttempt(
+        repository: repository,
+        sender: sender,
+        patience: const Duration(milliseconds: 30),
+        pollInterval: const Duration(milliseconds: 5),
+      );
+    });
+
+    tearDown(() => attempt.dispose());
+
+    Future<PayjoinSendOutcome> start({Map<String, String> resumeValues = const {}}) => attempt.run(
+      walletId: 1,
+      bip21: 'bitcoin:x',
+      signedOriginalPsbt: kTestOriginalPsbt,
+      originalTxHex: '00',
+      feeRateSatPerVb: 2,
+      resumeValues: resumeValues,
+    );
+
+    test('detach keeps the session open and returns detached', () async {
+      final running = start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final id = repository.openSessions(role: PayjoinRole.send).single.id;
+
+      attempt.detach();
+
+      final outcome = await running;
+      expect(outcome, isA<PayjoinSendDetached>());
+      expect(outcome.sessionId, id);
+      expect(sender.cancelled, isFalse);
+      expect(repository.find(id)!.isClosed, isFalse);
+      expect(repository.readValue(id, PayjoinSendValues.interruptedAt), isNull);
+      expect(repository.readValue(id, PayjoinSendValues.detachedAt), isNotNull);
+    });
+
+    test('detach while asking about the server keeps the session open', () async {
+      sender.error = const NoOhttpRelayAvailableException(null);
+      final running = start();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(attempt.stage.value, PayjoinSendStage.serverUnreachable);
+
+      attempt.detach();
+
+      final outcome = await running;
+      expect(outcome, isA<PayjoinSendDetached>());
+      expect(repository.find(outcome.sessionId!)!.isClosed, isFalse);
+    });
+
+    test('run saves resume values', () async {
+      final running = start(
+        resumeValues: {PayjoinSendValues.unsignedPsbt: 'unsigned', PayjoinSendValues.feeRate: '2.0'},
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final id = repository.openSessions(role: PayjoinRole.send).single.id;
+
+      expect(repository.readValue(id, PayjoinSendValues.unsignedPsbt), 'unsigned');
+      expect(repository.readValue(id, PayjoinSendValues.feeRate), '2.0');
+      attempt.detach();
+      await running;
+    });
+
+    test('waiting records that the receiver has the Original', () async {
+      final running = start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final id = repository.openSessions(role: PayjoinRole.send).single.id;
+
+      expect(repository.readValue(id, PayjoinSendValues.delivered), isNotNull);
+      attempt.detach();
+      await running;
+    });
+
+    test('a proposal records when it arrived', () async {
+      sender.proposal = true;
+      final outcome = await start();
+
+      expect(outcome, isA<PayjoinSendProposal>());
+      expect(
+        DateTime.tryParse(repository.readValue(outcome.sessionId!, PayjoinSendValues.proposalAt) ?? ''),
+        isNotNull,
+      );
+    });
+  });
 }
 
 class _SilentSender implements PayjoinSender {

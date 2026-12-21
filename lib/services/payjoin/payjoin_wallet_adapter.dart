@@ -134,7 +134,7 @@ class WalletPayjoinReceiver implements PayjoinReceiverWallet {
 
   @override
   Future<void> broadcast(Uint8List rawTx) async {
-    final result = await _node.broadcast(Transaction.parse(hex.encode(rawTx)));
+    final result = await _node.broadcast(Transaction.parse(hex.encode(rawTx)), walletId: walletId);
     if (result.isFailure) throw result.error;
   }
 
