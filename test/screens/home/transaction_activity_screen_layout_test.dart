@@ -587,10 +587,53 @@ void main() {
       ),
     );
 
+    testWidgets('8px 이동해 경계를 넘으면 마지막 날짜로 이동하고 해당 거래만 두 번 강조한다', (tester) async {
+      final vm = await _pump(
+        tester,
+        records: {
+          31: [
+            for (var i = 0; i < 20; i++) _tx('new$i', TransactionType.sent, at: DateTime(2026, 12, 3)),
+            _tx('target', TransactionType.sent, at: DateTime(2026, 12, 2, 12)),
+            _tx('second', TransactionType.sent, at: DateTime(2026, 12, 2, 10)),
+            _tx('older', TransactionType.sent, at: DateTime(2026, 12, 1)),
+          ],
+        },
+      );
+      final edge = Offset(tester.getRect(barOf(vm, 2)).right, tester.getCenter(barOf(vm, 3)).dy);
+      final gesture = await tester.startGesture(edge + const Offset(4, 0));
+      await gesture.moveTo(edge - const Offset(4, 0));
+      await tester.pump();
+      final cell = tester.widget<Semantics>(barOf(vm, 2)).child! as Container;
+      expect((cell.decoration! as BoxDecoration).color, isNot(Colors.transparent));
+      await gesture.up();
+      final target = find.byKey(const ValueKey('activity-highlight-31-target-0'));
+      double alpha() => tester.widget<ColoredBox>(target).color.a;
+      for (var i = 0; i < 80; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (target.evaluate().isNotEmpty && alpha() > 0) break;
+      }
+      expect(alpha(), greaterThan(0));
+      expect(find.byKey(const ValueKey('activity-highlight-31-second-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('activity-highlight-31-older-0')), findsNothing);
+      for (final peak in [true, false, true, false]) {
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(alpha(), peak ? greaterThan(0.12) : lessThan(0.01));
+      }
+      expect(alpha(), 0);
+      final row = find.byKey(const Key('transaction-activity-row-31-target'));
+      final scale = find.descendant(of: row, matching: find.byType(ScaleTransition));
+      final press = await tester.startGesture(tester.getCenter(row));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(tester.widget<ScaleTransition>(scale).scale.value, lessThan(1));
+      await press.cancel();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('막대를 누른 순간부터 좌우로 강조하고 손을 뗀 마지막 날짜로만 이동한다', (tester) async {
       final vm = await _pump(tester, records: {31: uneven()});
       bool highlighted(int day) {
-        final cell = tester.widget<GestureDetector>(barOf(vm, day)).child! as Container;
+        final cell = tester.widget<Semantics>(barOf(vm, day)).child! as Container;
         return (cell.decoration! as BoxDecoration).color != Colors.transparent;
       }
 

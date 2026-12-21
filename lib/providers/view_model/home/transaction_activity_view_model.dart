@@ -135,9 +135,20 @@ class TransactionActivityViewModel extends ChangeNotifier {
     return next;
   }
 
+  // 미확정 거래는 날짜별 목록과 차트 이동 대상에서 분리한다.
+  List<({DateTime? day, List<ActivityEntry> entries})> listGroups(List<ActivityEntry> visible) {
+    final pending = visible.where((entry) => entry.isPending).toList();
+    return [
+      if (pending.isNotEmpty) (day: null, entries: pending),
+      ...ActivityDetailMath.groupByDay(visible.where((entry) => !entry.isPending)),
+    ];
+  }
+
   /// 선택한 막대 칸의 첫 거래가 있는 날. 그 칸에 보이는 거래가 없으면 null.
   DateTime? firstDayOfBar(int index, List<HomeDailyActivity> structure, List<ActivityEntry> visible) {
-    final target = visible.where((entry) => ActivityDetailMath.barIndexOf(structure, entry.time) == index);
+    final target = visible.where(
+      (entry) => !entry.isPending && ActivityDetailMath.barIndexOf(structure, entry.time) == index,
+    );
     if (target.isEmpty) return null;
     return ActivityDetailMath.dayOf(target.first.time);
   }

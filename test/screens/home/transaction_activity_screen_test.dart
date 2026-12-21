@@ -180,12 +180,14 @@ void main() {
     // 수수료: bb22 1000 + dd44 240 + ff66 500, ee55는 확인 불가
     expect(_text(tester, const Key('transaction-activity-detail-fee')), '1,740 sat');
     expect(find.byKey(const Key('transaction-activity-detail-fee-unknown')), findsOneWidget);
-    expect(find.text('대기 중'), findsOneWidget);
+    final pending = find.byKey(const Key('transaction-activity-row-31-cc33'));
+    expect(find.text('대기 중'), findsNWidgets(2)); // 그룹 제목과 거래 상태
+    expect(find.descendant(of: pending, matching: find.textContaining('12월 4일 · 09:18')), findsOneWidget);
     // 받은 쪽 사본은 목록에서 사라진다.
     expect(find.byKey(const Key('transaction-activity-row-32-ff66')), findsNothing);
     expect(find.byKey(const Key('transaction-activity-row-31-ff66')), findsOneWidget);
     expect(find.text('12월 3일'), findsOneWidget);
-    expect(find.text('12월 4일'), findsOneWidget);
+    expect(find.text('12월 4일'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

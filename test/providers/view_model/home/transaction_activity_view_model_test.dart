@@ -244,10 +244,30 @@ void main() {
     expect(model.compute().period, HomeWidgetPeriod.month);
   });
 
+  test('과거 미확정 거래는 확정 거래의 날짜 순서와 차트 이동에 영향을 주지 않는다', () {
+    final (model, _) = _make(
+      [wallet1],
+      {
+        41: [
+          _tx('p', TransactionType.sent, at: DateTime(2026, 12, 1), blockHeight: 0),
+          _tx('x', TransactionType.sent, at: DateTime(2026, 12, 3)),
+          _tx('old', TransactionType.sent, at: DateTime(2026, 12, 1)),
+        ],
+      },
+      period: HomeWidgetPeriod.month,
+    );
+    final state = model.compute();
+    final groups = model.listGroups(state.visible);
+    expect(groups.map((g) => g.day?.day), [null, 3, 1]);
+    expect(groups.first.entries.single.isPending, isTrue);
+    final bars = state.structure.bars;
+    expect(model.firstDayOfBar(bars.length - 1, bars, state.visible), DateTime(2026, 12, 3));
+  });
+
   test('finds the first day with a visible transaction in the tapped bar', () {
     final (model, _) = _make([wallet1, wallet2], records);
     final state = model.compute();
-    final first = state.visible.first;
+    final first = state.visible.firstWhere((e) => !e.isPending);
     final index = ActivityDetailMath.barIndexOf(state.structure.bars, first.time)!;
     expect(model.firstDayOfBar(index, state.structure.bars, state.visible), ActivityDetailMath.dayOf(first.time));
 

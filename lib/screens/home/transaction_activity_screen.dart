@@ -54,7 +54,8 @@ class TransactionActivityScreen extends StatefulWidget {
   State<TransactionActivityScreen> createState() => _TransactionActivityScreenState();
 }
 
-class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
+class _TransactionActivityScreenState extends State<TransactionActivityScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse;
   final _scrollController = ScrollController();
 
   /// 날짜 머리글·거래 행의 목록 항목 번호. 화면 밖 항목까지 번호로 찾아가기 위해 build 마다 새로 채운다.
@@ -80,11 +81,13 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
   @override
   void initState() {
     super.initState();
+    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 800));
     _model.addListener(_rememberAnchor);
   }
 
   @override
   void dispose() {
+    _pulse.dispose();
     _model.removeListener(_rememberAnchor);
     _scrollController.dispose();
     _model.dispose();
@@ -93,12 +96,16 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
 
   void _selectPeriod(HomeWidgetPeriod period) {
     _suppressAnchor = true;
+    _moveToken++;
+    _pulse.reset();
     _model.selectPeriod(period);
     _suppressAnchor = false;
   }
 
   void _selectFilter(ActivityFilter filter) {
     _suppressAnchor = true;
+    _moveToken++;
+    _pulse.reset();
     _model.selectFilter(filter);
     _suppressAnchor = false;
   }
@@ -116,6 +123,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
 
   /// 막대를 누르면 그 칸의 첫 거래 날짜로 목록을 스크롤하고 막대를 강조한다.
   void _onBarTap(int index, List<HomeDailyActivity> structure, List<ActivityEntry> visible, {bool dragged = false}) {
+    _pulse.reset();
     final token = ++_moveToken;
     _suppressAnchor = true;
     final next = _model.toggleBar(index, dragged: dragged);
@@ -134,6 +142,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     if (_headerItemIndex[day] == null) return false;
     _movingToken = token;
     final instant = MediaQuery.disableAnimationsOf(context);
+    final animateRows = !instant && !MediaQuery.accessibleNavigationOf(context);
     // 이동 중 새 거래가 들어와 목록이 바뀌어도 날짜 머리글의 현재 항목 번호를 다시 읽는다.
     final built = await _buildItem(() => _headerItemIndex[day], active: active);
     if (!built || !active()) {
@@ -151,7 +160,9 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
       duration: instant ? Duration.zero : const Duration(milliseconds: 300),
       curve: Curves.easeOutCubic,
     );
-    if (active()) _movingToken = -1;
+    if (!active()) return false;
+    _movingToken = -1;
+    if (animateRows) _pulse.forward(from: 0);
     return true;
   }
 
@@ -332,6 +343,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
           ),
           (context) => const SizedBox(height: 40),
           ..._body(
+            structure: structure.bars,
             loading: state.isLoading,
             period: period,
             all: all,
@@ -382,6 +394,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
 
   /// 본문 섹션을 항목 빌더로 돌려준다. 거래 목록은 날짜 머리글과 행이 각각 한 항목이다.
   List<WidgetBuilder> _body({
+    required List<HomeDailyActivity> structure,
     required bool loading,
     required HomeWidgetPeriod period,
     required List<ActivityEntry> all,
@@ -438,7 +451,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
         ),
       ];
     }
-    final groups = ActivityDetailMath.groupByDay(visible);
+    final groups = _model.listGroups(visible);
     final colors = context.coconutColors;
     final timeFormat = DateFormat('HH:mm');
     final result = <WidgetBuilder>[
@@ -481,11 +494,19 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
     const fixedItems = 3;
     final rowCounts = <String, int>{};
     for (final group in groups) {
-      _headerItemIndex[group.day] = fixedItems + result.length;
+      final day = group.day;
+      if (day != null) _headerItemIndex[day] = fixedItems + result.length;
+      final highlight =
+          day != null &&
+          _model.selectedBar != null &&
+          ActivityDetailMath.barIndexOf(structure, day) == _model.selectedBar;
       result.add(
         (context) => Padding(
           padding: const EdgeInsets.only(top: 12),
-          child: Text(_dateLabel(group.day), style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText)),
+          child: Text(
+            day == null ? copy.pending : _dateLabel(day),
+            style: CoconutTypography.body3_12.copyWith(color: colors.secondaryText),
+          ),
         ),
       );
       for (final entry in group.entries) {
@@ -493,16 +514,30 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> {
         final base = '${entry.walletId}-${entry.tx.transactionHash}';
         final id = '$base-${rowCounts[base] = (rowCounts[base] ?? -1) + 1}';
         _rowItemIndex[id] = fixedItems + result.length;
-        result.add(
-          (context) => _EntryRow(
+        result.add((context) {
+          final time = timeFormat.format(entry.time);
+          final row = _EntryRow(
             id: id,
             entry: entry,
-            time: timeFormat.format(entry.time),
+            time: day == null ? '${_dateLabel(ActivityDetailMath.dayOf(entry.time))} · $time' : time,
             showWallet: multiWallet,
             textOf: _text,
             onTap: () => _openTransaction(entry),
-          ),
-        );
+          );
+          if (!highlight) return row;
+          return AnimatedBuilder(
+            animation: _pulse,
+            child: row,
+            builder: (_, child) {
+              final opacity = 0.07 * (1 - math.cos(4 * math.pi * _pulse.value));
+              return ColoredBox(
+                key: ValueKey('activity-highlight-$id'),
+                color: colors.primaryText.withValues(alpha: opacity),
+                child: child!,
+              );
+            },
+          );
+        });
       }
     }
     return result;
@@ -669,9 +704,9 @@ class _ChartCard extends StatelessWidget {
       children: [
         for (final (index, day) in bars.indexed)
           Expanded(
-            child: GestureDetector(
+            child: Semantics(
               key: Key('transaction-activity-detail-bar-$index'),
-              behavior: HitTestBehavior.opaque,
+              button: true,
               onTap: () => onBarTap(index),
               child: Container(
                 margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -721,16 +756,20 @@ class _ChartCard extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final rtl = Directionality.of(context) == TextDirection.rtl;
-                void preview(Offset position) {
-                  if (bars.isEmpty || constraints.maxWidth <= 0) return;
+                if (bars.isEmpty || constraints.maxWidth <= 0) return const SizedBox.shrink();
+                int indexAt(Offset position) {
                   final x = rtl ? constraints.maxWidth - position.dx : position.dx;
-                  final index = (x * bars.length / constraints.maxWidth).floor().clamp(0, bars.length - 1);
-                  if (model.previewBar(index)) vibrateExtraLight();
+                  return (x * bars.length / constraints.maxWidth).floor().clamp(0, bars.length - 1);
+                }
+
+                void preview(Offset position) {
+                  if (model.previewBar(indexAt(position))) vibrateExtraLight();
                 }
 
                 return GestureDetector(
                   excludeFromSemantics: true,
                   behavior: HitTestBehavior.opaque,
+                  onTapUp: (details) => onBarTap(indexAt(details.localPosition)),
                   onHorizontalDragDown: (details) => preview(details.localPosition),
                   onHorizontalDragStart: (details) => preview(details.localPosition),
                   onHorizontalDragUpdate: (details) => preview(details.localPosition),
@@ -740,6 +779,11 @@ class _ChartCard extends StatelessWidget {
                     if (index != null && index < bars.length) onBarTap(index, dragged: true);
                   },
                   child: Listener(
+                    behavior: HitTestBehavior.opaque,
+                    // 드래그 임계값보다 짧은 이동도 경계를 지나면 바로 반영한다.
+                    onPointerMove: (event) {
+                      if (model.barPreview.value != null) preview(event.localPosition);
+                    },
                     onPointerCancel: (_) => model.cancelPreview(),
                     child: ValueListenableBuilder<int?>(
                       valueListenable: model.barPreview,
@@ -1077,10 +1121,12 @@ class _EntryRow extends StatelessWidget {
       _ => entry.isAmountUnknown ? copy.amount_unknown : textOf(entry.sats),
     };
     final memo = entry.tx.memo;
-    return GestureDetector(
+    return ShrinkAnimationButton(
       key: Key('transaction-activity-row-${entry.walletId}-${entry.tx.transactionHash}'),
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
+      defaultColor: Colors.transparent,
+      border: const Border(),
+      borderRadius: 8,
+      onPressed: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.divider))),
