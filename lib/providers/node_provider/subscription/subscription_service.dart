@@ -201,7 +201,11 @@ class SubscriptionService {
     };
     final updatedKeys = updatedScriptStatuses.map((s) => s.scriptPubKey).toSet();
     for (final script in fetchedScriptStatuses) {
-      if (retryAddresses.contains(script.address) && updatedKeys.add(script.scriptPubKey)) {
+      final mismatched = _addressRepository.balanceDisagreesWithCoins(walletItem.id, script.address);
+      if (mismatched) {
+        Logger.error('Address balance disagrees with its coins, resyncing ${script.derivationPath}');
+      }
+      if ((retryAddresses.contains(script.address) || mismatched) && updatedKeys.add(script.scriptPubKey)) {
         updatedScriptStatuses.add(script);
       }
     }
