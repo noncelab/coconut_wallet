@@ -532,7 +532,15 @@ class UtxoRepository extends BaseRepository {
             realm.add(toUpdateUtxo);
             continue;
           }
-          if (existingUtxo.isDeleted) continue;
+          if (existingUtxo.isDeleted) {
+            if (toUpdateUtxo.blockHeight > 0 && existingUtxo.spentByTransactionHash == null) {
+              existingUtxo.isDeleted = false;
+              existingUtxo.blockHeight = toUpdateUtxo.blockHeight;
+              existingUtxo.timestamp = toUpdateUtxo.timestamp;
+              existingUtxo.status = toUpdateUtxo.status;
+            }
+            continue;
+          }
           final reserved = existingUtxo.status == 'outgoing' && existingUtxo.spentByTransactionHash != null;
           final releaseMatches =
               allowed[existingUtxo.id] == existingUtxo.spentByTransactionHash && toUpdateUtxo.status != 'outgoing';
@@ -725,7 +733,7 @@ class UtxoRepository extends BaseRepository {
     });
   }
 
-  Set<String> _deleteCoinsInWrite(int walletId, RealmResults<RealmUtxo> coins) {
+  Set<String> _deleteCoinsInWrite(int walletId, RealmResults<RealmUtxo> coins, {String? spentBy}) {
     final ids = coins.map((coin) => coin.id).toSet();
     final wallet = realm.query<RealmIntegerId>(r'key BEGINSWITH $0', ['Attempt:$walletId:']);
     // Read the wallet's Attempt rows or query each coin's prefix, whichever is smaller.
@@ -742,12 +750,17 @@ class UtxoRepository extends BaseRepository {
     realm.deleteMany(realm.query<RealmPendingUtxoLock>(r'id IN $0', [ids.toList()]));
     for (final coin in coins) {
       coin.isDeleted = true;
-      coin.spentByTransactionHash = null;
+      coin.spentByTransactionHash = spentBy;
     }
     return spenders;
   }
 
-  Future<void> deleteUtxoList(int walletId, List<String> utxoIds, {bool preserveUnresolved = false}) async {
+  Future<void> deleteUtxoList(
+    int walletId,
+    List<String> utxoIds, {
+    bool preserveUnresolved = false,
+    String? spentBy,
+  }) async {
     final realmUtxoIds = utxoIds.map((utxoId) => '$walletId:$utxoId').toList();
     final utxosToDelete = realm.query<RealmUtxo>(r'walletId == $0 AND id IN $1', [walletId, realmUtxoIds]);
 
@@ -756,7 +769,7 @@ class UtxoRepository extends BaseRepository {
     final deletedIds = utxosToDelete.map((e) => getUtxoId(e.transactionHash, e.index)).toList();
 
     await realm.writeAsync(() {
-      final spenders = _deleteCoinsInWrite(walletId, utxosToDelete);
+      final spenders = _deleteCoinsInWrite(walletId, utxosToDelete, spentBy: spentBy);
       if (!preserveUnresolved) {
         for (final txid in spenders) {
           clearTxSendStateInWrite(realm, walletId, txid, finalSpend: true);
@@ -883,7 +896,7 @@ class UtxoRepository extends BaseRepository {
   Future<void> deleteUtxosByTransaction(int walletId, lib.Transaction transaction) async {
     final utxoIds = transaction.inputs.map((input) => getUtxoId(input.transactionHash, input.index)).toList();
 
-    await deleteUtxoList(walletId, utxoIds);
+    await deleteUtxoList(walletId, utxoIds, spentBy: transaction.transactionHash);
   }
 
   /// 선택된 UTXO의 상태를 확인하고 유효한 UTXO 목록과 제외된 상태를 반환
