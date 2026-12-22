@@ -505,21 +505,31 @@ void main() {
       });
     }
 
-    testWidgets('읽던 위치(offset 2000)에서 새 거래가 앞에 들어와도 같은 행이 같은 자리에 있다', (tester) async {
-      await _pump(tester, records: {31: hundred()});
-      final controller = tester.widget<ListView>(find.byKey(const Key('transaction-activity-detail-list'))).controller!;
-      controller.jumpTo(2000);
-      await tester.pumpAndSettle();
-      final anchor = firstRowBelow(tester, 100)!;
-      final before = tester.getTopLeft(find.byKey(anchor)).dy;
-
-      _wallets.records[31]!.insert(0, _tx('incoming', TransactionType.sent, at: DateTime(2026, 12, 4, 10)));
-      _updates.notifyListeners();
-      await tester.pumpAndSettle();
-
-      expect(tester.getTopLeft(find.byKey(anchor)).dy, closeTo(before, 1));
-      expect(tester.takeException(), isNull);
-    });
+    for (final selected in [false, true]) {
+      for (final count in [1, 5]) {
+        testWidgets('읽던 위치에서 새 거래가 들어와도 같은 행이 같은 자리에 있다 (막대 선택 $selected, $count건)', (tester) async {
+          final vm = await _pump(tester, records: {31: hundred()});
+          if (selected) {
+            final index = ActivityDetailMath.barIndexOf(vm.activityBars.bars, DateTime(2026, 12, 3, 12))!;
+            await tester.tap(find.byKey(Key('transaction-activity-detail-bar-$index')));
+            await tester.pumpAndSettle();
+          }
+          final controller =
+              tester.widget<ListView>(find.byKey(const Key('transaction-activity-detail-list'))).controller!;
+          controller.jumpTo(2000);
+          await tester.pumpAndSettle();
+          final anchor = find.byKey(firstRowBelow(tester, 100)!);
+          final before = tester.getTopLeft(anchor).dy;
+          for (var i = 0; i < count; i++) {
+            _wallets.records[31]!.insert(0, _tx('incoming$i', TransactionType.sent, at: DateTime(2026, 12, 4, 10, i)));
+          }
+          _updates.notifyListeners();
+          await tester.pumpAndSettle();
+          expect(tester.getTopLeft(anchor).dy, closeTo(before, 1));
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
 
     testWidgets('한꺼번에 많이 들어와 화면 밖으로 밀려도 읽던 행을 되찾는다', (tester) async {
       await _pump(tester, records: {31: hundred()});

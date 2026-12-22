@@ -221,15 +221,15 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> w
     String? bestId;
     double? bestDy;
     for (final marker in _markers.values) {
-      final row = marker.widget.child;
-      if (row is! _EntryRow) continue;
+      final rowId = marker.widget.rowId;
+      if (rowId == null) continue;
       final box = marker.context.findRenderObject();
       if (box is! RenderBox || !box.attached) continue;
       final dy = box.localToGlobal(Offset.zero).dy - viewTop;
       if (dy < 0) continue;
       if (bestDy == null || dy < bestDy) {
         bestDy = dy;
-        bestId = row.id;
+        bestId = rowId;
       }
     }
     if (bestId == null || bestDy == null) return;
@@ -301,6 +301,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> w
         // 화면 밖 행은 만들지 않도록 항목을 빌더 목록으로 둔다.
         _headerItemIndex.clear();
         _rowItemIndex.clear();
+        final rowIds = <int, String>{};
         final items = <WidgetBuilder>[
           (context) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -343,6 +344,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> w
           ),
           (context) => const SizedBox(height: 40),
           ..._body(
+            rowIds: rowIds,
             structure: structure.bars,
             loading: state.isLoading,
             period: period,
@@ -382,7 +384,8 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> w
                 addAutomaticKeepAlives: false,
                 itemCount: items.length,
                 itemBuilder:
-                    (context, index) => _ItemMarker(index: index, owner: _markers, child: items[index](context)),
+                    (context, index) =>
+                        _ItemMarker(index: index, rowId: rowIds[index], owner: _markers, child: items[index](context)),
               ),
             ),
           ),
@@ -393,6 +396,7 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> w
 
   /// 본문 섹션을 항목 빌더로 돌려준다. 거래 목록은 날짜 머리글과 행이 각각 한 항목이다.
   List<WidgetBuilder> _body({
+    required Map<int, String> rowIds,
     required List<HomeDailyActivity> structure,
     required bool loading,
     required HomeWidgetPeriod period,
@@ -512,11 +516,12 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> w
         // 같은 지갑에 같은 해시가 겹쳐도 키가 겹치지 않도록 순번을 붙인다.
         final base = '${entry.walletId}-${entry.tx.transactionHash}';
         final id = '$base-${rowCounts[base] = (rowCounts[base] ?? -1) + 1}';
-        _rowItemIndex[id] = fixedItems + result.length;
+        final index = fixedItems + result.length;
+        _rowItemIndex[id] = index;
+        rowIds[index] = id;
         result.add((context) {
           final time = timeFormat.format(entry.time);
           final row = _EntryRow(
-            id: id,
             entry: entry,
             time: day == null ? '${_dateLabel(ActivityDetailMath.dayOf(entry.time))} · $time' : time,
             showWallet: multiWallet,
@@ -567,10 +572,12 @@ class _TransactionActivityScreenState extends State<TransactionActivityScreen> w
 /// 목록 항목 하나가 만들어져 있는지 추적한다. 화면 밖 항목까지 번호로 이동할 때 현재 만들어진 번호 범위를 알려 준다.
 class _ItemMarker extends StatefulWidget {
   final int index;
+  // 강조 배경 등으로 행을 감싸도 동기화 직전의 거래를 식별한다. 머리글과 요약은 null.
+  final String? rowId;
   final Map<int, _ItemMarkerState> owner;
   final Widget child;
 
-  const _ItemMarker({required this.index, required this.owner, required this.child});
+  const _ItemMarker({required this.index, required this.rowId, required this.owner, required this.child});
 
   @override
   State<_ItemMarker> createState() => _ItemMarkerState();
@@ -1108,7 +1115,6 @@ class _FilterRow extends StatelessWidget {
 }
 
 class _EntryRow extends StatelessWidget {
-  final String id;
   final String time;
   final ActivityEntry entry;
   final bool showWallet;
@@ -1116,7 +1122,6 @@ class _EntryRow extends StatelessWidget {
   final VoidCallback onTap;
 
   const _EntryRow({
-    required this.id,
     required this.time,
     required this.entry,
     required this.showWallet,
