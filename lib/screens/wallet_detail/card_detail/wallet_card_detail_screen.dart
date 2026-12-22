@@ -65,6 +65,7 @@ import 'package:coconut_wallet/widgets/wallet_balance_history_chart.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
 import 'package:coconut_wallet/widgets/common/text/section_header.dart';
+import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
@@ -1108,9 +1109,12 @@ class _WalletCardDetailScreenState extends State<WalletCardDetailScreen> with Si
               : AnalyticsScreenNames.walletDetailMoveToVaultNoWatchOnlyWalletSheet,
       showCloseButton: true,
       showDragHandle: true,
-      keyboardBottomPadding: 16,
+      keyboardBottomPadding: FixedBottomButton.fixedBottomButtonDefaultBottomPadding,
       backgroundColor: context.coconutColors.surfaceBottomSheet,
-      child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: content)),
+      child: SafeArea(
+        top: false,
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: CoconutLayout.defaultPadding), child: content),
+      ),
     );
   }
 

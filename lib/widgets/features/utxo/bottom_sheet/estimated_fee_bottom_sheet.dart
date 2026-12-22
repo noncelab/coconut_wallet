@@ -253,7 +253,7 @@ class _EstimatedFeeBottomSheetState extends State<EstimatedFeeBottomSheet> {
 
             return Container(
               width: MediaQuery.of(context).size.width,
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+              padding: EdgeInsets.fromLTRB(6, 12, 6, 12 + MediaQuery.paddingOf(context).bottom),
               color: context.coconutColors.bottomSheetKeyboardToolbar, // keyboardToolbarGray
               child: Row(
                 children: [

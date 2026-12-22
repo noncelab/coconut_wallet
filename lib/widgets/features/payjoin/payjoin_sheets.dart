@@ -148,7 +148,7 @@ Future<void> showPayjoinServersSheet(BuildContext context) {
       final colors = context.coconutColors;
       return ListView(
         controller: scrollController,
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 40 + MediaQuery.paddingOf(context).bottom),
         children: [
           Text(
             TextUtils.preventLineBreakInsideWords(t.payjoin.servers_sheet.description),
@@ -231,13 +231,10 @@ Future<void> showPayjoinInfoSheet(BuildContext context, {required bool isReceive
                 16,
                 FixedBottomButton.fixedBottomButtonDefaultBottomPadding + MediaQuery.paddingOf(context).bottom,
               ),
-              child: CoconutButton(
+              child: InlineActionButton(
                 key: const ValueKey('payjoin-info-sheet-more'),
                 text: t.payjoin.info.more,
-                height: FixedBottomButton.fixedBottomButtonDefaultHeight,
                 onPressed: () => PayjoinAboutScreen.open(context),
-                backgroundColor: colors.buttonPrimaryBackground,
-                foregroundColor: colors.buttonPrimaryForeground,
               ),
             ),
           ],

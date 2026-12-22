@@ -361,7 +361,7 @@ class _GlossaryScreenState extends State<GlossaryScreen> {
 
                           Expanded(
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
+                              padding: EdgeInsets.fromLTRB(16, 32, 16, 32 + MediaQuery.paddingOf(context).bottom),
                               decoration: BoxDecoration(
                                 color: context.coconutColors.background,
                                 borderRadius: const BorderRadius.only(

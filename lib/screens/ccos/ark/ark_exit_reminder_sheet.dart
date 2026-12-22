@@ -3,6 +3,7 @@ import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/widgets/common/overlays/common_bottom_sheets.dart';
@@ -35,7 +36,12 @@ class _ArkExitReminderContent extends StatelessWidget {
     final blocked = wallet.remindersBlocked;
     final navigator = Navigator.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(CoconutLayout.defaultPadding, 0, CoconutLayout.defaultPadding, 32),
+      padding: EdgeInsets.fromLTRB(
+        CoconutLayout.defaultPadding,
+        0,
+        CoconutLayout.defaultPadding,
+        FixedBottomButton.fixedBottomButtonDefaultBottomPadding + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -57,7 +63,7 @@ class _ArkExitReminderContent extends StatelessWidget {
             ),
             CoconutLayout.spacing_400h,
           ],
-          CoconutButton(
+          InlineActionButton(
             key: const Key('ark-exit-reminder-confirm'),
             text: blocked ? t.ark_wallet.exit_reminder_settings : t.ark_wallet.exit_reminder_continue,
             onPressed: () async {
@@ -65,7 +71,7 @@ class _ArkExitReminderContent extends StatelessWidget {
               navigator.pop(!blocked);
             },
             backgroundColor: colors.primaryText,
-            foregroundColor: colors.background,
+            textColor: colors.background,
           ),
         ],
       ),
