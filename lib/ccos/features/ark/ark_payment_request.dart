@@ -30,9 +30,6 @@ enum ArkPaymentRequestProblem {
   unknown,
   bolt12,
   lnurl,
-
-  /// `name@domain`. Coconut doesn't pay Lightning addresses; ask for an Ark address or a Lightning invoice.
-  lightningAddress,
   invoiceNetwork,
   invoiceExpired,
   arkNetwork,
@@ -140,7 +137,13 @@ class ArkPaymentRequest {
     if (candidateLower.startsWith('lno1')) return _unsupported(raw, ArkPaymentRequestProblem.bolt12);
     if (candidateLower.startsWith('lnurl1')) return _unsupported(raw, ArkPaymentRequestProblem.lnurl);
     if (_looksLikeBolt11(candidateLower)) return _parseInvoice(raw, candidateLower, network);
-    if (_lightningAddress.hasMatch(candidate)) return _unsupported(raw, ArkPaymentRequestProblem.lightningAddress);
+    if (_lightningAddress.hasMatch(candidate)) {
+      return ArkPaymentRequest._(
+        kind: ArkPaymentRequestKind.lightningAddress,
+        raw: raw,
+        lightningAddress: candidateLower,
+      );
+    }
     if (_arkAddress.hasMatch(candidateLower)) return _parseArkAddress(raw, candidateLower, network);
     if (AddressValidator.validateAddress(candidate, network) == null) {
       return ArkPaymentRequest._(

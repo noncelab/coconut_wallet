@@ -95,7 +95,6 @@ class _ArkSendViewState extends State<_ArkSendView> {
     ArkSendProblem.wrongNetwork => t.ark_wallet.problem_network,
     ArkSendProblem.expiredInvoice => t.ark_wallet.problem_expired,
     ArkSendProblem.unsupported => t.ark_wallet.problem_unsupported,
-    ArkSendProblem.lightningAddress => t.ark_wallet.problem_lightning_address,
     ArkSendProblem.unknown => t.ark_wallet.problem_unknown,
     ArkSendProblem.notEnoughBalance => t.ark_wallet.problem_balance,
     ArkSendProblem.feeFailed => t.ark_wallet.problem_fee,

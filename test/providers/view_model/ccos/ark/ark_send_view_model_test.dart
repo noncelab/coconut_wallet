@@ -158,15 +158,6 @@ void main() {
     expect(viewModel.amountSats, 30000);
   });
 
-  test('a Lightning address asks for an Ark address or a Lightning invoice instead', () async {
-    viewModel.setInput('aaa@oksu.su');
-    await viewModel.setAmount(1000);
-
-    expect(viewModel.problem, ArkSendProblem.lightningAddress);
-    expect(viewModel.hasInputProblem, isTrue);
-    expect(viewModel.canContinue, isFalse);
-  });
-
   test('more than the balance cannot continue', () async {
     viewModel.setInput(_ark);
     await viewModel.setAmount(60000);

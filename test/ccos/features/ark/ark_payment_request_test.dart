@@ -58,11 +58,11 @@ void main() {
     expect(parse('ark1${_ark.substring(5)}').kind, ArkPaymentRequestKind.unsupported); // a mainnet address
   });
 
-  test('a Lightning address is recognized but cannot be paid', () {
+  test('a Lightning address', () {
     final request = parse('Satoshi@Example.com');
-    expect(request.kind, ArkPaymentRequestKind.unsupported);
-    expect(request.problem, ArkPaymentRequestProblem.lightningAddress);
-    expect(request.arkOptions, isEmpty);
+    expect(request.kind, ArkPaymentRequestKind.lightningAddress);
+    expect(request.lightningAddress, 'satoshi@example.com');
+    expect(request.arkOptions.single.rail, ArkPaymentRail.lightningAddress);
   });
 
   test('a Bitcoin address', () {
