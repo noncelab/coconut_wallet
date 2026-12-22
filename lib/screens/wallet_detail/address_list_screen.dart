@@ -547,6 +547,7 @@ class _AddressListScreenState extends State<AddressListScreen> {
                   child: Center(child: CircularProgressIndicator(color: context.coconutColors.iconPrimary)),
                 ),
               ),
+            SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
           ],
         );
   }

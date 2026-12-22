@@ -6,9 +6,6 @@ import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.da
 import 'package:flutter/material.dart';
 
 class FixedBottomTweenButton extends StatefulWidget {
-  static const fixedBottomButtonDefaultHeight = 55.0;
-  static const fixedBottomButtonDefaultBottomPadding = 22.0;
-
   const FixedBottomTweenButton({
     super.key,
     required this.leftButtonClicked,
@@ -22,7 +19,7 @@ class FixedBottomTweenButton extends StatefulWidget {
     this.isRightButtonActive = true,
     this.buttonHeight,
     this.horizontalPadding = CoconutLayout.defaultPadding,
-    this.bottomPadding = FixedBottomTweenButton.fixedBottomButtonDefaultBottomPadding,
+    this.bottomPadding = FixedBottomButton.fixedBottomButtonDefaultBottomPadding,
     this.surroundingsPadding,
     this.surroundingsColor,
     this.subWidget,

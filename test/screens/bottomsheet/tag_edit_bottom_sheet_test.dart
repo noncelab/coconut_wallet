@@ -162,7 +162,7 @@ void main() {
 
         final keyboardOpenButton = tester.getRect(button);
         final keyboardOpenInput = tester.getRect(editable);
-        expect(keyboardOpenButton.bottom, closeTo(_screenSize.height - _keyboardHeight - 20, 0.01));
+        expect(keyboardOpenButton.bottom, closeTo(_screenSize.height - _keyboardHeight - 16, 0.01));
         expect(keyboardOpenButton.left, 16);
         expect(keyboardOpenButton.right, _screenSize.width - 16);
 
@@ -177,7 +177,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(
               tester.getRect(button).bottom,
-              closeTo(_screenSize.height - configuration.safeArea - 20, 0.01),
+              closeTo(_screenSize.height - configuration.safeArea - 16, 0.01),
               reason: 'A partially closed keyboard must still respect the unoccluded system padding.',
             );
           }
@@ -190,7 +190,7 @@ void main() {
 
           final closedButton = tester.getRect(button);
           final closedInput = tester.getRect(editable);
-          expect(closedButton.bottom, closeTo(_screenSize.height - configuration.safeArea - 20, 0.01));
+          expect(closedButton.bottom, closeTo(_screenSize.height - configuration.safeArea - 16, 0.01));
           expect(closedButton.bottom, lessThanOrEqualTo(_screenSize.height - configuration.safeArea));
           expect(closedButton.size, keyboardOpenButton.size);
           expect(closedInput.size, keyboardOpenInput.size);
