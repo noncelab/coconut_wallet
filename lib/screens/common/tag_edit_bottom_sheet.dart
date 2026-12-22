@@ -79,7 +79,7 @@ class _TagEditBottomSheetState extends State<TagEditBottomSheet> {
         title: isUpdateMode ? t.tag_bottom_sheet.title_edit_tag : t.tag_bottom_sheet.title_new_tag,
       ),
       backgroundColor: context.coconutColors.surfaceBottomSheet,
-      bottomMargin: 20,
+      bottomMargin: FixedBottomButton.fixedBottomButtonDefaultBottomPadding,
       body: Container(
         color: context.coconutColors.surfaceBottomSheet,
         padding: EdgeInsets.only(bottom: bottomInset, left: 16, right: 16, top: 16),

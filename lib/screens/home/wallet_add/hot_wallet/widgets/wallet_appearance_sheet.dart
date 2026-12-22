@@ -4,7 +4,7 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/utils/custom_wallet_icons.dart';
-import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
+import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:coconut_wallet/widgets/features/wallet/icon/wallet_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -67,26 +67,16 @@ class _WalletAppearanceSheetState extends State<WalletAppearanceSheet> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-              child: SizedBox(
-                width: double.infinity,
-                child: ShrinkAnimationButton(
-                  onPressed:
-                      () => widget.onDone(WalletAppearanceSelection(colorIndex: _colorIndex, iconIndex: _iconIndex)),
-                  defaultColor: context.coconutColors.buttonPrimaryBackground,
-                  pressedOverlayColor: context.coconutColors.buttonPrimaryPressOverlay,
-                  pressedOverlayOpacity: context.coconutColors.buttonPrimaryPressOverlayOpacity,
-                  borderRadius: CoconutStyles.radius_200,
-                  child: SizedBox(
-                    height: 52,
-                    child: Center(
-                      child: Text(
-                        t.done,
-                        style: CoconutTypography.body1_16_Bold.setColor(context.coconutColors.buttonPrimaryForeground),
-                      ),
-                    ),
-                  ),
-                ),
+              padding: const EdgeInsets.fromLTRB(
+                CoconutLayout.defaultPadding,
+                12,
+                CoconutLayout.defaultPadding,
+                FixedBottomButton.fixedBottomButtonDefaultBottomPadding,
+              ),
+              child: InlineActionButton(
+                text: t.done,
+                onPressed:
+                    () => widget.onDone(WalletAppearanceSelection(colorIndex: _colorIndex, iconIndex: _iconIndex)),
               ),
             ),
           ],

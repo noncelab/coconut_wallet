@@ -51,6 +51,7 @@ import 'package:coconut_wallet/widgets/features/wallet/icon/wallet_refresh_icon.
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:coconut_wallet/screens/send/select_wallet_bottom_sheet.dart';
+import 'package:coconut_wallet/widgets/common/buttons/fixed_bottom_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lottie/lottie.dart';
@@ -703,9 +704,13 @@ class _WalletDetailScreenState extends State<WalletDetailScreen> with TickerProv
         watchOnlyWallets: watchOnlyWallets,
       ),
     };
+    final isSelectingWallet = destination == MoveToVaultDestination.selectWatchOnlyWallet;
     final sheetContent = SafeArea(
       top: false,
-      child: Padding(padding: const EdgeInsets.only(left: 23, right: 23, bottom: 0), child: content),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: isSelectingWallet ? 0 : CoconutLayout.defaultPadding),
+        child: content,
+      ),
     );
     CommonBottomSheets.showBottomSheet<int>(
       context: context,
@@ -720,7 +725,7 @@ class _WalletDetailScreenState extends State<WalletDetailScreen> with TickerProv
       },
       showCloseButton: true,
       showDragHandle: destination != MoveToVaultDestination.selectWatchOnlyWallet,
-      keyboardBottomPadding: 16,
+      keyboardBottomPadding: isSelectingWallet ? 0 : FixedBottomButton.fixedBottomButtonDefaultBottomPadding,
       backgroundColor: context.coconutColors.surfaceBottomSheet,
       child: destination == MoveToVaultDestination.selectWatchOnlyWallet ? Flexible(child: sheetContent) : sheetContent,
     );

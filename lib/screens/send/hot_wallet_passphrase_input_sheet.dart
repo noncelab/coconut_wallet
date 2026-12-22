@@ -35,6 +35,7 @@ Future<Uint8List?> promptHotWalletPassphrase(
       showDragHandle: true,
       titlePadding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
       keyboardInsetAnimationDuration: Duration.zero,
+      keyboardBottomPadding: FixedBottomButton.fixedBottomButtonDefaultBottomPadding,
       child: HotWalletPassphraseInputSheet(
         requiresAuthentication: requiresAuthentication,
         showIncorrectError: showIncorrectError,
@@ -137,7 +138,7 @@ class _HotWalletPassphraseInputSheetState extends State<HotWalletPassphraseInput
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+          padding: const EdgeInsets.symmetric(horizontal: CoconutLayout.defaultPadding),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

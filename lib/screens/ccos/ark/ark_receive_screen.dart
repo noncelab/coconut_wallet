@@ -96,12 +96,13 @@ class _ArkReceiveViewState extends State<_ArkReceiveView> {
       title: t.ark_wallet.receive_ways,
       screenName: AnalyticsScreenNames.ccosArkWalletReceiveWays,
       showDragHandle: true,
+      adjustForKeyboardInset: false,
       child: ChangeNotifierProvider.value(
         value: viewModel,
         child: Consumer<ArkReceiveViewModel>(
           builder: (context, viewModel, _) {
             return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.paddingOf(context).bottom),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
