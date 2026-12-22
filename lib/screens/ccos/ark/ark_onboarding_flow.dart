@@ -3,6 +3,7 @@ import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_backup_flow.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_consent_sheet.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_open_reminder_sheet.dart';
 import 'package:coconut_wallet/screens/home/wallet_add/hot_wallet/hot_wallet_restore_screen.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
@@ -48,7 +49,7 @@ class ArkOnboardingFlow {
   void _backToWallet(NavigatorState navigator) =>
       navigator.popUntil((route) => route.settings.name == AnalyticsScreenNames.ccosArkWalletHome || route.isFirst);
 
-  /// 만들거나 복원한 뒤 만료 알림을 받을 수 있게 알림 권한을 물음
+  /// 만들거나 복원한 뒤, 잔액이 있으면 앱 열기 알림 허용을 물음
   Future<void> _run(Future<void> Function(ArkWalletProvider wallet) action, {bool backUp = false}) async {
     final wallet = context.read<ArkWalletProvider>();
     try {
@@ -65,6 +66,9 @@ class ArkOnboardingFlow {
       } finally {
         wallet.finishCreateBackup();
       }
+    }
+    if (wallet.balance.total > 0 && wallet.shouldAskOpenReminder && context.mounted) {
+      await showArkOpenReminderSheet(context);
     }
   }
 }
