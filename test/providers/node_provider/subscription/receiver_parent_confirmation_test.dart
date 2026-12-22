@@ -66,7 +66,12 @@ class _FailingUtxoRepository extends UtxoRepository {
   }
 
   @override
-  Future<void> deleteUtxoList(int walletId, List<String> utxoIds, {bool preserveUnresolved = false}) async {
+  Future<void> deleteUtxoList(
+    int walletId,
+    List<String> utxoIds, {
+    bool preserveUnresolved = false,
+    String? spentBy,
+  }) async {
     if (!failedWrite && utxoIds.contains(failForOutpoint)) {
       failedWrite = true;
       await realm.writeAsync(() {
@@ -76,7 +81,7 @@ class _FailingUtxoRepository extends UtxoRepository {
         throw StateError('injected UTXO write rollback');
       });
     }
-    await super.deleteUtxoList(walletId, utxoIds, preserveUnresolved: preserveUnresolved);
+    await super.deleteUtxoList(walletId, utxoIds, preserveUnresolved: preserveUnresolved, spentBy: spentBy);
   }
 }
 

@@ -30,8 +30,8 @@ class ArkSignedFunding {
 
 /// 아크를 채울 온체인 돈이 나오는 곳(핫월렛 하나)
 abstract interface class ArkFillSource {
-  /// 확정된 잔액만 씀
-  int get confirmedSats;
+  /// 지금 쓸 수 있는 코인(잠그거나 보내는 중이거나 확정 전인 코인 제외)의 합, 채우기 거래도 이 코인만 씀
+  int get spendableSats;
   bool get needsPassphrase;
   Future<bool> validatePassphrase(Uint8List passphrase);
 
@@ -85,7 +85,7 @@ class HotWalletFillSource implements ArkFillSource {
   }
 
   @override
-  int get confirmedSats => _walletProvider.getWalletBalance(walletId).confirmed;
+  int get spendableSats => _spendableUtxos.fold(0, (sum, utxo) => sum + utxo.amount);
 
   @override
   bool get needsPassphrase =>
@@ -148,7 +148,7 @@ class HotWalletFillSource implements ArkFillSource {
 
   @override
   Future<bool> broadcast(ArkSignedFunding funding) async {
-    final result = await _nodeProvider.broadcast(funding.transaction!);
+    final result = await _nodeProvider.broadcast(funding.transaction!, walletId: walletId);
     if (result.isFailure) Logger.error('HotWalletFillSource: node broadcast failed: ${result.error}');
     return result.isSuccess;
   }

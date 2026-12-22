@@ -43,8 +43,11 @@ enum AddressError {
   invalidNetworkAddress,
   duplicated,
 
-  /// 라이트닝 인보이스·라이트닝 주소·아크 주소. 온체인으로 못 보냄
-  offchainPayment;
+  /// 라이트닝 인보이스·아크 주소. 온체인으로 못 보냄
+  offchainPayment,
+
+  /// 코코넛이 보낼 수 없는 형식(라이트닝 주소)
+  unsupported;
 
   bool get isError => this != AddressError.none;
   bool get isNotError => this == AddressError.none;
@@ -57,6 +60,8 @@ enum AddressError {
         return t.errors.address_error.duplicated;
       case AddressError.offchainPayment:
         return t.errors.address_error.offchain_payment;
+      case AddressError.unsupported:
+        return t.errors.address_error.unsupported;
       case AddressError.invalidNetworkAddress:
         {
           if (NetworkType.currentNetworkType == NetworkType.testnet) {
@@ -437,6 +442,7 @@ class SendViewModel extends ChangeNotifier with FeeRateMixin {
   static AddressError? offchainPaymentError(String input, NetworkType network) {
     final request = ArkPaymentRequest.parse(input, network);
     if (request.bitcoinAddress != null) return null;
+    if (request.problem == ArkPaymentRequestProblem.lightningAddress) return AddressError.unsupported;
     final isOffchain = request.hasArkOrLightning || _offchainProblems.contains(request.problem);
     return isOffchain ? AddressError.offchainPayment : null;
   }

@@ -207,9 +207,15 @@ class PayjoinStatusPanel extends StatelessWidget {
                 key: action.key,
                 text: action.text,
                 onPressed: action.onPressed,
-                background: action.primary ? colors.primaryText : colors.surfaceInset,
+                // 바탕 없이 홈 카드 위에 놓이면 카드와 같은 색이 되지 않도록 홈 카드용 버튼색을 쓴다
+                background:
+                    action.primary
+                        ? colors.primaryText
+                        : framed
+                        ? colors.surfaceInset
+                        : colors.homeSurfaceButton,
                 foreground: action.primary ? colors.background : colors.primaryText,
-                pressedOverlay: colors.surfacePressOverlay,
+                pressedOverlay: framed ? colors.surfacePressOverlay : colors.homeSurfacePressOverlay,
               ),
             ],
           ],

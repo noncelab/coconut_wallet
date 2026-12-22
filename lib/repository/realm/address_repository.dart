@@ -5,6 +5,7 @@ import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/constants/address.dart';
 import 'package:coconut_wallet/model/node/script_status.dart';
 import 'package:coconut_wallet/model/node/update_address_balance_dto.dart';
+import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/wallet/balance.dart';
 import 'package:coconut_wallet/model/wallet/wallet_address.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
@@ -614,6 +615,20 @@ class AddressRepository extends BaseRepository {
       return null;
     }
     return (index: existingAddress.index, isChange: existingAddress.isChange);
+  }
+
+  bool balanceDisagreesWithCoins(int walletId, String address) {
+    final existingAddress =
+        realm.query<RealmWalletAddress>(r'walletId == $0 AND address == $1', [walletId, address]).firstOrNull;
+    final stored = existingAddress == null ? 0 : existingAddress.confirmed + existingAddress.unconfirmed;
+    final coins = realm
+        .query<RealmUtxo>(r'walletId == $0 AND address == $1 AND isDeleted == false AND status != $2', [
+          walletId,
+          address,
+          UtxoStatus.outgoing.name,
+        ])
+        .fold<int>(0, (sum, utxo) => sum + utxo.amount);
+    return stored != coins;
   }
 
   /// 주소에 잔액이나 미확정 트랜잭션이 있는지 확인합니다(사용 여부 플래그와 무관).

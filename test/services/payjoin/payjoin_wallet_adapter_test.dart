@@ -146,6 +146,28 @@ void main() {
         isAppLocked: () => appLocked,
       );
 
+  // 받는 쪽이 Original을 보낼 때도 지갑을 알려야 노드가 전송한다(PR #797의 전송 기록)
+  test('broadcasts the Original with the receiving wallet', () async {
+    final node = _Node();
+    final adapter = WalletPayjoinReceiver(
+      walletId: 3,
+      sessionId: 's',
+      wallets: _Wallets({}),
+      node: node,
+      sessions: _Sessions(),
+    );
+
+    await adapter.broadcast(
+      Uint8List.fromList(
+        hex.decode(
+          '0100000001d06050454abde3bdd947312b9f54439acb097608a47b0b36a23d76820a3a4044000000006a4730440220360e6c5348a85270a3b14b84780ad56cd189bd12848b125c488a678f5e0d95be022011e51cfd849e5d005fc5352885a954c756f6073de633545f6045c4ad96ac9be0012102742148dd2f73733ce36202798298e8294b42b5aabf1ba87a9bb9b0167abfb8dfffffffff01277c5d000000000016001424b3e9491f3eadd9862389d98480acf89bdab07800000000',
+        ),
+      ),
+    );
+
+    expect(node.broadcastWalletIds, [3]);
+  });
+
   test('a hot wallet that keeps its passphrase signs the proposal at once', () async {
     final signer = _Signer();
     expect(await receiverOf(_hotWallet(passphraseAtSigning: false), signer).signProposal('psbt'), 'signed');
@@ -184,6 +206,13 @@ void main() {
 
 class _Node extends Fake implements NodeProvider {
   final fetched = <String>[];
+  final broadcastWalletIds = <int>[];
+
+  @override
+  Future<Result<String>> broadcast(Transaction signedTx, {required int walletId}) async {
+    broadcastWalletIds.add(walletId);
+    return Result.success(signedTx.transactionHash);
+  }
 
   @override
   Future<Result<String>> getTransaction(String txHash) async {

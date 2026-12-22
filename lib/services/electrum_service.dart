@@ -226,16 +226,24 @@ class ElectrumService {
     return response.result;
   }
 
+  Future<String> getTransactionFromServer(
+    String txHash, {
+    bool? verbose,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final response = await _call(_BlockchainTransactionGetReq(txHash, verbose: verbose), (json, {int? id}) {
+      // verbose 모드일 때 서버는 Map을 반환하고, 그렇지 않을 때는 String을 반환합니다.
+      if (json is Map) {
+        return ElectrumResponse(result: jsonEncode(json));
+      }
+      return ElectrumResponse(result: json as String);
+    }, timeout: timeout);
+    return response.result;
+  }
+
   Future<String> getTransaction(String txHash, {bool? verbose, Duration timeout = const Duration(seconds: 5)}) async {
     try {
-      var response = await _call(_BlockchainTransactionGetReq(txHash, verbose: verbose), (json, {int? id}) {
-        // verbose 모드일 때 서버는 Map을 반환하고, 그렇지 않을 때는 String을 반환합니다.
-        if (json is Map) {
-          return ElectrumResponse(result: jsonEncode(json));
-        }
-        return ElectrumResponse(result: json as String);
-      }, timeout: timeout);
-      return response.result;
+      return await getTransactionFromServer(txHash, verbose: verbose, timeout: timeout);
     } catch (e) {
       try {
         final mempoolApi = MempoolApi();

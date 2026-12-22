@@ -19,7 +19,7 @@ class _Source implements ArkFillSource {
   final List<String> marked = [];
 
   @override
-  int get confirmedSats => confirmed;
+  int get spendableSats => confirmed;
 
   @override
   bool get needsPassphrase => passphrase;

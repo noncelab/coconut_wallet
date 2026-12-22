@@ -23,7 +23,7 @@ void main() {
       sessions: _Sessions(original),
       wallets: _Wallets(),
       originalBroadcaster: PayjoinOriginalBroadcaster(
-        broadcast: (_) => broadcast.future,
+        broadcast: (_, __) => broadcast.future,
         isOnNode: (_) async => false,
         markInputsOutgoing: (walletId, _) async => marked.add(walletId),
       ),
@@ -36,6 +36,46 @@ void main() {
 
     expect(await sending, isTrue);
     expect(marked, [1]);
+  });
+
+  group('sends left to wait', () {
+    test('lists a waiting send', () {
+      final sessions = _Sessions(Transaction.parse(_originalHex))..pending = ['w'];
+      final status = PayjoinWalletStatusViewModel(walletId: 1, sessions: sessions, wallets: _Wallets());
+      addTearDown(status.dispose);
+
+      expect(status.sends.map((send) => send.sessionId), ['w']);
+      expect(status.sends.single.needsSignature, isFalse);
+      expect(status.hasAny, isTrue);
+    });
+
+    test('a send with a proposal needs a signature until the receiver stops waiting', () {
+      final sessions =
+          _Sessions(Transaction.parse(_originalHex))
+            ..pending = ['p']
+            ..proposalAt['p'] = DateTime.now().subtract(const Duration(minutes: 5));
+      final status = PayjoinWalletStatusViewModel(walletId: 1, sessions: sessions, wallets: _Wallets());
+      addTearDown(status.dispose);
+
+      final send = status.sends.single;
+      expect(send.needsSignature, isTrue);
+      expect(send.signRemaining, lessThanOrEqualTo(const Duration(minutes: 10)));
+      expect(send.signRemaining, greaterThan(const Duration(minutes: 9)));
+      expect(send.canSign, isTrue);
+
+      sessions.proposalAt['p'] = DateTime.now().subtract(const Duration(minutes: 16));
+      expect(send.canSign, isFalse);
+    });
+
+    test('stop ends the send', () async {
+      final sessions = _Sessions(Transaction.parse(_originalHex))..pending = ['w'];
+      final status = PayjoinWalletStatusViewModel(walletId: 1, sessions: sessions, wallets: _Wallets());
+      addTearDown(status.dispose);
+
+      await status.sends.single.stop();
+
+      expect(sessions.stopped, ['w']);
+    });
   });
 }
 
@@ -52,6 +92,22 @@ class _Sessions extends ChangeNotifier implements PayjoinSessionManager {
 
   @override
   Transaction? interruptedOriginal(String sessionId) => original;
+
+  List<String> pending = const [];
+  final proposalAt = <String, DateTime>{};
+  final stopped = <String>[];
+
+  @override
+  List<String> pendingSends(int walletId) => walletId == 1 ? pending : const [];
+
+  @override
+  DateTime? sendProposalAt(String sessionId) => proposalAt[sessionId];
+
+  @override
+  bool sendNeedsSignature(String sessionId) => proposalAt.containsKey(sessionId);
+
+  @override
+  Future<void> stopSend(String sessionId) async => stopped.add(sessionId);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
