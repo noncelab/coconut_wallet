@@ -170,7 +170,7 @@ class _FaucetRequestBottomSheetState extends State<FaucetRequestBottomSheet> {
                       MediaQuery(
                         data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.0)),
                         child: Visibility(
-                          visible: !_isErrorInAddress,
+                          visible: !_isErrorInAddress && _walletIndex.isNotEmpty,
                           maintainSize: true,
                           maintainAnimation: true,
                           maintainState: true,
@@ -254,6 +254,10 @@ class _FaucetRequestBottomSheetState extends State<FaucetRequestBottomSheet> {
     );
 
     _isErrorInAddress = !_isValidAddress(address);
+    _walletIndex =
+        _isErrorInAddress
+            ? ''
+            : widget.walletProvider.derivationPathOf(widget.walletItem.id, address)?.split('/').last ?? '';
     setState(() {});
   }
 
