@@ -42,9 +42,10 @@ class HomeViewModel extends ChangeNotifier {
   bool _addWalletHintReminded = false;
   int _addWalletHintNudges = 0;
   final bool Function(String featureId) _isCcosFeatureActivated;
+  final bool Function() _isCcosActivationReady;
   final Listenable? _ccosActivationChanges;
   final List<CcosFeatureListing> Function() _ccosListings;
-  late Map<String, bool> _ccosActive;
+  Map<String, bool>? _ccosActive;
   final CcosHomeEntryLog? _ccosHomeEntries;
 
   HomeViewModel({
@@ -64,6 +65,7 @@ class HomeViewModel extends ChangeNotifier {
     bool allFeaturesHintDismissed = false,
     void Function()? onAllFeaturesHintDismissed,
     bool Function(String featureId)? isCcosFeatureActivated,
+    bool Function()? isCcosActivationReady,
     Listenable? ccosActivationChanges,
     List<CcosFeatureListing> Function()? ccosListings,
     CcosHomeEntryLog? ccosHomeEntries,
@@ -76,6 +78,7 @@ class HomeViewModel extends ChangeNotifier {
        _onAddWalletHintDismissed = onAddWalletHintDismissed,
        _isFeatureAvailable = isFeatureAvailable ?? ((_) => true),
        _isCcosFeatureActivated = isCcosFeatureActivated ?? ((_) => false),
+       _isCcosActivationReady = isCcosActivationReady ?? (() => true),
        _ccosActivationChanges = ccosActivationChanges,
        _ccosListings = ccosListings ?? (() => CcosFeatureRegistrySource.allListings),
        _legacyFakeBalanceActive = legacyFakeBalanceActive,
@@ -93,7 +96,7 @@ class HomeViewModel extends ChangeNotifier {
     _configuration = _load();
     _priceProvider?.setHomeWidgetFiats(widgetFiats);
     _walletListChanges?.addListener(_onWalletListChanged);
-    _ccosActive = {for (final listing in _ccosListings()) listing.id: _isCcosFeatureActivated(listing.id)};
+    if (_isCcosActivationReady()) _ccosActive = _currentCcosActive();
     _ccosActivationChanges?.addListener(_onCcosActivationChanged);
   }
 
@@ -108,11 +111,22 @@ class HomeViewModel extends ChangeNotifier {
     return featureId != null && !_isCcosFeatureActivated(featureId);
   }
 
+  Map<String, bool> _currentCcosActive() => {
+    for (final listing in _ccosListings()) listing.id: _isCcosFeatureActivated(listing.id),
+  };
+
   void _onCcosActivationChanged() {
+    if (!_isCcosActivationReady()) return;
+    final active = _ccosActive;
+    if (active == null) {
+      _ccosActive = _currentCcosActive();
+      notifyListeners();
+      return;
+    }
     for (final listing in _ccosListings()) {
       final now = _isCcosFeatureActivated(listing.id);
-      final before = _ccosActive[listing.id] ?? false;
-      _ccosActive[listing.id] = now;
+      final before = active[listing.id] ?? false;
+      active[listing.id] = now;
       if (now == before) continue;
       if (now) {
         final shortcut = listing.homeShortcut;

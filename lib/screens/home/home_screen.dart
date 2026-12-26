@@ -117,6 +117,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onAllFeaturesHintDismissed: () => SharedPrefsRepository().setBool(SharedPrefKeys.kAllFeaturesHintDismissed, true),
       isCcosFeatureActivated:
           (featureId) => context.read<PreferenceProvider>().getCcosFeatureAvailability(featureId).isActivated,
+      isCcosActivationReady: () => context.read<PreferenceProvider>().isCcosRuntimeReady,
       ccosActivationChanges: context.read<PreferenceProvider>(),
       ccosHomeEntries: context.read<CcosFeatureStatusRegistry>().homeEntries,
     );
