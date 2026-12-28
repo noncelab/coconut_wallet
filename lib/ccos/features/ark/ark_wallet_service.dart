@@ -218,6 +218,7 @@ class ArkWalletService implements ArkWalletBackend {
     return _lock(fingerprint).synchronized(() async {
       final datadir = await _datadir(fingerprint);
       if (await datadir.exists()) await _deleteLocked(fingerprint);
+      await _deletePrevious(fingerprint);
       if (!restore) return _open(fingerprint, mnemonic, create: true, runRecovery: false);
       await _createRestored(fingerprint, mnemonic, runRecovery: await _probeServer());
     });
@@ -232,10 +233,86 @@ class ArkWalletService implements ArkWalletBackend {
     }
   }
 
+  static const _rebuildSyncs = 10;
+  static const _rebuildSyncWait = Duration(seconds: 3);
+
+  @override
+  Future<void> rebuild(String fingerprint, Uint8List mnemonic, {required Future<void> Function() beforeCommit}) {
+    return _lock(fingerprint).synchronized(() async {
+      if (!await _probeServer()) throw const ArkServerDownException();
+      final datadir = await _datadir(fingerprint);
+      final previous = await _previousDatadir(fingerprint);
+      await _closeLocked(fingerprint);
+      try {
+        await previous.parent.create(recursive: true);
+        await datadir.rename(previous.path);
+        await _open(fingerprint, mnemonic, create: true, runRecovery: true);
+        await _settleRebuilt(_openWallets[_key(fingerprint)]!);
+        await _limited(_exitFeeWallet(fingerprint).initialScan(birthdayHeight: null));
+        await beforeCommit();
+      } catch (error) {
+        Logger.error('ArkWalletService: rebuilding $fingerprint failed, going back: $error');
+        await _closeLocked(fingerprint);
+        await _restorePrevious(fingerprint);
+        await _open(fingerprint, mnemonic, create: false, runRecovery: false);
+        rethrow;
+      }
+      try {
+        await _deletePrevious(fingerprint);
+      } catch (error) {
+        Logger.error('ArkWalletService: deleting the previous data of $fingerprint failed: $error');
+      }
+    });
+  }
+
+  /// 복구가 끝나고 찾은 VTXO가 잔액에 잡힐 때까지 동기화
+  Future<void> _settleRebuilt(bark.Wallet wallet) async {
+    var report = switch (wallet.recoveryStatus()) {
+      bark.CompletedRecoveryStatus(:final report) || bark.InProgressRecoveryStatus(:final report) => report,
+      _ => throw StateError('seed recovery did not run'),
+    };
+    for (var round = 1; ; round++) {
+      await _limited(wallet.maintenance());
+      final pending = await wallet.pendingRecovery();
+      report = pending ?? report;
+      if (report.foreign.vtxoIds.isNotEmpty || report.abandoned.vtxoIds.isNotEmpty) {
+        throw StateError('seed recovery left some VTXOs out');
+      }
+      if (pending == null) {
+        final balance = ArkBalance.fromBark(await wallet.balance());
+        if (balance.total > 0 || (await wallet.vtxos()).isEmpty) return;
+      }
+      if (round >= _rebuildSyncs) throw StateError('seed recovery did not settle');
+      await Future<void>.delayed(_rebuildSyncWait);
+    }
+  }
+
+  /// 다시 복원하다 끝내지 못해 예전 데이터가 남아 있는지
+  Future<bool> hasInterruptedRebuild(String fingerprint) async => (await _previousDatadir(fingerprint)).exists();
+
+  Future<void> _restorePrevious(String fingerprint) async {
+    final previous = await _previousDatadir(fingerprint);
+    if (!await previous.exists()) return;
+    final datadir = await _datadir(fingerprint);
+    if (await datadir.exists()) await datadir.delete(recursive: true);
+    await previous.rename(datadir.path);
+  }
+
+  Future<void> _deletePrevious(String fingerprint) async {
+    final discarded = await _discardedBase();
+    if (await discarded.exists()) await discarded.delete(recursive: true);
+    final previous = await _previousDatadir(fingerprint);
+    if (!await previous.exists()) return;
+    await discarded.create(recursive: true);
+    await previous.rename('${discarded.path}/${_key(fingerprint)}');
+    await discarded.delete(recursive: true);
+  }
+
   @override
   Future<void> open(String fingerprint, Uint8List mnemonic) {
     return _lock(fingerprint).synchronized(() async {
       if (isOpen(fingerprint)) return;
+      await _restorePrevious(fingerprint);
       await _open(fingerprint, mnemonic, create: false, runRecovery: false);
       await _retryRecovery(fingerprint, mnemonic);
     });
@@ -282,11 +359,7 @@ class ArkWalletService implements ArkWalletBackend {
   Future<void> syncInBackground(String fingerprint) => withServer(fingerprint, (wallet) => wallet.sync_());
 
   @override
-  Future<void> close(String fingerprint) => _lock(fingerprint).synchronized(() async {
-    final wallet = _openWallets.remove(_key(fingerprint));
-    if (wallet != null) await _close(wallet);
-    _exitFeeWallets.remove(_key(fingerprint))?.dispose();
-  });
+  Future<void> close(String fingerprint) => _lock(fingerprint).synchronized(() => _closeLocked(fingerprint));
 
   /// bark 0.9.0부터 복구가 지갑을 연 뒤에도 이어짐. 끝나면 복구 대기 표시를 지움
   Future<void> _clearFinishedRecovery(String fingerprint, bark.Wallet wallet) async {
@@ -592,16 +665,18 @@ class ArkWalletService implements ArkWalletBackend {
   );
 
   @override
-  Future<List<String>> listFingerprints() async {
-    final base = await _base();
-    if (!await base.exists()) return [];
-    return [
-      await for (final entity in base.list())
-        if (entity is Directory) entity.uri.pathSegments.where((segment) => segment.isNotEmpty).last,
-    ];
-  }
+  Future<List<String>> listFingerprints() async =>
+      {
+        for (final base in [await _base(), await _previousBase()])
+          if (await base.exists())
+            await for (final entity in base.list())
+              if (entity is Directory) entity.uri.pathSegments.where((segment) => segment.isNotEmpty).last,
+      }.toList();
 
-  Future<void> delete(String fingerprint) => _lock(fingerprint).synchronized(() => _deleteLocked(fingerprint));
+  Future<void> delete(String fingerprint) => _lock(fingerprint).synchronized(() async {
+    await _deleteLocked(fingerprint);
+    await _deletePrevious(fingerprint);
+  });
 
   @override
   Future<void> wipeAll() async {
@@ -612,8 +687,9 @@ class ArkWalletService implements ArkWalletBackend {
         _exitFeeWallets.remove(fingerprint)?.dispose();
       });
     }
-    final base = await _base();
-    if (await base.exists()) await base.delete(recursive: true);
+    for (final base in [await _base(), await _previousBase(), await _discardedBase()]) {
+      if (await base.exists()) await base.delete(recursive: true);
+    }
   }
 
   /// 연결만 받고 멈춘 서버도 걸러 냄
@@ -709,10 +785,14 @@ class ArkWalletService implements ArkWalletBackend {
     Logger.log('ArkWalletService: ${create ? 'created' : 'opened'} Ark wallet $fingerprint');
   }
 
-  Future<void> _deleteLocked(String fingerprint) async {
+  Future<void> _closeLocked(String fingerprint) async {
     final wallet = _openWallets.remove(_key(fingerprint));
     if (wallet != null) await _close(wallet);
     _exitFeeWallets.remove(_key(fingerprint))?.dispose();
+  }
+
+  Future<void> _deleteLocked(String fingerprint) async {
+    await _closeLocked(fingerprint);
     final datadir = await _datadir(fingerprint);
     if (await datadir.exists()) await datadir.delete(recursive: true);
   }
@@ -742,6 +822,15 @@ class ArkWalletService implements ArkWalletBackend {
   Future<Directory> _base() async => _baseDir ??= Directory('${(await getApplicationSupportDirectory()).path}/bark');
 
   Future<Directory> _datadir(String fingerprint) async => Directory('${(await _base()).path}/${_key(fingerprint)}');
+
+  /// 다시 복원하는 동안 예전 데이터를 두는 곳
+  Future<Directory> _previousBase() async => Directory('${(await _base()).path}_previous');
+
+  /// 지우다 앱이 꺼져도 예전 데이터로 되돌리지 않게, 이름을 먼저 바꿔 두는 곳
+  Future<Directory> _discardedBase() async => Directory('${(await _base()).path}_discarded');
+
+  Future<Directory> _previousDatadir(String fingerprint) async =>
+      Directory('${(await _previousBase()).path}/${_key(fingerprint)}');
 }
 
 /// bark는 다시 열 때 진행 중인 출금만 메모리에 올리므로, 빠진 VTXO는 저장된 최종 상태를 조회한다.

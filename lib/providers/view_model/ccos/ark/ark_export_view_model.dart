@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:coconut_wallet/ccos/features/ark/ark_wallet_backend.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/foundation.dart';
@@ -116,12 +117,23 @@ class ArkExportViewModel extends ChangeNotifier {
   }
 
   /// 인증을 마친 뒤 부름, 거래 ID. 미뤄져 bark가 이어서 하면 null
-  Future<String?> export() {
+  Future<String?> export() async {
     final amount = _amountSats;
     final address = _address;
     if (amount == null || address == null || !canExport) throw StateError('Nothing to export');
-    return _wallet.export(address, amountSats: _isMax ? null : amount);
+    _failedForOutdatedBalance = false;
+    try {
+      return await _wallet.export(address, amountSats: _isMax ? null : amount);
+    } catch (error) {
+      _failedForOutdatedBalance = isArkBalanceOutdatedError(error);
+      rethrow;
+    }
   }
+
+  bool _failedForOutdatedBalance = false;
+
+  /// 마지막 내보내기가 다른 지갑이 이미 쓴 잔액이라 거절됐는지
+  bool get failedForOutdatedBalance => _failedForOutdatedBalance;
 
   @override
   void dispose() {

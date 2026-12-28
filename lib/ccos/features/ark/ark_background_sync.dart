@@ -72,6 +72,7 @@ Future<void> _syncOnce() async {
   if (info == null) return;
 
   final service = ArkWalletService();
+  if (await service.hasInterruptedRebuild(info.fingerprint)) return;
   final mnemonic = await store.readMnemonic(info);
   try {
     await service.open(info.fingerprint, mnemonic);

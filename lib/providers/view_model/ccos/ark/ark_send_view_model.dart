@@ -11,13 +11,14 @@ import 'package:flutter/foundation.dart';
 enum ArkSendProblem { unknown, onchainNotYet, wrongNetwork, expiredInvoice, unsupported, notEnoughBalance, feeFailed }
 
 /// 아크 지갑 보내기. 받는 곳 → (필요하면) 금액 → 최종 확인
-enum ArkSendFailure { alreadyPaid, expired, insufficientFunds, noRoute, serverDown }
+enum ArkSendFailure { alreadyPaid, expired, insufficientFunds, noRoute, serverDown, outdatedBalance }
 
 class ArkSendViewModel extends ChangeNotifier {
   /// bark·서버 오류에서 사용자에게 알릴 실패 이유, 알 수 없으면 null
   static ArkSendFailure? failureOf(Object? error) {
     if (error == null) return null;
     if (error is ArkServerDownException || error is ArkServerTimeoutException) return ArkSendFailure.serverDown;
+    if (isArkBalanceOutdatedError(error)) return ArkSendFailure.outdatedBalance;
     final text = error.toString().toLowerCase();
     if (text.contains('already been paid') || text.contains('already paid')) return ArkSendFailure.alreadyPaid;
     if (text.contains('invoice expired') || text.contains('invoice has expired')) return ArkSendFailure.expired;

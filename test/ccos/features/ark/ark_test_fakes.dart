@@ -513,6 +513,20 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
     opened.add(fingerprint);
   }
 
+  Object? rebuildError;
+  int rebuilds = 0;
+
+  /// 다시 복원한 뒤의 상태로 바꿈
+  void Function()? onRebuild;
+
+  @override
+  Future<void> rebuild(String fingerprint, Uint8List mnemonic, {required Future<void> Function() beforeCommit}) async {
+    rebuilds++;
+    if (rebuildError case final error?) throw error;
+    await beforeCommit();
+    onRebuild?.call();
+  }
+
   @override
   Future<void> open(String fingerprint, Uint8List mnemonic) async {
     if (failOpen) throw StateError('open failed');

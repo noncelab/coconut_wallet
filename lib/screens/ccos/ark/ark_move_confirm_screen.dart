@@ -3,6 +3,7 @@ import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_outdated_balance.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_result_layout.dart';
@@ -41,6 +42,7 @@ class ArkMoveConfirmScreen extends StatefulWidget {
     required this.arrivalRow,
     required this.authenticate,
     required this.run,
+    this.failedForOutdatedBalance,
     this.afterDone,
   });
 
@@ -63,6 +65,9 @@ class ArkMoveConfirmScreen extends StatefulWidget {
   /// 끝까지 했으면 true, 미뤄져 이어서 진행되면 false
   final Future<bool> Function() run;
 
+  /// [run]이 실패한 뒤, 최신이 아닌 잔액 때문이었는지
+  final bool Function()? failedForOutdatedBalance;
+
   /// 끝까지 한 뒤 닫기 전에 한 번
   final Future<void> Function(BuildContext context)? afterDone;
 
@@ -72,6 +77,7 @@ class ArkMoveConfirmScreen extends StatefulWidget {
 
 class _ArkMoveConfirmScreenState extends State<ArkMoveConfirmScreen> {
   ArkMoveStage _stage = ArkMoveStage.confirm;
+  bool _outdated = false;
 
   bool get _started => _stage != ArkMoveStage.confirm;
 
@@ -80,13 +86,20 @@ class _ArkMoveConfirmScreenState extends State<ArkMoveConfirmScreen> {
     if (!await widget.authenticate(context) || !mounted) return;
     setState(() => _stage = ArkMoveStage.running);
     ArkMoveStage next;
+    var outdated = false;
     try {
       next = await widget.run() ? ArkMoveStage.done : ArkMoveStage.pending;
     } catch (error) {
       Logger.error('ArkMoveConfirmScreen: failed: $error');
       next = ArkMoveStage.failed;
+      outdated = widget.failedForOutdatedBalance?.call() ?? false;
     }
-    if (mounted) setState(() => _stage = next);
+    if (!mounted) return;
+    setState(() {
+      _stage = next;
+      _outdated = outdated;
+    });
+    if (outdated && await showArkOutdatedBalancePopup(context) && mounted) await _close();
   }
 
   Future<void> _close() async {
@@ -108,7 +121,7 @@ class _ArkMoveConfirmScreenState extends State<ArkMoveConfirmScreen> {
       ArkMoveStage.running => (copy.running, null),
       ArkMoveStage.pending => (copy.running, copy.pendingDescription),
       ArkMoveStage.done => (copy.running, copy.doneDescription),
-      ArkMoveStage.failed => (copy.failed, null),
+      ArkMoveStage.failed => (copy.failed, _outdated ? t.ark_wallet.outdated_title : null),
     };
     final settled = _stage == ArkMoveStage.done || _stage == ArkMoveStage.failed;
     return PopScope(

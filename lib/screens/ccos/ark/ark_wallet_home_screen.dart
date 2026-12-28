@@ -11,6 +11,7 @@ import 'package:coconut_wallet/screens/ccos/ark/ark_backup_flow.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_backup_nudge.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_expiry_text.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_onboarding_flow.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_outdated_balance.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_progress_view.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_settings_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_wallet_welcome_view.dart';
@@ -292,6 +293,15 @@ class _ArkWalletBodyState extends State<_ArkWalletBody> {
                                 ? t.ark_wallet.server_down_exit_button
                                 : t.ark_wallet.server_down_retry,
                         onPressed: exitBlocksLeft != null ? () => ArkExitScreen.open(context) : wallet.retryServer,
+                      ),
+                    ] else if (wallet.isBalanceOutdated) ...[
+                      CoconutLayout.spacing_500h,
+                      ArkNudgeCard(
+                        key: const Key('ark-balance-outdated'),
+                        title: t.ark_wallet.outdated_card_title,
+                        line: t.ark_wallet.outdated_card_line,
+                        buttonText: t.ark_wallet.outdated_update,
+                        onPressed: () => showArkOutdatedBalancePopup(context),
                       ),
                     ] else if (wallet.renewMissedBlocksLeft != null) ...[
                       CoconutLayout.spacing_500h,

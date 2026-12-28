@@ -26,6 +26,8 @@ enum ArkCreateStep { creating, backingUp, restoring, findingFunds, ready }
 
 enum ArkSendOutcome { sent, pending, failed }
 
+enum ArkBalanceUpdate { done, busy, failed }
+
 enum ArkDeletionBlock { notReady, activeExit, balance, feeReturn }
 
 class ArkSendResult {
@@ -71,6 +73,7 @@ class ArkWalletProvider extends ChangeNotifier {
        _info = store.read(),
        _exit = store.readExit(),
        _exitHistory = store.readExitHistory(),
+       _balanceOutdated = store.readBalanceOutdated(),
        _unit = store.readUnit();
 
   final ArkWalletStore _store;
@@ -91,6 +94,7 @@ class ArkWalletProvider extends ChangeNotifier {
   ArkExitSession? _exit;
   List<ArkExitSession> _exitHistory;
   bool _advancingExit = false;
+  bool _balanceOutdated;
   ArkWalletState _state = ArkWalletState.none;
   ArkCreateStep? _step;
   ArkBalance _balance = ArkBalance.zero;
@@ -176,7 +180,7 @@ class ArkWalletProvider extends ChangeNotifier {
   /// 서버 장애 중 로컬에서 확인할 수 있는 출금 후보 중 가장 먼저 만료되는 것까지 남은 블록
   int? get exitSuggestionBlocksLeft {
     final tip = _tipHeight;
-    if (_serverStatus != ArkServerStatus.down || tip == null) return null;
+    if (_serverStatus != ArkServerStatus.down || tip == null || isBalanceOutdated) return null;
     for (final vtxo in _vtxos) {
       final left = vtxo.expiryHeight - tip;
       if (left > suggestExitWithinBlocks) break;
@@ -262,6 +266,62 @@ class ArkWalletProvider extends ChangeNotifier {
 
   bool get needsBackup => _info != null && !_info!.backupVerified;
   bool get isRecoveryPending => _isRecoveryPending;
+
+  /// 같은 12단어를 쓰는 다른 지갑이 잔액을 써서 보이는 잔액이 최신이 아님. 업데이트할 때까지 남음
+  bool get isBalanceOutdated => _info != null && _balanceOutdated;
+
+  Future<void> _setBalanceOutdated(bool outdated) async {
+    if (_balanceOutdated == outdated) return;
+    _balanceOutdated = outdated;
+    notifyListeners();
+    await _store.setBalanceOutdated(outdated);
+  }
+
+  /// 끝나지 않은 거래가 있으면 다시 복원할 때 잃을 수 있어 막음
+  bool get _hasUnfinishedWork =>
+      _balance.pending > 0 ||
+      _renewingIds.isNotEmpty ||
+      _awaitedInvoices.isNotEmpty ||
+      _exit?.isSettled == false ||
+      hasActiveExit;
+
+  /// 저장된 12단어로 다시 복원해 최신 잔액으로 바꿈. 거래 내역과 메모는 남기고, 실패하면 그대로 둠
+  Future<ArkBalanceUpdate> updateOutdatedBalance() => _serial(() async {
+    final info = _info;
+    if (info == null || _state != ArkWalletState.open) return ArkBalanceUpdate.failed;
+    final fingerprint = info.fingerprint;
+    try {
+      _balance = await _backend.balance(fingerprint);
+      _renewingIds = await _backend.renewingVtxoIds(fingerprint);
+      if (_hasUnfinishedWork) return ArkBalanceUpdate.busy;
+      final history = await _backend.history(fingerprint);
+      final mnemonic = await _store.readMnemonic(info);
+      try {
+        await _backend.rebuild(
+          fingerprint,
+          mnemonic,
+          beforeCommit: () => _store.keepPastMovements([...history.where((movement) => movement.isVisibleInHistory)]),
+        );
+      } finally {
+        mnemonic.fillRange(0, mnemonic.length, 0);
+      }
+    } catch (error) {
+      Logger.error('ArkWalletProvider: updating the outdated balance failed: $error');
+      _memos = null;
+      if (!_backend.isOpen(fingerprint)) _state = ArkWalletState.failed;
+      notifyListeners();
+      return ArkBalanceUpdate.failed;
+    }
+    _memos = null;
+    _arkAddress = null;
+    _boardFunding = null;
+    _settledIncomingIds = null;
+    await _setBalanceOutdated(false);
+    await _refreshAfterSend(fingerprint);
+    await _loadVtxos(fingerprint);
+    unawaited(syncNow());
+    return ArkBalanceUpdate.done;
+  });
 
   /// 지갑을 연 뒤 새로 들어와 끝난 입금
   Stream<ArkMovement> get received => _received.stream;
@@ -565,17 +625,21 @@ class ArkWalletProvider extends ChangeNotifier {
   Future<void> _loadActivity(String fingerprint, {bool afterSync = false}) async {
     final history = await _backend.history(fingerprint);
     _statuses = {for (final movement in history) movement.id: movement.status};
+    final past = _store.readPastMovements();
     final rejected = _store.readRejectedSends().where(
       (sent) =>
-          !history.any(
+          ![...history, ...past].any(
             (movement) =>
                 movement.sentTo.contains(sent.sentTo.first) &&
                 movement.createdAt.difference(sent.createdAt).abs() < const Duration(minutes: 2),
           ),
     );
     _movements = mergeArkExits(
-      [...history.where((movement) => movement.isVisibleInHistory), ...rejected]
-        ..sort((a, b) => b.timestamp.compareTo(a.timestamp)),
+      [
+        ...history.where((movement) => movement.isVisibleInHistory && !past.any(movement.isSameAsPast)),
+        ...past,
+        ...rejected,
+      ]..sort((a, b) => b.timestamp.compareTo(a.timestamp)),
     );
     _announceReceived();
     await _pruneAwaitedInvoices(fingerprint, history);
@@ -747,6 +811,7 @@ class ArkWalletProvider extends ChangeNotifier {
       Logger.error('ArkWalletProvider: send did not start: $error');
       exceptionResult = ArkSendResult(ArkSendOutcome.failed, error: error);
     }
+    if (isArkBalanceOutdatedError(exceptionResult?.error)) await _setBalanceOutdated(true);
     if (exceptionResult?.outcome == ArkSendOutcome.failed && movementId == null) {
       movementId = await _recordRejectedSend(rail, destination, amountSats);
     }
@@ -844,7 +909,10 @@ class ArkWalletProvider extends ChangeNotifier {
       Logger.error('ArkWalletProvider: export timed out, bark may still finish it');
       return null;
     } catch (error) {
-      if (!await _exportStillRunning(fingerprint, before)) rethrow;
+      if (!await _exportStillRunning(fingerprint, before)) {
+        if (isArkBalanceOutdatedError(error)) await _setBalanceOutdated(true);
+        rethrow;
+      }
       Logger.error('ArkWalletProvider: export parked, bark retries on the next sync: $error');
       return null;
     } finally {
@@ -1066,6 +1134,7 @@ class ArkWalletProvider extends ChangeNotifier {
     _step = null;
     _balance = ArkBalance.zero;
     _isRecoveryPending = false;
+    _balanceOutdated = false;
     notifyListeners();
   }
 

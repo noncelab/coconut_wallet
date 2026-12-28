@@ -76,6 +76,10 @@ class _Backend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWallet
   bool recoveryPending = false;
 
   @override
+  Future<void> rebuild(String fingerprint, Uint8List mnemonic, {required Future<void> Function() beforeCommit}) =>
+      beforeCommit();
+
+  @override
   Future<void> sync(String fingerprint) async {
     syncCount++;
     await syncGate?.future;

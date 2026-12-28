@@ -8,6 +8,7 @@ import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_confirm_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_info_row.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +33,7 @@ void main() {
     WidgetTester tester, {
     required Future<bool> Function() run,
     Future<bool> Function(BuildContext context)? authenticate,
+    bool Function()? failedForOutdatedBalance,
   }) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
@@ -66,6 +68,7 @@ void main() {
                                   arrivalRow: const ArkInfoRow(label: 'arrives', value: 'soon'),
                                   authenticate: authenticate ?? (_) async => true,
                                   run: run,
+                                  failedForOutdatedBalance: failedForOutdatedBalance,
                                 ),
                               ),
                           child: const Text('open'),
@@ -84,6 +87,25 @@ void main() {
     await tester.tap(find.byKey(const Key('ark-move-confirm-button')));
     await tester.pump();
   }
+
+  testWidgets('a move rejected for an outdated balance explains it, other failures do not', (tester) async {
+    var outdated = false;
+    Future<void> runOnce() async {
+      await pump(tester, run: () async => throw StateError('rejected'), failedForOutdatedBalance: () => outdated);
+      await tapButton(tester);
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await runOnce();
+    expect(find.byType(CoconutPopup), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    outdated = true;
+    await runOnce();
+    expect(find.byType(CoconutPopup), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(CoconutPopup), matching: find.text(t.close)));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text(arkWrapWords('failed-title')), findsOneWidget);
+  });
 
   testWidgets('nothing moves until the button on the confirm screen is pressed', (tester) async {
     var runs = 0;
