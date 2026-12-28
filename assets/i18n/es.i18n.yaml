@@ -2744,6 +2744,7 @@ payjoin:
     reserved_lock_status: "Bloqueado · En Payjoin"
     stop_title: "Esta moneda está en un Payjoin"
     stop_description: "Si dejas el Payjoin, recibes la transacción original de quien envía y esta moneda se desbloquea."
+    stop_send_description: "Se deja el Payjoin y esta moneda se desbloquea. Quien recibe aún puede enviar la transacción que ya compartiste."
     stop_button: "Dejar Payjoin"
   about_screen:
     s1_title: "Qué es Payjoin"

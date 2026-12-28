@@ -2742,6 +2742,7 @@ payjoin:
     reserved_lock_status: "Locked · In Payjoin"
     stop_title: "This coin is in a Payjoin"
     stop_description: "If you stop the Payjoin, you receive the sender's original transaction and this coin unlocks."
+    stop_send_description: "This stops the Payjoin and unlocks this coin. The receiver may still send the transaction you already shared."
     stop_button: "Stop Payjoin"
   about_screen:
     s1_title: "What Payjoin is"

@@ -2741,6 +2741,7 @@ payjoin:
     reserved_lock_status: "コインロック済み · Payjoin使用中"
     stop_title: "Payjoinで使っているコインです"
     stop_description: "Payjoinをやめると、送る人が最初に作ったトランザクションで受け取り、このコインのロックが解除されます。"
+    stop_send_description: "Payjoinをやめて、このコインのロックを解除します。すでに渡したトランザクションは、受け取る人が送信する場合があります。"
     stop_button: "Payjoinをやめる"
   about_screen:
     s1_title: "Payjoinとは"

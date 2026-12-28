@@ -2742,6 +2742,7 @@ payjoin:
     reserved_lock_status: "사용 잠금 · 페이조인 사용 중"
     stop_title: "페이조인에 쓰고 있는 코인이에요"
     stop_description: "페이조인을 그만두면 보낸 사람이 처음 만든 트랜잭션으로 받고, 이 코인의 잠금이 풀려요."
+    stop_send_description: "페이조인을 그만두고 이 코인의 잠금을 풀어요. 이미 전달한 거래는 받는 사람이 보낼 수도 있어요."
     stop_button: "페이조인 그만두기"
   about_screen:
     s1_title: "페이조인은"

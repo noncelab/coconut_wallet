@@ -2742,6 +2742,7 @@ payjoin:
     reserved_lock_status: "ล็อกการใช้ · Payjoin ใช้อยู่"
     stop_title: "Payjoin กำลังใช้เหรียญนี้"
     stop_description: "หากหยุด Payjoin คุณจะได้รับเงินผ่านธุรกรรมแรกที่ผู้ส่งสร้างไว้ และเหรียญนี้จะถูกปลดล็อก"
+    stop_send_description: "หยุด Payjoin และปลดล็อกเหรียญนี้ ผู้รับอาจยังส่งธุรกรรมที่คุณส่งต่อให้แล้วได้"
     stop_button: "หยุด Payjoin"
   about_screen:
     s1_title: "Payjoin คืออะไร"

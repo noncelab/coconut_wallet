@@ -2757,6 +2757,7 @@ payjoin:
     reserved_lock_status: "Terkunci · Dalam Payjoin"
     stop_title: "Koin ini sedang digunakan untuk Payjoin"
     stop_description: "Jika Anda menghentikan Payjoin, Anda akan menerima pembayaran lewat transaksi awal yang dibuat pengirim. Koin ini juga tidak lagi terkunci."
+    stop_send_description: "Payjoin dihentikan dan koin ini tidak lagi terkunci. Penerima masih dapat mengirim transaksi yang sudah Anda bagikan."
     stop_button: "Hentikan Payjoin"
   about_screen:
     s1_title: "Apa itu Payjoin?"

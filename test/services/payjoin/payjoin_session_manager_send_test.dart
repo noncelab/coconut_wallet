@@ -11,6 +11,7 @@ import 'package:coconut_wallet/services/payjoin/payjoin_config.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_send_attempt.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_sender.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_wallet_adapter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../repository/realm/test_realm_manager.dart';
@@ -243,6 +244,56 @@ void main() {
       expect(repository.readValue('undelivered', PayjoinSendValues.interruptedAt), isNull);
       expect(repository.find('undelivered')!.isClosed, isTrue);
     });
+
+    test('stopping a delivered send does not wait for the poll in flight', () async {
+      openSend('s');
+      repository.writeValue('s', PayjoinSendValues.delivered, now.toIso8601String());
+      await manager.detachSend('s');
+      final poll = sender.pending = Completer<PayjoinSendProgress>();
+      await sync();
+      expect(sender.steps, ['s']);
+
+      await manager.stopSend('s').timeout(const Duration(seconds: 1));
+
+      expect(repository.find('s')!.isClosed, isTrue);
+      expect(wallets.statuses[inputId], UtxoStatus.unspent);
+      expect(manager.interruptedSends(1), ['s']);
+
+      poll.complete(const PayjoinCheckedProposal.forTesting('late'));
+      await pumpEventQueue();
+      expect(manager.sendNeedsSignature('s'), isFalse);
+      expect(wallets.statuses[inputId], UtxoStatus.unspent);
+      expect(manager.interruptedSends(1), ['s']);
+    });
+
+    test('stopping waits while the Original is still being posted', () async {
+      openSend('s');
+      await manager.detachSend('s');
+      final post = sender.pending = Completer<PayjoinSendProgress>();
+      await sync();
+
+      final stopped = manager.stopSend('s');
+      await pumpEventQueue();
+      expect(repository.find('s')!.isClosed, isFalse);
+
+      post.complete(const PayjoinSendWaiting());
+      await stopped;
+      expect(repository.find('s')!.isClosed, isTrue);
+      expect(manager.interruptedSends(1), ['s']);
+    });
+
+    test('tells which side of a payjoin reserved a coin', () async {
+      openSend('s');
+      await manager.detachSend('s');
+      const received = 'received';
+      repository.create(id: 'r', walletId: 1, role: PayjoinRole.receive);
+      repository.writeValue('r', PayjoinReceiveValues.reservedUtxoId, received);
+
+      expect(manager.reservingRoles(1, [inputId]), {PayjoinRole.send});
+      expect(manager.reservingRoles(1, [received]), {PayjoinRole.receive});
+      expect(manager.reservingRoles(1, [inputId, received]), {PayjoinRole.send, PayjoinRole.receive});
+      expect(manager.reservingRoles(1, ['other']), isEmpty);
+    });
   });
 }
 
@@ -250,11 +301,12 @@ class _Sender extends Fake implements PayjoinSender {
   final steps = <String>[];
   final cancelled = <String>[];
   PayjoinSendProgress answer = const PayjoinSendWaiting();
+  Completer<PayjoinSendProgress>? pending;
 
   @override
   Future<PayjoinSendProgress> step(String sessionId) async {
     steps.add(sessionId);
-    return answer;
+    return pending?.future ?? answer;
   }
 
   @override

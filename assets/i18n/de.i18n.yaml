@@ -2742,6 +2742,7 @@ payjoin:
     reserved_lock_status: "Gesperrt · Im Payjoin"
     stop_title: "Diese Münze steckt in einem Payjoin"
     stop_description: "Beendest du den Payjoin, empfängst du die ursprüngliche Transaktion des Senders und diese Münze wird entsperrt."
+    stop_send_description: "Der Payjoin wird beendet und diese Münze entsperrt. Der Empfänger kann die bereits übermittelte Transaktion trotzdem senden."
     stop_button: "Payjoin beenden"
   about_screen:
     s1_title: "Was Payjoin ist"

@@ -5,6 +5,7 @@ import 'package:coconut_wallet/analytics/analytics_screen_names.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
+import 'package:coconut_wallet/repository/realm/payjoin_session_repository.dart';
 import 'package:coconut_wallet/screens/payjoin/payjoin_about_screen.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_config.dart';
 import 'package:coconut_wallet/services/payjoin/payjoin_signer.dart';
@@ -24,13 +25,15 @@ String payjoinUnavailableText(PayjoinUnavailableReason reason) => switch (reason
 };
 
 /// 페이조인에 쓰고 있는 코인의 잠금을 풀려 할 때, 페이조인을 그만두면 true
-Future<bool> confirmStopPayjoin(BuildContext context) async {
+///
+/// [roles]는 그 코인을 쓰고 있는 페이조인이 보내기인지 받기인지
+Future<bool> confirmStopPayjoin(BuildContext context, Set<PayjoinRole> roles) async {
   var stop = false;
   await showConfirmDialog(
     context,
     context.read<PreferenceProvider>().language,
     t.payjoin.utxo.stop_title,
-    t.payjoin.utxo.stop_description,
+    roles.contains(PayjoinRole.receive) ? t.payjoin.utxo.stop_description : t.payjoin.utxo.stop_send_description,
     rightButtonText: t.payjoin.utxo.stop_button,
     onTapRight: () {
       stop = true;
