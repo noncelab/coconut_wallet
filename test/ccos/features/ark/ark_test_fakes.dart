@@ -370,6 +370,17 @@ mixin FakeArkExit implements ArkWalletBackend {
   @override
   Future<int> exitFeeBalanceSats(String fingerprint) async => feeWalletBalanceSats;
 
+  int feeWalletScans = 0;
+  Object? feeWalletScanError;
+  Completer<void>? feeWalletScanGate;
+
+  @override
+  Future<void> scanExitFeeWallet(String fingerprint) async {
+    feeWalletScans++;
+    await feeWalletScanGate?.future;
+    if (feeWalletScanError case final error?) throw error;
+  }
+
   Completer<ArkExitQuote>? quoteGate;
   ArkExitQuote quote = const ArkExitQuote(
     vtxoIds: ['a'],
@@ -511,6 +522,20 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
     await createGate?.future;
     wallets.add(fingerprint);
     opened.add(fingerprint);
+  }
+
+  Object? rebuildError;
+  int rebuilds = 0;
+
+  /// 다시 복원한 뒤의 상태로 바꿈
+  void Function()? onRebuild;
+
+  @override
+  Future<void> rebuild(String fingerprint, Uint8List mnemonic, {required Future<void> Function() beforeCommit}) async {
+    rebuilds++;
+    if (rebuildError case final error?) throw error;
+    await beforeCommit();
+    onRebuild?.call();
   }
 
   @override

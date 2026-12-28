@@ -8,6 +8,7 @@ import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/view_model/ccos/ark/ark_send_view_model.dart';
+import 'package:coconut_wallet/screens/ccos/ark/ark_outdated_balance.dart';
 import 'package:coconut_wallet/screens/common/flutter_hot_wallet_authenticator.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_result_layout.dart';
 import 'package:coconut_wallet/widgets/features/ccos/ark/ark_send_icon.dart';
@@ -48,6 +49,8 @@ class _ArkSendConfirmScreenState extends State<ArkSendConfirmScreen> {
       _sending = false;
       _result = result;
     });
+    if (ArkSendViewModel.failureOf(result.error) != ArkSendFailure.outdatedBalance) return;
+    if (await showArkOutdatedBalancePopup(context) && mounted) _done();
   }
 
   void _done() => Navigator.of(
@@ -79,6 +82,7 @@ class _ArkSendConfirmScreenState extends State<ArkSendConfirmScreen> {
           ArkSendFailure.insufficientFunds => t.ark_wallet.send_failed_balance,
           ArkSendFailure.noRoute => t.ark_wallet.send_failed_route,
           ArkSendFailure.serverDown => t.ark_wallet.send_failed_server,
+          ArkSendFailure.outdatedBalance => t.ark_wallet.outdated_title,
           null => null,
         },
       ),

@@ -150,6 +150,8 @@ class SharedPrefKeys {
     kArkWallet,
     kArkWalletMemos,
     kArkWalletRejectedSends,
+    kArkWalletPastMovements,
+    kArkWalletBalanceOutdated,
     kArkWalletUnit,
     kArkWalletExit,
     kArkWalletExitHistory,
@@ -169,6 +171,12 @@ class SharedPrefKeys {
   /// 아크 거래 메모, 거래 id → 메모
   static const String kArkWalletMemos = 'ark_wallet_memos_v1';
   static const String kArkWalletRejectedSends = 'ark_wallet_rejected_sends_v1';
+
+  /// 최신 잔액으로 업데이트하기 전의 아크 거래들
+  static const String kArkWalletPastMovements = 'ark_wallet_past_movements_v1';
+
+  /// 다른 지갑이 잔액을 써서 이 기기의 아크 잔액이 최신이 아님
+  static const String kArkWalletBalanceOutdated = 'ark_wallet_balance_outdated_v1';
 
   /// 아크 지갑 금액 단위(sats 또는 ₿), 코코넛 단위 설정과 따로
   static const String kArkWalletUnit = 'ark_wallet_unit_v1';

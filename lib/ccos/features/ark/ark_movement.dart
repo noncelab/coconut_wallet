@@ -126,6 +126,55 @@ class ArkMovement {
     at: DateTime.parse(json['at'] as String),
   );
 
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'status': status.name,
+    'subsystemName': subsystemName,
+    'subsystemKind': subsystemKind,
+    'metadataJson': metadataJson,
+    'effectiveBalanceSats': effectiveBalanceSats,
+    'intendedBalanceSats': intendedBalanceSats,
+    'offchainFeeSats': offchainFeeSats,
+    'sentTo': sentTo,
+    'receivedOn': receivedOn,
+    'inputVtxoIds': inputVtxoIds,
+    'outputVtxoIds': outputVtxoIds,
+    'createdAt': createdAt.toIso8601String(),
+    'completedAt': completedAt?.toIso8601String(),
+    'paymentHash': paymentHash,
+    'lightningInvoice': lightningInvoice,
+    'claimTxid': claimTxid,
+  };
+
+  factory ArkMovement.fromJson(Map<String, dynamic> json) => ArkMovement(
+    id: json['id'] as int,
+    status: ArkMovementStatus.values.byName(json['status'] as String),
+    subsystemName: json['subsystemName'] as String,
+    subsystemKind: json['subsystemKind'] as String,
+    metadataJson: json['metadataJson'] as String,
+    effectiveBalanceSats: json['effectiveBalanceSats'] as int,
+    intendedBalanceSats: json['intendedBalanceSats'] as int,
+    offchainFeeSats: json['offchainFeeSats'] as int,
+    sentTo: (json['sentTo'] as List).cast<String>(),
+    receivedOn: (json['receivedOn'] as List).cast<String>(),
+    inputVtxoIds: (json['inputVtxoIds'] as List).cast<String>(),
+    outputVtxoIds: (json['outputVtxoIds'] as List).cast<String>(),
+    createdAt: DateTime.parse(json['createdAt'] as String),
+    completedAt: json['completedAt'] == null ? null : DateTime.parse(json['completedAt'] as String),
+    paymentHash: json['paymentHash'] as String?,
+    lightningInvoice: json['lightningInvoice'] as String?,
+    claimTxid: json['claimTxid'] as String?,
+  );
+
+  ArkMovement withId(int id) => ArkMovement.fromJson({...toJson(), 'id': id});
+
+  /// 다시 복원하기 전에 남긴 [past]와 같은 거래인지. 출금은 복원하면 새 기록으로 다시 생겨 VTXO로 봄
+  bool isSameAsPast(ArkMovement past) {
+    if (subsystemName != past.subsystemName) return false;
+    if (createdAt.isAtSameMomentAs(past.createdAt)) return true;
+    return kind == ArkMovementKind.exit && inputVtxoIds.any(past.inputVtxoIds.contains);
+  }
+
   factory ArkMovement.fromBark(bark.Movement movement) => ArkMovement(
     id: movement.id,
     status: ArkMovementStatus.fromName(movement.status),

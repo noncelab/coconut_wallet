@@ -56,11 +56,22 @@ class ArkServerDownException implements Exception {
   String toString() => 'Ark server is down';
 }
 
+/// 서버가 이미 쓰였다고 거절한 VTXO. 같은 12단어를 쓰는 다른 지갑이 보내거나 갱신해 이 기기의 잔액이 예전 것임
+bool isArkBalanceOutdatedError(Object? error) => _spentElsewhere.hasMatch('$error');
+
+final _spentElsewhere = RegExp(
+  r'is not spendable \(state: (spent|ln-spent|round-forfeit|offboard-forfeit)\)|vtxo \S+ has exited onchain',
+  caseSensitive: false,
+);
+
 abstract interface class ArkWalletBackend {
   Future<String> fingerprintOf(Uint8List mnemonic);
   Future<void> create(String fingerprint, Uint8List mnemonic, {required bool restore});
   Future<void> open(String fingerprint, Uint8List mnemonic);
   bool isOpen(String fingerprint);
+
+  /// 12단어로 다시 복원해 서버의 최신 상태로 바꿈. [beforeCommit]까지 성공해야 예전 데이터를 지우고, 실패하면 되돌린 뒤 오류를 던짐
+  Future<void> rebuild(String fingerprint, Uint8List mnemonic, {required Future<void> Function() beforeCommit});
 
   /// 백그라운드 동기화가 열 수 있게 bark 지갑을 닫아 데이터 폴더 잠금을 풂
   Future<void> close(String fingerprint);
@@ -127,5 +138,8 @@ abstract interface class ArkWalletBackend {
 
   /// 출금 수수료 지갑에 남은 잔액
   Future<int> exitFeeBalanceSats(String fingerprint);
+
+  /// 복원 전 주소에 남은 출금 수수료를 찾는 전체 검색. 한 번 성공하면 다시 하지 않음
+  Future<void> scanExitFeeWallet(String fingerprint);
   ArkExitSteps exitSteps(String fingerprint);
 }

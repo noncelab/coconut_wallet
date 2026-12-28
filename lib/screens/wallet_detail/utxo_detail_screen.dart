@@ -556,10 +556,11 @@ class _UtxoDetailScreenState extends State<UtxoDetailScreen> {
   }
 
   Future<void> _toggleUtxoLock({required bool lock, bool showToast = true}) async {
-    if (!lock && context.read<PayjoinSessionManager>().reservedUtxoIds(widget.id).contains(widget.utxo.utxoId)) {
-      if (!await confirmStopPayjoin(context)) return;
+    final sessions = context.read<PayjoinSessionManager>();
+    if (!lock && sessions.reservedUtxoIds(widget.id).contains(widget.utxo.utxoId)) {
+      if (!await confirmStopPayjoin(context, sessions.reservingRoles(widget.id, [widget.utxo.utxoId]))) return;
       if (!mounted) return;
-      await context.read<PayjoinSessionManager>().stopReceiveReserving(widget.id, widget.utxo.utxoId);
+      await sessions.stopReceiveReserving(widget.id, widget.utxo.utxoId);
       if (!mounted) return;
       _viewModel.syncLockStatus();
       if (_viewModel.utxoStatus == UtxoStatus.locked) {

@@ -63,6 +63,9 @@ class PayjoinSessionManager extends ChangeNotifier {
   /// 보내기 화면이 진행하고 있는 보내기 세션, 여기서는 진행하지 않는다
   final Set<String> _attachedSends = {};
 
+  /// 사용자가 그만둔 보내기 세션, 늦게 온 응답을 버린다
+  final Set<String> _stoppedSends = {};
+
   final Map<String, PayjoinReceiveProgress> _progress = {};
   final Map<String, Object> _errors = {};
   final Set<String> _stepping = {};
@@ -144,6 +147,14 @@ class PayjoinSessionManager extends ChangeNotifier {
     for (final session in _sessions.openSessions(role: PayjoinRole.send, walletId: walletId)) ..._lockedBy(session.id),
   };
 
+  /// [utxoIds]를 쓰고 있는 페이조인이 보내기인지 받기인지
+  Set<PayjoinRole> reservingRoles(int walletId, Iterable<String> utxoIds) => {
+    for (final session in _sessions.openSessions(role: PayjoinRole.receive, walletId: walletId))
+      if (utxoIds.contains(_sessions.readValue(session.id, PayjoinReceiveValues.reservedUtxoId))) PayjoinRole.receive,
+    for (final session in _sessions.openSessions(role: PayjoinRole.send, walletId: walletId))
+      if (_lockedBy(session.id).any(utxoIds.contains)) PayjoinRole.send,
+  };
+
   /// 화면을 닫아 앱이 받는 사람을 기다리는 [walletId]의 보내기 세션, 서명이 필요한 것부터
   List<String> pendingSends(int walletId) {
     final signing = <(String, DateTime)>[];
@@ -206,18 +217,23 @@ class PayjoinSessionManager extends ChangeNotifier {
   }
 
   /// 기다리던 보내기 세션 [sessionId]를 그만둔다. 받는 사람이 처음 서명한 거래를 받았으면 중단으로 남긴다
+  ///
+  /// 거래를 전달한 뒤에는 서버 응답을 기다리지 않는다
   Future<void> stopSend(String sessionId) async {
-    while (!_stepping.add(sessionId)) {
+    var stepping = _stepping.add(sessionId);
+    while (!stepping && !_isDelivered(sessionId)) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
+      stepping = _stepping.add(sessionId);
     }
     try {
       final session = _sessions.find(sessionId);
       if (session == null || session.isClosed) return;
+      _stoppedSends.add(sessionId);
       _sender.cancel(sessionId);
-      await _closeSend(sessionId, interrupted: _sessions.readValue(sessionId, PayjoinSendValues.delivered) != null);
+      await _closeSend(sessionId, interrupted: _isDelivered(sessionId));
       Logger.log('Payjoin send $sessionId stopped by the sender');
     } finally {
-      _stepping.remove(sessionId);
+      if (stepping) _stepping.remove(sessionId);
       notifyListeners();
     }
   }
@@ -497,11 +513,14 @@ class PayjoinSessionManager extends ChangeNotifier {
       if (sendProposalAt(sessionId) case final proposalAt?) {
         if (!hasPayjoinWaitTimedOut(since: proposalAt, now: _now())) return;
         final sent = await _isOnNode(original.transactionHash);
+        if (_stoppedSends.contains(sessionId)) return;
         Logger.log('Payjoin send $sessionId: not signed in time${sent ? ', the receiver sent the Original' : ''}');
         await _closeSend(sessionId, interrupted: !sent);
         return;
       }
-      switch (await _sender.step(sessionId)) {
+      final progress = await _sender.step(sessionId);
+      if (_stoppedSends.contains(sessionId)) return;
+      switch (progress) {
         case PayjoinCheckedProposal():
           _markSendDelivered(sessionId);
           _sessions.writeValue(sessionId, PayjoinSendValues.proposalAt, _now().toIso8601String());
@@ -510,7 +529,7 @@ class PayjoinSessionManager extends ChangeNotifier {
         case PayjoinSendFallback(:final reason):
           Logger.log('Payjoin send $sessionId: no payjoin ($reason)');
           _sender.cancel(sessionId);
-          await _closeSend(sessionId, interrupted: _sessions.readValue(sessionId, PayjoinSendValues.delivered) != null);
+          await _closeSend(sessionId, interrupted: _isDelivered(sessionId));
       }
     } on NoOhttpRelayAvailableException {
       // Relays come back; the next tick tries again.
@@ -521,8 +540,10 @@ class PayjoinSessionManager extends ChangeNotifier {
     }
   }
 
+  bool _isDelivered(String sessionId) => _sessions.readValue(sessionId, PayjoinSendValues.delivered) != null;
+
   void _markSendDelivered(String sessionId) {
-    if (_sessions.readValue(sessionId, PayjoinSendValues.delivered) != null) return;
+    if (_isDelivered(sessionId)) return;
     _sessions.writeValue(sessionId, PayjoinSendValues.delivered, _now().toIso8601String());
   }
 

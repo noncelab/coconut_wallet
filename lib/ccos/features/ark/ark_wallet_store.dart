@@ -169,10 +169,7 @@ class ArkWalletStore {
     } else {
       memos[movementId] = trimmed;
     }
-    await _prefs.setStringAndConfirm(
-      SharedPrefKeys.kArkWalletMemos,
-      jsonEncode(memos.map((id, memo) => MapEntry('$id', memo))),
-    );
+    await _writeMemos(memos);
   }
 
   /// 정보와 이 저장소의 시드를 모두 지움. 정보 없이 남은 시드도 함께
@@ -187,6 +184,51 @@ class ArkWalletStore {
     jsonEncode([for (final sent in readRejectedSends()) sent.toRejectedJson(), movement.toRejectedJson()]),
   );
 
+  bool readBalanceOutdated() => _prefs.getBool(SharedPrefKeys.kArkWalletBalanceOutdated);
+
+  Future<void> setBalanceOutdated(bool outdated) =>
+      outdated
+          ? _prefs.setBoolAndConfirm(SharedPrefKeys.kArkWalletBalanceOutdated, true)
+          : _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletBalanceOutdated);
+
+  List<ArkMovement> readPastMovements() {
+    final encoded = _prefs.getStringOrNull(SharedPrefKeys.kArkWalletPastMovements);
+    if (encoded == null || encoded.isEmpty) return const [];
+    return [for (final json in jsonDecode(encoded) as List) ArkMovement.fromJson(json as Map<String, dynamic>)];
+  }
+
+  /// 다시 복원하면 bark 거래 번호가 1부터 다시 시작하므로, 겹치지 않는 음수 번호로 바꿔 메모와 함께 남김
+  Future<void> keepPastMovements(List<ArkMovement> movements) async {
+    final memos = readMemos();
+    final past = readPastMovements();
+    final taken = {...memos.keys, for (final movement in past) movement.id};
+    var next = -1;
+    final kept = <ArkMovement>[];
+    for (final movement in movements) {
+      if (past.any(movement.isSameAsPast)) continue;
+      while (taken.contains(next)) {
+        next--;
+      }
+      kept.add(movement.withId(next));
+      final memo = memos.remove(movement.id);
+      if (memo != null) memos[next] = memo;
+      next--;
+    }
+    memos.removeWhere((id, _) => id > 0);
+    await _prefs.setStringAndConfirm(
+      SharedPrefKeys.kArkWalletPastMovements,
+      jsonEncode([
+        for (final movement in [...past, ...kept]) movement.toJson(),
+      ]),
+    );
+    await _writeMemos(memos);
+  }
+
+  Future<void> _writeMemos(Map<int, String> memos) => _prefs.setStringAndConfirm(
+    SharedPrefKeys.kArkWalletMemos,
+    jsonEncode(memos.map((id, memo) => MapEntry('$id', memo))),
+  );
+
   Future<void> clear() async {
     for (final key in await _secrets.getSecretStorageKeys()) {
       await _secrets.delete(key);
@@ -194,6 +236,8 @@ class ArkWalletStore {
     await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWallet);
     await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletMemos);
     await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletRejectedSends);
+    await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletPastMovements);
+    await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletBalanceOutdated);
     await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletExit);
     await _prefs.deleteSharedPrefsWithKey(SharedPrefKeys.kArkWalletExitHistory);
   }

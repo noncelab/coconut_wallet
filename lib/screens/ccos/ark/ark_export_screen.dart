@@ -334,6 +334,7 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
         arrivalRow: ArkInfoRow(label: t.ark_wallet.arrives, value: t.ark_wallet.export_arrives),
         authenticate: authenticateArkMove,
         run: () async => await viewModel.export() != null,
+        failedForOutdatedBalance: () => viewModel.failedForOutdatedBalance,
       ),
     );
   }

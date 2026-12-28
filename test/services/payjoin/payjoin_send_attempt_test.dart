@@ -119,8 +119,10 @@ void main() {
     late _SilentSender sender;
     late PayjoinSendAttempt attempt;
     late Future<PayjoinSendOutcome> running;
+    var inWallet = false;
 
     setUp(() async {
+      inWallet = false;
       sender = _SilentSender();
       attempt = PayjoinSendAttempt(
         repository: repository,
@@ -134,6 +136,7 @@ void main() {
         signedOriginalPsbt: kTestOriginalPsbt,
         originalTxHex: '00',
         feeRateSatPerVb: 2,
+        isOriginalInWallet: () => inWallet,
       );
       await Future<void>.delayed(const Duration(milliseconds: 80));
     });
@@ -151,6 +154,26 @@ void main() {
       attempt.abandon();
       expect(await running, isA<PayjoinSendFallsBack>());
       expect(sender.cancelled, isTrue);
+    });
+
+    test('ends as sent once the Original shows up in the wallet', () async {
+      inWallet = true;
+
+      final outcome = await running.timeout(const Duration(milliseconds: 200));
+      expect(outcome, isA<PayjoinSendOriginalSent>());
+      expect(sender.cancelled, isTrue);
+      expect(repository.find(outcome.sessionId!)!.isClosed, isTrue);
+      expect(repository.readValue(outcome.sessionId!, PayjoinSendValues.interruptedAt), isNull);
+    });
+
+    test('ends as sent even during a long server request', () async {
+      sender.hold = Completer<void>();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      inWallet = true;
+
+      final outcome = await running.timeout(const Duration(milliseconds: 200));
+      expect(outcome, isA<PayjoinSendOriginalSent>());
+      sender.hold!.complete();
     });
 
     test('closing while waiting sends nothing and closes the session', () async {

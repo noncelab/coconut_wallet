@@ -59,6 +59,7 @@ class PayjoinSender {
   final PayjoinEventStore _store;
   final OhttpRelayPool _relays;
   final PayjoinHttpPost _post;
+  final Set<String> _cancelled = {};
 
   /// Starts a session for [originalPsbt], which must be signed and finalized:
   /// the receiver checks it can be broadcast as is.
@@ -127,6 +128,7 @@ class PayjoinSender {
 
   /// Abandons the session so the caller can broadcast the Original.
   void cancel(String sessionId) {
+    _cancelled.add(sessionId);
     final persister = _persister(sessionId);
     final pj.SendSession state;
     try {
@@ -158,6 +160,7 @@ class PayjoinSender {
         context: request.ohttpCtx,
       );
     }, _post);
+    if (_cancelled.contains(persister.sessionId)) return const PayjoinSendFallback('session was cancelled');
     sender.processResponse(response: body, postCtx: ctx).save(persister: persister);
     return const PayjoinSendWaiting();
   }
@@ -176,6 +179,7 @@ class PayjoinSender {
         context: request.ohttpCtx,
       );
     }, _post);
+    if (_cancelled.contains(persister.sessionId)) return const PayjoinSendFallback('session was cancelled');
     final outcome = sender.processResponse(response: body, ohttpCtx: ctx).save(persister: persister);
     return switch (outcome) {
       pj.ProgressPollingForProposalTransitionOutcome(:final psbtBase64) => PayjoinCheckedProposal._(psbtBase64),

@@ -955,7 +955,7 @@ class _UtxoOverviewScreenState extends State<UtxoOverviewScreen> with SelfLogged
     final reserved = lock ? const <String>{} : sessions.reservedUtxoIds(widget.id);
     var ids = viewModel.selectedUtxoIds.where((id) => !reserved.contains(id)).toList();
     if (ids.length < viewModel.selectedUtxoIds.length) {
-      if (await confirmStopPayjoin(context)) {
+      if (await confirmStopPayjoin(context, sessions.reservingRoles(widget.id, viewModel.selectedUtxoIds))) {
         for (final utxoId in viewModel.selectedUtxoIds.where(reserved.contains).toList()) {
           await sessions.stopReceiveReserving(widget.id, utxoId);
         }

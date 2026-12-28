@@ -63,6 +63,8 @@ class _Preferences extends Fake with ChangeNotifier implements PreferenceProvide
     isAvailable: false,
   );
   @override
+  bool get isCcosRuntimeReady => true;
+  @override
   bool get isFakeBalanceActive => false;
   @override
   int? get fakeBalanceTotalAmount => null;

@@ -1,10 +1,17 @@
 import 'package:coconut_wallet/ccos/ccos_feature_registry.dart';
 import 'package:coconut_wallet/ccos/ccos_home_entry.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_feature.dart';
+import 'package:coconut_wallet/ccos/features/ark/ark_server_config.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
+import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/model/home/home_item.dart';
 import 'package:coconut_wallet/model/home/home_item_definition.dart';
 import 'package:coconut_wallet/model/home/home_item_ids.dart';
+import 'package:coconut_wallet/providers/preferences/block_explorer_provider.dart';
+import 'package:coconut_wallet/providers/preferences/electrum_server_provider.dart';
+import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/view_model/home/home_view_model.dart';
+import 'package:coconut_wallet/repository/realm/wallet_preferences_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/home_configuration_repository.dart';
 import 'package:coconut_wallet/repository/shared_preference/shared_prefs_repository.dart';
 import 'package:coconut_wallet/services/home/home_item_registry.dart';
@@ -12,6 +19,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _WalletPreferences extends Fake implements WalletPreferencesRepository {
+  @override
+  bool hasWalletPreferences() => false;
+  @override
+  List<int> getWalletOrder() => [];
+  @override
+  List<int> getFavoriteWalletIds() => [];
+  @override
+  List<int> getExcludedWalletIds() => [];
+}
 
 class _CcosWidget extends HomeItemDefinition {
   _CcosWidget()
@@ -167,5 +185,50 @@ void main() {
     expect(viewModel.lockedCcosFeatureOf(shortcut.feature), 'ccos-test');
     setActive('ccos-test', true);
     expect(viewModel.lockedCcosFeatureOf(shortcut.feature), isNull);
+  });
+
+  group('app launch with the real preferences', () {
+    final arkShortcutId = HomeItemIds.shortcut('ark_wallet');
+
+    setUp(() => ArkServerConfig.isConfiguredOverride = true);
+    tearDown(() => ArkServerConfig.isConfiguredOverride = null);
+
+    (PreferenceProvider, HomeViewModel) launch() {
+      final preferences = PreferenceProvider(_WalletPreferences(), ElectrumServerProvider(), BlockExplorerProvider());
+      addTearDown(preferences.dispose);
+      final viewModel = HomeViewModel(
+        repository: repository,
+        wallets: () => [],
+        onShortcutTap: (_, __) {},
+        widgetDefinitions: const [],
+        isCcosFeatureActivated: (id) => preferences.getCcosFeatureAvailability(id).isActivated,
+        isCcosActivationReady: () => preferences.isCcosRuntimeReady,
+        ccosActivationChanges: preferences,
+        ccosHomeEntries: homeEntries,
+      );
+      addTearDown(viewModel.dispose);
+      return (preferences, viewModel);
+    }
+
+    test('a shortcut removed from home stays removed', () async {
+      await SharedPrefsRepository().setString(SharedPrefKeys.kCcosActivatedFeatureIds, '["${ArkFeature.id}"]');
+
+      final (_, viewModel) = launch();
+      await pumpEventQueue();
+
+      expect(viewModel.isLockedByCcos(viewModel.registry.byId(arkShortcutId)!), isFalse);
+      expect(onHome(viewModel, arkShortcutId), 0);
+      expect(homeEntries.takeAdded(ArkFeature.id), isNull);
+    });
+
+    test('adding the feature after launch still adds its shortcut', () async {
+      final (preferences, viewModel) = launch();
+      await pumpEventQueue();
+
+      await preferences.activateCcosFeature(ArkFeature.id);
+
+      expect(onHome(viewModel, arkShortcutId), 1);
+      expect(homeEntries.takeAdded(ArkFeature.id), isNotNull);
+    });
   });
 }

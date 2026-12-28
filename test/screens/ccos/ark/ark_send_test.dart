@@ -13,6 +13,7 @@ import 'package:coconut_wallet/providers/auth_provider.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
 import 'package:coconut_wallet/providers/view_model/ccos/ark/ark_send_view_model.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_move_parts.dart';
+import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_send_confirm_screen.dart';
 import 'package:coconut_wallet/screens/ccos/ark/ark_send_screen.dart';
@@ -102,6 +103,24 @@ void main() {
     expect(backend.sent.single.$1, ArkPaymentRail.lightningInvoice);
     expect(find.text(arkWrapWords(t.ark_wallet.result_sent)), findsOneWidget);
     expect(find.descendant(of: find.byType(ArkInfoBox), matching: find.text(t.ark_wallet.invoice)), findsOneWidget);
+  });
+
+  testWidgets('a send rejected for an outdated balance explains it, and updating leaves the result', (tester) async {
+    final backend = await pump(tester, _invoice);
+    backend.sendError = 'vtxo ab:0 is not spendable (state: spent)';
+    await tester.tap(find.text(t.next));
+    await settle(tester);
+    await tester.tap(find.text(t.send).last);
+    await settle(tester);
+
+    expect(find.byType(CoconutPopup), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(CoconutPopup), matching: find.text(t.ark_wallet.outdated_update)));
+    await settle(tester);
+
+    expect(backend.rebuilds, 1);
+    expect(find.byType(ArkSendConfirmScreen), findsNothing);
+    expect(find.text(t.ark_wallet.outdated_done), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
   });
 
   testWidgets('an invoice description fills the memo field and shows as the memo on confirm and result', (

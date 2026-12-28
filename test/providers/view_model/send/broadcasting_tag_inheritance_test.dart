@@ -127,6 +127,7 @@ class _Attempt extends Fake implements PayjoinSendAttempt {
     required String signedOriginalPsbt,
     required String originalTxHex,
     required double feeRateSatPerVb,
+    bool Function()? isOriginalInWallet,
     Future<bool> Function()? isOriginalOnNode,
     Map<String, String> resumeValues = const {},
   }) async {
@@ -668,6 +669,37 @@ void main() {
       expect(isOpen(), isFalse);
       expect(sessions.readValue(sessionId, PayjoinSendValues.broadcastTxid), original);
     });
+
+    for (final (name, outcome, reason) in [
+      (
+        'the receiver already sent',
+        const PayjoinSendOriginalSent(sessionId),
+        PayjoinFallbackReason.receiverSentOriginal,
+      ),
+      (
+        'sent without payjoin after the receiver did',
+        const PayjoinSendFallsBack(sessionId, 'sent without waiting for the receiver'),
+        PayjoinFallbackReason.skipped,
+      ),
+    ]) {
+      test('an Original $name completes though the node refuses it again', () async {
+        await initialize();
+        sendInfo.setPayjoinUri('bitcoin:tb1qreceiver?pj=https://example.com/pj');
+        final result = await viewModel.attemptPayjoin(
+          sessions,
+          _Attempt(outcome),
+          signProposal: (_) => throw StateError('there is no proposal to sign'),
+        );
+        expect(result, PayjoinAttemptResult.sendOriginal);
+        expect(viewModel.payjoinFallbackReason, reason);
+
+        node
+          ..fails = true
+          ..transactionFound = true;
+        expect((await viewModel.broadcast(inheritedTagIds: const []))!.isSuccess, isTrue);
+        expect(isOpen(), isFalse);
+      });
+    }
 
     test('an attempt that fails sends the Original', () async {
       await initialize();

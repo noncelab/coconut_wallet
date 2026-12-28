@@ -95,4 +95,15 @@ void main() {
 
     expect(backend.exported, [('bcrt1qmine', 5000), ('bcrt1qmine', null)]);
   });
+
+  test('only a rejection for spent funds counts as an outdated balance', () async {
+    await viewModel.setAmount(10000);
+    backend.exportError = StateError('offline');
+    await expectLater(viewModel.export(), throwsStateError);
+    expect(viewModel.failedForOutdatedBalance, isFalse);
+
+    backend.exportError = StateError('vtxo ab:0 is not spendable (state: spent)');
+    await expectLater(viewModel.export(), throwsStateError);
+    expect(viewModel.failedForOutdatedBalance, isTrue);
+  });
 }

@@ -627,9 +627,7 @@ class BroadcastingViewModel extends ChangeNotifier {
       await _clearInflight();
       _restoreOriginal();
       result = Result.success(_signedTx!.transactionHash);
-    } else if (result.isFailure &&
-        _payjoinFallbackReason == PayjoinFallbackReason.receiverSentOriginal &&
-        await _isSignedTxOnNode()) {
+    } else if (result.isFailure && _payjoinFallbackReason != null && await _isSignedTxOnNode()) {
       result = Result.success(_signedTx!.transactionHash);
     }
     if (result.isFailure) {
@@ -682,6 +680,8 @@ class BroadcastingViewModel extends ChangeNotifier {
 
   Future<bool> _isSignedTxOnNode() async => (await _nodeProvider.getTransaction(_signedTx!.transactionHash)).isSuccess;
 
+  bool _isSignedTxInWallet() => _txProvider.getTransactionRecord(_walletId!, _signedTx!.transactionHash) != null;
+
   Future<bool> _isOriginalOnNode() async {
     final original = _original;
     if (!_isPayjoinProposalApplied || original == null) return false;
@@ -718,6 +718,7 @@ class BroadcastingViewModel extends ChangeNotifier {
         signedOriginalPsbt: signedOriginalPsbt!,
         originalTxHex: _signedTx!.serialize(),
         feeRateSatPerVb: feeRate ?? 1,
+        isOriginalInWallet: _isSignedTxInWallet,
         isOriginalOnNode: _isSignedTxOnNode,
         resumeValues: _payjoinResumeValues(),
       );
@@ -736,7 +737,7 @@ class BroadcastingViewModel extends ChangeNotifier {
           _payjoinFallbackReason = PayjoinFallbackReason.skipped;
           return PayjoinAttemptResult.sendOriginal;
         case PayjoinSendOriginalSent():
-          Logger.log('Payjoin refused; the receiver sent the Original');
+          Logger.log('Payjoin not used: the receiver sent the Original');
           _payjoinFallbackReason = PayjoinFallbackReason.receiverSentOriginal;
           return PayjoinAttemptResult.sendOriginal;
         case PayjoinSendClosed():
