@@ -219,7 +219,11 @@ class ArkWalletService implements ArkWalletBackend {
       final datadir = await _datadir(fingerprint);
       if (await datadir.exists()) await _deleteLocked(fingerprint);
       await _deletePrevious(fingerprint);
-      if (!restore) return _open(fingerprint, mnemonic, create: true, runRecovery: false);
+      if (!restore) {
+        await _open(fingerprint, mnemonic, create: true, runRecovery: false);
+        await File(_feeWalletScannedPath(datadir)).create();
+        return;
+      }
       await _createRestored(fingerprint, mnemonic, runRecovery: await _probeServer());
     });
   }
@@ -248,7 +252,7 @@ class ArkWalletService implements ArkWalletBackend {
         await datadir.rename(previous.path);
         await _open(fingerprint, mnemonic, create: true, runRecovery: true);
         await _settleRebuilt(_openWallets[_key(fingerprint)]!);
-        await _limited(_exitFeeWallet(fingerprint).initialScan(birthdayHeight: null));
+        await _scanExitFeeWallet(fingerprint);
         await beforeCommit();
       } catch (error) {
         Logger.error('ArkWalletService: rebuilding $fingerprint failed, going back: $error');
@@ -354,6 +358,17 @@ class ArkWalletService implements ArkWalletBackend {
       await _clearFinishedRecovery(fingerprint, wallet);
     }
   });
+
+  @override
+  Future<void> scanExitFeeWallet(String fingerprint) => withWallet(fingerprint, (_) => _scanExitFeeWallet(fingerprint));
+
+  /// bark 동기화는 이 기기가 만든 주소만 보므로, 복원 전 주소에 남은 출금 수수료를 한 번 전체 검색해 찾음
+  Future<void> _scanExitFeeWallet(String fingerprint) async {
+    final scanned = File(_feeWalletScannedPath(await _datadir(fingerprint)));
+    if (await scanned.exists()) return;
+    await _limited(_exitFeeWallet(fingerprint).initialScan(birthdayHeight: null));
+    await scanned.create();
+  }
 
   /// 백그라운드 작업용. 서버가 갱신한 VTXO를 받아 오고 다음 갱신을 예약하는 가벼운 동기화
   Future<void> syncInBackground(String fingerprint) => withServer(fingerprint, (wallet) => wallet.sync_());
@@ -814,6 +829,8 @@ class ArkWalletService implements ArkWalletBackend {
   }
 
   String _recoveryPendingPath(Directory datadir) => '${datadir.path}/coconut_recovery_pending';
+
+  String _feeWalletScannedPath(Directory datadir) => '${datadir.path}/coconut_fee_wallet_scanned';
 
   String _key(String fingerprint) => fingerprint.toLowerCase();
 

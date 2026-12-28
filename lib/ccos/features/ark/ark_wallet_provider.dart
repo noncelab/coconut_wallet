@@ -550,7 +550,21 @@ class ArkWalletProvider extends ChangeNotifier {
         await _advanceExit(info.fingerprint);
         await _updateExitReminder();
         if (synced) await _updateOpenReminder();
+        if (synced) await _scanExitFeeWallet(info.fingerprint);
       });
+
+  bool _exitFeeScanTried = false;
+
+  /// 오래 걸릴 수 있어 화면을 갱신한 뒤, 앱을 켤 때마다 최대 한 번만 시도
+  Future<void> _scanExitFeeWallet(String fingerprint) async {
+    if (_exitFeeScanTried || hasActiveExit) return;
+    _exitFeeScanTried = true;
+    try {
+      await _backend.scanExitFeeWallet(fingerprint);
+    } catch (error) {
+      Logger.error('ArkWalletProvider: exit fee wallet scan failed, retrying on the next launch: $error');
+    }
+  }
 
   Future<void> _loadVtxos(String fingerprint) async {
     try {
@@ -1135,6 +1149,7 @@ class ArkWalletProvider extends ChangeNotifier {
     _balance = ArkBalance.zero;
     _isRecoveryPending = false;
     _balanceOutdated = false;
+    _exitFeeScanTried = false;
     notifyListeners();
   }
 

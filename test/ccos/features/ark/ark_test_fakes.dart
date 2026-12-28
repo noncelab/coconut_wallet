@@ -370,6 +370,17 @@ mixin FakeArkExit implements ArkWalletBackend {
   @override
   Future<int> exitFeeBalanceSats(String fingerprint) async => feeWalletBalanceSats;
 
+  int feeWalletScans = 0;
+  Object? feeWalletScanError;
+  Completer<void>? feeWalletScanGate;
+
+  @override
+  Future<void> scanExitFeeWallet(String fingerprint) async {
+    feeWalletScans++;
+    await feeWalletScanGate?.future;
+    if (feeWalletScanError case final error?) throw error;
+  }
+
   Completer<ArkExitQuote>? quoteGate;
   ArkExitQuote quote = const ArkExitQuote(
     vtxoIds: ['a'],

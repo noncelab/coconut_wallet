@@ -138,5 +138,8 @@ abstract interface class ArkWalletBackend {
 
   /// 출금 수수료 지갑에 남은 잔액
   Future<int> exitFeeBalanceSats(String fingerprint);
+
+  /// 복원 전 주소에 남은 출금 수수료를 찾는 전체 검색. 한 번 성공하면 다시 하지 않음
+  Future<void> scanExitFeeWallet(String fingerprint);
   ArkExitSteps exitSteps(String fingerprint);
 }
