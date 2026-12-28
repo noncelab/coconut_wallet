@@ -40,7 +40,7 @@ class PayjoinSendClosed extends PayjoinSendOutcome {
   const PayjoinSendClosed(super.sessionId);
 }
 
-/// The receiver broadcast the Original while the sender was deciding.
+/// The receiver broadcast the Original while the sender was waiting or deciding.
 class PayjoinSendOriginalSent extends PayjoinSendOutcome {
   const PayjoinSendOriginalSent(super.sessionId);
 }
@@ -122,6 +122,7 @@ class PayjoinSendAttempt {
   final Completer<void> _abandoned = Completer<void>();
   final Completer<void> _closed = Completer<void>();
   final Completer<void> _detached = Completer<void>();
+  final Completer<void> _originalSent = Completer<void>();
   Completer<_Choice>? _choice;
   bool _originalDelivered = false;
 
@@ -157,6 +158,9 @@ class PayjoinSendAttempt {
     _choose(_Choice.close);
   }
 
+  bool get _isInterrupted =>
+      _abandoned.isCompleted || _closed.isCompleted || _detached.isCompleted || _originalSent.isCompleted;
+
   void _choose(_Choice choice) {
     _choice?.complete(choice);
     _choice = null;
@@ -190,14 +194,45 @@ class PayjoinSendAttempt {
     _repository.writeValue(sessionId, PayjoinSendValues.delivered, DateTime.now().toIso8601String());
   }
 
+  /// [isOriginalInWallet]은 받는 사람이 처음 서명한 거래를 보내 이 지갑에 나타났는지
   Future<PayjoinSendOutcome> run({
     required int walletId,
     required String bip21,
     required String signedOriginalPsbt,
     required String originalTxHex,
     required double feeRateSatPerVb,
+    bool Function()? isOriginalInWallet,
     Future<bool> Function()? isOriginalOnNode,
     Map<String, String> resumeValues = const {},
+  }) async {
+    final watch = Timer.periodic(pollInterval, (_) {
+      if (_originalDelivered && !_originalSent.isCompleted && isOriginalInWallet?.call() == true) {
+        _originalSent.complete();
+      }
+    });
+    try {
+      return await _run(
+        walletId: walletId,
+        bip21: bip21,
+        signedOriginalPsbt: signedOriginalPsbt,
+        originalTxHex: originalTxHex,
+        feeRateSatPerVb: feeRateSatPerVb,
+        isOriginalOnNode: isOriginalOnNode,
+        resumeValues: resumeValues,
+      );
+    } finally {
+      watch.cancel();
+    }
+  }
+
+  Future<PayjoinSendOutcome> _run({
+    required int walletId,
+    required String bip21,
+    required String signedOriginalPsbt,
+    required String originalTxHex,
+    required double feeRateSatPerVb,
+    required Future<bool> Function()? isOriginalOnNode,
+    required Map<String, String> resumeValues,
   }) async {
     final sessionId = _sessionId = const Uuid().v4();
     _repository.create(id: sessionId, walletId: walletId, role: PayjoinRole.send);
@@ -235,7 +270,7 @@ class PayjoinSendAttempt {
     while (true) {
       final deadline = DateTime.now().add(patience);
       this.deadline.value = deadline;
-      while (!_abandoned.isCompleted && !_closed.isCompleted && !_detached.isCompleted) {
+      while (!_isInterrupted) {
         if (!DateTime.now().isBefore(deadline)) {
           if (!_originalDelivered) break;
           if (stage.value != PayjoinSendStage.receiverSilent) {
@@ -249,8 +284,9 @@ class PayjoinSendAttempt {
             _closed.future.then((_) => null),
             _abandoned.future.then((_) => null),
             _detached.future.then((_) => null),
+            _originalSent.future.then((_) => null),
           ]);
-          if (_closed.isCompleted || _abandoned.isCompleted || _detached.isCompleted || step == null) break;
+          if (_isInterrupted || step == null) break;
           switch (step) {
             case PayjoinCheckedProposal proposal:
               _markDelivered(sessionId);
@@ -271,7 +307,17 @@ class PayjoinSendAttempt {
           lastError = e;
           break;
         }
-        await Future.any([Future<void>.delayed(pollInterval), _abandoned.future, _closed.future, _detached.future]);
+        await Future.any([
+          Future<void>.delayed(pollInterval),
+          _abandoned.future,
+          _closed.future,
+          _detached.future,
+          _originalSent.future,
+        ]);
+      }
+      if (_originalSent.isCompleted) {
+        _closeSession(sessionId, originalShared: false);
+        return PayjoinSendOriginalSent(sessionId);
       }
       if (_detached.isCompleted) return _leave(sessionId);
       if (_closed.isCompleted) {
