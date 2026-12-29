@@ -134,6 +134,8 @@ void main() {
         // 지원하는 통화면 그 지역의 통화로 정한다.
         (const Locale('th', 'TH'), FiatCode.THB),
         (const Locale('en', 'TH'), FiatCode.THB),
+        (const Locale('id', 'ID'), FiatCode.IDR),
+        (const Locale('en', 'ID'), FiatCode.IDR),
         (const Locale('en', 'GB'), FiatCode.GBP),
         (const Locale('vi', 'VN'), FiatCode.VND),
         (const Locale('en', 'AU'), FiatCode.AUD),
@@ -144,11 +146,14 @@ void main() {
         (const Locale('en', 'US'), FiatCode.USD),
         (const Locale('ko', 'US'), FiatCode.USD), // 언어보다 지역이 먼저다
         (const Locale('th', 'US'), FiatCode.USD),
+        (const Locale('id', 'US'), FiatCode.USD),
         // 지역이 없으면 언어로 정한다.
         (const Locale('ko'), FiatCode.KRW),
         (const Locale('ja'), FiatCode.JPY),
         (const Locale('de'), FiatCode.EUR),
         (const Locale('th'), FiatCode.THB),
+        (const Locale('id'), FiatCode.IDR),
+        (const Locale('in'), FiatCode.IDR), // 인도네시아어의 옛 코드. Locale이 id로 바꾼다
         (const Locale('en'), FiatCode.USD),
         (const Locale('es'), FiatCode.USD),
       ];
@@ -183,7 +188,28 @@ void main() {
         expect(resolveAppLocale('vi'), AppLocale.en);
       });
 
-      test('영어 어순은 en·es·de·th, 한국어 어순은 ko·ja다', () {
+      test('언어 코드 id는 인도네시아어다', () {
+        expect(AppLanguage.fromCode('id'), AppLanguage.id);
+        expect(resolveAppLocale('id'), AppLocale.id);
+      });
+
+      // 새 설치는 기기 언어를 앱 언어로 저장한다(PreferenceProvider._initializeLanguageFromSystem).
+      // Android가 인도네시아어를 옛 코드 in으로 줘도 Flutter Locale이 id로 바꾸므로 인도네시아어가 된다
+      test('기기 언어가 인도네시아어(id·in)면 앱 언어는 id다', () {
+        expect(const Locale('in', 'ID').languageCode, 'id');
+        for (final locale in [
+          const Locale('id', 'ID'),
+          const Locale('id'),
+          const Locale('in', 'ID'),
+          const Locale('in'),
+        ]) {
+          expect(getSystemLanguageCode(locale), AppLanguage.id.code, reason: '$locale');
+          expect(resolveAppLocale(getSystemLanguageCode(locale)), AppLocale.id, reason: '$locale');
+        }
+        expect(getSystemLanguageCode(const Locale('ms', 'MY')), AppLanguage.en.code);
+      });
+
+      test('영어 어순은 en·es·de·th·id, 한국어 어순은 ko·ja다', () {
         expect(
           {for (final language in AppLanguage.values) language: language.hasEnglishWordOrder},
           {
@@ -193,20 +219,26 @@ void main() {
             AppLanguage.es: true,
             AppLanguage.de: true,
             AppLanguage.th: true,
+            AppLanguage.id: true,
           },
         );
       });
     });
 
-    test('약관·개인정보 주소: 태국어만 영어 페이지, 다른 언어는 기본 주소다', () {
+    // 기본 주소는 요청 언어와 상관없이 한국어다. 한국어가 아닌 언어는 영어 페이지를 연다
+    test('약관·개인정보 주소: 한국어만 기본 주소, 다른 언어는 영어 페이지다', () {
       for (final locale in AppLocale.values) {
-        final isThai = locale == AppLocale.th;
+        final isEnglishPage = locale != AppLocale.ko;
         expect(
           termsOfServiceUrlFor(locale),
-          isThai ? TERMS_OF_SERVICE_URL_EN : TERMS_OF_SERVICE_URL,
+          isEnglishPage ? TERMS_OF_SERVICE_URL_EN : TERMS_OF_SERVICE_URL,
           reason: '$locale',
         );
-        expect(privacyPolicyUrlFor(locale), isThai ? PRIVACY_POLICY_URL_EN : PRIVACY_POLICY_URL, reason: '$locale');
+        expect(
+          privacyPolicyUrlFor(locale),
+          isEnglishPage ? PRIVACY_POLICY_URL_EN : PRIVACY_POLICY_URL,
+          reason: '$locale',
+        );
       }
       expect(TERMS_OF_SERVICE_URL_EN, 'https://www.coconut.onl/en/tos');
       expect(PRIVACY_POLICY_URL_EN, 'https://www.coconut.onl/en/privacy');

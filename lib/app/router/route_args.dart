@@ -10,7 +10,10 @@ import 'package:coconut_wallet/screens/wallet_detail/transaction_fee_bumping_scr
 
 class BroadcastingRouteArgs {
   final int? signedTransactionDraftId;
-  const BroadcastingRouteArgs({this.signedTransactionDraftId});
+
+  /// 화면을 닫아 받는 사람을 기다리던 페이조인 보내기 세션, 이어서 서명하고 보낼 때
+  final String? payjoinSendSessionId;
+  const BroadcastingRouteArgs({this.signedTransactionDraftId, this.payjoinSendSessionId});
 }
 
 class ReceiveAddressRouteArgs {
@@ -180,6 +183,8 @@ class HotWalletMnemonicBackupRouteArgs {
   final bool enterPassphraseWhenSigning;
   final int? walletId;
   final bool continueToAppLockGuide;
+  final String? notice;
+  final bool allowSkip;
 
   const HotWalletMnemonicBackupRouteArgs({
     required this.mnemonic,
@@ -187,6 +192,8 @@ class HotWalletMnemonicBackupRouteArgs {
     this.enterPassphraseWhenSigning = false,
     this.walletId,
     this.continueToAppLockGuide = false,
+    this.notice,
+    this.allowSkip = false,
   });
 }
 
@@ -202,6 +209,11 @@ class MnemonicBackupCompleteRouteArgs {
   final int? walletId;
   final bool continueToAppLockGuide;
   const MnemonicBackupCompleteRouteArgs({this.walletId, this.continueToAppLockGuide = false});
+}
+
+class HotWalletRestoreRouteArgs {
+  final int hotWalletIdToReplaceSecret;
+  const HotWalletRestoreRouteArgs({required this.hotWalletIdToReplaceSecret});
 }
 
 class HotWalletPassphraseCheckRouteArgs {

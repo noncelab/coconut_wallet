@@ -28,6 +28,7 @@ class CoconutOptionPicker extends StatelessWidget {
     this.inlineWidgets = const [],
     this.inlineSpacing = 8,
     this.enableTextWrap = false,
+    this.scaleDownText = false,
     this.isExpanded = false,
   });
 
@@ -53,6 +54,7 @@ class CoconutOptionPicker extends StatelessWidget {
   final List<Widget> inlineWidgets;
   final double inlineSpacing;
   final bool enableTextWrap;
+  final bool scaleDownText;
   final bool isExpanded;
 
   @override
@@ -89,6 +91,14 @@ class CoconutOptionPicker extends StatelessWidget {
       ],
     ];
 
+    final singleLineContent = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (text != null) Text(text!, maxLines: 1, softWrap: false, style: resolvedTextStyle),
+        for (final widget in inlineWidgets) ...[SizedBox(width: inlineSpacing), widget],
+      ],
+    );
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -107,16 +117,9 @@ class CoconutOptionPicker extends StatelessWidget {
                   child:
                       enableTextWrap
                           ? Text.rich(TextSpan(children: wrappedContentSpans), softWrap: true)
-                          : SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (text != null) Text(text!, maxLines: 1, softWrap: false, style: resolvedTextStyle),
-                                for (final widget in inlineWidgets) ...[SizedBox(width: inlineSpacing), widget],
-                              ],
-                            ),
-                          ),
+                          : scaleDownText
+                          ? FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: singleLineContent)
+                          : SingleChildScrollView(scrollDirection: Axis.horizontal, child: singleLineContent),
                 ),
                 const SizedBox(width: 8),
                 _AnimatedChevron(isExpanded: isExpanded, color: resolvedIconColor, iconSize: iconSize),

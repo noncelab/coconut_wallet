@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:coconut_wallet/enums/network_enums.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/model/node/wallet_update_info.dart';
 import 'package:coconut_wallet/model/node/node_provider_state.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
@@ -19,6 +20,8 @@ import 'package:coconut_wallet/repository/realm/transaction_draft_repository.dar
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/utils/result.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:coconut_wallet/utils/fiat_input_quote.dart';
+import '../fixtures/fiat_quote_providers.dart';
 
 class _Wallet extends Fake implements WalletItemBase {
   @override
@@ -41,6 +44,8 @@ class _WalletProvider extends Fake implements WalletProvider {
 }
 
 class _Preferences extends Fake implements PreferenceProvider {
+  @override
+  TransactionFeeLevel get defaultFeeLevel => TransactionFeeLevel.halfhour;
   @override
   BitcoinUnit get currentUnit => BitcoinUnit.sats;
   @override
@@ -99,6 +104,7 @@ class _SendViewModel extends SendViewModel {
         SendEntryPoint.home,
         null,
         [],
+        FiatInputQuoteNotifier(fiat: FiatCode.KRW, prices: QuotePrices(), connectivity: QuoteConnectivity()),
       );
   @override
   WalletItemBase? get selectedWalletItem => wallet;

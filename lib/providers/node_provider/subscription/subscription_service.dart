@@ -162,6 +162,16 @@ class SubscriptionService {
 
     List<ScriptStatus> fetchedScriptStatuses = [...receiveResult.scriptStatuses, ...changeResult.scriptStatuses];
 
+    // 묶인 입력의 주소는 이력이 그대로여도 다시 확인한다. 60초 규칙으로 해제를 미룬 코인에는 서버 알림이 오지 않는다.
+    final reservedAddresses = _scriptSyncService.getReservedAddresses(walletItem.id);
+    final fetchedAddresses = fetchedScriptStatuses.map((s) => s.address).toSet();
+    for (final address in reservedAddresses.difference(fetchedAddresses)) {
+      final info = _addressRepository.getIndexAndIsChange(walletItem.id, address);
+      if (info == null) continue;
+      final result = await _subscribeAddress(walletItem, info.index, address, info.isChange, _scriptStatusController);
+      fetchedScriptStatuses.add(result.scriptStatus);
+    }
+
     // 지갑 최신화
     await _addressRepository.syncWalletWithSubscriptionData(
       walletItem,
@@ -185,10 +195,17 @@ class SubscriptionService {
       fetchedScriptStatuses,
       walletItem.id,
     );
-    final failedAddresses = _scriptSyncService.getFailedScripts(walletItem.id).map((s) => s.address).toSet();
+    final retryAddresses = {
+      ..._scriptSyncService.getFailedScripts(walletItem.id).map((s) => s.address),
+      ...reservedAddresses,
+    };
     final updatedKeys = updatedScriptStatuses.map((s) => s.scriptPubKey).toSet();
     for (final script in fetchedScriptStatuses) {
-      if (failedAddresses.contains(script.address) && updatedKeys.add(script.scriptPubKey)) {
+      final mismatched = _addressRepository.balanceDisagreesWithCoins(walletItem.id, script.address);
+      if (mismatched) {
+        Logger.error('Address balance disagrees with its coins, resyncing ${script.derivationPath}');
+      }
+      if ((retryAddresses.contains(script.address) || mismatched) && updatedKeys.add(script.scriptPubKey)) {
         updatedScriptStatuses.add(script);
       }
     }
@@ -479,11 +496,29 @@ class SubscriptionService {
     WalletItemBase walletItem,
     StreamController<SubscribeScriptStreamDto> scriptStatusController,
   ) {
-    // 상태 변경 시 사용된 인덱스 업데이트 및 스캔 범위 확장
+    // 이력이 모두 사라진 주소(멤풀에서 밀려난 미확정 거래뿐이던 주소)는 null로 알려진다.
+    // 인덱스와 구독 범위는 건드리지 않고, 남은 미확정 잔액·거래·UTXO만 서버 기준으로 다시 맞춘다.
     if (scriptStatus.status == null) {
+      final previous = walletItem.subscribedScriptMap[scriptStatus.scriptPubKey];
+      if (previous == null || previous.status == null) return;
+      walletItem.subscribedScriptMap[scriptStatus.scriptPubKey] = UnaddressedScriptStatus(
+        scriptPubKey: scriptStatus.scriptPubKey,
+        status: null,
+        timestamp: scriptStatus.timestamp,
+      );
+      scriptStatusController.add(
+        SubscribeScriptStreamDto(
+          scriptStatus: scriptStatus.copy(),
+          walletItem: walletItem,
+          updateUsedIndex: false,
+          retrySubscription: false,
+          keepSubscribed: true,
+        ),
+      );
       return;
     }
 
+    // 상태 변경 시 사용된 인덱스 업데이트 및 스캔 범위 확장
     final currentIndex = scriptStatus.isChange ? walletItem.changeUsedIndex : walletItem.receiveUsedIndex;
     final statusChanged = walletItem.subscribedScriptMap[scriptStatus.scriptPubKey]?.status != scriptStatus.status;
 

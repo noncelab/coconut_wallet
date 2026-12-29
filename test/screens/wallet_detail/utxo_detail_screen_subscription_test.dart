@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
@@ -24,10 +23,16 @@ import 'package:coconut_wallet/repository/realm/address_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/common/tag_apply_bottom_sheet.dart';
 import 'package:coconut_wallet/screens/wallet_detail/utxo_detail_screen.dart';
+import 'package:coconut_wallet/widgets/common/buttons/custom_underlined_button.dart';
 import 'package:flutter/material.dart';
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import '../../fixtures/cjk_test_font.dart';
+import '../../fixtures/thai_test_font.dart';
+import '../../fixtures/detail_action_layout.dart';
 import '../../repository/realm/test_realm_manager.dart';
 
 late UtxoState _utxo;
@@ -63,13 +68,20 @@ class _Connectivity extends Fake with ChangeNotifier implements ConnectivityProv
 }
 
 class _Prices extends Fake with ChangeNotifier implements PriceProvider {
+  String fiatText = '';
+
   @override
-  String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => '';
+  String getFiatPrice(int satoshiAmount, {FiatCode? fiatCode, bool showCurrencySymbol = true}) => fiatText;
   @override
   int? getBitcoinPriceForFiat(FiatCode fiatCode) => null;
 }
 
 class _Explorer extends Fake with ChangeNotifier implements BlockExplorerProvider {}
+
+class _PayjoinSessions extends Fake with ChangeNotifier implements PayjoinSessionManager {
+  @override
+  Set<String> reservedUtxoIds(int walletId) => const {};
+}
 
 class _Addresses extends Fake implements AddressRepository {
   @override
@@ -126,7 +138,13 @@ void main() {
   setUp(() => manager = TestRealmManager());
   tearDown(() => manager.dispose());
 
-  testWidgets('keyboard changes on the UTXO detail screen do not leave wallet-state listeners behind', (tester) async {
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<(_Node, GlobalKey<NavigatorState>)> openDetail(WidgetTester tester, {_Prices? prices}) async {
     final vault = SingleSignatureVault.fromEntropy(Uint8List(16));
     _wallet = SinglesigWalletItem(id: 1, name: 'QA', colorIndex: 0, iconIndex: 0, descriptor: vault.descriptor);
     _utxo = UtxoState(
@@ -162,30 +180,33 @@ void main() {
           ChangeNotifierProvider<TransactionProvider>(create: (_) => _Transactions()),
           ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences()),
           ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
-          ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
+          ChangeNotifierProvider<PriceProvider>(create: (_) => prices ?? _Prices()),
           ChangeNotifierProvider<BlockExplorerProvider>(create: (_) => _Explorer()),
+          ChangeNotifierProvider<PayjoinSessionManager>(create: (_) => _PayjoinSessions()),
           ChangeNotifierProvider<NodeProvider>.value(value: node),
           ChangeNotifierProvider<UtxoTagProvider>.value(value: tags),
           Provider<AddressRepository>.value(value: _Addresses()),
         ],
         child: MaterialApp(
           navigatorKey: navigatorKey,
-          theme: buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+          theme: withThaiFontFallback(
+            buildCoconutThemeData(variant: CoconutThemeVariant.dark),
+            before: const [cjkTestFontFamily],
+          ),
           home: const Scaffold(body: SizedBox()),
         ),
       ),
     );
 
-    Future<void> settle() async {
-      for (var i = 0; i < 12; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-    }
-
     navigatorKey.currentState!.push(MaterialPageRoute<void>(builder: (_) => UtxoDetailScreen(id: 1, utxo: _utxo)));
-    await settle();
+    await settle(tester);
+    return (node, navigatorKey);
+  }
+
+  testWidgets('keyboard changes on the UTXO detail screen do not leave wallet-state listeners behind', (tester) async {
+    final (node, navigatorKey) = await openDetail(tester);
     await tester.tap(find.text(t.edit, findRichText: true).first);
-    await settle();
+    await settle(tester);
     expect(find.byType(TagApplyBottomSheet), findsOneWidget);
 
     // The keyboard rises and falls frame by frame, as when typing a tag name.
@@ -196,14 +217,89 @@ void main() {
     expect(node.active, lessThanOrEqualTo(2), reason: 'the screen and its view model listen once each');
 
     navigatorKey.currentState!.pop(); // tag sheet
-    await settle();
+    await settle(tester);
     navigatorKey.currentState!.pop(); // UTXO detail
-    await settle();
+    await settle(tester);
     expect(node.active, 0, reason: 'leaving the screen must cancel every wallet-state listener');
 
     node.emitOtherWallet(WalletSyncState.syncing);
     node.emitOtherWallet(WalletSyncState.completed);
     await tester.pump();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a pulled-down UTXO detail stays put while the fiat amount updates',
+    (tester) async {
+      final prices = _Prices()..fiatText = '₩ 137,000';
+      await openDetail(tester, prices: prices);
+      final position =
+          tester
+              .state<ScrollableState>(
+                find.descendant(of: find.byType(UtxoDetailScreen), matching: find.byType(Scrollable)).first,
+              )
+              .position;
+
+      final gesture = await tester.startGesture(tester.getCenter(find.byType(UtxoDetailScreen)));
+      await gesture.moveBy(const Offset(0, 40));
+      await gesture.moveBy(const Offset(0, 200));
+      await tester.pump();
+      final pulled = position.pixels;
+      expect(pulled, lessThan(-50));
+
+      // An exchange tick changes the fiat amount while the finger holds the bounce.
+      prices
+        ..fiatText = '₩ 137,100'
+        ..notifyListeners();
+      await tester.pump();
+      expect(position.pixels, pulled);
+
+      await gesture.up();
+      await settle(tester);
+      expect(position.pixels, 0);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  group('UTXO detail action layout', () {
+    setUpAll(() async {
+      for (final family in ['Pretendard', 'SpaceGrotesk']) {
+        final loader = FontLoader(family);
+        for (final weight in ['Regular', 'Bold']) {
+          loader.addFont(rootBundle.load('assets/fonts/$family-$weight.ttf'));
+        }
+        await loader.load();
+      }
+      await loadCjkTestFont();
+      await loadThaiTestFont();
+    });
+    for (final locale in AppLocale.values) {
+      for (final (size, scale) in [(const Size(320, 568), 2.0), (const Size(390, 844), 1.0)]) {
+        testWidgets(
+          '${locale.name} ${size.width} at ${scale}x keeps each label and action readable',
+          (tester) async {
+            LocaleSettings.setLocaleSync(locale);
+            addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+            tester.view
+              ..devicePixelRatio = 1
+              ..physicalSize = size;
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(tester.view.reset);
+            addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+            await openDetail(tester);
+            final links = find.descendant(of: find.byType(CustomUnderlinedButton), matching: find.text(t.view_mempool));
+            expect(links, findsNWidgets(2));
+            for (final element in links.evaluate().toList()) {
+              final link = find.byElementPredicate((e) => e == element);
+              await Scrollable.ensureVisible(element, alignment: .35);
+              await tester.pump();
+              expectDetailActionLayout(tester, link);
+            }
+            expect(tester.takeException(), isNull);
+          },
+          skip: (locale == AppLocale.ja && !hasCjkTestFont) || (locale == AppLocale.th && !hasThaiTestFont),
+        );
+      }
+    }
   });
 }

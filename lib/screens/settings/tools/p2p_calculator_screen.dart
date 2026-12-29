@@ -61,7 +61,8 @@ class P2PCalculatorScreen extends StatefulWidget {
   State<P2PCalculatorScreen> createState() => _P2PCalculatorScreenState();
 }
 
-class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerProviderStateMixin {
+class _P2PCalculatorScreenState extends State<P2PCalculatorScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   static const double _maxBtc = 21000000;
   static const double _offlineBottomCardSwapThreshold = 0.4;
   final GlobalKey _shareButtonKey = GlobalKey();
@@ -85,6 +86,8 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
   late final AnimationController _lottieController;
   late final AnimationController _flipController;
   late final ScrollController _scrollController;
+  int _runningAutoScrolls = 0;
+  double _keyboardInset = 0;
   @override
   void initState() {
     super.initState();
@@ -99,6 +102,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
 
     _premiumFocusNode.addListener(_onPremiumFocusChanged);
     _inputFocusNode.addListener(_onInputFocusChanged);
+    WidgetsBinding.instance.addObserver(this);
 
     _lottieController = AnimationController(vsync: this);
     _flipController = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
@@ -127,6 +131,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
     _inputController.dispose();
     _resultController.dispose();
     _resultFocusNode.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     _premiumFocusNode.removeListener(_onPremiumFocusChanged);
     _inputFocusNode.removeListener(_onInputFocusChanged);
     _premiumFocusNode.dispose();
@@ -141,17 +146,38 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
     setState(() {});
   }
 
-  void _onPremiumFocusChanged() {
-    if (_premiumFocusNode.hasFocus) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!_scrollController.hasClients) return;
-        await Future.delayed(const Duration(milliseconds: 600));
-        _scrollController.animateTo(
+  // 키보드가 올라온 뒤 본문을 맨 아래로 내린다.
+  void _scrollToBottomAfterKeyboard() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future.delayed(const Duration(milliseconds: 600));
+      if (!mounted || !_scrollController.hasClients) return;
+      _runningAutoScrolls++;
+      try {
+        await _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,
         );
-      });
+      } finally {
+        _runningAutoScrolls--;
+      }
+    });
+  }
+
+  // 키보드가 닫히기 시작하면(포커스를 잃거나 안드로이드 뒤로 가기) 내려가던 자동 스크롤을 멈춘다.
+  // 멈추지 않으면 키보드가 열렸을 때의 맨 아래까지 내려가 본문 아래에 빈 곳이 보인다.
+  @override
+  void didChangeMetrics() {
+    final keyboardInset = View.of(context).viewInsets.bottom;
+    if (keyboardInset < _keyboardInset && _runningAutoScrolls > 0 && _scrollController.hasClients) {
+      _scrollController.jumpTo(_scrollController.offset);
+    }
+    _keyboardInset = keyboardInset;
+  }
+
+  void _onPremiumFocusChanged() {
+    if (_premiumFocusNode.hasFocus) {
+      _scrollToBottomAfterKeyboard();
     } else {
       _formatPremiumOnFocusLost();
     }
@@ -160,15 +186,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
 
   void _onInputFocusChanged() {
     if (_inputFocusNode.hasFocus && _viewModel.isOfflineMode) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        await Future.delayed(const Duration(milliseconds: 600));
-        if (!_scrollController.hasClients) return;
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      });
+      _scrollToBottomAfterKeyboard();
     }
     if (_viewModel.inputAssetType == InputAssetType.btc && !_viewModel.currentUnit.isBasedOnSatoshi) {
       final currentInput = _viewModel.inputAmount;
@@ -768,38 +786,47 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
       return;
     }
 
-    final int result = _viewModel.resultAmount ?? _viewModel.calculate(input);
-    final billCreatedAtString = _formatBillDateTime(DateTime.now());
+    // 시세가 갱신되거나 팝업이 다시 그려져도 생성 시점의 거래 내역을 유지한다.
+    final isFiat = _viewModel.inputAssetType == InputAssetType.fiat;
+    final result = _viewModel.resultAmount ?? _viewModel.calculate(input);
+    final satsAmount = isFiat ? result : input;
+    final fiat = _viewModel.fiatCode;
+    final btcUnit = _viewModel.currentUnit.symbol;
+    final fiatAmount = _formatFiatResultForDisplay(isFiat ? input : result);
+    final btcAmount = _viewModel.formatSatsResult(satsAmount);
+    final createdAt = _formatBillDateTime(DateTime.now());
     final priceAt = _viewModel.btcPriceAt;
-    final priceSourceStr =
+    final source =
         priceAt == null
             ? _viewModel.priceSourceName
             : '${_viewModel.priceSourceName} · ${_formatBillDateTime(priceAt)}';
-
-    final btcPriceStr = _viewModel.btcPrice?.toThousandsSeparatedString() ?? '-';
-    final fiatAmountStr =
-        _viewModel.inputAssetType == InputAssetType.fiat
-            ? _formatFiatResultForDisplay(input)
-            : _formatFiatResultForDisplay(result);
-    final btcAmountStr =
-        _viewModel.inputAssetType == InputAssetType.fiat
-            ? _viewModel.formatSatsResult(result)
-            : _viewModel.formatSatsResult(input);
-    final premiumRateValueStr = _formatLocaleDecimalText(_premiumController.text);
-    final premiumRateStr = '$premiumRateValueStr%';
-
-    final premiumRate = _parsePremiumRate();
-    // input/result는 통화 최소단위(minor unit) 정수이므로, whole unit(달러/원 등)으로 환산한 뒤 프리미엄을 계산한다.
-    final fiatMinorUnitsAmount = _viewModel.inputAssetType == InputAssetType.fiat ? input : result;
-    final fiatWholeUnitsAmount = fiatMinorUnitsAmount / _viewModel.fiatCode.minorUnitsPerWhole;
-    final double premiumAmount = fiatWholeUnitsAmount * premiumRate / 100;
-
-    // premiumAmount를 BTC 가격으로 변환하여 sats로 표시
-    final btcPrice = _viewModel.btcPrice ?? 0;
-    final premiumSats = btcPrice > 0 ? ((premiumAmount / btcPrice) * 100000000).round() : 0;
-
-    final premiumAmountStr = _formatPremiumAmount(premiumAmount);
-    final premiumSatsStr = premiumSats.toThousandsSeparatedString();
+    final price = _viewModel.btcPrice?.toThousandsSeparatedString() ?? '-';
+    final rate = _formatLocaleDecimalText(_premiumController.text);
+    final (premiumAmount, premiumSats) = _viewModel.calculateBillPremium(input);
+    final premium = _formatPremiumAmount(premiumAmount);
+    final sats = premiumSats.toThousandsSeparatedString();
+    final bill = (
+      inputUnit: isFiat ? fiat.code : btcUnit,
+      inputAmount: isFiat ? fiatAmount : btcAmount,
+      resultUnit: isFiat ? btcUnit : fiat.code,
+      resultAmount: isFiat ? btcAmount : fiatAmount,
+      createdAt: createdAt,
+      referencePrice: '${fiat.symbol} $price / BTC',
+      source: source,
+      rate: '$rate %',
+      premium: '${fiat.symbol} $premium ($sats sats)',
+      satsAmount: satsAmount,
+      copyText: _viewModel.generateTransactionBill(
+        price,
+        source,
+        fiatAmount,
+        btcAmount,
+        createdAt,
+        '$rate%',
+        premium,
+        sats,
+      ),
+    );
 
     vibrateLight();
 
@@ -845,26 +872,10 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
                                   ),
                                   CoconutLayout.spacing_900h,
                                   // 입력값
-                                  _buildBillRow(
-                                    _viewModel.inputAssetType == InputAssetType.fiat
-                                        ? _viewModel.fiatCode.code
-                                        : _viewModel.currentUnit.symbol,
-                                    _viewModel.inputAssetType == InputAssetType.fiat
-                                        ? _formatFiatResultForDisplay(input)
-                                        : _viewModel.formatSatsResult(input),
-                                    canCopy: true,
-                                  ),
+                                  _buildBillRow(bill.inputUnit, bill.inputAmount, canCopy: true),
                                   const SizedBox(height: 8),
                                   // 결과값
-                                  _buildBillRow(
-                                    _viewModel.inputAssetType == InputAssetType.fiat
-                                        ? _viewModel.currentUnit.symbol
-                                        : _viewModel.fiatCode.code,
-                                    _viewModel.inputAssetType == InputAssetType.fiat
-                                        ? _viewModel.formatSatsResult(result)
-                                        : _formatFiatResultForDisplay(result),
-                                    canCopy: true,
-                                  ),
+                                  _buildBillRow(bill.resultUnit, bill.resultAmount, canCopy: true),
                                   const SizedBox(height: 24),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(horizontal: 15),
@@ -873,42 +884,27 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
                                   const SizedBox(height: 24),
                                   _buildBillRow(
                                     t.utility.p2p_calculator.bill_created_at,
-                                    billCreatedAtString,
+                                    bill.createdAt,
                                     valueLineHeight: 1.0,
                                   ),
                                   const SizedBox(height: 20),
-                                  _buildBillRow(
-                                    t.utility.p2p_calculator.reference_price,
-                                    '${_viewModel.fiatCode.symbol} ${_viewModel.btcPrice?.toThousandsSeparatedString() ?? '-'} / BTC',
-                                  ),
+                                  _buildBillRow(t.utility.p2p_calculator.reference_price, bill.referencePrice),
                                   const SizedBox(height: 2),
-                                  _buildBillSubLine(priceSourceStr),
+                                  _buildBillSubLine(bill.source),
                                   const SizedBox(height: 20),
                                   _buildBillRow(
                                     t.utility.p2p_calculator.transaction_premium,
-                                    '$premiumRateValueStr %',
+                                    bill.rate,
                                     valueLineHeight: 1.0,
                                   ),
                                   const SizedBox(height: 2),
-                                  _buildBillSubLine(
-                                    '${_viewModel.fiatCode.symbol} $premiumAmountStr ($premiumSatsStr sats)',
-                                  ),
+                                  _buildBillSubLine(bill.premium),
                                   CoconutLayout.spacing_800h,
                                 ],
                               ),
                             ),
                           ),
-                          _buildBillActions(
-                            btcPriceStr,
-                            priceSourceStr,
-                            fiatAmountStr,
-                            btcAmountStr,
-                            billCreatedAtString,
-                            premiumRateStr,
-                            premiumAmountStr,
-                            premiumSatsStr,
-                            _viewModel.inputAssetType == InputAssetType.fiat ? result : input,
-                          ),
+                          _buildBillActions(copyText: bill.copyText, satsAmount: bill.satsAmount),
                           CoconutLayout.spacing_500h,
                         ],
                       ),
@@ -1012,17 +1008,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
     );
   }
 
-  Widget _buildBillActions(
-    String btcPriceStr,
-    String priceSourceStr,
-    String fiatAmountStr,
-    String btcAmountStr,
-    String billCreatedAt,
-    String premiumRateStr,
-    String premiumAmountStr,
-    String premiumSatsStr,
-    int satsAmount,
-  ) {
+  Widget _buildBillActions({required String copyText, required int satsAmount}) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
       child: Column(
@@ -1031,17 +1017,7 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
             text: t.utility.p2p_calculator.copy_all,
             textStyle: CoconutTypography.body3_12.setColor(context.coconutColors.primaryText),
             onTap: () async {
-              final textToCopy = _viewModel.generateTransactionBill(
-                btcPriceStr,
-                priceSourceStr,
-                fiatAmountStr,
-                btcAmountStr,
-                billCreatedAt,
-                premiumRateStr,
-                premiumAmountStr,
-                premiumSatsStr,
-              );
-              await ClipboardCopyUtil.copyWithToast(context, text: textToCopy);
+              await ClipboardCopyUtil.copyWithToast(context, text: copyText);
             },
           ),
           CoconutLayout.spacing_200h,
@@ -1187,29 +1163,37 @@ class _P2PCalculatorScreenState extends State<P2PCalculatorScreen> with TickerPr
                 height: usableHeight,
                 child: Stack(
                   children: [
-                    SingleChildScrollView(
+                    // 상자 스크롤(SingleChildScrollView)은 내용을 다시 배치할 때 당겨진 위치를 끝으로 붙인다.
+                    // 시세가 올 때마다 계산 결과가 바뀌므로 슬리버 스크롤로 당김을 유지한다.
+                    CustomScrollView(
                       controller: _scrollController,
-                      child: Container(
-                        width: MediaQuery.sizeOf(context).width,
-                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CoconutLayout.spacing_400h,
-                            AnimatedSize(
-                              duration: const Duration(milliseconds: 300),
-                              curve: Curves.easeInOut,
-                              alignment: Alignment.topCenter,
-                              child: SizedBox(
-                                height: viewModel.isOfflineMode ? 0 : null,
-                                child: _buildPriceHeader(isVisible: !viewModel.isOfflineMode),
-                              ),
+                      // 키보드가 닫혀 스크롤 범위가 줄면 상자 스크롤처럼 끝에 붙인다(앱 기본 physics에는 없다).
+                      physics: const _KeepInRangeScrollPhysics(),
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Container(
+                            width: MediaQuery.sizeOf(context).width,
+                            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CoconutLayout.spacing_400h,
+                                AnimatedSize(
+                                  duration: const Duration(milliseconds: 300),
+                                  curve: Curves.easeInOut,
+                                  alignment: Alignment.topCenter,
+                                  child: SizedBox(
+                                    height: viewModel.isOfflineMode ? 0 : null,
+                                    child: _buildPriceHeader(isVisible: !viewModel.isOfflineMode),
+                                  ),
+                                ),
+                                _buildCalculatorCards(viewModel, usableHeight),
+                                CoconutLayout.spacing_2500h,
+                              ],
                             ),
-                            _buildCalculatorCards(viewModel, usableHeight),
-                            CoconutLayout.spacing_2500h,
-                          ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                     _buildKeyboardToolbar(),
                   ],
@@ -2061,5 +2045,35 @@ class _CopyableTextState extends State<_CopyableText> {
         ),
       ),
     );
+  }
+}
+
+/// 범위 유지 physics는 관성 스크롤이나 튕김처럼 움직이는 중에는 위치를 맞추지 않는다.
+/// 그래서 그때 키보드가 닫혀 범위가 줄면 본문 아래에 빈 곳이 커진다.
+/// 움직이는 중에도 맨 아래와의 거리를 지키게 맞추고, 위쪽 당김은 그대로 둬서 시세 갱신으로 튀지 않게 한다.
+class _KeepInRangeScrollPhysics extends RangeMaintainingScrollPhysics {
+  const _KeepInRangeScrollPhysics({super.parent});
+
+  @override
+  _KeepInRangeScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      _KeepInRangeScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    final pixels = super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
+    );
+    if (oldPosition.pixels < oldPosition.minScrollExtent) return pixels;
+    // 범위 안이면 줄어든 끝을 넘지 않고, 아래로 넘쳐 튕기는 중이면 넘친 만큼만 남긴다.
+    final overBottom = math.max(0.0, oldPosition.pixels - oldPosition.maxScrollExtent);
+    return math.min(pixels, newPosition.maxScrollExtent + overBottom);
   }
 }

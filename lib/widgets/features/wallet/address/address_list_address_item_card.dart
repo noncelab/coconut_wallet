@@ -2,6 +2,7 @@ import 'package:coconut_design_system/coconut_design_system.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
+import 'package:coconut_wallet/widgets/common/icon/glow_dot.dart';
 import 'package:flutter/cupertino.dart';
 
 class AddressItemCard extends StatelessWidget {
@@ -13,6 +14,9 @@ class AddressItemCard extends StatelessWidget {
   final bool isWatched;
   final int? balanceInSats;
   final BitcoinUnit currentUnit;
+
+  /// 받을 예정인 주소면 사용 여부 대신 보여 줄 표시
+  final String? pendingLabel;
   const AddressItemCard({
     super.key,
     required this.onPressed,
@@ -22,6 +26,7 @@ class AddressItemCard extends StatelessWidget {
     required this.isWatched,
     required this.currentUnit,
     this.balanceInSats,
+    this.pendingLabel,
   });
 
   @override
@@ -50,7 +55,7 @@ class AddressItemCard extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (isWatched) ...[_WatchedGlowDot(color: context.coconutColors.success), const SizedBox(width: 4)],
+                  if (isWatched) ...[GlowDot(color: context.coconutColors.success), const SizedBox(width: 4)],
                   Text(
                     index,
                     style: CoconutTypography.caption_10
@@ -98,7 +103,7 @@ class AddressItemCard extends StatelessWidget {
                   color: context.coconutColors.surfaceInfoChip,
                 ),
                 child: Text(
-                  isUsed ? t.status_used : t.status_unused,
+                  pendingLabel ?? (isUsed ? t.status_used : t.status_unused),
                   style: CoconutTypography.caption_10.setColor(
                     isUsed ? context.coconutColors.accentForeground : context.coconutColors.secondaryText,
                   ),
@@ -108,55 +113,6 @@ class AddressItemCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _WatchedGlowDot extends StatefulWidget {
-  final Color color;
-  const _WatchedGlowDot({required this.color});
-
-  @override
-  State<_WatchedGlowDot> createState() => _WatchedGlowDotState();
-}
-
-class _WatchedGlowDotState extends State<_WatchedGlowDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final t = _controller.value;
-        return Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(
-            color: widget.color,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: widget.color.withValues(alpha: 0.2 + 0.4 * t),
-                blurRadius: 1 + 3 * t,
-                spreadRadius: 0.5 + 1.5 * t,
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

@@ -33,6 +33,7 @@ class UtxoOrderDropdown extends StatelessWidget {
                 CoconutPulldownMenuItem(title: UtxoOrder.byAmountAsc.text),
                 CoconutPulldownMenuItem(title: UtxoOrder.byTimestampDesc.text),
                 CoconutPulldownMenuItem(title: UtxoOrder.byTimestampAsc.text),
+                CoconutPulldownMenuItem(title: UtxoOrder.byAddressIndexAsc.text),
               ],
               backgroundColor: context.coconutColors.pulldownMenuBackground,
               shadowColor: context.coconutColors.shadowDefault,
@@ -60,6 +61,11 @@ class UtxoOrderDropdown extends StatelessWidget {
                       onOptionSelected(UtxoOrder.byTimestampAsc);
                     }
                     break;
+                  case 4: // 주소 순번순
+                    if (activeOption != UtxoOrder.byAddressIndexAsc) {
+                      onOptionSelected(UtxoOrder.byAddressIndexAsc);
+                    }
+                    break;
                 }
               },
               selectedIndex: _getIndexBySelectedFilter(),
@@ -79,6 +85,8 @@ class UtxoOrderDropdown extends StatelessWidget {
         return 2;
       case UtxoOrder.byTimestampAsc:
         return 3;
+      case UtxoOrder.byAddressIndexAsc:
+        return 4;
     }
   }
 }

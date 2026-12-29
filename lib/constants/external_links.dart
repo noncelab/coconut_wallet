@@ -5,6 +5,9 @@ const MIT_LICENSE_URL = 'https://mit-license.org';
 
 /// COCONUT_WALLET Github Address
 const GITHUB_URL_WALLET = 'https://github.com/noncelab/coconut_wallet';
+const BARK_SOURCE_URL = 'https://gitlab.com/ark-bitcoin/bark';
+const SECOND_COMMUNITY_URL = 'https://community.second.tech';
+const SECOND_WEBSITE_URL = 'https://second.tech';
 const GITHUB_URL_VAULT = 'https://github.com/noncelab/coconut_vault';
 const GITHUB_URL_COCONUT_LIBRARY = 'https://github.com/noncelab/coconut_lib';
 

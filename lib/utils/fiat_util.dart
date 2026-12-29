@@ -1,11 +1,15 @@
 import 'package:coconut_wallet/config/number_format_config.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/extensions/int_extensions.dart';
-import 'package:coconut_wallet/utils/balance_format_util.dart';
 
 class FiatUtil {
+  static final _satsPerBitcoin = BigInt.from(100000000);
+
+  /// 법정화폐 정수 단위로 반올림한다(0.5는 0에서 먼 쪽으로). 사토시 × 시세가 64비트를 넘을 수 있어 BigInt로 계산한다.
   static int calculateFiatAmount(int satoshiAmount, int exchangeRate) {
-    return (UnitUtil.convertSatoshiToBitcoin(satoshiAmount) * exchangeRate).toInt();
+    final product = BigInt.from(satoshiAmount) * BigInt.from(exchangeRate);
+    final rounded = (product.abs() + (_satsPerBitcoin >> 1)) ~/ _satsPerBitcoin;
+    return (product.isNegative ? -rounded : rounded).toInt();
   }
 
   /// 통화 최소단위(minor unit, 예: cent) 정수를 통화별 표시 형식의 문자열로 변환한다.

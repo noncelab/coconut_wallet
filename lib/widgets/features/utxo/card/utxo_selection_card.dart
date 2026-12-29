@@ -106,14 +106,35 @@ class UtxoSelectionCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  Visibility(
-                    visible: utxoTags?.isNotEmpty == true,
-                    child: Container(
-                      margin: const EdgeInsets.only(top: 4),
-                      child: Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        children: List.generate(utxoTags?.length ?? 0, (index) {
+                  Container(
+                    margin: const EdgeInsets.only(top: 4),
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        if (utxo.isChange)
+                          IntrinsicWidth(
+                            child: CoconutChip(
+                              minWidth: chipMinWidth,
+                              color: colors.surfaceInfoChip,
+                              borderColor: colors.surfaceInfoChip,
+                              label: t.change,
+                              labelSize: chipLabelSize,
+                              labelColor: colors.primaryText,
+                            ),
+                          ),
+                        IntrinsicWidth(
+                          key: const ValueKey('utxo_selection_card_address_index'),
+                          child: CoconutChip(
+                            minWidth: chipMinWidth,
+                            color: colors.surfaceInfoChip,
+                            borderColor: colors.surfaceInfoChip,
+                            label: t.address_list_screen.address_index(index: utxo.addressIndex),
+                            labelSize: chipLabelSize,
+                            labelColor: colors.primaryText,
+                          ),
+                        ),
+                        ...List.generate(utxoTags?.length ?? 0, (index) {
                           Color foregroundColor = tagColorPalette[utxoTags?[index].colorIndex ?? 0];
                           return IntrinsicWidth(
                             child: CoconutChip(
@@ -126,7 +147,7 @@ class UtxoSelectionCard extends StatelessWidget {
                             ),
                           );
                         }),
-                      ),
+                      ],
                     ),
                   ),
                 ],

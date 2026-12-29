@@ -5,7 +5,7 @@ import 'package:coconut_wallet/analytics/wallet_add_analytics.dart';
 import 'package:coconut_wallet/app/router/app_route_names.dart';
 import 'package:coconut_wallet/app/router/route_args.dart';
 import 'package:coconut_wallet/ccos/open_store/coconut_open_store_navigation.dart';
-import 'package:coconut_wallet/constants/external_links.dart';
+import 'package:coconut_wallet/utils/locale_util.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/model/feature/feature_item.dart';
 import 'package:coconut_wallet/model/feature/feature_navigation_target.dart';
@@ -206,7 +206,7 @@ List<FeatureItem> builtinFeatures() {
       launch: (context, _) => AppSettingsScreen.open(context, AppSettingsTarget.language),
       label: () => _subLabels.app_settings_language,
       search: () => _search.app_settings_language,
-      keywords: const ['한국어', 'English', '日本語', 'Español', 'Deutsch', 'ไทย'],
+      keywords: const ['한국어', 'English', '日本語', 'Español', 'Deutsch', 'ไทย', 'Bahasa Indonesia'],
     ),
     _sub(
       FeatureIds.appSettings,
@@ -221,6 +221,13 @@ List<FeatureItem> builtinFeatures() {
       launch: (context, _) => AppSettingsScreen.open(context, AppSettingsTarget.numberFormat),
       label: () => t.settings_screen.number_format,
       search: () => _search.app_settings_number_format,
+    ),
+    _sub(
+      FeatureIds.appSettings,
+      'default_fee_priority',
+      launch: (context, _) => AppSettingsScreen.open(context, AppSettingsTarget.defaultFeeLevel),
+      label: () => t.settings_screen.default_fee_priority,
+      search: () => _search.app_settings_default_fee_priority,
     ),
     _sub(
       FeatureIds.appSettings,
@@ -460,17 +467,21 @@ List<FeatureItem> builtinFeatures() {
       iconPath: FeatureShortcutIconPath.tutorial,
       localizedKeywords: () => _keywords(_search.tutorial),
       launch:
-          (context, _) =>
-              launchURL(context, TUTORIAL_URL, destination: ExternalLinkDestination.tutorial, openInApp: true),
+          (context, _) => launchURL(
+            context,
+            tutorialUrlFor(LocaleSettings.currentLocale),
+            destination: ExternalLinkDestination.tutorial,
+            openInApp: true,
+          ),
     ),
     FeatureItem(
       id: FeatureIds.openStore,
       label: () => _labels.open_store,
       shortLabel: () => _labels.open_store_short,
-      iconPath: BrandIconPath.coconutPlanet,
+      iconPath: FeatureShortcutIconPath.openStore,
       keywords: const ['CCOS'],
       localizedKeywords: () => _keywords(_search.open_store),
-      launch: (context, _) => openCoconutOpenStoreIntroScreen(context),
+      launch: (context, _) => openCoconutOpenStore(context),
     ),
     FeatureItem(
       id: FeatureIds.walletDetail,

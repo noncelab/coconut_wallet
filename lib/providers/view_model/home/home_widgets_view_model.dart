@@ -14,6 +14,8 @@ import 'package:coconut_wallet/services/home/home_widget_math.dart';
 import 'package:coconut_wallet/utils/fiat_util.dart';
 import 'package:coconut_wallet/utils/transaction_util.dart';
 import 'package:coconut_wallet/utils/utxo_tier_theme.dart';
+import 'package:coconut_wallet/providers/node_provider/transaction/transaction_record_service.dart'
+    show spendsCounterpartyInputs;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show Color;
 import 'package:tuple/tuple.dart';
@@ -285,7 +287,8 @@ class HomeWidgetsViewModel extends ChangeNotifier {
       if (isFakeBalance) {
         return HomeWidgetMath.fakeRecentTransactions(
           seed: HomeWidgetMath.seed(['recent', ...ids]),
-          now: today,
+          // 캐시는 노드 알림마다 비워진다. 지금 시각을 기준으로 하면 다시 계산할 때마다 시각이 밀려 목록이 깜빡이므로 오늘 0시를 기준으로 한다
+          now: DateTime(today.year, today.month, today.day),
           wallets: [for (final id in ids) (walletId: id, walletName: names[id] ?? '', balance: balanceOf(id))],
         );
       }
@@ -300,6 +303,10 @@ class HomeWidgetsViewModel extends ChangeNotifier {
               type: tx.transactionType,
               status: TransactionUtil.getStatus(tx),
               txHash: tx.transactionHash,
+              isPayjoin: spendsCounterpartyInputs(
+                tx.inputAddressList.map((input) => input.address),
+                isOurs: (address) => _walletProvider.containsAddress(id, address),
+              ),
             ),
       ];
       bool pending(HomeRecentTransaction tx) =>

@@ -13,6 +13,11 @@ import 'package:coconut_wallet/utils/transaction_util.dart';
 import 'package:coconut_wallet/widgets/common/buttons/shrink_animation_button.dart';
 import 'package:coconut_wallet/widgets/common/icon/transaction_status_gradient_mask.dart';
 import 'package:flutter/material.dart';
+import 'package:coconut_wallet/providers/node_provider/transaction/transaction_record_service.dart'
+    show spendsCounterpartyInputs;
+import 'package:coconut_wallet/providers/wallet_provider.dart';
+import 'package:provider/provider.dart';
+
 import 'package:flutter_svg/svg.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 
@@ -99,7 +104,35 @@ class TransactionItemCard extends StatelessWidget {
               colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
             );
 
-    final label = Text(statusString, style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText));
+    final text = Text(statusString, style: CoconutTypography.body2_14.setColor(context.coconutColors.primaryText));
+    final walletProvider = context.read<WalletProvider>();
+    final isPayjoin = spendsCounterpartyInputs(
+      tx.inputAddressList.map((input) => input.address),
+      isOurs: (address) => walletProvider.containsAddress(id, address),
+    );
+    final Widget label =
+        isPayjoin
+            ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: text),
+                CoconutLayout.spacing_100w,
+                Transform.translate(
+                  offset: const Offset(0, -1),
+                  child: CoconutChip(
+                    key: const ValueKey('tx-item-payjoin'),
+                    color: context.coconutColors.surfaceInfoChip,
+                    borderColor: context.coconutColors.surfaceInfoChip,
+                    label: t.payjoin.tx.badge,
+                    labelSize: 10,
+                    labelColor: context.coconutColors.primaryText,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    minWidth: 0,
+                  ),
+                ),
+              ],
+            )
+            : text;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [icon, CoconutLayout.spacing_200w, if (boundedLabel) Expanded(child: label) else label],

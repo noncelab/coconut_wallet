@@ -4,6 +4,7 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/utils/address_util.dart';
 import 'package:coconut_wallet/utils/clipboard_copy_util.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 
@@ -21,6 +22,9 @@ class CopyTextContainer extends StatefulWidget {
   final bool isAddress;
   final EdgeInsets? padding;
 
+  /// 주면 화면 아래 토스트 대신 이 콜백으로 복사를 알린다. 누른 자리에서 바로 알려 줄 때 쓴다.
+  final VoidCallback? onCopied;
+
   const CopyTextContainer({
     super.key,
     required this.text,
@@ -35,6 +39,7 @@ class CopyTextContainer extends StatefulWidget {
     this.showButton = true,
     this.isAddress = false,
     this.padding,
+    this.onCopied,
   });
   @override
   State<CopyTextContainer> createState() => _CopyTextContainerState();
@@ -77,11 +82,14 @@ class _CopyTextContainerState extends State<CopyTextContainer> {
           _iconColor = colors.iconPrimary;
         });
 
-        await ClipboardCopyUtil.copyWithToast(
-          context,
-          text: widget.copyText ?? widget.text,
-          toastMessage: widget.toastMsg,
-        );
+        final text = widget.copyText ?? widget.text;
+        final onCopied = widget.onCopied;
+        if (onCopied == null) {
+          await ClipboardCopyUtil.copyWithToast(context, text: text, toastMessage: widget.toastMsg);
+          return;
+        }
+        await Clipboard.setData(ClipboardData(text: text));
+        onCopied();
       },
       onTapDown: (details) {
         setState(() {

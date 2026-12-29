@@ -336,5 +336,19 @@
       "Mempool",
       "RBF"
     ]
+  },
+  "Payjoin": {
+    "en": "Payjoin",
+    "content": "A payment the receiver helps build by adding one of their own coins. This breaks the assumption that all coins in a transaction belong to the sender, making it hard to tell who paid whom and how much.\n\nIn return, the receiver's coin is visible to the sender, and the sender pays the extra fee.",
+    "synonym": [
+      "P2EP",
+      "BIP-77",
+      "BIP-78"
+    ],
+    "related": [
+      "UTXO",
+      "Transaction",
+      "Transaction Fee"
+    ]
   }
 }

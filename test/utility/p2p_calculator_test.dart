@@ -137,6 +137,22 @@ void main() {
     });
   });
 
+  test('BTC 입력 시 계산서 프리미엄은 할증 전 시세를 기준으로 계산한다', () {
+    final model = createViewModel(btcPrice: 61314000)
+      ..setInputAssetType(InputAssetType.btc)
+      ..setPremiumRate(5);
+    const input = 100 * 100000000;
+    expect(model.calculate(input), 6437970000);
+    expect(model.calculateBillPremium(input), (306570000.0, 500000000));
+    model.setResultAmount(6437970000);
+    expect(model.calculateBillPremium(model.inputAmount!), (306570000.0, 500000000));
+  });
+
+  test('USD 입력 시 센트를 달러로 환산해 프리미엄을 계산한다', () {
+    final model = createViewModel(fiatCode: FiatCode.USD, btcPrice: 50000)..setPremiumRate(5);
+    expect(model.calculateBillPremium(12500), (6.25, 12500));
+  });
+
   group('editing the result preserves the selected premium equation', () {
     test('fiat input inverse divides by the discount instead of adding a premium', () {
       final model = createViewModel(btcPrice: 100000000);

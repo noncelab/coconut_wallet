@@ -44,8 +44,16 @@ class _ScriptSyncTestSetup {
     await ScriptSyncServiceMock.addressRepository.ensureAddressesInit(walletItemBase: testData.walletB);
   }
 
+  static void _routeServerLookups() {
+    final electrumService = ScriptSyncServiceMock.electrumService;
+    when(
+      electrumService.getTransactionFromServer(any, timeout: anyNamed('timeout')),
+    ).thenAnswer((call) => electrumService.getTransaction(call.positionalArguments[0] as String));
+  }
+
   static void setupMockElectrumService(_ScriptSyncTestData testData) {
     final electrumService = ScriptSyncServiceMock.electrumService;
+    _routeServerLookups();
 
     when(electrumService.getHistory(any, any)).thenAnswer(
       (_) async => [GetTxHistoryRes(height: _TestConstants.blockHeight, txHash: testData.mockTx.transactionHash)],
@@ -96,6 +104,7 @@ class _ScriptSyncTestSetup {
 
   // RBF-CPFP 테스트용 셋업
   static Future<void> setupRbfCpfpInitialEnvironment(_ScriptSyncTestData testData) async {
+    _routeServerLookups();
     setupNetworkAndSharedPrefs(testData);
     await setupLocalDatabase(testData);
     ScriptSyncServiceMock.utxoRepository.addAllUtxos(testData.walletA.id, [

@@ -6,14 +6,14 @@ class MnemonicInputSection extends StatelessWidget {
     required this.scrollController,
     required this.mnemonicInput,
     required this.passphraseOptions,
-    required this.walletNameField,
+    this.walletNameField,
     this.overlay,
   });
 
   final ScrollController scrollController;
   final Widget mnemonicInput;
   final Widget passphraseOptions;
-  final Widget walletNameField;
+  final Widget? walletNameField;
   final Widget? overlay;
 
   @override
@@ -30,8 +30,7 @@ class MnemonicInputSection extends StatelessWidget {
               mnemonicInput,
               const SizedBox(height: 28),
               passphraseOptions,
-              const SizedBox(height: 28),
-              walletNameField,
+              if (walletNameField != null) ...[const SizedBox(height: 28), walletNameField!],
             ],
           ),
         ),

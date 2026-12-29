@@ -36,8 +36,21 @@ class SingleTextFieldBottomSheet extends StatefulWidget {
     this.toggleDescription,
     this.initiallyEnabled = true,
     this.submitValidator,
+    this.controller,
+    this.onChanged,
+    this.belowField,
+    this.textOverlayBuilder,
+    this.textColor,
+    this.fieldPadding = const EdgeInsets.symmetric(horizontal: 16),
   });
 
+  final TextEditingController? controller;
+  final ValueChanged<String>? onChanged;
+  final Widget? belowField;
+  final CoconutTextOverlayBuilder? textOverlayBuilder;
+  final Color? textColor;
+  // A prefix that brings its own room before the text passes a left padding of 0.
+  final EdgeInsets fieldPadding;
   final String? originalText;
   final void Function(String) onComplete;
   final String placeholder;
@@ -220,7 +233,9 @@ class SingleTextFieldBottomSheet extends StatefulWidget {
 }
 
 class _SingleTextFieldBottomSheetState extends State<SingleTextFieldBottomSheet> {
-  final TextEditingController _controller = TextEditingController();
+  TextEditingController? _internalController;
+  TextEditingController get _controller =>
+      widget.controller ?? (_internalController ??= TextEditingController(text: widget.originalText));
   final FocusNode _focusNode = FocusNode();
 
   String _updateText = '';
@@ -245,10 +260,16 @@ class _SingleTextFieldBottomSheetState extends State<SingleTextFieldBottomSheet>
 
   void _clearField() {
     _controller.clear();
+    _onChanged('');
+  }
+
+  void _onChanged(String text) {
+    if (_updateText == text && _errorText == null) return;
     setState(() {
-      _updateText = '';
+      _updateText = text;
       _errorText = null;
     });
+    widget.onChanged?.call(text);
   }
 
   void _setEnabled(bool value) {
@@ -266,9 +287,8 @@ class _SingleTextFieldBottomSheetState extends State<SingleTextFieldBottomSheet>
   @override
   void initState() {
     super.initState();
-    _updateText = widget.originalText ?? '';
+    _updateText = _controller.text;
     _isEnabled = widget.initiallyEnabled;
-    _controller.text = _updateText;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _controller.selection = TextSelection.fromPosition(TextPosition(offset: _controller.text.length));
@@ -284,7 +304,7 @@ class _SingleTextFieldBottomSheetState extends State<SingleTextFieldBottomSheet>
 
   @override
   void dispose() {
-    _controller.dispose();
+    _internalController?.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -296,6 +316,7 @@ class _SingleTextFieldBottomSheetState extends State<SingleTextFieldBottomSheet>
       setState(() => _errorText = errorText);
       return;
     }
+    if (!_isCompleteButtonEnabled) return;
 
     FocusScope.of(context).unfocus();
     widget.onComplete(trimmed);
@@ -312,13 +333,11 @@ class _SingleTextFieldBottomSheetState extends State<SingleTextFieldBottomSheet>
     final field = CoconutTextField(
       controller: _controller,
       focusNode: _focusNode,
-      onChanged:
-          (_) => setState(() {
-            _updateText = _controller.text;
-            _errorText = null;
-          }),
+      onChanged: _onChanged,
+      textColor: widget.textColor,
+      textOverlayBuilder: widget.textOverlayBuilder,
       height: 54,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: widget.fieldPadding,
       textInputType: widget.keyboardType,
       textInputFormatter: formatters,
       placeholderText: widget.placeholder,
@@ -381,6 +400,7 @@ class _SingleTextFieldBottomSheetState extends State<SingleTextFieldBottomSheet>
           const SizedBox(height: 16),
         ],
         IgnorePointer(ignoring: !_isEnabled, child: Opacity(opacity: _isEnabled ? 1 : 0.4, child: field)),
+        if (widget.belowField != null) widget.belowField!,
       ],
     );
 

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:coconut_wallet/constants/icon_path.dart';
+import 'package:coconut_wallet/enums/transaction_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/feature/feature_item.dart';
 import 'package:coconut_wallet/services/feature/feature_registry.dart';
@@ -113,7 +114,7 @@ void main() {
     expect(item.shortcutEligible, isFalse);
     expect(item.category, isNull);
     expect(item.context, FeatureContext.none);
-    expect(item.iconPath, BrandIconPath.coconutPlanet);
+    expect(item.iconPath, FeatureShortcutIconPath.openStore);
     expect(registry.byId(FeatureIds.appSettings)!.iconPath, FeatureSettingsIconPath.settings);
     expect(registry.byId(FeatureIds.tutorial)!.iconPath, FeatureShortcutIconPath.tutorial);
     expect(registry.byId(FeatureIds.walletDetail)!.iconPath, FeatureShortcutIconPath.walletDetail);
@@ -146,6 +147,7 @@ void main() {
       AppLocale.es: ['formato numérico', 'miles', 'decimales'],
       AppLocale.de: ['Zahlenformat', 'Tausendertrennzeichen', 'Dezimaltrennzeichen'],
       AppLocale.th: ['รูปแบบตัวเลข', 'หลักพัน', 'จุดทศนิยม'],
+      AppLocale.id: ['format angka', 'ribuan', 'desimal'],
     };
     for (final locale in AppLocale.values) {
       LocaleSettings.setLocaleSync(locale);
@@ -162,21 +164,43 @@ void main() {
     }
   });
 
-  test('Thai currency aliases lead to the currency setting in Thai', () {
-    LocaleSettings.setLocaleSync(AppLocale.th);
-    addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
-    for (final query in ['บาท', 'เงินบาท', 'THB', 'thb']) {
-      expect(registry.search(query).first.matchedItem.id, 'app_settings.fiat', reason: query);
-    }
-  });
-
-  test('ไทย leads to the language setting in every locale', () {
+  test('fee rate and speed labels find the fee priority setting in every locale', () {
     addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
     for (final locale in AppLocale.values) {
       LocaleSettings.setLocaleSync(locale);
-      expect(registry.search('ไทย').first.matchedItem.id, 'app_settings.language', reason: locale.languageCode);
+      for (final query in [t.fee_rate, ...TransactionFeeLevel.values.map((level) => level.text)]) {
+        final results = registry.search(query);
+        expect(
+          results.map((result) => result.matchedItem.id),
+          contains('app_settings.default_fee_priority'),
+          reason: '${locale.languageCode}: $query',
+        );
+      }
     }
   });
+
+  for (final (locale, queries) in [
+    (AppLocale.th, ['บาท', 'เงินบาท', 'THB', 'thb']),
+    (AppLocale.id, ['rupiah', 'Rupiah', 'IDR', 'idr', 'mata uang']),
+  ]) {
+    test('${locale.languageCode} currency aliases lead to the currency setting', () {
+      LocaleSettings.setLocaleSync(locale);
+      addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+      for (final query in queries) {
+        expect(registry.search(query).first.matchedItem.id, 'app_settings.fiat', reason: query);
+      }
+    });
+  }
+
+  for (final name in ['ไทย', 'Bahasa Indonesia']) {
+    test('$name leads to the language setting in every locale', () {
+      addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+      for (final locale in AppLocale.values) {
+        LocaleSettings.setLocaleSync(locale);
+        expect(registry.search(name).first.matchedItem.id, 'app_settings.language', reason: locale.languageCode);
+      }
+    });
+  }
 
   // develop(58dc46b80)의 검색 대상: THB의 부분 문자열이 기존 언어에서 통화 설정을 끼워 넣지 않아야 한다.
   const expectedMatches = {
@@ -184,7 +208,7 @@ void main() {
     AppLocale.en: {'t': 'theme', 'h': 'pin_change', 'b': 'biometrics', 'th': 'theme'},
     AppLocale.ja: {'t': 'unit', 'h': 'language', 'b': 'unit', 'th': null},
     AppLocale.es: {'t': 'theme', 'h': 'biometrics', 'b': 'pin', 'th': null},
-    AppLocale.de: {'t': 'number_format', 'h': 'theme', 'b': 'biometrics', 'th': 'ccos.ccos-feature-theme-coconut-pulp'},
+    AppLocale.de: {'t': 'theme', 'h': 'theme', 'b': 'biometrics', 'th': 'theme'},
   };
   for (final entry in expectedMatches.entries) {
     test('Thai currency aliases preserve ${entry.key.languageCode} search matches', () {

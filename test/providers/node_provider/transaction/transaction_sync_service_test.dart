@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/model/node/script_status.dart';
+import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/wallet/singlesig_wallet_item.dart';
 import 'package:coconut_wallet/providers/node_provider/state/node_state_manager.dart';
 import 'package:coconut_wallet/providers/node_provider/subscription/script_callback_service.dart';
@@ -9,6 +12,7 @@ import 'package:coconut_wallet/providers/node_provider/transaction/transaction_r
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/address_repository.dart';
 import 'package:coconut_wallet/repository/realm/model/coconut_wallet_model.dart';
+import 'package:coconut_wallet/repository/realm/service/realm_id_service.dart';
 import 'package:coconut_wallet/repository/realm/transaction_repository.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/services/electrum_service.dart';
@@ -233,6 +237,9 @@ void main() {
       );
       when(electrumService.getTransaction(mockTx.transactionHash)).thenAnswer((_) async => mockTx.serialize());
       when(
+        electrumService.getTransactionFromServer(mockTx.transactionHash, timeout: anyNamed('timeout')),
+      ).thenAnswer((_) async => mockTx.serialize());
+      when(
         electrumService.getPreviousTransactions(any, existingTxList: anyNamed('existingTxList')),
       ).thenAnswer((_) async => [prevTx]);
 
@@ -241,7 +248,8 @@ void main() {
 
       // 검증
       verify(electrumService.getHistory(any, testAddress)).called(1);
-      verify(electrumService.getTransaction(mockTx.transactionHash)).called(2);
+      verify(electrumService.getTransaction(mockTx.transactionHash)).called(1);
+      verify(electrumService.getTransactionFromServer(mockTx.transactionHash)).called(1);
     });
 
     test('확인된 트랜잭션 처리를 올바르게 하는지 확인', () async {
@@ -363,6 +371,190 @@ void main() {
       expect(rbfHistories.length, 2);
       expect(rbfHistories.first.originalTransactionHash, prevTx.transactionHash);
       expect(rbfHistories.last.originalTransactionHash, prevTx.transactionHash);
+    });
+
+    test('a change output dropped as replaced comes back when the original transaction confirms', () async {
+      final boardingAddress = testWalletItem.walletBase.getAddress(9999);
+      final fundingTx = TransactionMock.createMockTransaction(toAddress: testAddress, amount: 1000000);
+      final original = TransactionMock.createMockTransaction(
+        toAddress: boardingAddress,
+        amount: 900000,
+        inputTransactionHash: fundingTx.transactionHash,
+        change: (amount: 45774, address: testAddress),
+      );
+      final conflicting = TransactionMock.createMockTransaction(
+        toAddress: boardingAddress,
+        amount: 890000,
+        inputTransactionHash: fundingTx.transactionHash,
+        change: (amount: 49848, address: testAddress),
+      );
+      await transactionRepository.addAllTransactions(testWalletId, [
+        TransactionMock.createConfirmedTransactionRecord(transactionHash: fundingTx.transactionHash),
+        TransactionMock.createUnconfirmedTransactionRecord(transactionHash: original.transactionHash),
+      ]);
+      realmManager.realm.write(() {
+        realmManager.realm.add(
+          UtxoMock.createRbfableUtxo(
+            walletId: testWalletId,
+            address: testAddress,
+            transactionHash: fundingTx.transactionHash,
+            spentByTransactionHash: original.transactionHash,
+          ),
+        );
+        realmManager.realm.add(
+          UtxoMock.createIncomingRealmUtxo(
+            walletId: testWalletId,
+            address: testAddress,
+            transactionHash: original.transactionHash,
+            index: 1,
+            amount: 45774,
+          ),
+        );
+      });
+      for (final tx in [original, conflicting]) {
+        when(electrumService.getTransaction(tx.transactionHash)).thenAnswer((_) async => tx.serialize());
+      }
+      when(
+        electrumService.getPreviousTransactions(any, existingTxList: anyNamed('existingTxList')),
+      ).thenAnswer((_) async => [fundingTx]);
+      when(
+        electrumService.getHistory(any, any),
+      ).thenAnswer((_) async => [GetTxHistoryRes(height: 0, txHash: conflicting.transactionHash)]);
+
+      await transactionSyncService.fetchScriptTransaction(testWalletItem, mockScriptStatus, now: now);
+      expect(
+        utxoRepository.getUtxoState(testWalletId, getUtxoId(original.transactionHash, 1)),
+        isNull,
+        reason: 'precondition: the original change is dropped as replaced',
+      );
+
+      await utxoRepository.addAllUtxos(testWalletId, [
+        UtxoState(
+          transactionHash: original.transactionHash,
+          index: 1,
+          amount: 45774,
+          derivationPath: mockScriptStatus.derivationPath,
+          blockHeight: 100,
+          to: testAddress,
+          timestamp: now,
+          status: UtxoStatus.unspent,
+        ),
+      ]);
+
+      final restored = utxoRepository.getUtxoState(testWalletId, getUtxoId(original.transactionHash, 1));
+      expect(restored?.status, UtxoStatus.unspent);
+    });
+
+    Future<({Transaction pending, Transaction second})> setUpPendingLookups() async {
+      final pending = TransactionMock.createMockTransaction(toAddress: testAddress, amount: 45774);
+      final second = TransactionMock.createMockTransaction(toAddress: testAddress, amount: 49848);
+      final arrived = TransactionMock.createMockTransaction(toAddress: testAddress, amount: 10000);
+      await transactionRepository.addAllTransactions(testWalletId, [
+        TransactionMock.createUnconfirmedTransactionRecord(transactionHash: pending.transactionHash),
+        TransactionMock.createUnconfirmedTransactionRecord(transactionHash: second.transactionHash),
+      ]);
+      when(
+        electrumService.getTransactionFromServer(second.transactionHash, timeout: anyNamed('timeout')),
+      ).thenAnswer((_) async => second.serialize());
+      when(electrumService.getTransaction(arrived.transactionHash)).thenAnswer((_) async => arrived.serialize());
+      when(
+        electrumService.getTransactionFromServer(arrived.transactionHash, timeout: anyNamed('timeout')),
+      ).thenAnswer((_) async => arrived.serialize());
+      when(
+        electrumService.getPreviousTransactions(any, existingTxList: anyNamed('existingTxList')),
+      ).thenAnswer((_) async => []);
+      when(
+        electrumService.getHistory(any, any),
+      ).thenAnswer((_) async => [GetTxHistoryRes(height: 0, txHash: arrived.transactionHash)]);
+      return (pending: pending, second: second);
+    }
+
+    bool recorded(Transaction tx) =>
+        transactionRepository.getTransactionRecord(testWalletId, tx.transactionHash) != null;
+
+    for (final (name, error, kept) in [
+      ('a lost connection', 'Can not connect to the server. Please connect and try again.', true),
+      ('an Electrum not-found reply', {'code': 2, 'message': 'No such mempool or blockchain transaction.'}, false),
+    ]) {
+      test('a pending transaction record is ${kept ? 'kept' : 'removed'} after $name', () async {
+        final txs = await setUpPendingLookups();
+        when(
+          electrumService.getTransactionFromServer(txs.pending.transactionHash, timeout: anyNamed('timeout')),
+        ).thenAnswer((_) async => throw error);
+
+        await transactionSyncService.fetchScriptTransaction(testWalletItem, mockScriptStatus, now: now);
+
+        expect(recorded(txs.pending), kept);
+        verifyNever(electrumService.getTransaction(txs.pending.transactionHash));
+      });
+    }
+
+    test('a timed-out pending lookup is asked once more with a longer wait', () async {
+      final txs = await setUpPendingLookups();
+      when(
+        electrumService.getTransactionFromServer(txs.pending.transactionHash),
+      ).thenAnswer((_) async => throw TimeoutException('slow network'));
+      when(
+        electrumService.getTransactionFromServer(txs.pending.transactionHash, timeout: const Duration(seconds: 30)),
+      ).thenAnswer((_) async => txs.pending.serialize());
+
+      await transactionSyncService.fetchScriptTransaction(testWalletItem, mockScriptStatus, now: now);
+
+      expect(recorded(txs.pending), isTrue);
+      verify(electrumService.getTransactionFromServer(txs.second.transactionHash)).called(1);
+    });
+
+    test('a second timeout keeps the records and stops checking the rest until the next sync', () async {
+      final txs = await setUpPendingLookups();
+      final hashes = [txs.pending.transactionHash, txs.second.transactionHash];
+      when(
+        electrumService.getTransactionFromServer(argThat(isIn(hashes)), timeout: anyNamed('timeout')),
+      ).thenAnswer((_) async => throw TimeoutException('slow network'));
+
+      await transactionSyncService.fetchScriptTransaction(testWalletItem, mockScriptStatus, now: now);
+
+      expect((recorded(txs.pending), recorded(txs.second)), (true, true));
+      verify(electrumService.getTransactionFromServer(argThat(isIn(hashes)))).called(1);
+      verify(
+        electrumService.getTransactionFromServer(argThat(isIn(hashes)), timeout: const Duration(seconds: 30)),
+      ).called(1);
+      verifyNever(electrumService.getTransaction(argThat(isIn(hashes))));
+    });
+
+    test('a coin spent by a confirmed transaction stays deleted when a stale listing still shows it', () async {
+      final fundingTx = TransactionMock.createMockTransaction(toAddress: testAddress, amount: 1000000);
+      final spending = TransactionMock.createMockTransaction(
+        toAddress: testWalletItem.walletBase.getAddress(9999),
+        amount: 990000,
+        inputTransactionHash: fundingTx.transactionHash,
+      );
+      realmManager.realm.write(() {
+        realmManager.realm.add(
+          UtxoMock.createMockUtxo(
+            walletId: testWalletId,
+            address: testAddress,
+            transactionHash: fundingTx.transactionHash,
+            blockHeight: 100,
+            status: UtxoStatus.unspent,
+          ),
+        );
+      });
+
+      await utxoRepository.deleteUtxosByTransaction(testWalletId, spending);
+      await utxoRepository.addAllUtxos(testWalletId, [
+        UtxoState(
+          transactionHash: fundingTx.transactionHash,
+          index: 0,
+          amount: 1000000,
+          derivationPath: mockScriptStatus.derivationPath,
+          blockHeight: 100,
+          to: testAddress,
+          timestamp: now,
+          status: UtxoStatus.unspent,
+        ),
+      ]);
+
+      expect(utxoRepository.getUtxoState(testWalletId, getUtxoId(fundingTx.transactionHash, 0)), isNull);
     });
 
     test('outgoing RBF cleanup removes the immediate predecessor and keeps replacement outputs', () async {

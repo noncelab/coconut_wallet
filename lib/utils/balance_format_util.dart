@@ -1,12 +1,15 @@
 import 'dart:math';
 
 import 'package:coconut_wallet/config/number_format_config.dart';
+import 'package:coconut_wallet/constants/consensus_constants.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/extensions/int_extensions.dart';
 import 'package:coconut_wallet/extensions/string_extensions.dart';
 import 'package:decimal/decimal.dart';
 
 class UnitUtil {
+  static int? satsInRange(int? value) => value != null && value >= 0 && value <= kMaxSupplySats ? value : null;
+
   static double convertSatoshiToBitcoin(int satoshi) {
     return double.parse(convertSatoshiToBitcoinString(satoshi));
   }

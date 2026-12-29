@@ -138,6 +138,7 @@ void main() {
               SingleButton(
                 title: title,
                 subtitle: value,
+                verticalSubtitleWhenNarrow: true,
                 enableShrinkAnim: true,
                 animationEndValue: .97,
                 onPressed: () => taps++,
@@ -168,18 +169,19 @@ void main() {
             'trailing_inset': bounds.right - arrowRect.right,
             'taps': taps,
           });
-          expect(gap, greaterThanOrEqualTo(7.99));
+          final stacked = valueRect.top >= titleRect.bottom - .01;
+          if (stacked) {
+            expect(valueRect.left, closeTo(titleRect.left, .01));
+          } else {
+            expect(gap, greaterThanOrEqualTo(7.99));
+          }
           expect(
             bounds.right - arrowRect.right,
             closeTo(21, .01),
             reason: 'the arrow stays at the existing 20px padding plus 1px button border',
           );
-          expect(
-            titleRect.overlaps(Rect.fromLTRB(titleRect.left, valueRect.top, titleRect.right, valueRect.bottom)),
-            isTrue,
-          );
-          expect(titlePaintedFont, greaterThanOrEqualTo(titleFont - .01));
-          expect(valuePaintedFont, greaterThanOrEqualTo(valueFont - .01));
+          expect(titlePaintedFont, closeTo(titleFont * scale, .01));
+          expect(valuePaintedFont, closeTo(valueFont * scale, .01));
           expect(bounds.contains(titleRect.center), isTrue);
           expect(bounds.contains(valueRect.center), isTrue);
           expect(titleRect.width, greaterThan(0));

@@ -1,3 +1,4 @@
+import 'package:coconut_wallet/services/payjoin/payjoin_session_manager.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
 import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
@@ -101,6 +102,7 @@ void main() {
           InheritedProvider<NodeProvider>.value(value: _NodeProvider()),
           InheritedProvider<PreferenceProvider>.value(value: _PreferenceProvider()),
           InheritedProvider<UtxoTagProvider>.value(value: _UtxoTagProvider()),
+          InheritedProvider<PayjoinSessionManager>.value(value: _PayjoinSessions()),
           Provider<AnalyticsService>.value(value: AnalyticsService(null, true)),
         ],
         child: MaterialApp(
@@ -172,4 +174,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TaprootSetupScreen), findsOneWidget);
   });
+}
+
+class _PayjoinSessions extends ChangeNotifier implements PayjoinSessionManager {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

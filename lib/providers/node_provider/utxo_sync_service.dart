@@ -32,6 +32,8 @@ class UtxoSyncService {
     return _utxoRepository.restorePendingUtxoLocks(walletId);
   }
 
+  Set<String> getReservedAddresses(int walletId) => _utxoRepository.getReservedUtxos(walletId).map((u) => u.to).toSet();
+
   /// 스크립트의 UTXO를 조회하고 업데이트합니다.
   /// TransactionRecord 데이터를 사용하므로 트랜잭션 fetch 이후 호출되어야 합니다.
   Future<void> fetchScriptUtxo(
@@ -39,10 +41,38 @@ class UtxoSyncService {
     ScriptStatus scriptStatus, {
     bool inBatchProcess = false,
   }) async {
-    // UTXO 목록 조회
+    final number = _utxoRepository.getReservationNumber(walletItem.id);
+    final epoch = _electrumService.observationEpoch;
+    final endedBefore = DateTime.now().subtract(const Duration(seconds: 60));
     final utxos = await fetchUtxoStateList(walletItem, scriptStatus);
-
-    await _utxoRepository.addAllUtxos(walletItem.id, utxos);
+    final releasable = <String, String>{};
+    final listed = utxos.map((u) => u.utxoId).toSet();
+    final reserved = _utxoRepository.getReservedUtxos(walletItem.id).where((u) => u.to == scriptStatus.address);
+    for (final input in reserved) {
+      if (!listed.contains(input.utxoId)) continue;
+      final aged = _utxoRepository
+          .getLocalSpenders(walletItem.id, input)
+          .every(
+            (txid) => _utxoRepository.broadcastEndedBefore(
+              walletItem.id,
+              txid,
+              endedBefore,
+              recoverInterrupted: !_electrumService.broadcastsByTxid.containsKey(txid),
+            ),
+          );
+      if (aged) {
+        releasable[getRealmUtxoId(walletItem.id, input.transactionHash, input.index)] = input.spentByTransactionHash!;
+      }
+    }
+    await _utxoRepository.addAllUtxos(
+      walletItem.id,
+      utxos,
+      release: (
+        number: number,
+        outpoints: releasable,
+        current: () => epoch == _electrumService.observationEpoch && _electrumService.broadcastsInFlight == 0,
+      ),
+    );
 
     if (!inBatchProcess) {
       await restorePendingUtxoLocks(walletItem.id);
@@ -105,7 +135,7 @@ class UtxoSyncService {
     } catch (e, stackTrace) {
       Logger.error('Failed to get UTXO list - [${scriptStatus.derivationPath}-${scriptStatus.address}}] $e');
       Logger.error('Stack trace: $stackTrace');
-      return [];
+      rethrow;
     }
   }
 
@@ -204,14 +234,23 @@ class UtxoSyncService {
   }
 
   /// orphaned UTXO를 정리합니다.
-  Future<void> cleanupOrphanedUtxos(WalletItemBase walletItem) async {
-    final pendingUtxos = _utxoRepository.getUtxoStateList(walletItem.id).where((utxo) => utxo.isPending).toList();
+  Future<void> cleanupOrphanedUtxos(WalletItemBase walletItem, {required Set<String> syncedAddresses}) async {
+    final pendingUtxos =
+        _utxoRepository
+            .getUtxoStateList(walletItem.id)
+            .where((utxo) => utxo.isPending)
+            .where((utxo) => utxo.status == UtxoStatus.incoming || syncedAddresses.contains(utxo.to))
+            .toList();
 
     final orphanUtxoSet = <UtxoState>{};
     for (final utxo in pendingUtxos) {
       if (utxo.status == UtxoStatus.outgoing && utxo.spentByTransactionHash != null) {
         final tx = _transactionRepository.getTransactionRecord(walletItem.id, utxo.spentByTransactionHash!);
-        if (tx == null || tx.blockHeight > 0) {
+        final parentMissing =
+            utxo.blockHeight == 0 &&
+            _transactionRepository.getTransactionRecord(walletItem.id, utxo.transactionHash) == null;
+        // 전송 기록의 부재만으로 입력을 지우지는 않지만, 생성 거래가 사라진 미확정 출력은 정리한다.
+        if (parentMissing || (tx != null && tx.blockHeight > 0)) {
           orphanUtxoSet.add(utxo);
         }
       } else if (utxo.status == UtxoStatus.incoming) {
@@ -223,7 +262,11 @@ class UtxoSyncService {
     }
 
     if (orphanUtxoSet.isNotEmpty) {
-      await _utxoRepository.deleteUtxoList(walletItem.id, orphanUtxoSet.map((utxo) => utxo.utxoId).toList());
+      await _utxoRepository.deleteUtxoList(
+        walletItem.id,
+        orphanUtxoSet.map((utxo) => utxo.utxoId).toList(),
+        preserveUnresolved: true,
+      );
     }
   }
 }

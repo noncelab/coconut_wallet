@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:mockito/mockito.dart';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
@@ -70,6 +71,10 @@ class ScriptSyncServiceMock {
     unsubscribedAddresses = [];
     subscribedAddresses = [];
     electrumService = MockElectrumService();
+    when(electrumService.observationEpoch).thenReturn(0);
+    when(electrumService.broadcastsInFlight).thenReturn(0);
+    when(electrumService.broadcastsByTxid).thenReturn({});
+
     stateManager = NodeStateManager(
       () {},
       StreamController<NodeSyncState>.broadcast(),

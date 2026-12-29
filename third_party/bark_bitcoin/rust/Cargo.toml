@@ -1,0 +1,36 @@
+[package]
+name = "bark_ffi_dart"
+description = "This is a simple wrapper crate which re-exports bark-ffi as needed for dart bindings."
+version = "0.9.3"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "cdylib"]
+name = "bark_ffi_dart"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+# bark-0.9.3
+bark-ffi = { git = "https://gitlab.com/ark-bitcoin/bark", rev = "cc63468c0fb84af6cceb68cfea2e2903dc55eeef", features = ["uniffi"] }
+uniffi = { version = "=0.31.2", features = ["cli"] }
+# v0.2.1+v0.31.2
+uniffi-dart = { git = "https://github.com/Uniffi-Dart/uniffi-dart", rev = "872dcacdaa2e0760d787dccec5ca9b2e55e71f55" }
+camino = "1.2"
+# COCONUT PATCH: logcat logger in src/lib.rs
+log = "0.4"
+
+[build-dependencies]
+uniffi = { version = "=0.31.2", features = ["build"] }
+# v0.2.1+v0.31.2
+uniffi-dart = { git = "https://github.com/Uniffi-Dart/uniffi-dart", rev = "872dcacdaa2e0760d787dccec5ca9b2e55e71f55", features = ["build"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+panic = "abort"

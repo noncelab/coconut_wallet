@@ -22,6 +22,7 @@ class InputAndShareOverlay extends StatefulWidget {
     this.shareButtonKey,
     this.scrollController,
     this.showBottomActions = true,
+    this.actionsEnabled = true,
     this.bottomButtonPadding = const EdgeInsets.only(left: 16, right: 16, bottom: 120, top: 40),
   });
 
@@ -31,7 +32,15 @@ class InputAndShareOverlay extends StatefulWidget {
   final GlobalKey? shareButtonKey;
   final ScrollController? scrollController;
   final bool showBottomActions;
+
+  /// false면 금액 입력과 공유하기를 흐리게 하고 누를 수 없게 한다
+  final bool actionsEnabled;
   final EdgeInsets bottomButtonPadding;
+
+  /// [context]가 이 오버레이의 본문 안에 있으면, 본문 아래쪽을 덮는 하단 버튼 영역(그라데이션 포함)의 높이.
+  /// 오버레이 밖이거나 하단 버튼을 숨겼으면 0이다.
+  static double coveredHeightOf(BuildContext context) =>
+      context.findAncestorStateOfType<_InputAndShareOverlayState>()?._bottomOverlayReservedHeight ?? 0;
 
   @override
   State<InputAndShareOverlay> createState() => _InputAndShareOverlayState();
@@ -179,7 +188,12 @@ class _InputAndShareOverlayState extends State<InputAndShareOverlay> with Widget
                       top: 0,
                       child: Container(
                         padding: bottomButtonPadding,
-                        child: Column(
+                        child: IgnorePointer(
+                          ignoring: !widget.actionsEnabled,
+                          child: AnimatedOpacity(
+                            opacity: widget.actionsEnabled ? 1 : 0.3,
+                            duration: const Duration(milliseconds: 200),
+                            child: Column(
                           children: [
                             AnimatedOpacity(
                               opacity: _showEnterAmountButton ? 1 : 0,
@@ -236,6 +250,8 @@ class _InputAndShareOverlayState extends State<InputAndShareOverlay> with Widget
                               ),
                             ),
                           ],
+                        ),
+                          ),
                         ),
                       ),
                     ),

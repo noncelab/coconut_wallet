@@ -7,6 +7,7 @@ enum AppSettingsTarget {
   language,
   theme,
   numberFormat,
+  defaultFeeLevel,
   utxoSelection,
   electrum,
   explorer,

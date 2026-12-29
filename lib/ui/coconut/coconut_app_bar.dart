@@ -13,6 +13,36 @@ import 'package:coconut_wallet/utils/system_chrome_util.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class CoconutAppBar {
+  /// 앱바 기본 높이
+  static const double defaultHeight = 56;
+
+  static Widget _title(String title, TextStyle style, {VoidCallback? onPressed, EdgeInsets padding = EdgeInsets.zero}) {
+    final fitted = LayoutBuilder(
+      builder: (context, constraints) {
+        final size = style.fontSize!;
+        final scale = MediaQuery.textScalerOf(context).scale(size) / size;
+        // At the base font size even a long wallet name stays legible and keeps its full semantics label.
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * (scale > 1 ? scale : 1)),
+            child:
+                onPressed == null
+                    ? Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: style)
+                    : CoconutUnderlinedButton(
+                      text: title,
+                      textStyle: style,
+                      onTap: onPressed,
+                      padding: padding,
+                      ellipsize: true,
+                    ),
+          ),
+        );
+      },
+    );
+    return onPressed == null ? Padding(padding: padding, child: fitted) : fitted;
+  }
+
   static AppBar build({
     required BuildContext context,
     String title = '',
@@ -44,23 +74,12 @@ class CoconutAppBar {
             : Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (onTitlePressed == null)
-                  Padding(
-                    padding: titlePadding,
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: CoconutTypography.body1_16.setColor(resolvedForegroundColor),
-                    ),
-                  )
-                else
-                  CoconutUnderlinedButton(
-                    text: title,
-                    onTap: onTitlePressed,
-                    padding: titlePadding,
-                    textStyle: CoconutTypography.body1_16,
-                  ),
+                _title(
+                  title,
+                  CoconutTypography.body1_16.setColor(resolvedForegroundColor),
+                  padding: titlePadding,
+                  onPressed: onTitlePressed,
+                ),
                 if (showSubLabel) ...[
                   const SizedBox(height: 3),
                   FittedBox(fit: BoxFit.scaleDown, child: subLabel ?? const SizedBox.shrink()),
@@ -90,7 +109,7 @@ class CoconutAppBar {
       key: entireWidgetKey,
       systemOverlayStyle:
           systemOverlayStyle ?? buildSystemBarStyle(backgroundColor: colors.background, brightness: brightness),
-      toolbarHeight: height ?? (isBottom ? 60 : 56),
+      toolbarHeight: height ?? (isBottom ? 60 : defaultHeight),
       title: titleWidget,
       scrolledUnderElevation: 0,
       centerTitle: true,
@@ -111,7 +130,7 @@ class CoconutAppBar {
         CoconutLayout.spacing_100w,
       ],
       flexibleSpace:
-          !isBottom && (backgroundColor == null || hasBackDropFilter)
+          hasBackDropFilter || (!isBottom && backgroundColor == null)
               ? ClipRect(
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
@@ -145,12 +164,7 @@ class CoconutAppBar {
       systemOverlayStyle: buildSystemBarStyle(backgroundColor: colors.background, brightness: brightness),
       title: Padding(
         padding: padding ?? const EdgeInsets.symmetric(horizontal: 20),
-        child: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: CoconutTypography.heading4_18.setColor(resolvedForegroundColor),
-        ),
+        child: _title(title, CoconutTypography.heading4_18.setColor(resolvedForegroundColor)),
       ),
       centerTitle: true,
       scrolledUnderElevation: 0,

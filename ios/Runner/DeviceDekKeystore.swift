@@ -1,6 +1,8 @@
 import Foundation
 import Security
 
+struct DeviceDekKeyNotFoundError: Error {}
+
 final class DeviceDekKeystore {
     private let tagPrefix = "onl.coconut.wallet.hot-wallet.device."
     private let algorithm = SecKeyAlgorithm.eciesEncryptionCofactorX963SHA256AESGCM
@@ -35,6 +37,9 @@ final class DeviceDekKeystore {
     }
 
     func unwrap(alias: String, ciphertext: Data) throws -> Data {
+        if keyLookupStatus(alias: alias) == errSecItemNotFound {
+            throw DeviceDekKeyNotFoundError()
+        }
         guard let privateKey = loadPrivateKey(alias: alias),
               SecKeyIsAlgorithmSupported(privateKey, .decrypt, algorithm) else {
             throw NSError(
@@ -155,6 +160,15 @@ final class DeviceDekKeystore {
             return nil
         }
         return (item as! SecKey)
+    }
+
+    private func keyLookupStatus(alias: String) -> OSStatus {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassKey,
+            kSecAttrApplicationTag as String: tag(alias),
+            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+        ]
+        return SecItemCopyMatching(query as CFDictionary, nil)
     }
 
     private func tag(_ alias: String) -> Data {

@@ -341,5 +341,19 @@
       "Mempool",
       "RBF"
     ]
+  },
+  "Payjoin": {
+    "en": "Payjoin",
+    "content": "Eine Zahlung, die der Empfänger mitbaut, indem er eine eigene Münze hinzufügt. Das widerlegt die Annahme, dass alle Münzen einer Transaktion dem Sender gehören, und macht schwer erkennbar, wer wem wie viel gezahlt hat.\n\nDafür sieht der Sender die Münze des Empfängers und zahlt die zusätzliche Gebühr.",
+    "synonym": [
+      "P2EP",
+      "BIP-77",
+      "BIP-78"
+    ],
+    "related": [
+      "UTXO",
+      "Transaktion",
+      "Gebühr"
+    ]
   }
 }

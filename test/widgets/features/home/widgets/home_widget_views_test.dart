@@ -617,6 +617,7 @@ void main() {
     expect(tapped, [11, 10]);
 
     await _pump(tester, _wide, RecentTransactionsView(transactions: const [], amountText: _btc, now: now));
+    await tester.pumpAndSettle();
     expect(find.text(t.home_widgets.no_recent_transactions), findsOneWidget);
 
     await _pump(
@@ -636,6 +637,7 @@ void main() {
         now: now,
       ),
     );
+    await tester.pumpAndSettle();
     final list = tester.getRect(find.byKey(const Key('recent-transactions-list')));
     final only = tester.getRect(find.byKey(const ValueKey('recent-transactions-row-0')));
     final waiting = tester.getRect(find.byKey(const Key('recent-transactions-waiting')));

@@ -6,7 +6,9 @@ import 'package:coconut_wallet/model/node/wallet_update_info.dart';
 import 'package:coconut_wallet/model/wallet/wallet_address.dart';
 import 'package:coconut_wallet/model/wallet/wallet_item_base.dart';
 import 'package:coconut_wallet/providers/node_provider/node_provider.dart';
+import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
+import 'package:coconut_wallet/repository/shared_preference/pending_receive_addresses.dart';
 import 'package:coconut_wallet/utils/address_util.dart' as address_util;
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +18,7 @@ class AddressListViewModel extends ChangeNotifier {
   final WalletProvider _walletProvider;
   final NodeProvider _nodeProvider;
   final int _walletId;
+  final PendingReceiveAddresses _pendingReceiveAddresses;
 
   /// Wallet variables ---------------------------------------------------------
   List<WalletAddress> _receivingAddressList = [];
@@ -29,7 +32,13 @@ class AddressListViewModel extends ChangeNotifier {
   final _discoveredAddressesController = StreamController<List<WalletAddress>>.broadcast();
   Stream<List<WalletAddress>> get discoveredAddressesStream => _discoveredAddressesController.stream;
 
-  AddressListViewModel(this._walletProvider, this._nodeProvider, int id) : _walletId = id {
+  AddressListViewModel(
+    this._walletProvider,
+    this._nodeProvider,
+    int id, {
+    PendingReceiveAddresses? pendingReceiveAddresses,
+  }) : _walletId = id,
+       _pendingReceiveAddresses = pendingReceiveAddresses ?? PendingReceiveAddresses() {
     _walletBase = _walletProvider.getWalletById(id).walletBase;
     _walletStateSubscription = _nodeProvider.getWalletStateStream(id).listen((_) => _refreshLoadedAddresses());
   }
@@ -55,6 +64,16 @@ class AddressListViewModel extends ChangeNotifier {
 
   int get receivingInitialCursor => _receivingCursor;
   int get changeInitialCursor => _changeCursor;
+
+  /// 거래가 들어오기 전 받을 예정으로 남겨 둔 주소의 표시
+  String? pendingLabelOf(WalletAddress address) {
+    if (address.isUsed || address.isChange) return null;
+    return switch (_pendingReceiveAddresses.reasonOf(_walletId, address.address)) {
+      PendingReceiveReason.arkExit => t.address_list_screen.pending_ark_exit,
+      PendingReceiveReason.arkExitFeeReturn => t.address_list_screen.pending_ark_exit_fee_return,
+      null => null,
+    };
+  }
 
   bool isAddressWatched(WalletAddress address) {
     final (receiveUsedIndex, changeUsedIndex) = _walletProvider.getUsedIndexes(_walletId);

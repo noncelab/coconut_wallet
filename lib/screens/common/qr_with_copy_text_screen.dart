@@ -13,6 +13,7 @@ import 'package:coconut_wallet/widgets/features/utxo/header/utxo_list_dropdown_b
 import 'package:coconut_wallet/app_guard.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/providers/preferences/preference_provider.dart';
+import 'package:coconut_wallet/providers/view_model/common/receive_amount_view_model.dart';
 import 'package:coconut_wallet/utils/address_util.dart';
 import 'package:coconut_wallet/widgets/features/qr/input_and_share_overlay.dart';
 import 'package:coconut_wallet/screens/common/bip21_amount_bottom_sheet.dart';
@@ -24,6 +25,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:coconut_wallet/widgets/features/qr/qrcode_info.dart';
+import 'package:coconut_wallet/widgets/features/qr/receive_amount_info.dart';
 import 'package:coconut_wallet/widgets/features/qr/animated_qr/view_data_handler/bc_ur_qr_view_handler.dart';
 
 class QrWithCopyTextScreen extends StatefulWidget {
@@ -90,7 +92,7 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
   final GlobalKey _pulldownKey = GlobalKey();
   final GlobalKey _qrCaptureKey = GlobalKey();
   final GlobalKey _shareButtonKey = GlobalKey();
-  int? _amountInSats; // bip21 포맷의 amount를 sats로 변환한 값
+  final ReceiveAmountViewModel _receiveAmount = ReceiveAmountViewModel();
 
   String _selectedKey = "";
 
@@ -106,10 +108,19 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
   @override
   void initState() {
     super.initState();
+    _receiveAmount.addListener(_onReceiveAmountChanged);
     if (widget.qrDataMap != null && widget.qrDataMap!.isNotEmpty) {
       _selectedKey = widget.qrDataMap!.keys.first;
     }
   }
+
+  @override
+  void dispose() {
+    _receiveAmount.dispose();
+    super.dispose();
+  }
+
+  void _onReceiveAmountChanged() => setState(() {});
 
   List<String> get _optionKeys {
     if (widget.qrDataMap == null || widget.qrDataMap!.isEmpty) {
@@ -128,15 +139,15 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
             ? widget.qrData
             : widget.qrDataMap![_selectedKey] ?? widget.qrData;
 
-    if (!widget.isAddress || _amountInSats == null) {
+    if (!widget.isAddress || _receiveAmount.sats == null) {
       return baseQrData;
     }
 
-    return buildBip21Uri(extractAddressFromBip21(baseQrData), amount: _amountInSats);
+    return buildBip21Uri(extractAddressFromBip21(baseQrData), amount: _receiveAmount.sats);
   }
 
   String get _currentTextData {
-    if (widget.isAddress && _amountInSats != null) {
+    if (widget.isAddress && _receiveAmount.sats != null) {
       return _currentQrData;
     }
 
@@ -264,13 +275,12 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
           final result = await Bip21AmountBottomSheet.show(
             context: context,
             currentUnit: currentUnit,
-            initialAmountSats: _amountInSats,
+            initialAmountSats: _receiveAmount.sats,
+            initialFiatInput: _receiveAmount.fiatInput,
             screenName: AnalyticsScreenNames.qrDetailSetAmountSheet,
           );
-          if (!mounted || result == null || !result.didEdit) return;
-          setState(() {
-            _amountInSats = result.amountInSats;
-          });
+          if (!mounted) return;
+          _receiveAmount.apply(result);
         },
         onShareTap: () async {
           try {
@@ -336,6 +346,13 @@ class _QrWithCopyTextScreenState extends State<QrWithCopyTextScreen> {
                 child: QrCodeInfo(
                   qrCaptureKey: _qrCaptureKey,
                   qrcodeTopWidget: widget.qrcodeTopWidget,
+                  // With fiat input off, the amount shows only in the QR and the address box, as before.
+                  amountInfo:
+                      widget.isAddress &&
+                              _receiveAmount.sats != null &&
+                              context.read<PreferenceProvider>().fiatAmountInput
+                          ? ReceiveAmountInfo(amountSats: _receiveAmount.sats!)
+                          : null,
                   qrData: displayQrData,
                   displayText: displayTextData,
                   embedWidget: widget.showQrEmbedImage ? const CoconutLogoIcon(size: 16) : null,

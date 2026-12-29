@@ -616,8 +616,9 @@ class NodeProvider extends ChangeNotifier {
     return _isolateManager.syncViewedAddresses(walletItem, addresses);
   }
 
-  Future<Result<String>> broadcast(Transaction signedTx) async {
-    final result = await _isolateManager.broadcast(signedTx);
+  /// [walletId]는 보내기 전 전송 기록을 남겨, 응답 전에 앱이 꺼져도 결과 불명 송금으로 복구하는 데 쓴다
+  Future<Result<String>> broadcast(Transaction signedTx, {required int walletId}) async {
+    final result = await _isolateManager.broadcast(signedTx, walletId: walletId);
     if (result.isFailure) {
       Logger.error('NodeProvider.broadcast: failed code=${result.error.code} message=${result.error.message}');
     }

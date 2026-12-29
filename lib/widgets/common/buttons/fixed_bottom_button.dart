@@ -9,6 +9,9 @@ class FixedBottomButton extends StatefulWidget {
   static const fixedBottomButtonDefaultHeight = 50.0;
   static const fixedBottomButtonDefaultBottomPadding = 16.0;
 
+  /// 버튼 아래에 깔리는 스크롤 목록의 하단 여백. 경고 문구 두 줄까지 여유 포함
+  static double scrollBottomPadding(BuildContext context) => 160 + MediaQuery.paddingOf(context).bottom;
+
   const FixedBottomButton({
     super.key,
     required this.onButtonClicked,
@@ -51,6 +54,11 @@ class FixedBottomButton extends StatefulWidget {
 }
 
 class _FixedBottomButtonState extends State<FixedBottomButton> {
+  static const _fadeHeight = 40.0;
+
+  /// 버튼 위 보조 문구 두 줄 자리
+  static const _subWidgetAllowance = 40.0;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
@@ -68,6 +76,8 @@ class _FixedBottomButtonState extends State<FixedBottomButton> {
         (Platform.isAndroid
             ? FixedBottomButton.fixedBottomButtonDefaultHeight
             : FixedBottomButton.fixedBottomButtonDefaultHeight + 3);
+    final solidHeight =
+        anchoredBottom - gradientBottom + buttonHeight + 12 + (widget.subWidget != null ? _subWidgetAllowance : 0);
 
     return SizedBox(
       width: MediaQuery.sizeOf(context).width,
@@ -82,20 +92,17 @@ class _FixedBottomButtonState extends State<FixedBottomButton> {
               child: IgnorePointer(
                 ignoring: true,
                 child: Container(
-                  padding:
-                      widget.surroundingsPadding ??
-                      EdgeInsets.only(
-                        left: 16,
-                        right: 16,
-                        bottom: 40,
-                        top: buttonHeight + widget.bottomPadding + (widget.subWidget != null ? 75 : 50),
-                      ),
+                  height: widget.surroundingsPadding == null ? solidHeight + _fadeHeight : null,
+                  padding: widget.surroundingsPadding,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [resolvedSurroundingsColor.withValues(alpha: 0.0), resolvedSurroundingsColor],
-                      stops: const [0.0, 0.5],
+                      stops:
+                          widget.surroundingsPadding == null
+                              ? [0.0, _fadeHeight / (solidHeight + _fadeHeight)]
+                              : const [0.0, 0.5],
                     ),
                   ),
                 ),

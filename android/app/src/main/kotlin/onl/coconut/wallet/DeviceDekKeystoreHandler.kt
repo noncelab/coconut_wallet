@@ -129,6 +129,10 @@ class DeviceDekKeystoreHandler : MethodChannel.MethodCallHandler {
             return
         }
         try {
+            if (!keyStore.containsAlias(alias)) {
+                result.error("KEY_NOT_FOUND", "Device key not found", null)
+                return
+            }
             val privateKey = keyStore.getKey(alias, null)
                 ?: throw IllegalStateException("Device key not found")
             val cipher = Cipher.getInstance(TRANSFORMATION)

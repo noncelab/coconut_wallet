@@ -34,6 +34,7 @@ mixin FeeRateMixin on ChangeNotifier {
 
   Future<bool> fetchRecommendedFees({
     required String currentFeeRateText,
+    TransactionFeeLevel defaultLevel = TransactionFeeLevel.halfhour,
     required void Function(String) onDefaultFeeRateSet,
   }) async {
     if (_feeRateDisposed) return false;
@@ -57,8 +58,9 @@ mixin FeeRateMixin on ChangeNotifier {
     feeInfos[2].satsPerVb = recommendedFees.hourFee;
     _minimumFeeRate = recommendedFees.hourFee;
 
-    if (currentFeeRateText.isEmpty && recommendedFees.halfHourFee != null) {
-      onDefaultFeeRateSet(recommendedFees.halfHourFee.toString());
+    final defaultRate = feeInfos.firstWhere((info) => info.level == defaultLevel).satsPerVb;
+    if (currentFeeRateText.isEmpty && defaultRate != null && defaultRate.isFinite && defaultRate >= 0.1) {
+      onDefaultFeeRateSet(defaultRate.toString());
     }
 
     if (_feeRateDisposed) return false;

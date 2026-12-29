@@ -1,5 +1,6 @@
 import 'package:coconut_wallet/constants/shared_pref_keys.dart';
 import 'package:coconut_wallet/enums/wallet_enums.dart';
+import 'package:coconut_wallet/model/utxo/utxo_state.dart';
 import 'package:coconut_wallet/model/wallet/balance.dart';
 import 'package:coconut_wallet/model/wallet/watch_only_wallet.dart';
 import 'package:coconut_wallet/providers/node_provider/subscription/subscription_service.dart';
@@ -65,6 +66,17 @@ void main() {
         isChange: false,
         balance: Balance(1000, 0),
       );
+      await ScriptSyncServiceMock.utxoRepository.addAllUtxos(wallet.id, [
+        UtxoState(
+          transactionHash: List.filled(64, 'a').join(),
+          index: 0,
+          amount: 1000,
+          derivationPath: "m/84'/1'/0'/0/1",
+          blockHeight: 100,
+          to: wallet.walletBase.getAddress(1, isChange: false),
+          timestamp: DateTime(2026, 1, 1),
+        ),
+      ]);
 
       wallet.receiveUsedIndex = 1;
 

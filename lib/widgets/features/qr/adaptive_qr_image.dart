@@ -28,6 +28,9 @@ class AdaptiveQrImage extends StatelessWidget {
   final double? qrInternalPadding;
   final EdgeInsets qrPadding;
 
+  /// QR 카드 바깥 여백. 카드 위에 겹쳐 그리는 쪽이 같은 자리를 잡을 때 쓴다.
+  static const frameMargin = EdgeInsets.symmetric(horizontal: 16);
+
   @override
   Widget build(BuildContext context) {
     assert(qrData != null || qrViewDataHandler != null, 'Either qrData or qrViewDataHandler must be provided');
@@ -98,7 +101,7 @@ class AdaptiveQrImage extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(10),
-      margin: const EdgeInsets.symmetric(horizontal: 16),
+      margin: frameMargin,
       decoration: CoconutBoxDecoration.shadowBoxDecoration,
       child: qrContent,
     );

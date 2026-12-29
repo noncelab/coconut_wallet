@@ -3,12 +3,25 @@ import 'package:coconut_wallet/enums/fiat_enums.dart';
 import 'package:coconut_wallet/enums/network_enums.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/wallet/transaction_record.dart';
+import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/widgets/features/transaction/card/transaction_item_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 
 import '../../../../mock/transaction_record_mock.dart';
+
+class _Wallets extends Fake implements WalletProvider {
+  @override
+  bool containsAddress(int walletId, String address, {bool? isChange}) => false;
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+}
 
 void main() {
   setUp(() => LocaleSettings.setLocaleSync(AppLocale.en));
@@ -29,24 +42,29 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: buildCoconutThemeData(),
-        builder:
-            (context, child) =>
-                MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
-        home: Scaffold(
-          body: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              TransactionItemCard(
-                tx: tx,
-                currentUnit: BitcoinUnit.btc,
-                id: 1,
-                // 거래 내역 화면과 같은 카드 여백(transaction_list_screen.dart:572): 320dp에서 내용 폭 244
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-                onPressed: () {},
+      ChangeNotifierProvider<WalletProvider>.value(
+        value: _Wallets(),
+        child: MaterialApp(
+          theme: buildCoconutThemeData(),
+          builder:
+              (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
               ),
-            ],
+          home: Scaffold(
+            body: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                TransactionItemCard(
+                  tx: tx,
+                  currentUnit: BitcoinUnit.btc,
+                  id: 1,
+                  // 거래 내역 화면과 같은 카드 여백(transaction_list_screen.dart:572): 320dp에서 내용 폭 244
+                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                  onPressed: () {},
+                ),
+              ],
+            ),
           ),
         ),
       ),

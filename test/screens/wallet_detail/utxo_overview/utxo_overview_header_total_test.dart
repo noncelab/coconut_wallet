@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:coconut_lib/coconut_lib.dart';
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
@@ -21,15 +21,19 @@ import 'package:coconut_wallet/providers/utxo_tag_provider.dart';
 import 'package:coconut_wallet/providers/wallet_provider.dart';
 import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/screens/wallet_detail/utxo_overview/utxo_overview_header.dart';
+import 'package:coconut_wallet/screens/wallet_detail/utxo_overview/utxo_overview_filter_widgets.dart';
 import 'package:coconut_wallet/screens/wallet_detail/utxo_overview/utxo_overview_screen.dart';
 import 'package:coconut_wallet/screens/wallet_detail/utxo_overview/utxo_summary_chart.dart';
 import 'package:coconut_wallet/services/analytics_service.dart';
 import 'package:coconut_wallet/utils/utxo_amount_format_util.dart';
 import 'package:coconut_wallet/utils/utxo_tier_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import '../../../fixtures/thai_test_font.dart';
 import '../../../repository/realm/test_realm_manager.dart';
 
 class _Wallets extends Fake with ChangeNotifier implements WalletProvider {
@@ -172,4 +176,95 @@ void main() {
       expect(tester.widget<UtxoSummaryChart>(chart).totalSats, balance.total);
     });
   }
+
+  // 금액별·태그별 탭은 칸 폭이 96으로 정해져 있다. 라벨이 길면 두 줄이 되어 아랫줄이 밑줄·아래 내용에 가린다
+  // (id "Menurut jumlah"는 390×844·1.0배에서도). 실제 앱 글꼴로 모든 언어의 두 라벨이 한 줄인지 본다
+  group('grouping tabs with the app fonts', () {
+    setUpAll(() async {
+      for (final family in ['Pretendard', 'SpaceGrotesk']) {
+        final loader = FontLoader(family);
+        for (final weight in ['Regular', 'Bold']) {
+          loader.addFont(
+            Future.value(ByteData.sublistView(File('assets/fonts/$family-$weight.ttf').readAsBytesSync())),
+          );
+        }
+        await loader.load();
+      }
+      await loadThaiTestFont();
+    });
+
+    for (final locale in AppLocale.values) {
+      for (final (size, scale) in [(const Size(320, 568), 2.0), (const Size(390, 844), 1.0)]) {
+        testWidgets(
+          '${locale.languageCode} ${size.width.toInt()}-$scale: amount and tag tabs stay on one line',
+          (tester) async {
+            LocaleSettings.setLocaleSync(locale);
+            addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+            tester.view
+              ..physicalSize = size
+              ..devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final vault = SingleSignatureVault.fromEntropy(Uint8List(16));
+            final wallet = SinglesigWalletItem(
+              id: 1,
+              name: 'QA',
+              colorIndex: 0,
+              iconIndex: 0,
+              descriptor: vault.descriptor,
+            );
+            final tags = UtxoTagProvider(UtxoRepository(manager));
+            addTearDown(tags.dispose);
+            await tester.pumpWidget(
+              MultiProvider(
+                providers: [
+                  Provider<AnalyticsService>.value(value: AnalyticsService(null, false)),
+                  Provider<SendInfoProvider>.value(value: SendInfoProvider()),
+                  ChangeNotifierProvider<WalletProvider>(
+                    create: (_) => _Wallets(wallet, [_utxo(300000), _utxo(200000)], Balance(500000, 0)),
+                  ),
+                  ChangeNotifierProvider<TransactionProvider>(create: (_) => _Transactions()),
+                  ChangeNotifierProvider<UtxoTagProvider>.value(value: tags),
+                  ChangeNotifierProvider<ConnectivityProvider>(create: (_) => _Connectivity()),
+                  ChangeNotifierProvider<PriceProvider>(create: (_) => _Prices()),
+                  ChangeNotifierProvider<PreferenceProvider>(create: (_) => _Preferences()),
+                  ChangeNotifierProvider<NodeProvider>(create: (_) => _Nodes()),
+                ],
+                child: MaterialApp(
+                  theme: buildCoconutThemeData(),
+                  builder:
+                      (context, child) => MediaQuery(
+                        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+                        child: child!,
+                      ),
+                  home: const UtxoOverviewScreen(id: 1),
+                ),
+              ),
+            );
+            for (var i = 0; i < 12; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+
+            for (final label in [t.utxo_overview_screen.by_amount, t.utxo_overview_screen.by_tag]) {
+              final paragraph = tester.renderObject<RenderParagraph>(
+                find.descendant(of: find.byType(UtxoGroupingTabBar), matching: find.text(label)),
+              );
+              // 탭 글은 자기 글꼴 스타일을 통째로 써서 테마의 태국 대체 글꼴이 닿지 않는다. th는 태국 글꼴로 다시 잰다
+              final lines =
+                  locale == AppLocale.th
+                      ? thaiLineCount(paragraph)
+                      : paragraph
+                          .getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: label.length))
+                          .map((box) => box.top.round())
+                          .toSet()
+                          .length;
+              expect(lines, 1, reason: label);
+            }
+            expect(tester.takeException(), isNull);
+            // th는 태국 글꼴이 이 컴퓨터에 없을 때만 건너뛴다
+          },
+          skip: locale == AppLocale.th && !hasThaiTestFont,
+        );
+      }
+    }
+  });
 }

@@ -533,6 +533,7 @@ class _AddressListScreenState extends State<AddressListScreen> {
                         isWatched: _showOnlyWatchedAddresses ? true : viewModel.isAddressWatched(addressList[index]),
                         balanceInSats: addressList[index].total,
                         currentUnit: _currentUnit,
+                        pendingLabel: viewModel.pendingLabelOf(addressList[index]),
                       ),
                     ],
                   ),
@@ -546,6 +547,7 @@ class _AddressListScreenState extends State<AddressListScreen> {
                   child: Center(child: CircularProgressIndicator(color: context.coconutColors.iconPrimary)),
                 ),
               ),
+            SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
           ],
         );
   }

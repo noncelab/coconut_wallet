@@ -68,6 +68,8 @@ class ScriptSyncService {
     return _utxoSyncService.restorePendingUtxoLocks(walletId);
   }
 
+  Set<String> getReservedAddresses(int walletId) => _utxoSyncService.getReservedAddresses(walletId);
+
   Iterable<ScriptStatus> getFailedScripts(int walletId) =>
       _failedScriptSyncs.entries.where((entry) => entry.key.$1 == walletId).map((entry) => entry.value);
 
@@ -484,7 +486,9 @@ class ScriptSyncService {
         dto.scriptStatus,
         fetchResult.txHashes,
       );
-      await _unsubscribeIfDormant(dto.walletItem, dto.scriptStatus.address);
+      if (!dto.keepSubscribed) {
+        await _unsubscribeIfDormant(dto.walletItem, dto.scriptStatus.address);
+      }
 
       // 이번 이벤트가 트리거한 주소 외에 같은 트랜잭션으로 UTXO가 함께 소비된 주소가 있다면,
       // 그 주소들 자신의 구독 이벤트가 실패/누락되어도 잔액이 stale 상태로 남지 않도록 동기화한다.
@@ -615,7 +619,10 @@ class ScriptSyncService {
       await _utxoSyncService.createOutgoingUtxos(walletItem);
 
       // orphaned UTXO가 있으면 정리함
-      await _utxoSyncService.cleanupOrphanedUtxos(walletItem);
+      await _utxoSyncService.cleanupOrphanedUtxos(
+        walletItem,
+        syncedAddresses: scriptStatuses.map((s) => s.address).toSet(),
+      );
 
       await _utxoSyncService.restorePendingUtxoLocks(walletItem.id);
 

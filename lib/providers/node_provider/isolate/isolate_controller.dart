@@ -8,6 +8,7 @@ import 'package:coconut_wallet/providers/node_provider/network_service.dart';
 import 'package:coconut_wallet/providers/node_provider/subscription/subscription_service.dart';
 import 'package:coconut_wallet/providers/node_provider/transaction/transaction_record_service.dart';
 import 'package:coconut_wallet/repository/realm/realm_manager.dart';
+import 'package:coconut_wallet/repository/realm/utxo_repository.dart';
 import 'package:coconut_wallet/services/electrum_service.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:coconut_wallet/utils/result.dart';
@@ -77,7 +78,36 @@ class IsolateController {
           isolateToMainSendPort.send(await _walletResyncService.resyncWallet(walletItem));
           break;
         case IsolateControllerCommand.broadcast:
-          isolateToMainSendPort.send(await _networkManager.broadcast(params[0]));
+          final txid = params[0].transactionHash as String;
+          _electrumService.broadcastsByTxid.update(txid, (count) => count + 1, ifAbsent: () => 1);
+          _electrumService.observationEpoch++;
+          final walletId = params.length > 1 ? params[1] as int? : null;
+          final utxos = UtxoRepository(_realmManager);
+          try {
+            if (walletId == null || !await utxos.recordBroadcastAttempt(walletId, params[0], ended: false)) {
+              isolateToMainSendPort.send(Result<String>.failure(ErrorCodes.realmNotFound));
+              return;
+            }
+            final result = await _networkManager.broadcast(params[0]);
+            if (result.isFailure && result.error.code == ErrorCodes.broadcastError.code) {
+              await utxos.realm.writeAsync(() {
+                if (_electrumService.broadcastsByTxid[txid] == 1) {
+                  UtxoRepository.clearUnusedBroadcasts(utxos.realm, walletId, [txid]);
+                }
+              });
+            }
+            isolateToMainSendPort.send(result);
+          } finally {
+            try {
+              if (walletId != null && _electrumService.broadcastsByTxid[txid] == 1) {
+                await utxos.recordBroadcastAttempt(walletId, params[0], ended: true);
+              }
+            } finally {
+              _electrumService.broadcastsByTxid.update(txid, (count) => count - 1);
+              _electrumService.broadcastsByTxid.removeWhere((_, count) => count == 0);
+              _electrumService.observationEpoch++;
+            }
+          }
           break;
         case IsolateControllerCommand.getNetworkMinimumFeeRate:
           isolateToMainSendPort.send(await _networkManager.getNetworkMinimumFeeRate());

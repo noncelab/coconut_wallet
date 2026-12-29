@@ -50,6 +50,10 @@ class SingleButton extends StatelessWidget {
   final EdgeInsets? customPadding;
   final bool enableShrinkAnim;
   final bool isVerticalSubtitle;
+
+  /// 제목·값·화살표가 줄이지 않고 한 줄에 들어가지 않을 때만 값을 제목 아래로 내린다. 들어가면 [isVerticalSubtitle]이 false일 때와 같다.
+  /// 왼쪽·오른쪽 요소가 없는 줄에서만 쓴다.
+  final bool verticalSubtitleWhenNarrow;
   final double animationEndValue;
   final bool showNotificationDot;
 
@@ -70,9 +74,10 @@ class SingleButton extends StatelessWidget {
     this.customPadding,
     this.enableShrinkAnim = false,
     this.isVerticalSubtitle = false,
+    this.verticalSubtitleWhenNarrow = false,
     this.animationEndValue = 0.95,
     this.showNotificationDot = false,
-  });
+  }) : assert(!verticalSubtitleWhenNarrow || (leftElement == null && rightElement == null));
 
   @override
   Widget build(BuildContext context) {
@@ -108,19 +113,56 @@ class SingleButton extends StatelessWidget {
     return customPadding ?? buttonPosition.padding;
   }
 
-  TextStyle _resolvedSubtitleStyle(BuildContext context) {
+  /// [description]도 부제목과 같은 규칙을 쓴다. [text]를 주지 않으면 [subtitle] 기준이다.
+  TextStyle _resolvedSubtitleStyle(BuildContext context, [String? text]) {
+    final isCJK = (text ?? subtitle)?.containsCJK ?? false;
     final baseStyle =
         subtitleStyle != null
-            ? subtitle != null && subtitle!.containsCJK
+            ? isCJK
                 ? subtitleStyle!.copyWith(height: 1.3)
                 : subtitleStyle!
-            : subtitle != null && subtitle!.containsCJK
+            : isCJK
             ? CoconutTypography.body3_12.copyWith(height: 1.3)
             : CoconutTypography.body3_12_Number;
     return baseStyle.setColor(subtitleStyle?.color ?? context.coconutColors.tertiaryText);
   }
 
   Widget _buildButtonContent(BuildContext context) {
+    if (!verticalSubtitleWhenNarrow || isVerticalSubtitle || subtitle == null) {
+      return _buildRow(context, isVerticalSubtitle);
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) => _buildRow(context, !_fitsInOneLine(context, constraints.maxWidth)),
+    );
+  }
+
+  /// 제목·값·화살표를 Text·Icon이 그리는 크기 그대로 재서 [maxWidth] 안에 들어가는지 본다.
+  bool _fitsInOneLine(BuildContext context, double maxWidth) {
+    double widthOf(String text, TextStyle style) {
+      var effective = DefaultTextStyle.of(context).style.merge(style);
+      if (MediaQuery.boldTextOf(context)) effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: effective),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    final titleWidth = widthOf(title, titleStyle ?? CoconutTypography.body2_14_Bold);
+    final subtitleWidth = widthOf(subtitle!, _resolvedSubtitleStyle(context));
+    final arrowWidth = IconTheme.of(context).size ?? 24;
+    return titleWidth + 8 + subtitleWidth + arrowWidth <= maxWidth + 0.01;
+  }
+
+  Widget _buildRow(BuildContext context, bool isVerticalSubtitle) {
+    final titleText = Text(
+      title,
+      style: titleStyle ?? CoconutTypography.body2_14_Bold.setColor(context.coconutColors.primaryText),
+    );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -132,13 +174,10 @@ class SingleButton extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      title,
-                      style: titleStyle ?? CoconutTypography.body2_14_Bold.setColor(context.coconutColors.primaryText),
-                    ),
-                  ),
+                  if (isVerticalSubtitle && verticalSubtitleWhenNarrow)
+                    titleText
+                  else
+                    FittedBox(fit: BoxFit.scaleDown, child: titleText),
                   if (showNotificationDot)
                     Positioned(
                       top: -1,
@@ -155,6 +194,11 @@ class SingleButton extends StatelessWidget {
                 SizedBox(height: betweenGap),
                 FittedBox(fit: BoxFit.scaleDown, child: Text(subtitle!, style: _resolvedSubtitleStyle(context))),
               },
+              if (description != null)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(description!, style: _resolvedSubtitleStyle(context, description)),
+                ),
             ],
           ),
         ),

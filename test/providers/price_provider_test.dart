@@ -380,6 +380,38 @@ void main() {
     });
   });
 
+  testWidgets('FiatPrice rounds to whole units by default and to minor units when asked', (tester) async {
+    await withHarness(tester, (harness) async {
+      await tester.pumpWidget(
+        harness.priceApp(
+          const Column(
+            children: [
+              FiatPrice(satoshiAmount: 103448),
+              FiatPrice(satoshiAmount: 103448, roundToMinorUnit: true, showApproximationSign: true),
+            ],
+          ),
+        ),
+      );
+      harness.emit(FiatCode.KRW, 145000000);
+      await tester.pump();
+      expect(find.text('₩ 150,000'), findsOneWidget);
+      expect(find.text('≈ ₩ 150,000'), findsOneWidget);
+
+      harness.preference.select(FiatCode.USD);
+      await tester.pump();
+      harness.emit(FiatCode.USD, 100000);
+      await tester.idle();
+      await tester.pump();
+      expect(find.text(r'$ 103'), findsOneWidget);
+      expect(find.text(r'≈ $ 103.45'), findsOneWidget);
+
+      harness.emit(FiatCode.USD, 0);
+      await tester.idle();
+      await tester.pump();
+      expect(find.textContaining(r'$'), findsNothing);
+    });
+  });
+
   testWidgets('background pause closes price sockets and resume opens one set', (tester) async {
     final session = await pumpGuard(tester);
     try {

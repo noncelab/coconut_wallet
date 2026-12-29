@@ -18,7 +18,7 @@ void main() {
 
   tearDown(() => NetworkType.setNetworkType(NetworkType.regtest));
 
-  group('메인넷 기본 탐색기(mempool.space)는 앱 언어 경로를 붙인다. 영어는 경로가 없다', () {
+  group('메인넷 기본 탐색기(mempool.space)는 앱 언어 경로를 붙인다. 영어와 mempool.space에 없는 인도네시아어는 경로가 없다', () {
     for (final (language, url) in [
       ('th', 'https://mempool.space/th'),
       ('ko', 'https://mempool.space/ko'),
@@ -26,6 +26,7 @@ void main() {
       ('es', 'https://mempool.space/es'),
       ('de', 'https://mempool.space/de'),
       ('en', 'https://mempool.space'),
+      ('id', 'https://mempool.space'),
     ]) {
       test('$language → $url', () async {
         final provider = await providerWith({SharedPrefKeys.kLanguage: language}, NetworkType.mainnet);

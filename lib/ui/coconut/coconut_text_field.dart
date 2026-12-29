@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:coconut_design_system/coconut_design_system.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:flutter/cupertino.dart';
@@ -75,6 +76,8 @@ enum CoconutTextFieldSize { standard, compact, search }
 
 enum CoconutTextFieldUnderlineSpacing { standard, compact }
 
+typedef CoconutTextOverlayBuilder = Widget? Function(TextStyle style, StrutStyle strutStyle);
+
 class CoconutTextField extends StatefulWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -92,6 +95,7 @@ class CoconutTextField extends StatefulWidget {
   final Color? borderColor;
   final Color? backgroundColor;
   final Color? textColor;
+  final CoconutTextOverlayBuilder? textOverlayBuilder;
   final int? maxLength;
   final int? maxLines;
   final Widget? prefix;
@@ -155,6 +159,7 @@ class CoconutTextField extends StatefulWidget {
     this.borderColor,
     this.backgroundColor,
     this.textColor,
+    this.textOverlayBuilder,
     this.maxLength,
     this.maxLines,
     this.prefix,
@@ -653,7 +658,27 @@ class _CoconutTextFieldState extends State<CoconutTextField> {
     final suffixBackgroundWidth = _resolvedSuffixBackgroundWidth(resolvedSuffixEdgePadding);
     final showClearFade = resolvedSuffix != null && clearFadeWidth > 0;
 
-    return Column(
+    final inputStyle = CoconutTextField.withDefaultFontFeatures(
+      CoconutTypography.body2_14.copyWith(
+        color: resolvedTextColor,
+        fontSize: widget.fontSize,
+        fontFamily: widget.fontFamily,
+        letterSpacing: widget.letterSpacing,
+        fontWeight: widget.fontWeight,
+        height: resolvedTextHeight,
+      ),
+      fontFeatures: widget.fontFeatures,
+    );
+    final inputStrut = StrutStyle(
+      fontSize: widget.fontSize,
+      // Use the existing field's inner space without increasing its height.
+      height: thaiStrutHeight ?? resolvedTextHeight,
+      leadingDistribution: useThaiLineMetrics ? TextLeadingDistribution.even : null,
+      fontFamily: widget.fontFamily,
+      fontWeight: widget.fontWeight,
+      forceStrutHeight: true,
+    );
+    final field = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -669,144 +694,124 @@ class _CoconutTextFieldState extends State<CoconutTextField> {
             borderRadius: isUnderline ? null : BorderRadius.circular(widget.borderRadius),
             color: _backgroundColor,
           ),
-          child: Stack(
-            fit: StackFit.passthrough,
-            children: [
-              Semantics(
-                label: widget.placeholderText,
-                child: NotificationListener<ScrollMetricsNotification>(
-                  onNotification: (_) {
-                    _updateScrollEdges();
-                    return false;
-                  },
-                  child: CupertinoTextField(
-                    focusNode: widget.focusNode,
-                    controller: _inputController,
-                    onTap: widget.onTap,
-                    scrollController: widget.scrollController,
-                    scrollPhysics: widget.scrollPhysics,
-                    inputFormatters: widget.textInputFormatter,
-                    obscureText: widget.obscureText,
-                    textAlign: widget.textAlign ?? TextAlign.start,
-                    padding: inputPadding.copyWith(right: inputPadding.right + _suffixSize.width),
-                    style: CoconutTextField.withDefaultFontFeatures(
-                      CoconutTypography.body2_14.copyWith(
-                        color: resolvedTextColor,
-                        fontSize: widget.fontSize,
-                        fontFamily: widget.fontFamily,
-                        letterSpacing: widget.letterSpacing,
-                        fontWeight: widget.fontWeight,
-                        height: resolvedTextHeight,
-                      ),
-                      fontFeatures: widget.fontFeatures,
+          child: ClipRRect(
+            borderRadius:
+                isUnderline || !widget.isVisibleBorder
+                    ? BorderRadius.circular(isUnderline ? 0 : widget.borderRadius)
+                    : BorderRadius.circular(math.max(0, widget.borderRadius - 1)),
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Semantics(
+                  label: widget.placeholderText,
+                  child: NotificationListener<ScrollMetricsNotification>(
+                    onNotification: (_) {
+                      _updateScrollEdges();
+                      return false;
+                    },
+                    child: CupertinoTextField(
+                      focusNode: widget.focusNode,
+                      controller: _inputController,
+                      onTap: widget.onTap,
+                      scrollController: widget.scrollController,
+                      scrollPhysics: widget.scrollPhysics,
+                      inputFormatters: widget.textInputFormatter,
+                      obscureText: widget.obscureText,
+                      textAlign: widget.textAlign ?? TextAlign.start,
+                      padding: inputPadding.copyWith(right: inputPadding.right + _suffixSize.width),
+                      style: inputStyle,
+                      strutStyle: inputStrut,
+                      cursorColor: _cursorColor,
+                      cursorHeight: useThaiLineMetrics ? scaledFontSize.roundToDouble() : null,
+                      decoration: const BoxDecoration(color: Colors.transparent),
+                      maxLength: widget.maxLength,
+                      maxLines: resolvedMaxLines,
+                      prefix:
+                          widget.prefix == null
+                              ? null
+                              : Container(key: _prefixGlobalKey, alignment: Alignment.center, child: widget.prefix),
+                      suffix: null,
+                      keyboardType: widget.textInputType,
+                      textInputAction: widget.textInputAction,
+                      textAlignVertical: TextAlignVertical.center,
+                      enableInteractiveSelection: widget.enableInteractiveSelection,
+                      autocorrect: widget.autocorrect,
+                      enableSuggestions: widget.enableSuggestions,
+                      onEditingComplete: widget.onEditingComplete,
+                      onTapOutside: widget.unfocusOnTapOutside ? (_) => widget.focusNode.unfocus() : null,
+                      enabled: widget.enabled,
+                      readOnly: widget.readOnly,
                     ),
-                    strutStyle: StrutStyle(
-                      fontSize: widget.fontSize,
-                      // Use the existing field's inner space without increasing its height.
-                      height: thaiStrutHeight ?? resolvedTextHeight,
-                      leadingDistribution: useThaiLineMetrics ? TextLeadingDistribution.even : null,
-                      fontFamily: widget.fontFamily,
-                      fontWeight: widget.fontWeight,
-                      forceStrutHeight: true,
-                    ),
-                    cursorColor: _cursorColor,
-                    cursorHeight: useThaiLineMetrics ? scaledFontSize.roundToDouble() : null,
-                    decoration: const BoxDecoration(color: Colors.transparent),
-                    maxLength: widget.maxLength,
-                    maxLines: resolvedMaxLines,
-                    prefix:
-                        widget.prefix == null
-                            ? null
-                            : Container(key: _prefixGlobalKey, alignment: Alignment.center, child: widget.prefix),
-                    suffix: null,
-                    keyboardType: widget.textInputType,
-                    textInputAction: widget.textInputAction,
-                    textAlignVertical: TextAlignVertical.center,
-                    enableInteractiveSelection: widget.enableInteractiveSelection,
-                    autocorrect: widget.autocorrect,
-                    enableSuggestions: widget.enableSuggestions,
-                    onEditingComplete: widget.onEditingComplete,
-                    onTapOutside: widget.unfocusOnTapOutside ? (_) => widget.focusNode.unfocus() : null,
-                    enabled: widget.enabled,
-                    readOnly: widget.readOnly,
                   ),
                 ),
-              ),
-              Positioned.fill(
-                child: ExcludeSemantics(
-                  child: IgnorePointer(
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        left: placeholderLeftInset,
-                        right: placeholderRightInset,
-                        top: resolvedPadding.top,
-                        bottom: resolvedPadding.bottom,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child:
-                            widget.placeholderText == null || _isFocus || _text.isNotEmpty
-                                ? Text(
-                                  '',
-                                  style: CoconutTypography.body2_14.copyWith(
-                                    color: _placeholderColor,
-                                    fontSize: widget.fontSize,
-                                    fontWeight: widget.fontWeight,
-                                    height: resolvedTextHeight,
-                                  ),
-                                )
-                                : FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    _placeholderText,
+                Positioned.fill(
+                  child: ExcludeSemantics(
+                    child: IgnorePointer(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          left: placeholderLeftInset,
+                          right: placeholderRightInset,
+                          top: resolvedPadding.top,
+                          bottom: resolvedPadding.bottom,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child:
+                              widget.placeholderText == null || _isFocus || _text.isNotEmpty
+                                  ? Text(
+                                    '',
                                     style: CoconutTypography.body2_14.copyWith(
                                       color: _placeholderColor,
                                       fontSize: widget.fontSize,
                                       fontWeight: widget.fontWeight,
                                       height: resolvedTextHeight,
                                     ),
+                                  )
+                                  : FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      _placeholderText,
+                                      style: CoconutTypography.body2_14.copyWith(
+                                        color: _placeholderColor,
+                                        fontSize: widget.fontSize,
+                                        fontWeight: widget.fontWeight,
+                                        height: resolvedTextHeight,
+                                      ),
+                                    ),
                                   ),
-                                ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              if (resolvedSuffix != null && suffixBackgroundWidth > 0)
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: IgnorePointer(
-                    child: Container(
-                      width: suffixBackgroundWidth,
-                      decoration: BoxDecoration(
-                        color: _backgroundColor,
-                        borderRadius: isUnderline ? null : BorderRadius.circular(widget.borderRadius),
+                if (resolvedSuffix != null && suffixBackgroundWidth > 0)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: IgnorePointer(child: Container(width: suffixBackgroundWidth, color: _backgroundColor)),
+                  ),
+                if (showClearFade) _buildEdgeFade(right: suffixBackgroundWidth, width: clearFadeWidth),
+                if (_canScrollLeft) _buildEdgeFade(left: _prefixSize.width + resolvedPadding.left, width: 20),
+                if (_canScrollRight && !showClearFade)
+                  _buildEdgeFade(right: _suffixSize.width + resolvedPadding.right, width: 20),
+                if (resolvedSuffix != null)
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      widthFactor: 1,
+                      child: Padding(
+                        padding: EdgeInsets.only(right: resolvedSuffixEdgePadding),
+                        child: KeyedSubtree(key: _suffixGlobalKey, child: resolvedSuffix),
                       ),
                     ),
                   ),
-                ),
-              if (showClearFade) _buildEdgeFade(right: suffixBackgroundWidth, width: clearFadeWidth),
-              if (_canScrollLeft) _buildEdgeFade(left: _prefixSize.width + resolvedPadding.left, width: 20),
-              if (_canScrollRight && !showClearFade)
-                _buildEdgeFade(right: _suffixSize.width + resolvedPadding.right, width: 20),
-              if (resolvedSuffix != null)
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    widthFactor: 1,
-                    child: Padding(
-                      padding: EdgeInsets.only(right: resolvedSuffixEdgePadding),
-                      child: KeyedSubtree(key: _suffixGlobalKey, child: resolvedSuffix),
-                    ),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
         Row(
@@ -851,6 +856,26 @@ class _CoconutTextFieldState extends State<CoconutTextField> {
             ],
           ],
         ),
+      ],
+    );
+    final buildOverlay = widget.textOverlayBuilder;
+    if (buildOverlay == null) return field;
+
+    // Keep the editor mounted while the overlay appears and disappears. Reserve the measured affixes.
+    final overlay = buildOverlay(CupertinoTheme.of(context).textTheme.textStyle.merge(inputStyle), inputStrut);
+    return Stack(
+      children: [
+        field,
+        if (overlay != null)
+          Positioned(
+            left: placeholderLeftInset,
+            right: placeholderRightInset,
+            top: 0,
+            height: resolvedHeight,
+            child: ExcludeSemantics(
+              child: IgnorePointer(child: Align(alignment: Alignment.centerLeft, child: overlay)),
+            ),
+          ),
       ],
     );
   }

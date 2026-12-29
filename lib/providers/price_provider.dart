@@ -292,7 +292,7 @@ class PriceProvider extends ChangeNotifier {
     final targetFiat = fiatCode ?? _preferenceProvider.selectedFiat;
     final price = getBitcoinPriceForFiat(targetFiat);
 
-    if (price == null) {
+    if (price == null || price <= 0) {
       return '';
     }
 

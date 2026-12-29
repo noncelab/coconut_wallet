@@ -4,7 +4,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
 
-import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar;
+import 'package:coconut_design_system/coconut_design_system.dart' hide CoconutAppBar, CoconutUnderlinedButton;
+import 'package:coconut_wallet/ui/coconut/coconut_underlined_button.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
@@ -23,6 +24,8 @@ class HotWalletMnemonicBackupScreen extends StatefulWidget {
     this.enterPassphraseWhenSigning = false,
     this.walletId,
     this.continueToAppLockGuide = false,
+    this.notice,
+    this.allowSkip = false,
   });
 
   final Uint8List mnemonic;
@@ -30,6 +33,12 @@ class HotWalletMnemonicBackupScreen extends StatefulWidget {
   final bool enterPassphraseWhenSigning;
   final int? walletId;
   final bool continueToAppLockGuide;
+
+  /// 12단어 아래 안내
+  final String? notice;
+
+  /// "나중에 할게요" 버튼, 누르면 false
+  final bool allowSkip;
 
   @override
   State<HotWalletMnemonicBackupScreen> createState() => _HotWalletMnemonicBackupScreenState();
@@ -73,7 +82,7 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
         child: Stack(
           children: [
             SingleChildScrollView(
-              padding: const EdgeInsets.only(top: 48, bottom: 120),
+              padding: EdgeInsets.only(top: 48, bottom: widget.allowSkip ? 160 : 120),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -104,6 +113,7 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
                       data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1)),
                       child: GridView.builder(
                         shrinkWrap: true,
+                        padding: EdgeInsets.zero,
                         physics: const NeverScrollableScrollPhysics(),
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 2,
@@ -116,6 +126,18 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
                       ),
                     ),
                   ),
+                  if (widget.notice != null) ...[
+                    CoconutLayout.spacing_600h,
+                    Padding(
+                      key: const Key('mnemonic-backup-notice'),
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Text(
+                        TextUtils.preventLineBreakInsideWords(widget.notice!),
+                        textAlign: TextAlign.center,
+                        style: CoconutTypography.body2_14.setColor(context.coconutColors.secondaryText),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -124,6 +146,14 @@ class _HotWalletMnemonicBackupScreenState extends State<HotWalletMnemonicBackupS
               text: strings.backup_check_button,
               isActive: !_isWarningVisible,
               surroundingsColor: context.coconutColors.background,
+              subWidget:
+                  widget.allowSkip
+                      ? CoconutUnderlinedButton(
+                        key: const Key('mnemonic-backup-skip'),
+                        text: t.wallet_home_screen.hot_wallet_setup.skip,
+                        onTap: () => Navigator.pop(context, false),
+                      )
+                      : null,
             ),
             if (_isWarningVisible)
               Positioned.fill(

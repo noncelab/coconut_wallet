@@ -66,7 +66,10 @@ Map<String, WidgetBuilder> buildAppRoutes() {
     AppRouteNames.broadcasting:
         (context) => _buildLoadingScreenWithArgs<BroadcastingRouteArgs>(
           context,
-          (args) => BroadcastingScreen(signedTransactionDraftId: args.signedTransactionDraftId),
+          (args) => BroadcastingScreen(
+            signedTransactionDraftId: args.signedTransactionDraftId,
+            payjoinSendSessionId: args.payjoinSendSessionId,
+          ),
         ),
     AppRouteNames.receiveAddress:
         (context) =>
@@ -263,7 +266,11 @@ Map<String, WidgetBuilder> buildAppRoutes() {
           ),
         ),
     AppRouteNames.hotWalletCreate: (context) => const HotWalletCreateScreen(),
-    AppRouteNames.hotWalletRestore: (context) => const HotWalletRestoreScreen(),
+    AppRouteNames.hotWalletRestore:
+        (context) => _buildScreenWithArgs<HotWalletRestoreRouteArgs?>(
+          context,
+          (args) => HotWalletRestoreScreen(hotWalletIdToReplaceSecret: args?.hotWalletIdToReplaceSecret),
+        ),
     AppRouteNames.hotWalletMnemonicBackupGuide:
         (context) => _buildScreenWithArgs<HotWalletMnemonicBackupGuideRouteArgs>(
           context,
@@ -287,6 +294,8 @@ Map<String, WidgetBuilder> buildAppRoutes() {
             enterPassphraseWhenSigning: args.enterPassphraseWhenSigning,
             walletId: args.walletId,
             continueToAppLockGuide: args.continueToAppLockGuide,
+            notice: args.notice,
+            allowSkip: args.allowSkip,
           ),
         ),
     AppRouteNames.mnemonicBackupConfirm:

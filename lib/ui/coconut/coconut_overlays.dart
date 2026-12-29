@@ -7,6 +7,7 @@ import 'package:coconut_wallet/design_system/context/coconut_theme_context_exten
 import 'package:coconut_wallet/utils/text_utils.dart';
 import 'package:coconut_wallet/widgets/common/buttons/coconut_icon_button.dart';
 import 'package:coconut_wallet/widgets/common/clipper/bubble_clipper.dart';
+import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -916,7 +917,7 @@ class _CoconutPopupState extends State<CoconutPopup> {
                               : Colors.transparent,
                       alignment: Alignment.center,
                       child: Text(
-                        widget.leftButtonText ?? _getLeftButtonText(),
+                        widget.leftButtonText ?? t.cancel,
                         style:
                             widget.leftButtonTextStyle?.setColor(widget.leftButtonColor ?? colors.primaryText) ??
                             CoconutTypography.body1_16_Bold.setColor(widget.leftButtonColor ?? colors.primaryText),
@@ -940,7 +941,7 @@ class _CoconutPopupState extends State<CoconutPopup> {
                             : Colors.transparent,
                     alignment: Alignment.center,
                     child: Text(
-                      widget.rightButtonText ?? _getRightButtonText(),
+                      widget.rightButtonText ?? t.OK,
                       style:
                           widget.rightButtonTextStyle?.setColor(widget.rightButtonColor ?? colors.primaryText) ??
                           CoconutTypography.body1_16_Bold.setColor(widget.rightButtonColor ?? colors.primaryText),
@@ -1042,36 +1043,6 @@ class _CoconutPopupState extends State<CoconutPopup> {
   String _keepWords(String text) => _isKorean ? TextUtils.preventLineBreakInsideWords(text) : text;
 
   InlineSpan _keepWordsInSpan(InlineSpan span) => _isKorean ? TextUtils.preventLineBreakInsideWordsInSpan(span) : span;
-
-  String _getLeftButtonText() {
-    switch (widget.languageCode) {
-      case 'ko':
-      case 'kr':
-        return '취소';
-      case 'jp':
-        return 'キャンセル';
-      case 'es':
-        return 'Cancelar';
-      case 'en':
-      default:
-        return 'Cancel';
-    }
-  }
-
-  String _getRightButtonText() {
-    switch (widget.languageCode) {
-      case 'ko':
-      case 'kr':
-        return '확인';
-      case 'jp':
-        return '確認';
-      case 'es':
-        return 'Aceptar';
-      case 'en':
-      default:
-        return 'OK';
-    }
-  }
 }
 
 /// 스크롤할 내용이 남아 있는 쪽(위/아래) 가장자리만 흐리게 처리한다.

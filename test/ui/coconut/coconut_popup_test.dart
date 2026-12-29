@@ -1,4 +1,5 @@
 import 'package:coconut_wallet/design_system/theme/coconut_theme_data.dart';
+import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/ui/coconut/coconut_overlays.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,26 @@ Widget _app(Widget child) {
 }
 
 void main() {
+  for (final locale in AppLocale.values) {
+    testWidgets('${locale.languageCode}: default popup buttons use the active language', (tester) async {
+      LocaleSettings.setLocaleSync(locale);
+      addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.ko));
+      await tester.pumpWidget(
+        _app(
+          CoconutPopup(
+            title: 'Title',
+            description: '',
+            languageCode: locale.languageCode,
+            onTapLeft: () {},
+            onTapRight: () {},
+          ),
+        ),
+      );
+      expect(find.text(t.cancel), findsOneWidget);
+      expect(find.text(t.OK), findsOneWidget);
+    });
+  }
+
   testWidgets('long description scrolls while title and buttons stay fixed', (tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;

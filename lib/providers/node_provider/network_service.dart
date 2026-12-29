@@ -127,11 +127,22 @@ class NetworkService {
       final txHash = await _electrumService.broadcast(signedTx.serialize());
 
       return Result.success(txHash);
-    } on TimeoutException catch (e) {
-      // 응답 시간 초과는 노드가 받았는지 모르는 실패 (노드 거절과 구분)
-      return Result.failure(ErrorCodes.withMessage(ErrorCodes.nodeUnknown, e.toString()));
     } catch (e) {
-      return Result.failure(ErrorCodes.broadcastErrorWithMessage(e.toString()));
+      final message = e.toString();
+      if (e is TimeoutException ||
+          const [
+            'txn-already-in-mempool',
+            'txn-already-known',
+            'already in block chain',
+            'transaction already exists',
+            'already have transaction',
+            'transaction outputs already in utxo set',
+          ].any(message.toLowerCase().contains)) {
+        return Result.failure(
+          UnansweredBroadcast(ErrorCodes.withMessage(ErrorCodes.nodeUnknown, message), fromRpc: true),
+        );
+      }
+      return Result.failure(ErrorCodes.broadcastErrorWithMessage(message));
     }
   }
 

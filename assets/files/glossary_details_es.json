@@ -342,5 +342,19 @@
       "Mempool",
       "RBF"
     ]
+  },
+  "Payjoin": {
+    "en": "Payjoin",
+    "content": "Un pago que quien recibe ayuda a construir añadiendo una de sus monedas. Rompe la suposición de que todas las monedas de una transacción son de quien envía, y cuesta saber quién pagó a quién y cuánto.\n\nA cambio, quien envía puede ver la moneda de quien recibe y paga la comisión extra.",
+    "synonym": [
+      "P2EP",
+      "BIP-77",
+      "BIP-78"
+    ],
+    "related": [
+      "UTXO",
+      "Transacción",
+      "Comisión"
+    ]
   }
 }

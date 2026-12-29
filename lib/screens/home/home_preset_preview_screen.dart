@@ -49,16 +49,27 @@ class HomePresetPreviewScreen extends StatelessWidget {
       appBar: CoconutAppBar.build(context: context, backgroundColor: colors.homeBackground, title: preset.name()),
       body: Stack(
         children: [
-          SingleChildScrollView(
+          // 상자 스크롤(SingleChildScrollView)은 내용을 다시 배치할 때 당겨진 위치를 끝으로 붙인다.
+          // 위젯은 시세가 올 때마다 다시 그려지므로, 홈처럼 슬리버 스크롤로 당김을 유지한다.
+          CustomScrollView(
             key: const Key('home-preset-preview-scroll'),
-            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + bottomSpace),
-            child: SafeArea(
-              top: false,
-              bottom: false,
-              child: IgnorePointer(
-                child: HomeItemsView(configuration: viewModel.previewOf(preset), registry: viewModel.registry),
+            // 화면 크기가 바뀌어 스크롤 범위가 줄면 상자 스크롤처럼 끝에 붙인다(앱 기본 physics에는 없다).
+            // physics를 지정해 두면 내용이 화면에 다 들어가는 프리셋은 지금처럼 당겨지지 않는다.
+            physics: const RangeMaintainingScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + bottomSpace),
+                sliver: SliverToBoxAdapter(
+                  child: SafeArea(
+                    top: false,
+                    bottom: false,
+                    child: IgnorePointer(
+                      child: HomeItemsView(configuration: viewModel.previewOf(preset), registry: viewModel.registry),
+                    ),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
           FixedBottomButton(
             buttonKey: const Key('home-preset-preview-apply'),

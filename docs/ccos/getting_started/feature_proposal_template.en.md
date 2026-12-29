@@ -63,6 +63,7 @@ Example:
   - `es`
   - `de`
   - `th`
+  - `id`
 - Copy that requires translation:
   - title
   - description

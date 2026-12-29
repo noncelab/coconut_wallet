@@ -141,6 +141,7 @@ lib/ccos/features/coconut_theme/
 - `es`
 - `de`
 - `th`
+- `id`
 
 추가 후:
 

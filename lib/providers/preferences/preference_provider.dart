@@ -95,6 +95,13 @@ class PreferenceProvider extends ChangeNotifier {
   late bool _isManualUtxoSelectionMode;
   bool get isManualUtxoSelectionMode => _isManualUtxoSelectionMode;
 
+  /// 보내기와 받기에서 금액을 법정 화폐로도 입력할 수 있게 할지. 끄면 비트코인 단위로만 입력한다.
+  late bool _fiatAmountInput;
+  bool get fiatAmountInput => _fiatAmountInput;
+
+  late TransactionFeeLevel _defaultFeeLevel;
+  TransactionFeeLevel get defaultFeeLevel => _defaultFeeLevel;
+
   /// 선택된 통화
   late FiatCode _selectedFiat;
   FiatCode get selectedFiat => _selectedFiat;
@@ -171,7 +178,7 @@ class PreferenceProvider extends ChangeNotifier {
     _ccosFeatureActivationStore = SharedPrefsCcosFeatureActivationStore(_sharedPrefs);
     _ccosFeatureEntitlementStore = SharedPrefsCcosFeatureEntitlementStore(_sharedPrefs);
 
-    _initializeLanguageFromSystem();
+    _initializeLanguageFromSystem(systemLocale);
     // 통화 설정 초기화. 앱 언어(_language)를 쓰므로 언어 초기화 뒤에 둔다.
     _selectedFiat = resolveInitialFiat(
       _sharedPrefs,
@@ -212,6 +219,12 @@ class PreferenceProvider extends ChangeNotifier {
             )
             : UtxoOrder.byAmountDesc;
     _isManualUtxoSelectionMode = _sharedPrefs.getBool(SharedPrefKeys.kIsManualUtxoSelectionMode);
+    _fiatAmountInput = _sharedPrefs.getBool(SharedPrefKeys.kFiatAmountInput);
+    final savedFeeLevel = _sharedPrefs.getString(SharedPrefKeys.kDefaultFeeLevel);
+    _defaultFeeLevel = TransactionFeeLevel.values.firstWhere(
+      (level) => level.name == savedFeeLevel,
+      orElse: () => TransactionFeeLevel.halfhour,
+    );
     _utxoTierTheme = UtxoTierThemes.fromId(_sharedPrefs.getString(SharedPrefKeys.kUtxoTierThemeId));
 
     _themeVariant = _loadThemeVariant();
@@ -295,14 +308,15 @@ class PreferenceProvider extends ChangeNotifier {
   }
 
   /// OS 설정에 따라 언어 설정 초기화
-  void _initializeLanguageFromSystem() {
+  /// [systemLocale]은 테스트에서 기기 언어를 고정할 때만 넘어온다. 없으면 기기 언어를 쓴다.
+  void _initializeLanguageFromSystem(Locale? systemLocale) {
     _migrateLanguageCodeIfNeeded();
 
     bool changed = false;
     if (_sharedPrefs.isContainsKey(SharedPrefKeys.kLanguage)) {
       _language = _sharedPrefs.getString(SharedPrefKeys.kLanguage);
     } else {
-      _language = getSystemLanguageCode();
+      _language = getSystemLanguageCode(systemLocale);
       _sharedPrefs.setString(SharedPrefKeys.kLanguage, _language);
       changed = true;
     }
@@ -761,6 +775,20 @@ class PreferenceProvider extends ChangeNotifier {
   Future<void> setManualUtxoSelectionMode(bool isManual) async {
     _isManualUtxoSelectionMode = isManual;
     await _sharedPrefs.setBool(SharedPrefKeys.kIsManualUtxoSelectionMode, isManual);
+    notifyListeners();
+  }
+
+  Future<void> setFiatAmountInput(bool isOn) async {
+    _fiatAmountInput = isOn;
+    await _sharedPrefs.setBool(SharedPrefKeys.kFiatAmountInput, isOn);
+    notifyListeners();
+  }
+
+  Future<void> setDefaultFeeLevel(TransactionFeeLevel level) async {
+    if (!await _sharedPrefs.setStringAndConfirm(SharedPrefKeys.kDefaultFeeLevel, level.name)) {
+      throw StateError('Failed to save the default fee priority');
+    }
+    _defaultFeeLevel = level;
     notifyListeners();
   }
 
