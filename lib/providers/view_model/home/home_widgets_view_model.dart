@@ -168,6 +168,8 @@ class HomeWidgetsViewModel extends ChangeNotifier {
           ? _preferenceProvider.getFakeBalance(walletId).round()
           : _walletProvider.getWalletBalance(walletId).total;
 
+  int confirmedBalanceOf(int id) => isFakeBalance ? balanceOf(id) : _walletProvider.getWalletBalance(id).confirmed;
+
   int totalBalance([List<int>? walletIds]) => _idsOf(walletIds).fold(0, (sum, id) => sum + balanceOf(id));
 
   int? priceOf(FiatCode fiatCode) => _priceProvider.getBitcoinPriceForFiat(fiatCode);

@@ -6,6 +6,7 @@ import LocalAuthentication
 @objc class AppDelegate: FlutterAppDelegate {
     private(set) lazy var flutterEngine = FlutterEngine(name: "coconut-wallet")
     private var osMethodChannel: FlutterMethodChannel?
+    private var presentingReport = false
     private var pendingBitcoinUri: String?
     private var bitbox02Handler: Bitbox02MethodHandler?
     private let deviceDekKeystore = DeviceDekKeystore()
@@ -88,6 +89,24 @@ import LocalAuthentication
       }
     }
 
+    let reportChannel = FlutterMethodChannel(
+      name: "onl.coconut.wallet/hodl_report",
+      binaryMessenger: messenger
+    )
+    reportChannel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "printPdf" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let arguments = call.arguments as? [String: Any],
+            let bytes = (arguments["bytes"] as? FlutterStandardTypedData)?.data,
+            let name = arguments["name"] as? String else {
+        result(false)
+        return
+      }
+      result(self?.presentReport(bytes, name: name) ?? false)
+    }
+
     let deviceDekChannel = FlutterMethodChannel(
       name: "onl.coconut.wallet/device-dek",
       binaryMessenger: messenger
@@ -168,6 +187,36 @@ import LocalAuthentication
 
     bitbox02Handler = Bitbox02MethodHandler(messenger: messenger)
     trezorHandler = TrezorMethodHandler(messenger: messenger)
+  }
+
+  private func presentReport(_ data: Data, name: String) -> Bool {
+    guard !presentingReport, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          let view = flutterEngine.viewController?.viewIfLoaded,
+          view.window?.windowScene?.activationState == .foregroundActive,
+          UIPrintInteractionController.isPrintingAvailable,
+          UIPrintInteractionController.canPrint(data) else { return false }
+
+    let printer = UIPrintInteractionController.shared
+    let info = UIPrintInfo(dictionary: nil)
+    info.jobName = name
+    info.outputType = .general
+    printer.printInfo = info
+    printer.printingItem = data
+
+    // The shared controller must release the report on completion, cancellation or presentation failure.
+    let finished: UIPrintInteractionController.CompletionHandler = { [weak self] controller, _, _ in
+      controller.printingItem = nil
+      controller.printInfo = nil
+      self?.presentingReport = false
+    }
+    if view.traitCollection.userInterfaceIdiom == .pad {
+      let anchor = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 1, width: 1, height: 1)
+      presentingReport = printer.present(from: anchor, in: view, animated: true, completionHandler: finished)
+    } else {
+      presentingReport = printer.present(animated: true, completionHandler: finished)
+    }
+    if !presentingReport { finished(printer, false, nil) }
+    return presentingReport
   }
 
   override func application(

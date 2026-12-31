@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'package:coconut_wallet/screens/home/hodl_board.dart';
 import 'dart:math' as math;
 
 import 'package:coconut_design_system/coconut_design_system.dart'
     show CoconutLayout, CoconutTypography, CoconutToast, CoconutToastLevel;
 import 'package:coconut_wallet/constants/icon_path.dart';
+import 'package:coconut_wallet/screens/home/hodl_motion.dart';
 import 'package:coconut_wallet/design_system/context/coconut_theme_context_extension.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/model/home/home_widget_settings.dart';
@@ -128,6 +130,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
   HodlInsightsSection? _highlighted;
   Animation<double>? _routeAnimation;
   bool _cardHeroActive = true;
+  late bool _board = widget.heroTag == null && widget.heroSection == HodlInsightsSection.balance;
   final _balanceCardKey = GlobalKey();
 
   Object _detailTag(HodlInsightsSection section, Object fallback) =>
@@ -198,7 +201,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
             _SectionHighlight(
               key: ValueKey('hodl-insights-highlight-${section.name}'),
               active: _highlighted == section && widget.heroTag == null,
-              child: card,
+              child: widget.heroTag != null ? card : HodlEntrance(index: section.index, child: card),
             ),
           ],
         ),
@@ -213,6 +216,12 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final viewModel = context.watch<HodlInsightsViewModel>();
+    if (_board && !viewModel.isLoading && !viewModel.hasNoWallets) {
+      return HodlBoard(
+        settings: () => _openSettings(context, viewModel),
+        classic: () => setState(() => _board = false),
+      );
+    }
     if (!viewModel.isLoading && widget.heroTag == null) _moveToInitialSection(viewModel.initialSection);
     return Scaffold(
       backgroundColor: colors.homeBackground,
@@ -221,6 +230,11 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
         backgroundColor: colors.homeBackground,
         title: t.hodl_insights.title,
         actionButtonList: [
+          if (!viewModel.hasNoWallets)
+            CoconutAppBarActionButton(
+              onPressed: () => setState(() => _board = true),
+              icon: Icon(Icons.dashboard_outlined, color: colors.iconPrimary),
+            ),
           if (!viewModel.hasNoWallets)
             CoconutAppBarActionButton(
               key: const Key('hodl-insights-settings'),
@@ -280,6 +294,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
                                     HodlInsightsSection.goal,
                                     title: _SectionTitle(
                                       t.hodl_insights.goal_amount,
+                                      trailing: const HodlCoconut(),
                                       top: 16,
                                       onTap:
                                           viewModel.goal == null
@@ -988,13 +1003,17 @@ class _BalanceCardState extends State<_BalanceCard> {
                 textBaseline: TextBaseline.alphabetic,
                 children: [
                   Expanded(
-                    child: Text.rich(
-                      key: const Key('hodl-insights-balance'),
-                      TextSpan(
-                        children: _amountSpans(amount, scaled(numberStyle), scaled(unitStyle), colors.primaryText),
+                    child: HodlCount(
+                      value: viewModel.balance,
+                      builder: (sats) => Text.rich(
+                        key: const Key('hodl-insights-balance'),
+                        TextSpan(
+                          children: _amountSpans(_btcAmount(viewModel, sats), scaled(numberStyle), scaled(unitStyle), colors.primaryText),
+                        ),
+                        semanticsLabel: _btcText(viewModel, viewModel.balance),
+                        maxLines: 1,
+                        softWrap: false,
                       ),
-                      maxLines: 1,
-                      softWrap: false,
                     ),
                   ),
                   const SizedBox(width: 12),

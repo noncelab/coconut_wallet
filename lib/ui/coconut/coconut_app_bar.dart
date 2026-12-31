@@ -60,6 +60,7 @@ class CoconutAppBar {
     VoidCallback? onBackPressed,
     Widget? subLabel,
     Widget? customTitle,
+    Widget? customLeading,
     List<Widget>? actionButtonList,
   }) {
     final colors = context.coconutColors;
@@ -117,7 +118,7 @@ class CoconutAppBar {
         maintainAnimation: true,
         maintainState: true,
         maintainSize: true,
-        child: leading,
+        child: customLeading ?? leading,
       ),
       actions: [
         if (actionButtonList != null)

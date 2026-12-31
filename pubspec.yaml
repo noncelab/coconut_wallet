@@ -188,6 +188,8 @@ flutter:
     - assets/lottie/app-lock-security.json
     - assets/lottie/signature.json
     - assets/lottie/check-spinning.json
+    - assets/images/hodl_coconut.webp
+    - assets/images/hodl_goal.webp
     - assets/images/x-logo.jpg
     - assets/images/discord-full-logo.png
     - assets/images/mail-icon.png

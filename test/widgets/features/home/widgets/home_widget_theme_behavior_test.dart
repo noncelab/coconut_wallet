@@ -106,9 +106,7 @@ void main() {
     var taps = 0;
     await pump(tester, HomeWidgetPressable(onTap: () => taps++, child: const Text('Open insights')));
     final node = tester.getSemantics(find.byType(HomeWidgetPressable));
-    expect(node.flagsCollection.isButton, isTrue);
-    expect(node.flagsCollection.hasEnabledState, isTrue);
-    expect(node.flagsCollection.isEnabled, isTrue);
+    expect(node, containsSemantics(isButton: true, hasEnabledState: true, isEnabled: true));
     expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
     node.owner!.performAction(node.id, SemanticsAction.tap);
     await tester.pump();

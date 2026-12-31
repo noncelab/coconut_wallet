@@ -38,6 +38,11 @@ class MainActivity : FlutterFragmentActivity() {
         osChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         pendingBitcoinUri = extractBitcoinUri(intent)
 
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "onl.coconut.wallet/hodl_report",
+        ).setMethodCallHandler(HodlReportPrinter(this))
+
         osChannel?.setMethodCallHandler { call, result ->
             if (call.method == "getPlatformVersion") {
                 val version = Build.VERSION.RELEASE
