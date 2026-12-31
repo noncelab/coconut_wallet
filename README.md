@@ -208,6 +208,20 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
 
 The first build takes a few extra minutes while Cargo compiles the library.
 
+#### iOS 27 and misaligned libraries
+
+Rust's strip step can leave a library's string table misaligned ([rust-lang/rust#157750](https://github.com/rust-lang/rust/issues/157750)). iOS 27 and macOS 27 refuse to load such a library when it was built with Xcode 27 or later, and payjoin then fails as if its server were unreachable.
+
+- `ios/scripts/rust/rustup` wraps `rustup` to skip that step. The Xcode build puts it first in `PATH`.
+- `ios/scripts/check_library_alignment.sh` runs at the end of the Xcode build and fails it if any bundled library is misaligned. If it fails on a build cached before this change, run `flutter clean` and build again.
+- To run the payjoin tests on macOS 27, use the same wrapper:
+
+```bash
+PATH="$PWD/ios/scripts/rust:$PATH" fvm flutter test test/services/payjoin
+```
+
+Remove both scripts once the payjoin package builds with a Rust version that includes the fix.
+
 ### Code Generation
 
 ```bash
