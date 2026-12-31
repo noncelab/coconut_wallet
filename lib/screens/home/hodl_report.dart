@@ -142,46 +142,48 @@ extension _BoardReport on _BoardState {
       child: editAction(
         copy.print_pdf,
         () => _printReport(
-          () => HodlReportPrintData(
-            scope: '${metrics.wallet_count(count: wallets.length)} · $range',
-            brand: 'Coconut Wallet / ${t.feature_registry.hodl_insights}',
-            title: heading,
-            badge: copy.state,
-            subtitle: confirmed,
-            changeLabel: copy.change,
-            changeValue: _signed(ledger.net),
-            change: ledger.net,
-            effectsTitle: metrics.change_causes,
-            balanceTitle: metrics.holdings_change,
-            comparisonTitle: copy.comparison,
-            comparisonText: sentence,
-            comparisonHighlight: delta == 0 ? '' : highlight,
-            comparisonDelta: delta,
-            averageLabel: average,
-            comparisonNote: note,
-            historyTitle: labels.transactions,
-            historyCount: labels.history.count(count: ledger.rows.length),
-            footer: metrics.value_note,
-            stats: stats,
-            goals: goals,
-            balances: _holdingValues(source),
-            effects: [for (final (label, value) in effects) (label, _reportWon(value), value ?? 0)],
-            months: bars,
-            transactions: [
-              for (final e in ledger.rows)
-                (
-                  source.transfer(e) == null ? hodlActivityLabel(e.kind) : metrics.transfer,
-                  shortDate(e.time),
-                  !e.paysFee
-                      ? ''
-                      : e.isFeeUnknown
-                      ? metrics.unavailable
-                      : e.kind == ActivityKind.internalTransfer || e.kind == ActivityKind.organized
-                      ? labels.history.fee_only
-                      : labels.history.fee_included,
-                  _signed(HodlLedger.delta(e)),
-                ),
-            ],
+          () => hodlReportPdf(
+            HodlReportPrintData(
+              scope: '${metrics.wallet_count(count: wallets.length)} · $range',
+              brand: 'Coconut Wallet / ${t.feature_registry.hodl_insights}',
+              title: heading,
+              badge: copy.state,
+              subtitle: confirmed,
+              changeLabel: copy.change,
+              changeValue: _signed(ledger.net),
+              change: ledger.net,
+              effectsTitle: metrics.change_causes,
+              balanceTitle: metrics.holdings_change,
+              comparisonTitle: copy.comparison,
+              comparisonText: sentence,
+              comparisonHighlight: delta == 0 ? '' : highlight,
+              comparisonDelta: delta,
+              averageLabel: average,
+              comparisonNote: note,
+              historyTitle: labels.transactions,
+              historyCount: labels.history.count(count: ledger.rows.length),
+              footer: metrics.value_note,
+              stats: stats,
+              goals: goals,
+              balances: _holdingValues(source),
+              effects: [for (final (label, value) in effects) (label, _reportWon(value), value ?? 0)],
+              months: bars,
+              transactions: [
+                for (final e in ledger.rows)
+                  (
+                    source.transfer(e) == null ? hodlActivityLabel(e.kind) : metrics.transfer,
+                    shortDate(e.time),
+                    !e.paysFee
+                        ? ''
+                        : e.isFeeUnknown
+                        ? metrics.unavailable
+                        : e.kind == ActivityKind.internalTransfer || e.kind == ActivityKind.organized
+                        ? labels.history.fee_only
+                        : labels.history.fee_included,
+                    _signed(HodlLedger.delta(e)),
+                  ),
+              ],
+            ),
           ),
         ),
         primary: true,
@@ -408,7 +410,7 @@ extension _BoardReport on _BoardState {
     );
   }
 
-  Future<void> _printReport(HodlReportPrintData Function() data) async {
+  Future<void> _printReport(Future<Uint8List> Function() render) async {
     if (hidden) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.hodl_board.monthly.unhide)));
       return;
@@ -416,20 +418,24 @@ extension _BoardReport on _BoardState {
     if (_printingReport) return;
     _printingReport = true;
     final name = "hodl-${DateFormat('yyyy-MM', 'en_US').format(month)}.pdf";
+    final period = month;
+    final reportSelection = selection;
+    bool active() =>
+        mounted &&
+        !hidden &&
+        page == _Page.report &&
+        month == period &&
+        selection == reportSelection &&
+        context.read<PreferenceProvider?>()?.isFakeBalanceActive != true;
     try {
-      final bytes = await hodlReportPdf(data());
-      if (!mounted ||
-          hidden ||
-          page != _Page.report ||
-          context.read<PreferenceProvider?>()?.isFakeBalanceActive == true) {
-        return;
-      }
+      final bytes = await render();
+      if (!active()) return;
       try {
         if (await _printChannel.invokeMethod<bool>('printPdf', {'bytes': bytes, 'name': name}) == true) return;
       } on MissingPluginException {
         // The desktop build has no mobile system print channel.
       }
-      if (!mounted || hidden || page != _Page.report) return;
+      if (!active()) return;
       await FilePicker.platform.saveFile(fileName: name, bytes: bytes);
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.hodl_board.detail.file_error)));

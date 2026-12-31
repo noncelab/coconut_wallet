@@ -1,3 +1,9 @@
+import 'dart:typed_data' show Uint8List;
+import 'package:coconut_wallet/providers/utxo_tag_provider.dart' show UtxoTagProvider;
+import 'package:coconut_wallet/model/utxo/utxo_tag.dart' show UtxoTag;
+import 'package:coconut_wallet/providers/wallet_provider.dart' show WalletProvider;
+import 'package:coconut_wallet/services/home/utxo_summary_detail_math.dart' show UtxoSummaryAssumptions;
+import 'package:coconut_wallet/utils/suspicious_transaction_util.dart' show SuspiciousTransactionUtil;
 import 'package:coconut_design_system/coconut_design_system.dart'
     show CoconutButton, CoconutSegmentedControl, CoconutTypography, CoconutToast;
 import 'package:coconut_wallet/design_system/theme/coconut_theme_extension.dart';
@@ -14,8 +20,9 @@ import 'package:coconut_wallet/enums/wallet_enums.dart';
 import 'dart:math' as math;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/cupertino.dart' show CupertinoThemeData;
-import 'package:flutter/services.dart' show MethodChannel, MissingPluginException;
+import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, rootBundle;
 import 'package:coconut_wallet/services/home/hodl_monthly_report.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -40,6 +47,16 @@ import 'package:coconut_wallet/services/home/hodl_history.dart';
 import 'hodl_press.dart';
 import 'hodl_plot.dart';
 
+part 'hodl_c_board.dart';
+part 'hodl_c_ui.dart';
+part 'hodl_c_place.dart';
+part 'hodl_c_month.dart';
+part 'hodl_c_pdf.dart';
+part 'hodl_c_market.dart';
+part 'hodl_c_goal.dart';
+part 'hodl_c_balance.dart';
+part 'hodl_c_health.dart';
+part 'hodl_c_pockets.dart';
 part 'hodl_widget_home.dart';
 part 'hodl_phone_preview.dart';
 part 'hodl_board_panels.dart';
@@ -83,6 +100,7 @@ enum _Page {
   review,
   backups,
   checkLog,
+  place,
 }
 
 List<String> get _titles => [
@@ -106,6 +124,7 @@ List<String> get _titles => [
   t.hodl_board.detail.review_sent,
   t.hodl_board.health.backup,
   t.hodl_board.health.log,
+  t.hodl_c.place,
 ];
 
 // The app shell uses default English material delegates, even when Slang has a different locale.
@@ -119,9 +138,33 @@ Widget _localized(BuildContext context, Widget child) => Localizations.override(
 class HodlBoard extends StatelessWidget {
   final VoidCallback settings;
   final VoidCallback classic;
-  const HodlBoard({super.key, required this.settings, required this.classic});
+  final bool directBoard;
+  const HodlBoard({super.key, required this.settings, required this.classic}) : directBoard = false;
+  const HodlBoard.c({super.key, required this.settings, required this.classic}) : directBoard = true;
   @override
   Widget build(BuildContext context) {
+    if (directBoard) {
+      final base = Theme.of(context);
+      final palette = _CColors(base.brightness == Brightness.dark);
+      final cursor = base.extension<CoconutThemeExtension>()?.colors.primaryText ?? palette.ink;
+      return _localized(
+        context,
+        Theme(
+          data: base.copyWith(
+            splashFactory: NoSplash.splashFactory,
+            highlightColor: Colors.transparent,
+            colorScheme: base.colorScheme.copyWith(primary: palette.accent),
+            textSelectionTheme: TextSelectionThemeData(
+              cursorColor: cursor,
+              selectionColor: cursor.withValues(alpha: .24),
+              selectionHandleColor: cursor,
+            ),
+            cupertinoOverrideTheme: CupertinoThemeData(selectionHandleColor: cursor),
+          ),
+          child: _BoardContent(settings: settings, classic: classic, directBoard: true),
+        ),
+      );
+    }
     final theme = CoconutThemeExtension.dark();
     final cursor = theme.colors.primaryText;
     return _localized(
@@ -149,7 +192,8 @@ class HodlBoard extends StatelessWidget {
 }
 
 class _BoardContent extends StatefulWidget {
-  const _BoardContent({required this.settings, required this.classic});
+  const _BoardContent({required this.settings, required this.classic, this.directBoard = false});
+  final bool directBoard;
   final VoidCallback settings;
   final VoidCallback classic;
   @override
@@ -169,7 +213,16 @@ class _BoardState extends State<_BoardContent> {
     _Page.distribution,
     _Page.calendar,
   };
-  final pages = [_Page.home];
+  late final pages = [widget.directBoard ? _Page.board : _Page.home];
+  final cHealthKey = GlobalKey();
+  int cPeriod = 1;
+  bool cOldestFirst = false, cScoreFirst = false;
+  final cSelfChecks = <int>{};
+  int cOrder = 0;
+  int cFilter = 0;
+  int cLimit = 30;
+  void cUpdate(VoidCallback change) => setState(change);
+  void cPockets() => go(_Page.pockets);
   final scrollBuckets = [PageStorageBucket()];
   int homeWidget = 0;
   bool chartExpanded = false, plusPreview = false, byType = false;
@@ -240,7 +293,11 @@ class _BoardState extends State<_BoardContent> {
     if (!mounted) return;
     setState(() {
       prefs = p;
-      displayBtc = p.getBool('${key}displayBtc') ?? false;
+      displayBtc = widget.directBoard || (p.getBool('${key}displayBtc') ?? false);
+      if (widget.directBoard) {
+        cOrder = (p.getInt('${key}c.order') ?? 0).clamp(0, 2);
+        cScoreFirst = p.getBool('${key}c.scoreFirst') ?? false;
+      }
       layout = (p.getInt('${key}layout') ?? _defaultLayout).clamp(0, 2);
       homeWidget = (p.getInt('${key}homeWidget') ?? 0).clamp(0, 3);
       nickname = p.getString('${key}nickname') ?? '';
@@ -403,21 +460,26 @@ class _BoardState extends State<_BoardContent> {
     if (p == page) return;
     if (page == _Page.home && p != _Page.board && vm.walletIds != null) vm.setWalletIds(null);
     if (p == _Page.edit) {
-      draftLayout = layout;
-      draftWidget = homeWidget;
+      draftLayout = widget.directBoard ? cOrder : layout;
+      draftWidget = widget.directBoard ? (cScoreFirst ? 1 : 0) : homeWidget;
       draftQuick = [...selected];
       draftName = nickname;
     }
     setState(() {
       if (p == _Page.market) marketSelected = null;
       if (p == _Page.pockets) _pocketFilters.reset();
+      if (widget.directBoard && p == _Page.calendar) {
+        cFilter = 0;
+        cLimit = 30;
+      }
       if (p == _Page.distribution) byType = false;
       if (p == _Page.board) chartExpanded = false;
       if (p == _Page.news) dismissed = true;
+      final keepOffset = widget.directBoard && page == _Page.report && p == _Page.calendar;
       pages.add(p);
       scrollBuckets.add(PageStorageBucket());
       day = null;
-      offset = 0;
+      if (!keepOffset) offset = 0;
     });
   }
 
@@ -433,7 +495,7 @@ class _BoardState extends State<_BoardContent> {
       scrollBuckets.removeLast();
       if (page == _Page.home && vm.walletIds != null) vm.setWalletIds(null);
       day = null;
-      offset = 0;
+      if (!widget.directBoard || page != _Page.report) offset = 0;
     });
   }
 
@@ -1724,8 +1786,17 @@ class _BoardState extends State<_BoardContent> {
   @override
   Widget build(BuildContext context) {
     vm = context.watch<HodlInsightsViewModel>();
-    if (prefs == null) return const Scaffold(backgroundColor: _bg, body: Center(child: CircularProgressIndicator()));
+    if (prefs == null) {
+      return Scaffold(
+        backgroundColor: widget.directBoard ? c.bg : _bg,
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
     final maskAll = context.watch<PreferenceProvider?>()?.isFakeBalanceActive == true;
+    if (widget.directBoard && (isCPage || maskAll)) {
+      if (!maskAll) prepare();
+      return cScreen(maskAll: maskAll);
+    }
     if (!hidden ||
         (!maskAll &&
             (page == _Page.pockets ||

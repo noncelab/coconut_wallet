@@ -217,7 +217,7 @@ class _HodlInsightsScreenState extends State<HodlInsightsScreen> {
     final colors = context.coconutColors;
     final viewModel = context.watch<HodlInsightsViewModel>();
     if (_board && !viewModel.isLoading && !viewModel.hasNoWallets) {
-      return HodlBoard(
+      return HodlBoard.c(
         settings: () => _openSettings(context, viewModel),
         classic: () => setState(() => _board = false),
       );

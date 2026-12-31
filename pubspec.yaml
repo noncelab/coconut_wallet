@@ -189,6 +189,7 @@ flutter:
     - assets/lottie/signature.json
     - assets/lottie/check-spinning.json
     - assets/images/hodl_coconut.webp
+    - assets/images/hodl_c/
     - assets/images/hodl_goal.webp
     - assets/images/x-logo.jpg
     - assets/images/discord-full-logo.png

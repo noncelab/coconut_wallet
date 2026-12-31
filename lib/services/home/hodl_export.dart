@@ -4,10 +4,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
 import 'package:coconut_wallet/localization/strings.g.dart';
 import 'package:coconut_wallet/services/home/activity_detail_math.dart';
 import 'package:coconut_wallet/services/home/hodl_ledger.dart';
+
+part 'hodl_c_pdf.dart';
 
 String hodlActivityLabel(ActivityKind kind) {
   final copy = t.hodl_board.detail;
@@ -109,19 +112,9 @@ Future<Uint8List> hodlReportPdf(HodlReportPrintData data) {
   return _a4Pdf(pages, (canvas, page) => _ReportPage(canvas, data).render(page, pages));
 }
 
-class _ReportPage {
-  _ReportPage(this.canvas, this.data);
+class _PrintCanvas {
+  _PrintCanvas(this.canvas);
   final Canvas canvas;
-  final HodlReportPrintData data;
-  static const firstRows = 6, extraRows = 22;
-  static const ink = Color(0xff161616), gray = Color(0xff555555), rule = Color(0xffc6c6c6);
-  static const green = Color(0xff376409), blue = Color(0xff095faf);
-  Color sign(int n) =>
-      n < 0
-          ? blue
-          : n > 0
-          ? green
-          : ink;
 
   // All coordinates are in a 780 x 1104 design space. Fit long translations
   // and large BTC/sats figures to their boxes without ellipsizing digits.
@@ -132,12 +125,12 @@ class _ReportPage {
     double width, {
     double font = 13,
     bool bold = false,
-    Color color = ink,
+    Color color = _ReportPage.ink,
     bool right = false,
     bool centered = false,
     double? wrapHeight,
     String highlight = '',
-    Color highlightColor = green,
+    Color highlightColor = _ReportPage.green,
   }) {
     if (s.isEmpty) return 0;
     final start = highlight.isEmpty ? -1 : s.indexOf(highlight);
@@ -182,12 +175,12 @@ class _ReportPage {
   }
 
   void block(double x, double y, double w, double h, {double radius = 14, Color? color}) {
-    final paint = Paint()..color = color ?? rule;
+    final paint = Paint()..color = color ?? _ReportPage.rule;
     if (color == null) paint.style = PaintingStyle.stroke;
     canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), Radius.circular(radius)), paint);
   }
 
-  void line(double x, double y, double w, {Color color = rule, double thickness = 1}) {
+  void line(double x, double y, double w, {Color color = _ReportPage.rule, double thickness = 1}) {
     canvas.drawLine(
       Offset(x, y),
       Offset(x + w, y),
@@ -196,6 +189,20 @@ class _ReportPage {
         ..strokeWidth = thickness,
     );
   }
+}
+
+class _ReportPage extends _PrintCanvas {
+  _ReportPage(super.canvas, this.data);
+  final HodlReportPrintData data;
+  static const firstRows = 6, extraRows = 22;
+  static const ink = Color(0xff161616), gray = Color(0xff555555), rule = Color(0xffc6c6c6);
+  static const green = Color(0xff376409), blue = Color(0xff095faf);
+  Color sign(int n) =>
+      n < 0
+          ? blue
+          : n > 0
+          ? green
+          : ink;
 
   void pair(double x, double y, String title, String value, [Color color = ink]) {
     label(title, x, y, 141, color: gray);
