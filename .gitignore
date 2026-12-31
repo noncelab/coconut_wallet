@@ -4,6 +4,10 @@
 # Miscellaneous
 *.class
 *.lock
+# Lock files are committed so release builds can be reproduced.
+!/pubspec.lock
+!/rust/trezor-bridge/Cargo.lock
+!/third_party/bark_bitcoin/rust/Cargo.lock
 *.log
 *.pyc
 *.swp
