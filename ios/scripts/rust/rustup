@@ -1,0 +1,16 @@
+#!/bin/sh
+# strip 단계가 iOS 27에서 열리지 않는 라이브러리를 만들어 생략 (rust-lang/rust#157750)
+# 이 Flutter는 빌드 훅에 CARGO_* 변수를 넘기지 않아 PATH로 끼워 넣음
+export CARGO_PROFILE_RELEASE_STRIP=none
+
+shim_dir="$(cd "$(dirname "$0")" && pwd -P)"
+IFS=:
+for dir in $PATH "$HOME/.cargo/bin"; do
+  [ -x "$dir/rustup" ] || continue
+  [ "$(cd "$dir" && pwd -P)" = "$shim_dir" ] && continue
+  unset IFS
+  exec "$dir/rustup" "$@"
+done
+
+echo "rustup not found. See https://rustup.rs" >&2
+exit 127
