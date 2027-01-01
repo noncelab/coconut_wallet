@@ -303,6 +303,20 @@ class _ArkWalletBodyState extends State<_ArkWalletBody> {
                         buttonText: t.ark_wallet.outdated_update,
                         onPressed: () => showArkOutdatedBalancePopup(context),
                       ),
+                    ] else if (wallet.isRenewalStuck) ...[
+                      CoconutLayout.spacing_500h,
+                      ArkNudgeCard(
+                        key: const Key('ark-renewal-stuck'),
+                        title: t.ark_wallet.renewal_stuck_title,
+                        line: t.ark_wallet.renewal_stuck_line,
+                        buttonText: t.ark_wallet.outdated_update,
+                        onPressed:
+                            () => showArkOutdatedBalancePopup(
+                              context,
+                              title: t.ark_wallet.renewal_stuck_title,
+                              body: t.ark_wallet.renewal_stuck_body,
+                            ),
+                      ),
                     ] else if (wallet.renewMissedBlocksLeft != null) ...[
                       CoconutLayout.spacing_500h,
                       ArkNudgeCard(

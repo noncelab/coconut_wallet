@@ -5,8 +5,9 @@ import 'package:coconut_wallet/ccos/features/ark/ark_wallet_provider.dart';
 import 'package:coconut_wallet/utils/logger.dart';
 import 'package:flutter/foundation.dart';
 
-/// [overBalance] 금액에 수수료를 더하면 잔액을 넘음, [feeOverBalance] 전부 보내도 수수료가 더 큼
-enum ArkExportProblem { overBalance, feeOverBalance, belowDust, estimateFailed }
+/// [overBalance] 금액에 수수료를 더하면 잔액을 넘음, [onlyWhole] 전부 내보낼 때만 나가는 잔액까지 써야 함,
+/// [feeOverBalance] 전부 보내도 수수료가 더 큼
+enum ArkExportProblem { overBalance, onlyWhole, feeOverBalance, belowDust, estimateFailed }
 
 /// 아크 잔액을 내 코코넛 지갑으로 내보냄(오프보딩). 금액 또는 전부 → 서버 수수료와 도착 금액 → 전송
 class ArkExportViewModel extends ChangeNotifier {
@@ -43,7 +44,13 @@ class ArkExportViewModel extends ChangeNotifier {
   bool get isEstimating => _isEstimating;
   int? get fee => _fee;
   ArkExportProblem? get problem => _problem;
-  int get balanceSats => _wallet.balance.spendable;
+  int get balanceSats => _wallet.balance.offboardable;
+
+  /// [balanceSats] 중 전부 내보낼 때만 나가는 금액
+  int get onlyWholeSats => _wallet.balance.needsRefresh;
+
+  /// [onlyWholeSats]가 모두 만료된 금액인지, 아니면 횟수 한도에 닿은 금액도 있음
+  bool get isOnlyWholeExpired => _wallet.balance.needsRefresh == _wallet.balance.lightningOnly;
 
   /// 받는 지갑에 도착하는 금액, 전부면 수수료를 뺀 값
   int? get arrivalSats {
@@ -102,6 +109,8 @@ class ArkExportViewModel extends ChangeNotifier {
         problem = ArkExportProblem.feeOverBalance;
       } else if (spend > balanceSats) {
         problem = ArkExportProblem.overBalance;
+      } else if (!_isMax && spend > _wallet.balance.spendable) {
+        problem = ArkExportProblem.onlyWhole;
       } else if (arrival <= _dustThreshold) {
         problem = ArkExportProblem.belowDust;
       }
@@ -122,6 +131,8 @@ class ArkExportViewModel extends ChangeNotifier {
     final address = _address;
     if (amount == null || address == null || !canExport) throw StateError('Nothing to export');
     _failedForOutdatedBalance = false;
+    // 전부 내보내기는 그 순간의 잔액이 모두 나가므로, 확인한 금액과 다르면 멈춤
+    if (_isMax && amount != balanceSats) throw StateError('Balance changed before exporting everything');
     try {
       return await _wallet.export(address, amountSats: _isMax ? null : amount);
     } catch (error) {

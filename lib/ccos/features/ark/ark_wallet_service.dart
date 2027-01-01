@@ -345,8 +345,7 @@ class ArkWalletService implements ArkWalletBackend {
       File(_recoveryPendingPath(await _datadir(fingerprint))).exists();
 
   @override
-  Future<ArkBalance> balance(String fingerprint) =>
-      withWallet(fingerprint, (wallet) async => ArkBalance.fromBark(await wallet.balance()));
+  Future<ArkBalance> balance(String fingerprint) => withWallet(fingerprint, readArkBalance);
 
   @override
   Future<void> sync(String fingerprint) => withWallet(fingerprint, (wallet) async {
@@ -391,8 +390,7 @@ class ArkWalletService implements ArkWalletBackend {
   }
 
   @override
-  Future<List<ArkVtxo>> vtxos(String fingerprint) =>
-      withWallet(fingerprint, (wallet) async => (await wallet.vtxos()).map(ArkVtxo.fromBark).toList());
+  Future<List<ArkVtxo>> vtxos(String fingerprint) => withWallet(fingerprint, readArkVtxos);
 
   @override
   Future<int?> tipHeight() async {
@@ -910,6 +908,34 @@ Future<ArkExitProgress> readArkExitProgress(
       pendingSats: pendingSats,
     ),
   );
+}
+
+/// 서버 정보를 읽지 못하면 횟수 한도는 확인하지 않음
+Future<List<ArkVtxo>> readArkVtxos(bark.WalletInterface wallet) async {
+  final vtxos = await wallet.vtxos();
+  int? maxExitDepth;
+  try {
+    maxExitDepth = (await wallet.arkInfo())?.maxVtxoExitDepth;
+  } catch (error) {
+    Logger.error('readArkVtxos: could not read the server info (${error.runtimeType})');
+  }
+  return [for (final vtxo in vtxos) ArkVtxo.fromBark(vtxo, maxExitDepth: maxExitDepth)];
+}
+
+/// 갱신이 필요한 금액이 있을 때만 VTXO를 읽어 라이트닝으로 보낼 수 있는 몫을 셈
+Future<ArkBalance> readArkBalance(bark.WalletInterface wallet) async {
+  final balance = await wallet.balance();
+  if (balance.needsRefreshSats == 0) return ArkBalance.fromBark(balance);
+  try {
+    return ArkBalance.fromBark(
+      balance,
+      vtxos: await wallet.vtxos(),
+      maxExitDepth: (await wallet.arkInfo())?.maxVtxoExitDepth,
+    );
+  } catch (error) {
+    Logger.error('readArkBalance: could not read the expired VTXOs (${error.runtimeType})');
+    return ArkBalance.fromBark(balance);
+  }
 }
 
 /// 전파가 거절돼도 bark는 서명한 반환 거래를 보관한다. 동기화가 실패해도 로컬 기록을 확인한다.

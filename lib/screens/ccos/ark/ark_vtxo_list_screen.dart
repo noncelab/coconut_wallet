@@ -20,7 +20,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:coconut_wallet/constants/icon_path.dart';
 import 'package:provider/provider.dart';
 
-/// 아크 지갑의 VTXO. 곧 만료·사용 가능·사용 중으로 묶음
+/// 아크 지갑의 VTXO. 상태별로 묶음
 class ArkVtxoListScreen extends StatefulWidget {
   const ArkVtxoListScreen({super.key});
 
@@ -146,12 +146,7 @@ class _ArkVtxoListScreenState extends State<ArkVtxoListScreen> {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 24, 0, 8),
                         child: Text(
-                          '${switch (group.kind) {
-                            ArkVtxoGroupKind.expired => t.ark_wallet.expiry_expired,
-                            ArkVtxoGroupKind.expiring => t.ark_wallet.group_expiring,
-                            ArkVtxoGroupKind.spendable => t.ark_wallet.group_spendable,
-                            ArkVtxoGroupKind.locked => t.ark_wallet.group_locked,
-                          }} · ${group.vtxos.length}',
+                          '${arkVtxoKindText(group.kind)} · ${group.vtxos.length}',
                           style: CoconutTypography.body2_14_Bold.setColor(colors.secondaryText),
                         ),
                       ),

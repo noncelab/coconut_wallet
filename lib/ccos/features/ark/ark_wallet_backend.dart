@@ -60,7 +60,7 @@ class ArkServerDownException implements Exception {
 bool isArkBalanceOutdatedError(Object? error) => _spentElsewhere.hasMatch('$error');
 
 final _spentElsewhere = RegExp(
-  r'is not spendable \(state: (spent|ln-spent|round-forfeit|offboard-forfeit)\)|vtxo \S+ has exited onchain',
+  r'is not spendable \(state: (spent|ln-spent|round-forfeit|offboard-forfeit)\)|vtxo \S+ has exited onchain|(?<!htlc )vtxo \S+ is already spent',
   caseSensitive: false,
 );
 

@@ -42,6 +42,31 @@ void main() {
     expect(groups[1].vtxos, [due]);
   });
 
+  test('VTXOs at the exit depth limit need renewal unless they are expired or in use', () {
+    final limited = fakeVtxo('limited', expiry: 5000, depthLimited: true);
+    final limitedDue = fakeVtxo('limitedDue', expiry: 1100, depthLimited: true);
+    final limitedExpired = fakeVtxo('limitedExpired', expiry: 900, depthLimited: true);
+    final limitedLocked = fakeVtxo('limitedLocked', expiry: 5000, locked: true, depthLimited: true);
+    final fine = fakeVtxo('fine', expiry: 5000);
+
+    final groups = groupArkVtxos(
+      [limited, limitedDue, limitedExpired, limitedLocked, fine],
+      expiringWithin: 144,
+      isRenewing: (_) => false,
+      tipHeight: 1000,
+    );
+
+    expect(
+      {for (final group in groups) group.kind: group.vtxos},
+      {
+        ArkVtxoGroupKind.expired: [limitedExpired],
+        ArkVtxoGroupKind.needsRenewal: [limited, limitedDue],
+        ArkVtxoGroupKind.spendable: [fine],
+        ArkVtxoGroupKind.locked: [limitedLocked],
+      },
+    );
+  });
+
   test('the lifetime used so far runs from expiry minus the server lifetime to expiry', () {
     expect(arkVtxoLifetimeUsed(fakeVtxo('a', expiry: 2000), tipHeight: 1500, lifetime: 1000), 0.5);
     expect(arkVtxoLifetimeUsed(fakeVtxo('a', expiry: 2000), tipHeight: 2500, lifetime: 1000), 1);

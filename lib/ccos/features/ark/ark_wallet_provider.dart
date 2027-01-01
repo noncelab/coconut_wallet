@@ -28,7 +28,7 @@ enum ArkSendOutcome { sent, pending, failed }
 
 enum ArkBalanceUpdate { done, busy, failed }
 
-enum ArkDeletionBlock { notReady, activeExit, balance, feeReturn }
+enum ArkDeletionBlock { notReady, activeExit, balance, renewalStuck, expiredLeft, feeReturn }
 
 class ArkSendResult {
   const ArkSendResult(this.outcome, {this.movementId, this.error});
@@ -270,6 +270,24 @@ class ArkWalletProvider extends ChangeNotifier {
   /// 같은 12단어를 쓰는 다른 지갑이 잔액을 써서 보이는 잔액이 최신이 아님. 업데이트할 때까지 남음
   bool get isBalanceOutdated => _info != null && _balanceOutdated;
 
+  /// 서버에 닿은 동기화가 이만큼 이어져도 갱신할 잔액이 남으면 갱신되지 않는 것으로 봄
+  static const renewalStuckAfterSyncs = 2;
+  int _unrenewedSyncs = 0;
+  int _checkedUnrenewedSats = 0;
+
+  bool get _isUnrenewedChecked => _checkedUnrenewedSats > 0 && _balance.needsRefresh <= _checkedUnrenewedSats;
+
+  /// 만료됐거나 횟수 한도에 닿은 잔액이 갱신되지 않고 남아 있음. 업데이트로 확인한 잔액은 다시 묻지 않음
+  bool get isRenewalStuck => _info != null && !_isUnrenewedChecked && _unrenewedSyncs >= renewalStuckAfterSyncs;
+
+  void _countUnrenewed() {
+    final wasStuck = isRenewalStuck;
+    final isLeft = _balance.needsRefresh >= ArkVtxo.minRenewSats && _renewingIds.isEmpty;
+    _unrenewedSyncs = isLeft ? _unrenewedSyncs + 1 : 0;
+    if (_balance.needsRefresh == 0) _checkedUnrenewedSats = 0;
+    if (wasStuck != isRenewalStuck) notifyListeners();
+  }
+
   Future<void> _setBalanceOutdated(bool outdated) async {
     if (_balanceOutdated == outdated) return;
     _balanceOutdated = outdated;
@@ -317,7 +335,9 @@ class ArkWalletProvider extends ChangeNotifier {
     _boardFunding = null;
     _settledIncomingIds = null;
     await _setBalanceOutdated(false);
+    _unrenewedSyncs = 0;
     await _refreshAfterSend(fingerprint);
+    _checkedUnrenewedSats = _balance.needsRefresh;
     await _loadVtxos(fingerprint);
     unawaited(syncNow());
     return ArkBalanceUpdate.done;
@@ -530,12 +550,14 @@ class ArkWalletProvider extends ChangeNotifier {
         if (info == null || !_backend.isOpen(info.fingerprint)) return;
         final recovering = _serverStatus == ArkServerStatus.down;
         var synced = false;
+        var reached = false;
         if (await _serverUsable()) {
           try {
             await _server(() => _backend.sync(info.fingerprint), recovering: recovering);
             _serverAnswered();
-            synced = true;
+            synced = reached = true;
           } catch (error) {
+            reached = error is! ArkServerTimeoutException && error is! ArkServerDownException && _serverReached;
             Logger.error('ArkWalletProvider: sync failed: $error');
           }
         }
@@ -547,6 +569,7 @@ class ArkWalletProvider extends ChangeNotifier {
           Logger.error('ArkWalletProvider: reading after sync failed: $error');
         }
         await _loadVtxos(info.fingerprint);
+        if (reached) _countUnrenewed();
         await _advanceExit(info.fingerprint);
         await _updateExitReminder();
         if (synced) await _updateOpenReminder();
@@ -1099,10 +1122,17 @@ class ArkWalletProvider extends ChangeNotifier {
   Future<void> wipe() => _serial(_wipe);
 
   /// 확인창을 열기 전에 동기화하고, 인증 후에는 현재 로컬 상태를 다시 확인한 뒤 같은 작업 안에서 지운다.
-  Future<ArkDeletionBlock?> requestDeletion({required bool confirmed}) => _serial(() async {
+  /// [abandonExpiredSats]는 사용자가 포기하기로 한 만료 잔액. 이보다 늘었으면 다시 막음
+  Future<ArkDeletionBlock?> requestDeletion({required bool confirmed, int abandonExpiredSats = 0}) => _serial(() async {
     if (!isBalanceKnown) return ArkDeletionBlock.notReady;
     if (hasActiveExit) return ArkDeletionBlock.activeExit;
-    if (_balance.total > 0) return ArkDeletionBlock.balance;
+    if (_balance.total > 0) {
+      if (_balance.total != _balance.needsRefresh) return ArkDeletionBlock.balance;
+      final isLeftAfterCheck = _isUnrenewedChecked && (_unrenewedSyncs > 0 || _balance.total < ArkVtxo.minRenewSats);
+      if (!isLeftAfterCheck) return ArkDeletionBlock.renewalStuck;
+      if (_balance.total != _balance.lightningOnly) return ArkDeletionBlock.balance;
+      if (_balance.total > abandonExpiredSats) return ArkDeletionBlock.expiredLeft;
+    }
     if (_exit?.isSettled == false) return ArkDeletionBlock.feeReturn;
     try {
       if (await _backend.hasUnconfirmedExitFeeTransactions(_info!.fingerprint, syncFirst: !confirmed)) {
@@ -1149,6 +1179,8 @@ class ArkWalletProvider extends ChangeNotifier {
     _balance = ArkBalance.zero;
     _isRecoveryPending = false;
     _balanceOutdated = false;
+    _unrenewedSyncs = 0;
+    _checkedUnrenewedSats = 0;
     _exitFeeScanTried = false;
     notifyListeners();
   }

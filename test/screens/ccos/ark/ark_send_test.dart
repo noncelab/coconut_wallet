@@ -49,21 +49,23 @@ void main() {
     NetworkType.setNetworkType(NetworkType.regtest);
   });
 
-  Future<FakeArkBackend> pump(WidgetTester tester, String input) async {
+  Future<FakeArkBackend> pump(WidgetTester tester, String input, {ArkBalance? balance}) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final backend =
         FakeArkBackend()
           ..sendFee = 12
-          ..currentBalance = const ArkBalance(
-            spendable: 100000,
-            pendingInRound: 0,
-            pendingBoard: 0,
-            pendingExit: 0,
-            pendingLightningSend: 0,
-            claimableLightningReceive: 0,
-          );
+          ..currentBalance =
+              balance ??
+              const ArkBalance(
+                spendable: 100000,
+                pendingInRound: 0,
+                pendingBoard: 0,
+                pendingExit: 0,
+                pendingLightningSend: 0,
+                claimableLightningReceive: 0,
+              );
     final wallet = await fakeArkWalletProvider(backend: backend);
     await wallet.restore(Uint8List.fromList(utf8.encode('${'abandon ' * 11}about')));
     await tester.pumpWidget(
@@ -83,6 +85,28 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 1));
     return backend;
   }
+
+  testWidgets('an expired balance shows for Lightning and explains the wait for Ark', (tester) async {
+    const expired = ArkBalance(
+      spendable: 0,
+      pendingInRound: 0,
+      pendingBoard: 0,
+      pendingExit: 0,
+      pendingLightningSend: 0,
+      claimableLightningReceive: 0,
+      needsRefresh: 1000,
+      lightningOnly: 1000,
+    );
+    String balanceText() => tester.widget<Text>(find.byKey(const Key('ark-send-balance'))).data!;
+    await pump(tester, 'alice@example.com', balance: expired);
+    expect(balanceText(), contains('1,000'));
+    expect(find.byKey(const Key('ark-send-renewal-pending')), findsNothing);
+
+    await tester.enterText(find.byType(EditableText).first, _ark);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(balanceText(), isNot(contains('1,000')));
+    expect(find.byKey(const Key('ark-send-renewal-pending')), findsOneWidget);
+  });
 
   testWidgets('an invoice goes through confirm to a sent result', (tester) async {
     final backend = await pump(tester, _invoice);

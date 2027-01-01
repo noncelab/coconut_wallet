@@ -38,13 +38,14 @@ class ArkVtxoDetailScreen extends StatelessWidget {
     final status =
         renewing
             ? t.ark_wallet.vtxo_renewing
-            : current.isLocked
-            ? t.ark_wallet.group_locked
-            : (blocksLeft ?? 1) <= 0
-            ? t.ark_wallet.expiry_expired
-            : (blocksLeft ?? ArkWalletProvider.renewWindowBlocks + 1) <= ArkWalletProvider.renewWindowBlocks
-            ? t.ark_wallet.group_expiring
-            : t.ark_wallet.group_spendable;
+            : arkVtxoKindText(
+              arkVtxoKind(
+                current,
+                expiringWithin: ArkWalletProvider.renewWindowBlocks,
+                isRenewing: renewing,
+                tipHeight: wallet.tipHeight,
+              ),
+            );
     final used = arkVtxoLifetimeUsed(current, tipHeight: wallet.tipHeight, lifetime: wallet.vtxoLifetime);
     final dueSoon = blocksLeft != null && blocksLeft <= ArkWalletProvider.renewWindowBlocks;
     return Scaffold(

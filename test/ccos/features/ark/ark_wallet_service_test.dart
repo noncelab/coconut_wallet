@@ -27,7 +27,95 @@ class _OfflineFeeWallet extends Fake implements bark.OnchainWalletInterface {
   Future<List<bark.WalletTransaction>> transactions() async => history;
 }
 
+class _BalanceWallet extends Fake implements bark.WalletInterface {
+  _BalanceWallet({required this.spendable, required this.needsRefresh, this.coins = const []});
+
+  final int spendable;
+  final int needsRefresh;
+  final List<bark.Vtxo> coins;
+  bool failInfo = false;
+  int vtxoReads = 0;
+
+  @override
+  Future<bark.Balance> balance() async => bark.Balance(
+    spendableSats: spendable,
+    pendingInRoundSats: 0,
+    pendingExitSats: 0,
+    pendingLightningSendSats: 0,
+    claimableLightningReceiveSats: 0,
+    pendingBoardSats: 0,
+    needsRefreshSats: needsRefresh,
+    pendingArkoorSendSats: 0,
+    pendingOffboardSats: 0,
+  );
+
+  @override
+  Future<List<bark.Vtxo>> vtxos() async {
+    vtxoReads++;
+    return coins;
+  }
+
+  @override
+  Future<bark.ArkInfo?> arkInfo() async {
+    if (failInfo) throw StateError('offline');
+    return _Info(100);
+  }
+}
+
+class _Info extends Fake implements bark.ArkInfo {
+  _Info(this.maxVtxoExitDepth);
+
+  @override
+  final int maxVtxoExitDepth;
+}
+
+bark.Vtxo _coin(int sats, {int depth = 1, bark.VtxoState? state}) => bark.Vtxo(
+  id: 'coin$sats:0',
+  amountSats: sats,
+  expiryHeight: 100,
+  kind: 'Pubkey',
+  state: state ?? bark.SpendableVtxoState(),
+  exitDepth: depth,
+  exitTxWeightWu: 0,
+  registered: true,
+);
+
 void main() {
+  group('the balance Lightning can spend', () {
+    test('counts an expired VTXO', () async {
+      final balance = await readArkBalance(_BalanceWallet(spendable: 0, needsRefresh: 1000, coins: [_coin(1000)]));
+      expect(balance.spendable, 0);
+      expect(balance.lightningSpendable, 1000);
+      expect(balance.total, 1000);
+    });
+
+    test('leaves out a VTXO at the depth limit and one that is not spendable', () async {
+      final balance = await readArkBalance(
+        _BalanceWallet(
+          spendable: 5000,
+          needsRefresh: 3000,
+          coins: [_coin(5000), _coin(1000), _coin(2000, depth: 100), _coin(700, state: bark.ExitedVtxoState())],
+        ),
+      );
+      expect(balance.lightningOnly, 1000);
+      expect(balance.lightningSpendable, 6000);
+    });
+
+    test('does not read VTXOs while nothing needs a refresh', () async {
+      final wallet = _BalanceWallet(spendable: 5000, needsRefresh: 0, coins: [_coin(5000)]);
+      expect((await readArkBalance(wallet)).lightningSpendable, 5000);
+      expect(wallet.vtxoReads, 0);
+    });
+
+    test('falls back to the plain balance when the server info cannot be read', () async {
+      final wallet = _BalanceWallet(spendable: 5000, needsRefresh: 1000, coins: [_coin(5000), _coin(1000)])
+        ..failInfo = true;
+      final balance = await readArkBalance(wallet);
+      expect(balance.lightningSpendable, 5000);
+      expect(balance.needsRefresh, 1000);
+    });
+  });
+
   test('a failed fee wallet sync still checks every local transaction for confirmation', () async {
     final feeWallet = _OfflineFeeWallet();
     final confirmed = bark.WalletTransaction(
@@ -207,5 +295,12 @@ void main() {
     const invoice = ArkLightningInvoice(invoice: 'lnbcrt1', paymentHash: 'h', amountSats: 1000, feeSats: 30);
 
     expect(invoice.netAmountSats, 970);
+  });
+
+  test('a VTXO at the server depth limit is marked, and none are when the server info cannot be read', () async {
+    final wallet = _BalanceWallet(spendable: 0, needsRefresh: 0, coins: [_coin(1, depth: 99), _coin(2, depth: 100)]);
+    expect([for (final vtxo in await readArkVtxos(wallet)) vtxo.isDepthLimited], [false, true]);
+    wallet.failInfo = true;
+    expect([for (final vtxo in await readArkVtxos(wallet)) vtxo.isDepthLimited], [false, false]);
   });
 }

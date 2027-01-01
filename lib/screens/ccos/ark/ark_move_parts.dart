@@ -192,6 +192,12 @@ Text arkMoveProblemText(BuildContext context, String message, {Color? color}) =>
 String arkFeeRateText(num satPerVb) =>
     '${satPerVb.toStringAsFixed(1).replaceAll('.', NumberFormatConfig.instance.decimalSeparator)} ${t.send_screen.fee_rate_suffix}';
 
+/// 문장 안에 넣는 금액, 1이면 단위도 단수
+String arkAmountText(BitcoinUnit unit, int sats) {
+  final text = unit.displayBitcoinAmount(sats, withUnit: true);
+  return unit == BitcoinUnit.sats && sats == 1 ? text.replaceFirst('sats', 'sat') : text;
+}
+
 /// 한국어는 단어 중간에서 줄이 바뀌지 않게
 String arkWrapWords(String text) =>
     LocaleSettings.currentLocale == AppLocale.ko ? TextUtils.preventLineBreakInsideWords(text) : text;
@@ -221,6 +227,7 @@ class ArkMoveRoute extends StatelessWidget {
     super.key,
     required this.fromName,
     required this.fromBalance,
+    this.fromBalanceDetail,
     this.fromLabel,
     this.onFromTap,
     required this.amount,
@@ -240,6 +247,9 @@ class ArkMoveRoute extends StatelessWidget {
 
   final String fromName;
   final String fromBalance;
+
+  /// 잔액 아래 작은 글자, 예: 잔액에 포함된 만료 금액
+  final String? fromBalanceDetail;
 
   /// 보내는 지갑 카드 제목, 없으면 보내는 지갑
   final String? fromLabel;
@@ -289,6 +299,7 @@ class ArkMoveRoute extends StatelessWidget {
           label: fromLabel ?? t.ark_wallet.fill_from,
           name: fromName,
           balance: fromBalance,
+          balanceDetail: fromBalanceDetail,
           onTap: onFromTap,
           changeKey: const Key('ark-move-from-change'),
           children: [CoconutLayout.spacing_300h, amount],
@@ -394,6 +405,7 @@ class _ArkMoveCard extends StatelessWidget {
     required this.label,
     required this.name,
     required this.balance,
+    this.balanceDetail,
     required this.children,
     this.onTap,
     this.changeKey,
@@ -404,6 +416,7 @@ class _ArkMoveCard extends StatelessWidget {
   /// 없으면 이름·잔액 줄 없이 [children]만, 예: 주소 직접 입력
   final String? name;
   final String? balance;
+  final String? balanceDetail;
   final List<Widget> children;
   final VoidCallback? onTap;
   final Key? changeKey;
@@ -443,9 +456,20 @@ class _ArkMoveCard extends StatelessWidget {
                 if (balance != null)
                   Padding(
                     padding: const EdgeInsets.only(left: 8, top: 4),
-                    child: Text(
-                      t.ark_wallet.wallet_balance(amount: balance!),
-                      style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          t.ark_wallet.wallet_balance(amount: balance!),
+                          style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
+                        ),
+                        if (balanceDetail != null)
+                          Text(
+                            balanceDetail!,
+                            key: const Key('ark-move-balance-detail'),
+                            style: CoconutTypography.caption_10_Number.setColor(colors.secondaryText),
+                          ),
+                      ],
                     ),
                   ),
               ],

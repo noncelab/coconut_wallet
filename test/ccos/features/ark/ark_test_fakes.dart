@@ -403,8 +403,15 @@ mixin FakeArkExit implements ArkWalletBackend {
   ArkExitSteps exitSteps(String fingerprint) => steps;
 }
 
-ArkVtxo fakeVtxo(String id, {int sats = 1000, int expiry = 2000, bool locked = false}) =>
-    ArkVtxo(id: id, amountSats: sats, expiryHeight: expiry, kind: 'Pubkey', isLocked: locked);
+ArkVtxo fakeVtxo(String id, {int sats = 1000, int expiry = 2000, bool locked = false, bool depthLimited = false}) =>
+    ArkVtxo(
+      id: id,
+      amountSats: sats,
+      expiryHeight: expiry,
+      kind: 'Pubkey',
+      isLocked: locked,
+      isDepthLimited: depthLimited,
+    );
 
 class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements ArkWalletBackend {
   List<ArkMovement> movements = [];
@@ -505,6 +512,7 @@ class FakeArkBackend with FakeArkVtxos, FakeArkMoves, FakeArkExit implements Ark
       pendingLightningSend: balance.pendingLightningSend,
       claimableLightningReceive: balance.claimableLightningReceive,
       needsRefresh: balance.needsRefresh,
+      lightningOnly: balance.lightningOnly,
       pendingArkoorSend: balance.pendingArkoorSend,
       pendingOffboard: balance.pendingOffboard + sats,
     );

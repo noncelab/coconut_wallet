@@ -260,7 +260,7 @@ class _SendScreenState extends State<SendScreen> with SingleTickerProviderStateM
           isUsable: !ArkServerConfig.isMainnetOnlyPreview,
           isAdded: context.read<PreferenceProvider>().getCcosFeatureAvailability(ArkFeature.id).isActivated,
           hasWallet: ark.hasWallet,
-          spendableSats: ark.balance.spendable,
+          spendableSats: ark.balance.lightningSpendable,
         );
       },
     );

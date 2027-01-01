@@ -28,6 +28,18 @@ ArkBalance _spendable(int sats) => ArkBalance(
   claimableLightningReceive: 0,
 );
 
+class _TieredFees extends Fake implements ArkWalletProvider {
+  _TieredFees(this.sats, this.feeOf);
+  final int sats;
+  final int Function(int amount) feeOf;
+
+  @override
+  ArkBalance get balance => _spendable(sats);
+
+  @override
+  Future<int> estimateFee(ArkPaymentRail rail, int amountSats) async => feeOf(amountSats);
+}
+
 class _DelayedFees extends Fake implements ArkWalletProvider {
   final quotes = <int, Completer<int>>{};
 
@@ -84,6 +96,93 @@ void main() {
     expect(viewModel.fee, 0);
     expect(viewModel.canContinue, isTrue);
     expect(viewModel.total, 1000);
+  });
+
+  test('an expired balance can go out over Lightning but waits for renewal on Ark', () async {
+    backend
+      ..sendFee = 20
+      ..currentBalance = const ArkBalance(
+        spendable: 0,
+        pendingInRound: 0,
+        pendingBoard: 0,
+        pendingExit: 0,
+        pendingLightningSend: 0,
+        claimableLightningReceive: 0,
+        needsRefresh: 40000,
+        lightningOnly: 40000,
+      );
+    await wallet.syncNow();
+
+    viewModel.setInput(_ark);
+    await viewModel.setAmount(1000);
+    expect(viewModel.availableSats, 0);
+    expect(viewModel.renewalPendingSats, 40000);
+    expect(viewModel.problem, ArkSendProblem.notEnoughBalance);
+
+    viewModel.setInput('alice@example.com');
+    await viewModel.setAmount(39980);
+    expect(viewModel.rail, ArkPaymentRail.lightningAddress);
+    expect(viewModel.availableSats, 40000);
+    expect(viewModel.renewalPendingSats, 0);
+    expect(viewModel.canContinue, isTrue);
+
+    await viewModel.setAmount(39981);
+    expect(viewModel.problem, ArkSendProblem.notEnoughBalance);
+  });
+
+  for (final (name, balance, feeOf, amount) in <(String, int, int Function(int), int)>[
+    ('a flat fee', 1000, (_) => 20, 980),
+    ('no fee', 1000, (_) => 0, 1000),
+    ('a fee that drops once the amount fits', 100000, (sats) => sats > 99500 ? 500 : 200, 99500),
+    ('a fee that grows with the amount', 100000, (sats) => (sats * 0.005).ceil(), 99502),
+  ]) {
+    test('max leaves room for the Lightning fee: $name', () async {
+      final model = ArkSendViewModel(_TieredFees(balance, feeOf), network: NetworkType.regtest, feeDelay: Duration.zero)
+        ..setInput('alice@example.com');
+      addTearDown(model.dispose);
+      await model.setMaxAmount();
+      expect(model.amountSats, amount);
+      expect(model.fee, feeOf(amount));
+      expect(model.canContinue, isTrue);
+    });
+  }
+
+  test('max falls back to the whole balance when the fee eats it or cannot be read, and on Ark', () async {
+    backend.sendFee = 60000;
+    viewModel.setInput('alice@example.com');
+    await viewModel.setMaxAmount();
+    expect(viewModel.amountSats, 50000);
+    expect(viewModel.problem, ArkSendProblem.notEnoughBalance);
+
+    backend.sendFeeError = StateError('no server');
+    await viewModel.setMaxAmount();
+    expect(viewModel.amountSats, 50000);
+    expect(viewModel.problem, ArkSendProblem.feeFailed);
+
+    backend
+      ..sendFeeError = null
+      ..sendFee = 0;
+    viewModel.setInput(_ark);
+    await viewModel.setMaxAmount();
+    expect(viewModel.total, 50000);
+    expect(viewModel.canContinue, isTrue);
+  });
+
+  test('typing an amount while max is being worked out wins', () async {
+    final fees = _DelayedFees();
+    final model = ArkSendViewModel(fees, network: NetworkType.regtest, feeDelay: Duration.zero)
+      ..setInput('alice@example.com');
+    addTearDown(model.dispose);
+    final max = model.setMaxAmount();
+    expect(model.canContinue, isFalse);
+    final typed = model.setAmount(1000);
+    await Future<void>.delayed(Duration.zero);
+    fees.quotes[50000]!.complete(20);
+    await max;
+    fees.quotes[1000]!.complete(20);
+    await typed;
+    expect(model.amountSats, 1000);
+    expect(model.fee, 20);
   });
 
   for (final oldFails in [false, true]) {

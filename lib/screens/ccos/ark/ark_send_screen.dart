@@ -104,7 +104,7 @@ class _ArkSendViewState extends State<_ArkSendView> {
   Widget build(BuildContext context) {
     final colors = context.coconutColors;
     final viewModel = context.watch<ArkSendViewModel>();
-    final wallet = context.watch<ArkWalletProvider>();
+    context.watch<ArkWalletProvider>();
     final unit = context.select<ArkWalletProvider, BitcoinUnit>((wallet) => wallet.unit);
     final problem = _problemText(viewModel.problem);
     final rail = viewModel.rail;
@@ -153,7 +153,7 @@ class _ArkSendViewState extends State<_ArkSendView> {
                       ),
                       const Spacer(),
                       Text(
-                        t.ark_wallet.wallet_balance(amount: sats(wallet.balance.spendable)),
+                        t.ark_wallet.wallet_balance(amount: sats(viewModel.availableSats)),
                         key: const Key('ark-send-balance'),
                         style: CoconutTypography.body3_12_Number.setColor(colors.secondaryText),
                       ),
@@ -172,8 +172,16 @@ class _ArkSendViewState extends State<_ArkSendView> {
                       amountSats: viewModel.amountSats,
                       onAmount: viewModel.setAmount,
                       isError: viewModel.problem == ArkSendProblem.notEnoughBalance,
-                      onMax: () => viewModel.setAmount(wallet.balance.spendable),
+                      onMax: viewModel.setMaxAmount,
                     ),
+                  if (viewModel.renewalPendingSats > 0) ...[
+                    CoconutLayout.spacing_200h,
+                    Text(
+                      arkWrapWords(t.ark_wallet.sendable_after_renewal(amount: sats(viewModel.renewalPendingSats))),
+                      key: const Key('ark-send-renewal-pending'),
+                      style: CoconutTypography.body3_12.setColor(colors.secondaryText),
+                    ),
+                  ],
                 ],
                 CoconutLayout.spacing_500h,
                 Text(t.ark_wallet.memo, style: CoconutTypography.body2_14_Bold.setColor(colors.primaryText)),

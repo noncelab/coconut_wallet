@@ -106,4 +106,61 @@ void main() {
     await expectLater(viewModel.export(), throwsStateError);
     expect(viewModel.failedForOutdatedBalance, isTrue);
   });
+
+  group('with funds that need renewal', () {
+    void hold({int spendable = 5000, int expired = 1000, int depthLimited = 0}) =>
+        backend.currentBalance = ArkBalance(
+          spendable: spendable,
+          pendingInRound: 0,
+          pendingBoard: 0,
+          pendingExit: 0,
+          pendingLightningSend: 0,
+          claimableLightningReceive: 0,
+          needsRefresh: expired + depthLimited,
+          lightningOnly: expired,
+        );
+
+    test('everything counts them, as they leave too', () async {
+      hold();
+      await wallet.syncNow();
+
+      expect(viewModel.balanceSats, 6000);
+      await viewModel.setAmount(viewModel.balanceSats, isMax: true);
+
+      expect(viewModel.spendSats, 6000);
+      expect(viewModel.arrivalSats, 5950);
+      await viewModel.export();
+      expect(backend.exported, [('bcrt1qmine', null)]);
+    });
+
+    test('an amount can only use what is spendable, and tells that from too much', () async {
+      hold();
+      await wallet.syncNow();
+
+      await viewModel.setAmount(4950);
+      expect(viewModel.canExport, isTrue);
+      await viewModel.setAmount(4951);
+      expect(viewModel.problem, ArkExportProblem.onlyWhole);
+      expect(viewModel.canExport, isFalse);
+      expect(viewModel.isOnlyWholeExpired, isTrue);
+      await viewModel.setAmount(5951);
+      expect(viewModel.problem, ArkExportProblem.overBalance);
+    });
+
+    test('a depth limited part is not called expired', () async {
+      hold(depthLimited: 500);
+      await wallet.syncNow();
+
+      expect(viewModel.isOnlyWholeExpired, isFalse);
+    });
+
+    test('everything stops when the balance is no longer what was confirmed', () async {
+      await viewModel.setAmount(viewModel.balanceSats, isMax: true);
+      hold(spendable: 20000);
+      await wallet.syncNow();
+
+      await expectLater(viewModel.export(), throwsStateError);
+      expect(backend.exported, isEmpty);
+    });
+  });
 }

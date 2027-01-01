@@ -93,6 +93,14 @@ class ArkSendViewModel extends ChangeNotifier {
   bool get needsAmount => _option != null && !invoiceHasAmount && _enteredAmount == null;
 
   int? get amountSats => invoiceHasAmount ? _request!.invoiceAmountSats : _enteredAmount;
+  bool get _isLightning => rail == ArkPaymentRail.lightningInvoice || rail == ArkPaymentRail.lightningAddress;
+
+  /// 입력한 주소로 지금 보낼 수 있는 금액
+  int get availableSats => _isLightning ? _wallet.balance.lightningSpendable : _wallet.balance.spendable;
+
+  /// 갱신이 끝나야 입력한 주소로 보낼 수 있는 금액
+  int get renewalPendingSats => _wallet.balance.needsRefresh - (_isLightning ? _wallet.balance.lightningOnly : 0);
+
   int? get total => amountSats == null || _fee == null ? null : amountSats! + _fee!;
 
   DateTime? get _invoiceExpiresAt => rail == ArkPaymentRail.lightningInvoice ? _request?.invoiceExpiresAt : null;
@@ -133,7 +141,7 @@ class ArkSendViewModel extends ChangeNotifier {
     if (_option == null) return ArkSendProblem.unknown;
     if (ArkPaymentRequest.isExpired(_invoiceExpiresAt)) return ArkSendProblem.expiredInvoice;
     final amount = amountSats;
-    if (amount != null && amount + (_fee ?? 0) > _wallet.balance.spendable) return ArkSendProblem.notEnoughBalance;
+    if (amount != null && amount + (_fee ?? 0) > availableSats) return ArkSendProblem.notEnoughBalance;
     if (_feeFailed) return ArkSendProblem.feeFailed;
     return null;
   }
@@ -180,6 +188,44 @@ class ArkSendViewModel extends ChangeNotifier {
   Future<void> setAmount(int? amountSats) {
     _enteredAmount = amountSats == null || amountSats <= 0 ? null : amountSats;
     return _scheduleFee();
+  }
+
+  static const _maxAmountTries = 3;
+
+  /// 수수료를 뺀, 지금 보낼 수 있는 최대 금액
+  Future<void> setMaxAmount() async {
+    final rail = this.rail;
+    final available = availableSats;
+    if (rail == null || !_isLightning || available <= 0) return setAmount(available);
+    _cancelScheduledFee();
+    final seq = _feeSeq;
+    _fee = null;
+    _feeFailed = false;
+    _isEstimating = true;
+    notifyListeners();
+    int? amount;
+    int? fee;
+    try {
+      var candidate = available;
+      for (var i = 0; i < _maxAmountTries && candidate > 0; i++) {
+        final estimated = await _wallet.estimateFee(rail, candidate);
+        if (seq != _feeSeq) return;
+        if (candidate + estimated <= available && (amount == null || candidate > amount)) {
+          amount = candidate;
+          fee = estimated;
+        }
+        if (candidate + estimated == available) break;
+        candidate = available - estimated;
+      }
+    } catch (error) {
+      Logger.error('ArkSendViewModel: max amount estimate failed: $error');
+    }
+    if (seq != _feeSeq) return;
+    if (amount == null) return setAmount(available);
+    _enteredAmount = amount;
+    _fee = fee;
+    _isEstimating = false;
+    notifyListeners();
   }
 
   void _cancelScheduledFee() {

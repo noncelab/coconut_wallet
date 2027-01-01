@@ -137,9 +137,19 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
     _onAddress(address);
   }
 
+  String? _onlyWhole(ArkExportViewModel viewModel, BitcoinUnit unit) {
+    if (viewModel.onlyWholeSats == 0) return null;
+    final amount = arkAmountText(unit, viewModel.onlyWholeSats);
+    return viewModel.isOnlyWholeExpired
+        ? t.ark_wallet.balance_expired(amount: amount)
+        : t.ark_wallet.balance_needs_renewal(amount: amount);
+  }
+
   String? _problem(ArkExportProblem? problem) => switch (problem) {
     null => null,
     ArkExportProblem.overBalance => t.ark_wallet.export_over_balance,
+    ArkExportProblem.onlyWhole =>
+      _viewModel.isOnlyWholeExpired ? t.ark_wallet.export_only_whole_expired : t.ark_wallet.export_only_whole_renewal,
     ArkExportProblem.feeOverBalance => t.ark_wallet.export_fee_over_balance,
     ArkExportProblem.belowDust => t.ark_wallet.problem_dust,
     ArkExportProblem.estimateFailed => t.ark_wallet.problem_fee,
@@ -233,6 +243,7 @@ class _ArkExportScreenState extends State<ArkExportScreen> {
                       key: const Key('ark-export-route'),
                       fromName: t.ark_wallet.wallet_name,
                       fromBalance: sats(viewModel.balanceSats),
+                      fromBalanceDetail: _onlyWhole(viewModel, unit),
                       amount: ArkMoveAmountBox(
                         amountSats: viewModel.amountSats,
                         onAmount: viewModel.setAmount,
